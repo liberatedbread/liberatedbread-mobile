@@ -80,6 +80,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_EufyLocalReaderPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_LoadedSpecPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec;
 
@@ -141,6 +145,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  EufyLocalReader
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    dynamic raw,
+  );
+
+  @protected
   LoadedSpec
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     dynamic raw,
@@ -191,6 +201,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ClassicSession
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    dynamic raw,
+  );
+
+  @protected
+  EufyLocalReader
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
     dynamic raw,
   );
 
@@ -317,6 +333,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ClassicSession
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    dynamic raw,
+  );
+
+  @protected
+  EufyLocalReader
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
     dynamic raw,
   );
 
@@ -820,6 +842,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EntityWriteDto dco_decode_entity_write_dto(dynamic raw);
 
   @protected
+  EufyLocalUnit dco_decode_eufy_local_unit(dynamic raw);
+
+  @protected
   EufySealedPassword dco_decode_eufy_sealed_password(dynamic raw);
 
   @protected
@@ -1111,6 +1136,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<EntityDto> dco_decode_list_entity_dto(dynamic raw);
+
+  @protected
+  List<EufyLocalUnit> dco_decode_list_eufy_local_unit(dynamic raw);
 
   @protected
   List<FactoryResetProcedureDto> dco_decode_list_factory_reset_procedure_dto(
@@ -2097,6 +2125,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  EufyLocalReader
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LoadedSpec
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     SseDeserializer deserializer,
@@ -2147,6 +2181,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ClassicSession
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EufyLocalReader
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
     SseDeserializer deserializer,
   );
 
@@ -2281,6 +2321,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ClassicSession
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EufyLocalReader
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
     SseDeserializer deserializer,
   );
 
@@ -2940,6 +2986,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EntityWriteDto sse_decode_entity_write_dto(SseDeserializer deserializer);
 
   @protected
+  EufyLocalUnit sse_decode_eufy_local_unit(SseDeserializer deserializer);
+
+  @protected
   EufySealedPassword sse_decode_eufy_sealed_password(
     SseDeserializer deserializer,
   );
@@ -3333,6 +3382,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<EntityDto> sse_decode_list_entity_dto(SseDeserializer deserializer);
+
+  @protected
+  List<EufyLocalUnit> sse_decode_list_eufy_local_unit(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<FactoryResetProcedureDto> sse_decode_list_factory_reset_procedure_dto(
@@ -4600,6 +4654,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    EufyLocalReader self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     LoadedSpec self,
     SseSerializer serializer,
@@ -4658,6 +4719,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     ClassicSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    EufyLocalReader self,
     SseSerializer serializer,
   );
 
@@ -4814,6 +4882,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     ClassicSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    EufyLocalReader self,
     SseSerializer serializer,
   );
 
@@ -5686,6 +5761,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_eufy_local_unit(EufyLocalUnit self, SseSerializer serializer);
+
+  @protected
   void sse_encode_eufy_sealed_password(
     EufySealedPassword self,
     SseSerializer serializer,
@@ -6210,6 +6288,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_entity_dto(
     List<EntityDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_eufy_local_unit(
+    List<EufyLocalUnit> self,
     SseSerializer serializer,
   );
 
@@ -7878,6 +7962,22 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     int ptr,
   ) => wasmModule
@@ -8043,6 +8143,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerEufyLocalReader(
     int ptr,
   );
 

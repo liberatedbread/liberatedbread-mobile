@@ -10,7 +10,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
+import 'package:liberated_bread_mobile/models/uv_printer.dart';
 import 'package:liberated_bread_mobile/services/mqtt_session.dart';
+import 'package:liberated_bread_mobile/services/pppp_link.dart';
 import 'package:liberated_bread_mobile/services/uv/e1_link.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
@@ -56,6 +58,48 @@ class _Broker implements MqttSocket {
   Future<void> close() async => unawaited(_out.close());
 
   String get text => written.map(latin1.decode).join('\n');
+}
+
+/// A P2P session with a printer that says what the test has it say.
+class _Session implements PpppChannels {
+  final _data = StreamController<PpppData>.broadcast();
+  final sent = <(int, List<int>)>[];
+
+  @override
+  final InternetAddress address;
+
+  _Session(String address) : address = InternetAddress(address);
+
+  void say(int channel, List<int> bytes) =>
+      _data.add(PpppData(channel: channel, bytes: Uint8List.fromList(bytes)));
+
+  @override
+  Stream<PpppData> get data => _data.stream;
+
+  @override
+  bool get isOpen => !_data.isClosed;
+
+  @override
+  void send(int channel, List<int> bytes) => sent.add((channel, bytes));
+
+  @override
+  void close() => unawaited(_data.close());
+}
+
+class _Way implements E1Link {
+  @override
+  final UvRoute route;
+
+  _Way(this.route);
+
+  @override
+  bool get isOpen => true;
+
+  @override
+  Future<void> send(E1Message message) async {}
+
+  @override
+  Future<void> close() async {}
 }
 
 void main() {
@@ -225,6 +269,201 @@ void main() {
       ),
       throwsA(isA<UvPrinterException>()),
     );
+  });
+
+  group('on its own network', () {
+    const local = EufyDevice(
+      stationSn: 'ST-001',
+      secretKey: _key,
+      p2pDid: 'USPRAKM-012345-ABCDE',
+      address: '192.168.1.7',
+    );
+
+    /// What the printer would send: a frame of [json], numbered [sign].
+    List<int> printerSays(Object json, {int sign = 0, String key = _key}) =>
+        sealEufyLocalFrame(
+          secretKey: key,
+          json: jsonEncode(json),
+          sign: sign,
+          at: 0,
+        );
+
+    test('the same frames go out on the command channel and are heard on '
+        'the printer\'s', () async {
+      if (!native) return markTestSkipped('no host Rust library');
+      final sessions = <_Session>[];
+      final asked = <(String, String?)>[];
+      final found = <String>[];
+      final heard = <E1Message>[];
+      final link = await E1LocalLink.open(
+        heard.add,
+        printer: local,
+        open: (id, {lastAddress}) async {
+          asked.add((id, lastAddress));
+          sessions.add(_Session('192.168.1.9'));
+          return sessions.last;
+        },
+        foundAt: found.add,
+      );
+      expect(link.route, UvRoute.local);
+      expect(asked, [('USPRAKM-012345-ABCDE', '192.168.1.7')]);
+      expect(found, ['192.168.1.9'], reason: 'it has moved');
+
+      const query = {'commandType': 1027, 'value': 0};
+      await link.send(query);
+      final (channel, bytes) = sessions.single.sent.single;
+      expect(channel, 0);
+      expect(latin1.decode(bytes.sublist(0, 4)), 'XZYH');
+      expect(bytes[13], 1, reason: 'numbered from one');
+      // The printer reads it as it reads its maker's.
+      final unit = EufyLocalReader(secretKey: _key).push(bytes: bytes).single;
+      expect(jsonDecode(unit.json!), query);
+
+      // In pieces, several to a piece, and with what is not for this key.
+      const state = {
+        'commandType': 1000,
+        'status': {'state': 0, 'step': 0},
+      };
+      final said = [
+        ...printerSays(state),
+        ...printerSays(const {'commandType': 1}, key: _otherKey),
+        ...printerSays(const [
+          {'commandType': 1133, 'light': 0},
+          {'no': 'commandType'},
+        ]),
+      ];
+      sessions.single
+        ..say(2, said.sublist(0, 40))
+        ..say(2, said.sublist(40))
+        // A message on the command channel is one all the same.
+        ..say(0, printerSays(const {'commandType': 9}));
+      await pumpEventQueue();
+      expect(heard, [
+        state,
+        {'commandType': 1133, 'light': 0},
+        {'commandType': 9},
+      ]);
+
+      await link.close();
+      expect(link.isOpen, isFalse);
+      expect(sessions.single.isOpen, isFalse);
+    });
+
+    test('a session the printer ended, or an old one, gives way to a new '
+        'one', () async {
+      if (!native) return markTestSkipped('no host Rust library');
+      final sessions = <_Session>[];
+      var now = DateTime(2026);
+      final heard = <E1Message>[];
+      final link = await E1LocalLink.open(
+        heard.add,
+        printer: local,
+        open: (_, {lastAddress}) async {
+          sessions.add(_Session('192.168.1.7'));
+          return sessions.last;
+        },
+        now: () => now,
+      );
+      const query = {'commandType': 1027, 'value': 0};
+      await link.send(query);
+      expect(sessions, hasLength(1));
+
+      // Too old for its answer to come back before the printer ends it.
+      now = now.add(const Duration(seconds: 9));
+      await link.send(query);
+      expect(sessions, hasLength(2));
+      expect(sessions.first.isOpen, isFalse);
+
+      sessions.last.close();
+      await link.send(query);
+      expect(sessions, hasLength(3));
+      expect(sessions.map((s) => s.sent.length), [1, 1, 1]);
+      // What an ended session says late is not heard twice over.
+      sessions.last.say(2, printerSays(const {'commandType': 1000}));
+      await pumpEventQueue();
+      expect(heard, hasLength(1));
+      await link.close();
+    });
+
+    test('a printer that has left the network closes the link', () async {
+      if (!native) return markTestSkipped('no host Rust library');
+      var there = true;
+      var now = DateTime(2026);
+      final link = await E1LocalLink.open(
+        (_) {},
+        printer: local,
+        open: (_, {lastAddress}) async => there
+            ? _Session('192.168.1.7')
+            : throw const PpppException('It did not answer on this network.'),
+        now: () => now = now.add(const Duration(seconds: 20)),
+      );
+      there = false;
+      // Past the age a session is still sent on.
+      expect(link.isOpen, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        link.send(const {'commandType': 1027}),
+        throwsA(isA<PpppException>()),
+      );
+      // So that whoever has it goes another way next.
+      expect(link.isOpen, isFalse);
+    });
+
+    test('without its key or its id the network is not even tried', () async {
+      for (final printer in [
+        const EufyDevice(stationSn: 'ST-001', secretKey: _key),
+        const EufyDevice(stationSn: 'ST-001', p2pDid: 'USPRAKM-012345-ABCDE'),
+      ]) {
+        await expectLater(
+          E1LocalLink.open(
+            (_) {},
+            printer: printer,
+            open: (_, {lastAddress}) => fail('not to be tried'),
+          ),
+          throwsA(isA<UvPrinterException>()),
+        );
+      }
+    });
+  });
+
+  group('which way', () {
+    final cloud = _Way(UvRoute.cloud);
+    final local = _Way(UvRoute.local);
+
+    test('its own network when it is there', () async {
+      final link = await openE1Link(
+        local: () async => local,
+        cloud: () => fail('the cloud is not asked'),
+      );
+      expect(link.route, UvRoute.local);
+    });
+
+    test('the cloud when it is not, or was never stored', () async {
+      for (final way in <Future<E1Link> Function()?>[
+        () async => throw const PpppException('It did not answer.'),
+        null,
+      ]) {
+        final link = await openE1Link(local: way, cloud: () async => cloud);
+        expect(link.route, UvRoute.cloud);
+      }
+    });
+
+    test('and the cloud\'s reason when neither', () async {
+      await expectLater(
+        openE1Link(
+          local: () async => throw const PpppException('It did not answer.'),
+          cloud: () async =>
+              throw const UvPrinterException('No way to the broker.'),
+        ),
+        throwsA(
+          isA<UvPrinterException>().having(
+            (e) => e.message,
+            'message',
+            'No way to the broker.',
+          ),
+        ),
+      );
+    });
   });
 
   group('looking for it on this network', () {

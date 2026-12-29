@@ -30,6 +30,56 @@ String openEufyFrame({required String secretKey, required List<int> frame}) =>
       frame: frame,
     );
 
+/// `json` as an E1 takes it over a P2P session on its own network: bytes for
+/// the command channel, numbered `sign`, at `at` seconds since 1970.
+Uint8List sealEufyLocalFrame({
+  required String secretKey,
+  required String json,
+  required int sign,
+  required int at,
+}) => RustLib.instance.api.crateApiEufyApiSealEufyLocalFrame(
+  secretKey: secretKey,
+  json: json,
+  sign: sign,
+  at: at,
+);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<EufyLocalReader>>
+abstract class EufyLocalReader implements RustOpaqueInterface {
+  factory EufyLocalReader({required String secretKey}) => RustLib.instance.api
+      .crateApiEufyApiEufyLocalReaderNew(secretKey: secretKey);
+
+  /// Take in the channel's next bytes. Fails when they are not what an E1
+  /// sends, and the session is then of no more use.
+  List<EufyLocalUnit> push({required List<int> bytes});
+}
+
+/// One thing an E1 said on a channel of a P2P session.
+class EufyLocalUnit {
+  /// The JSON in it, when it is a sealed frame that this printer's key opens.
+  final String? json;
+
+  /// The number of the frame of ours that it is the printer's answer to.
+  final int? answers;
+
+  /// Why it was not read, for a log: never what was in it.
+  final String? unread;
+
+  const EufyLocalUnit({this.json, this.answers, this.unread});
+
+  @override
+  int get hashCode => json.hashCode ^ answers.hashCode ^ unread.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EufyLocalUnit &&
+          runtimeType == other.runtimeType &&
+          json == other.json &&
+          answers == other.answers &&
+          unread == other.unread;
+}
+
 /// A sealed password and the ephemeral public key the server needs to unseal
 /// it, both ready to drop straight into the login body.
 class EufySealedPassword {

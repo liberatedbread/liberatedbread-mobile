@@ -25,6 +25,9 @@ class _FakeLink implements E1Link {
   @override
   bool isOpen = true;
 
+  @override
+  UvRoute route = UvRoute.cloud;
+
   _FakeLink(this.hear, this.state);
 
   @override
@@ -58,6 +61,7 @@ class _Bench {
   /// What opening a line fails with, if it does.
   Exception? down;
   bool nearby = false;
+  UvRoute route = UvRoute.cloud;
   late final E1Printer printer;
   late final StreamSubscription<void> _looking;
 
@@ -67,7 +71,7 @@ class _Bench {
       name: 'Garage E1',
       connect: (hear) async {
         if (down case final down?) throw down;
-        final link = _FakeLink(hear, _state(0, 0));
+        final link = _FakeLink(hear, _state(0, 0))..route = route;
         links.add(link);
         return link;
       },
@@ -245,6 +249,7 @@ void main() {
       }
       expect(bench.links.single.sent.map((m) => m['commandType']).toSet(), {
         1027,
+        1143,
         1102,
         1201,
         1116,
@@ -371,7 +376,7 @@ void main() {
     });
   });
 
-  test('it is looked for while the cloud is still being waited for', () {
+  test('it is searched for only once no way to it has worked', () {
     fakeAsync((time) {
       var searches = 0;
       final printer = E1Printer(
@@ -384,14 +389,74 @@ void main() {
         isNearby: () async => ++searches > 0,
       );
       final looking = printer.statusChanges.listen((_) {});
+      // A search of its own would get in the way of the link being opened.
       time.elapse(const Duration(seconds: 1));
-      expect(searches, 1);
+      expect(searches, 0);
       time.elapse(const Duration(seconds: 10));
       expect(printer.status.faults, hasLength(1));
-      expect(searches, 1, reason: 'the answer was there already');
+      expect(searches, 1);
       unawaited(looking.cancel());
       unawaited(printer.dispose());
       time.flushMicrotasks();
+    });
+  });
+
+  test('it says which way it is reached, and when that changes', () {
+    onBench((bench) {
+      expect(bench.status.route, UvRoute.cloud);
+      bench
+        ..route = UvRoute.local
+        ..links.single.isOpen = false;
+      bench.time.elapse(E1Printer.askEvery);
+      expect(bench.links, hasLength(2));
+      expect(bench.status.route, UvRoute.local);
+      expect(bench.status.phase, UvPhase.idle);
+    });
+  });
+
+  test('it is homed, and an answer with only a value is one', () {
+    onBench((bench) {
+      bench.links.single.mute = true;
+      Timer(
+        const Duration(seconds: 1),
+        () => bench.say({'commandType': 1143, 'value': 1}),
+      );
+      expect(bench.run(UvRunTask(bench.task('home'))), isNull);
+      expect(bench.links.single.sent.last, {'commandType': 1143, 'value': 0});
+    });
+  });
+
+  test('its light is not offered: what switches it is not known', () {
+    onBench((bench) {
+      bench.say({'commandType': 1133, 'light': 0});
+      expect(bench.status.lightOn, isNull);
+      expect(bench.run(const UvLight(on: true)), contains('no light'));
+    });
+  });
+
+  test('asked how it is, it says so one level down', () {
+    onBench((bench) {
+      bench.say({
+        'commandType': 1000,
+        'status': {
+          'state': 5,
+          'step': 24,
+          'ext': {'maintainable': 1},
+        },
+      });
+      expect(bench.status.phase, UvPhase.working);
+      expect(bench.status.activity, 'Deep clean');
+      bench.say({'commandType': 1207, 'value': 1, 'progress': 29});
+      expect(bench.status.progress, closeTo(0.29, 1e-9));
+
+      // A step of its care for the head that has no name here is still that.
+      bench.say({
+        'commandType': 1000,
+        'status': {'state': 5, 'step': 4},
+      });
+      expect(bench.status.phase, UvPhase.working);
+      expect(bench.status.activity, 'Maintenance');
+      expect(bench.status.progress, isNull);
     });
   });
 
