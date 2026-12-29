@@ -300,18 +300,12 @@ def extract_apk_collected(text: str, package_ids: list[str]) -> str:
         if not re.search(r"\[x\]", block, re.IGNORECASE):
             return "NO"
 
-    # Look for [x] anywhere in block with APK-related content nearby
-    if re.search(r"\[x\]", block, re.IGNORECASE):
-        # Check if there's any APK-related text
-        if re.search(r"(?:APK|apk|package|hash|version\s*code|decompil|jadx|apktool|acquired|fetched)", block, re.IGNORECASE):
+    # A ticked line that is about the APK. Other ticked lines say nothing of it.
+    for line in block.splitlines():
+        if re.search(r"\[x\]", line, re.IGNORECASE) and re.search(
+            r"apk|package|hash|version\s*code|decompil|jadx|acquired|fetched", line, re.IGNORECASE
+        ):
             return "YES"
-        # If there are [x] items but none mention APK, APK might not be listed
-        if re.search(r"(?:APK|apk|hash)", block, re.IGNORECASE):
-            return "NO"
-
-    # Specific check for APK-related [x] lines
-    if re.search(r"\[x\]\s*.*?(?:APK|acquired|fetched|version)", block, re.IGNORECASE):
-        return "YES"
 
     # Filesystem fallback
     return disk_result if disk_result else "?"

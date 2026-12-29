@@ -130,8 +130,8 @@ device:
     GENERATION CAVEAT: on Security+ 1.0 openers the door has no stop/position
     (the opener does not support it) — expose stop/position only for Sec+ 2.0.
 
-    SAFETY: this opens/closes a heavy motorised door. Treat door commands as
-    advanced; gate them on the reported door state and surface obstruction.
+    SAFETY: this opens/closes a heavy motorised door. Confirm door commands
+    before sending; gate them on the reported door state and surface obstruction.
 
     Cloud dependency: none. The native API is a direct device<->app socket; the
     web server is served from the board. No broker, no account.
@@ -326,8 +326,8 @@ local_access:
 
 http_endpoints:
   # ESPHome web_server (port 80), enabled by default on ratgdo. Unauthenticated
-  # unless the user adds web_server auth. Door commands are advanced (they move
-  # a real door). Paths are the entity-NAME form current firmware requires; the
+  # unless the user adds web_server auth. Door commands move a real door:
+  # confirm before sending. Paths are the entity-NAME form current firmware requires; the
   # legacy object_id form each one had on ESPHome <= 2025.12 is in brackets.
   - method: "GET"
     path: "/cover/Door"
@@ -336,7 +336,7 @@ http_endpoints:
   - method: "POST"
     path: "/cover/Door/open"
     name: "Open Door"
-    description: "Open the garage door. Siblings: /cover/Door/close, /cover/Door/stop, /cover/Door/toggle. Advanced: moves a heavy motorised door. Legacy path /cover/door/open."
+    description: "Open the garage door. Siblings: /cover/Door/close, /cover/Door/stop, /cover/Door/toggle. Moves a heavy motorised door: confirm before sending. Legacy path /cover/door/open."
     status: "unverified"
   - method: "POST"
     path: "/cover/Door/set"

@@ -1,0 +1,247 @@
+# SKF QuickCollect vibration sensor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - SKF QuickCollect for Android 1.3.2 (25), static analysis: services,
+#     messages, scales.
+#   - SKF QuickCollect manual: button, light, ranges.
+
+device:
+  name: "SKF QuickCollect Vibration Sensor (CMDT 391)"
+  manufacturer: "SKF"
+  manufacturer_status: "active"
+  aliases: ["SKF CMDT 391", "SKF CMDT 391-Ex"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a QuickCollect by this project."
+  protocol: "ble"
+  type: "vibration-sensor"
+  category: "sensor"
+  notes: >
+    A handheld sensor for checking bearings and motors. Hold it against a
+    machine and it streams vibration, bearing condition (enveloped
+    acceleration) and temperature. It can also capture a waveform.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "SKF publishes an app but no protocol."
+
+  identification:
+    service_uuids:
+      - "3b573694-2f4c-4ce8-abce-49a4b318d36e"
+    notes: "The app scans for this service."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["3b573694-2f4c-4ce8-abce-49a4b318d36e"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Switch it on and connect."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The manual and static analysis of the vendor's app."
+        description: "Switch on, connect, start the overall stream."
+        ble:
+          pairing_required: false
+          service_uuid: "3b573694-2f4c-4ce8-abce-49a4b318d36e"
+        steps:
+          - action: "Press the power button."
+            actor: "user"
+            expect: "The communication light blinks green."
+          - action: "Connect, turn on notifications on Overall readings and send start_overall."
+            actor: "client"
+            expect: "The light stays green, and a 16-byte reading arrives."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+
+services:
+  - uuid: "3b573694-2f4c-4ce8-abce-49a4b318d36e"
+    name: "Measurements"
+    notes: "Numbers are low byte first."
+    characteristics:
+      - uuid: "769f4efe-a9ca-4b56-9100-e4876bc86df5"
+        name: "Measurement control"
+        properties: ["write"]
+        notes: "Two bytes: what, and the value."
+        commands:
+          start_overall:
+            description: "Start the stream of overall readings."
+            value: [0x04, 0x01]
+            verification: "reported"
+          stop_overall:
+            description: "Stop it."
+            value: [0x04, 0x00]
+            verification: "reported"
+          start_waveform:
+            description: "Capture a waveform. Set the rate, length and band first."
+            value: [0x00, 0x01]
+            verification: "reported"
+          stop_waveform:
+            description: "Stop the capture."
+            value: [0x00, 0x00]
+            verification: "reported"
+          set_sample_rate:
+            description: "Samples per second in a waveform."
+            template: [0x01, "{rate}"]
+            parameters:
+              rate: {type: "uint8", min: 0, max: 7, labels: ["256", "1280", "2560", "5120", "12800", "25600", "51200", "102400"]}
+            verification: "reported"
+          set_sample_count:
+            description: "Samples in a waveform."
+            template: [0x02, "{count}"]
+            parameters:
+              count: {type: "uint8", min: 0, max: 5, labels: ["256", "512", "1024", "2048", "4096", "8192"]}
+            verification: "reported"
+          set_envelope_band:
+            description: "Filter used for enveloped acceleration."
+            template: [0x05, "{band}"]
+            parameters:
+              band: {type: "uint8", min: 0, max: 3, description: "Which filter each number is was not worked out."}
+            verification: "reported"
+      - uuid: "1f48dff6-d07f-4474-a33c-669e748641bb"
+        name: "Status"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "capture", type: "uint8", values: {0: "Idle", 1: "Capturing waveform", 2: "Waveform ready", 4: "Capturing spectrum", 8: "Spectrum ready"}}
+          - {offset: 1, length: 1, name: "sample_rate_code", role: "framing", type: "uint8", mask: 0x0F, notes: "As in set_sample_rate."}
+          - {offset: 1, length: 1, name: "sample_count_code", role: "framing", type: "uint8", mask: 0xF0, notes: "As in set_sample_count."}
+          - {offset: 2, length: 1, name: "settled", type: "uint8", mask: 0x02, values: {0: "No", 1: "Yes"}}
+          - {offset: 2, length: 1, name: "overload", type: "uint8", mask: 0x04, values: {0: "No", 1: "Yes"}}
+          - {offset: 3, length: 1, name: "envelope_band", role: "framing", type: "uint8"}
+      - uuid: "81b4a718-d051-4fed-b15c-62e46dd22502"
+        name: "Overall readings"
+        properties: ["notify"]
+        notes: "Exactly 16 bytes. The last three are not used."
+        format:
+          - {offset: 0, length: 4, name: "velocity", type: "float32", endianness: "little", unit: "mm/s", notes: "RMS."}
+          - {offset: 4, length: 4, name: "enveloped_acceleration", type: "float32", endianness: "little", unit: "gE", notes: "Peak to peak."}
+          - {offset: 8, length: 4, name: "temperature", type: "float32", endianness: "little", unit: "C", device_class: "temperature", notes: "Infrared, from up to 4 cm. None with an external sensor plugged in."}
+          - {offset: 12, length: 1, name: "settled", type: "uint8", mask: 0x01, values: {0: "No", 1: "Yes"}, notes: "Wait for Yes before keeping a reading."}
+          - {offset: 12, length: 1, name: "overload", type: "uint8", mask: 0x02, values: {0: "No", 1: "Yes"}}
+      - uuid: "50dbe97e-4ed8-4da1-806e-ffffcee61336"
+        name: "Temperature"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "temperature", type: "float32", endianness: "little", unit: "C", device_class: "temperature"}
+      - uuid: "31464c47-6ec8-46c5-b624-4ff9855ebe13"
+        name: "Waveform"
+        properties: ["notify"]
+        notes: "See WaveformBlock."
+      - uuid: "02ac8fa7-e15c-42cf-9182-f287dc9968d7"
+        name: "Spectrum"
+        properties: ["notify"]
+        notes: "2460 bytes in packets of 20. Started by writing 00 03. Left out: only part of the layout was checked."
+  - uuid: "e7d69519-08e6-42f0-9516-eef3ba17a9b2"
+    name: "Sensor control"
+    characteristics:
+      - uuid: "4d698fd9-3721-4eff-a065-672452c784d6"
+        name: "Control"
+        properties: ["write"]
+        commands:
+          get_diagnostics:
+            description: "Ask for battery, temperatures and tilt. Several 20-byte pages come back."
+            value: [0x4F, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+      - uuid: "dc64922f-45f9-45b2-a431-57aa9837169c"
+        name: "Control replies"
+        properties: ["notify"]
+        notes: "Byte 1 is the page number. See the Diagnostics formats."
+
+payload_formats:
+  WaveformBlock:
+    description: "Join notifications into blocks of 520 bytes. A capture has one block for each 256 samples."
+    fields:
+      - {index: 0, length: 4, name: "scale", role: "framing", description: "float32. Multiply each sample by it to get acceleration."}
+      - {index: 4, length: 4, name: "block_number", role: "framing"}
+      - {index: 8, length: 512, name: "samples", description: "256 signed 16-bit numbers."}
+  DiagnosticsBattery:
+    description: "Page 1."
+    fields:
+      - {index: 2, length: 1, name: "battery", unit: "%"}
+      - {index: 4, length: 4, name: "battery_voltage", unit: "V", description: "float32."}
+  DiagnosticsTemperature:
+    description: "Page 2. Each is a float32."
+    fields:
+      - {index: 4, length: 4, name: "internal_temperature", unit: "C"}
+      - {index: 8, length: 4, name: "target_temperature", unit: "C"}
+      - {index: 12, length: 4, name: "ambient_temperature", unit: "C"}
+  DiagnosticsTilt:
+    description: "Page 3. Each is a float32."
+    fields:
+      - {index: 4, length: 4, name: "x", unit: "g"}
+      - {index: 8, length: 4, name: "y", unit: "g"}
+      - {index: 12, length: 4, name: "z", unit: "g"}
+
+protocol_details:
+  power: "Switches off after 15 minutes with nothing connected. A press under 3 seconds restarts that timer; a longer one switches it off."
+  light: "Green blinking: on, not connected. Green: connected. Green and red in turn: updating."
+  diagnostics_page_0: "Holds the serial number at byte 12. Do not log it."
+
+entities:
+  - {platform: "sensor", name: "Velocity", unit: "mm/s", state_characteristic: "81b4a718-d051-4fed-b15c-62e46dd22502", state_mapping: {value: "velocity"}}
+  - {platform: "sensor", name: "Enveloped Acceleration", unit: "gE", state_characteristic: "81b4a718-d051-4fed-b15c-62e46dd22502", state_mapping: {value: "enveloped_acceleration"}}
+  - {platform: "sensor", name: "Temperature", device_class: "temperature", unit: "C", state_characteristic: "81b4a718-d051-4fed-b15c-62e46dd22502", state_mapping: {value: "temperature"}}
+  - platform: "button"
+    name: "Start Readings"
+    icon: "mdi:play"
+    command_characteristic: "769f4efe-a9ca-4b56-9100-e4876bc86df5"
+    commands: {press: "start_overall"}
+  - platform: "button"
+    name: "Stop Readings"
+    icon: "mdi:stop"
+    command_characteristic: "769f4efe-a9ca-4b56-9100-e4876bc86df5"
+    commands: {press: "stop_overall"}
+
+remaining_unknowns:
+  - "The advertised name."
+  - "The filter behind each envelope band."
+  - "The unit of a waveform sample; g is likely."
+  - "Whether the older CMDT 390 is the same. The app mentions it."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "SKF QuickCollect for Android, com.skf.quickcollect 1.3.2 (25)"
+      sha256: "51c71f41ac6a417513a06f9e8e8802a539f32a81299ea1f9fa1b7143f6fc0e9c"
+
+helpful_urls:
+  - title: "SKF QuickCollect manual"
+    url: "https://cdn.skfmediahub.skf.com/api/public/0901d1968094e9ec/pdf_preview_medium/0901d1968094e9ec_pdf_preview_medium.pdf"
+    kind: "manual"
+    description: "The QuickCollect sensor, CMDT 391."
+  - title: "SKF QuickCollect app"
+    url: "https://play.google.com/store/apps/details?id=com.skf.quickcollect"
+    kind: "vendor_support"
+    description: "SKF's app for the CMDT 391."

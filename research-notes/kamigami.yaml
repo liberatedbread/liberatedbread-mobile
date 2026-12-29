@@ -17,19 +17,20 @@ ble:
   advertising:
     name_patterns: []  # TBD — needs live scan
     service_uuids: []
+    manufacturer_company_id: "0xC002"  # reported by open-kamigami
 
   # Recovered from com.dashrobotics.kamigami2 v1.4.0 static sweep
   services:
     - uuid: "708a96f0-f200-4e2f-96f0-9bc43c3a31c8"
       name: kamigami_control_service
-      description: Custom control service (role mapping TBD)
+      description: Custom control service (roles reported by open-kamigami)
       characteristics:
         - uuid: "708a96f1-f200-4e2f-96f0-9bc43c3a31c8"
           name: char_f1
-          description: Likely command write — confirm via jadx/HCI snoop
+          description: Command write
         - uuid: "708a96f2-f200-4e2f-96f0-9bc43c3a31c8"
           name: char_f2
-          description: Likely notify — confirm via jadx/HCI snoop
+          description: Notify
     - uuid: "f000ffc0-0451-4000-b000-000000000000"
       name: ti_oad_service
       description: TI CC25xx Over-Air Download (firmware update) — indicates TI BLE SoC
@@ -39,19 +40,20 @@ ble:
 
 protocol:
   note: >
-    No published opcode map. App compiles drag-and-drop programs into
+    Opcode map published by rkj/open-kamigami (MIT). App compiles drag-and-drop programs into
     instruction sequences sent over BLE (Java; its instruction and game
     model classes are largely unobfuscated). Direct drive, RGB LED,
     sounds, IR fire/hit between robots. Berkeley BML lab drove Kamigami swarms
     via BLE in research (BML-MultiRobot/kamigami_common, ROS — mostly sim).
   references:
     - github.com/BML-MultiRobot/kamigami_common
+    - github.com/rkj/open-kamigami/blob/main/docs/protocol.md  # reported on real robots
 
 status:
   apk_acquired: true          # com.dashrobotics.kamigami2 1.4.0 via apkeep apk-pure (bare APK)
   apk_decompiled: false       # strings sweep only; jadx pass expected to be quick (unobfuscated)
   uuids_recovered: true       # service + 2 chars + TI OAD + Nordic DFU anchors
-  protocol_recovered: false   # greenfield — one decompile + one HCI snoop needed
-  hci_snoop_needed: true
+  protocol_recovered: false   # not by us; open-kamigami documents drive, LED, infrared and IMU
+  hci_snoop_needed: true      # for sound and program download
   cloud_dependency: none
-  difficulty: easy_greenfield
+  difficulty: easy

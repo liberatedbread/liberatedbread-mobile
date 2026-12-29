@@ -28,12 +28,13 @@ device:
     followed by data frames and DATCP (data_transfer_complete) — that is
     transfer framing, not an authentication handshake.
     Supports multiple display sizes: 5x36, 12x48, 14x56, 16x64 (reported via STYPE response).
-    Monochrome 1-bit-per-pixel bitmap encoding (threshold: any RGB channel >= 128 = ON).
+    Monochrome 1-bit-per-pixel bitmap encoding; the layouts and thresholds per
+    size are in protocol_details.bitmap_layouts.
     Device identification by manufacturer-specific adv data: {0x54, 0x52, 0x00, 0x27}
     ("TR" + 0x0027; the product-broadcast constant in the app's BLE config).
     No pairing required. Shares an OEM BLE codebase with Shining Glasses.
-    A secondary Texas Instruments profile (service 0xFFF0 / char 0xFFF1) is also
-    supported for TI-based hardware variants.
+    The app also carries a Texas Instruments profile (service 0xFFF0 / char
+    0xFFF1). No panel using it is on record.
     Also has OTA service at 0xFEE8 (Quintic OTA protocol).
     FEE9/9600 is the generic Quintic-SDK QPP profile reused by unrelated products
     (e.g. Zhiyun Crane V2 gimbal), so scanning by service UUID alone false-positives —
@@ -54,15 +55,16 @@ device:
     image data on WRITE2 (960a) IS AES-128-ECB encrypted. The app splits the
     payload into 16-byte blocks ([length][up to 15 payload bytes]), encrypts
     each block in its protocol layer and writes it at a fixed 60 ms pacing
-    (the BLE layer's own encrypt hook is an identity no-op). There is NO
-    per-chunk acknowledgement — the string "REOK" appears nowhere in the app;
-    flow control is timing-only. Only the framing commands are acked
+    (the BLE layer's own encrypt hook is an identity no-op). The app does not
+    wait for or read any per-chunk acknowledgement — the string "REOK" appears
+    nowhere in it; flow control is timing-only. Only the framing commands are acked
     (DATS→DATSOK, DATCP→DATCPOK). WRITE3 (960b) is likewise encrypted: live
     DIY writes go through the same encryption before the write, and the
     music/rhythm visualizer sends encrypted 16-byte packets ([0x12][14 bytes
     of packed 4-bit levels]) on the same channel — not the sibling's plain
-    20-byte pixel writes. Animation upload uses the same DATS/data/DATCP flow
-    as images but with 50 ms pacing. This app has NO multi-frame MANY
+    20-byte pixel writes. The app has a block sender for custom animations with
+    50 ms pacing, but nothing in it starts such an upload; its animation screen
+    only picks a built-in one with ANIM. This app has NO multi-frame MANY
     transaction — a 2026-08-18 re-check finds no MANY/MANCPOK strings and no
     multi-frame upload class; the MANY <count>
     <profile> … MANYOK … MANCPOK flow is sibling-only (shining-glasses).
@@ -171,7 +173,7 @@ device:
 # (shared by Magic Display and Shining Glasses). Declarative.
 protocol_handler: "cdbwsoft_ecb"
 
-# Monochrome bitmap image upload (1 bit/pixel; any RGB channel >= 128 = ON).
+# Monochrome bitmap image upload, 1 bit/pixel. Thresholds: protocol_details.
 features:
   - type: "image_upload"
     format: "1bit-bitmap"
@@ -405,10 +407,9 @@ services:
               length of the data that will follow on WRITE2 (role: bulk).
               The device answers DATSOK on the notify characteristic; the
               app only starts writing data after it. The trailing byte is
-              the linked-display flag — the app sets it from its
-              "LED link" setting, which is on when two displays are
-              daisy-chained (the N-suffixed STYPE sizes: 5X36N, 12X48N)
-              and off for a single unit.
+              a linked-display flag. The app can build both values, but
+              every image, text and DIY path found sends 0, and nothing
+              turns its "LED link" setting on.
             verification: "reported"
             template: [0x08, 0x44, 0x41, 0x54, 0x53, "{len_hi}", "{len_lo}", 0x00, "{link_flag}"]
             parameters:
@@ -429,11 +430,10 @@ services:
                 labels: ["single display", "linked pair (daisy-chained N-size display)"]
                 default: 0
                 description: >
-                  0 = one display; 1 = the data is for a linked pair of
-                  displays (the app's LED-link setting, used with the
-                  N-suffixed STYPE sizes). Read from the vendor app's image,
-                  text and DIY upload builders, which all pick between the
-                  same two DATS frames on that one boolean.
+                  0 = one display, and what the app always sends in
+                  practice. 1 = the data is for a linked pair, going by the
+                  name of the app's setting; no code path was found that
+                  sends it.
           data_transfer_complete:
             description: "Signal bulk data transfer complete"
             value: [0x05, 0x44, 0x41, 0x54, 0x43, 0x50]
@@ -457,9 +457,9 @@ services:
           Bulk image data channel. Data is sent as AES-128-ECB encrypted
           16-byte blocks — [length][up to 15 payload bytes] per block, each
           block encrypted by the app's protocol layer before the write,
-          with a fixed 60 ms sleep between blocks (animation uploads use
-          50 ms). There is no per-chunk ack ("REOK" appears nowhere in the
-          app); flow control is timing-only. Only the framing commands on
+          with a fixed 60 ms sleep between blocks. The app does not wait for
+          a per-chunk ack ("REOK" appears nowhere in it); flow control is
+          timing-only. Only the framing commands on
           WRITE1 are acked (DATS→DATSOK, DATCP→DATCPOK). The BLE layer's own
           encrypt hook is an identity no-op; the encryption is applied
           explicitly by the protocol layer. Verified against the vendor app
@@ -484,9 +484,10 @@ services:
           sibling-derived notes
           claiming unencrypted 20-byte 05 RR GG BB II packets.
 
-  # Texas Instruments profile used by TI-based hardware variants.
+  # Texas Instruments profile found in the app; no hardware on record.
   - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
     name: "TI Service"
+    verification: "reported"
     characteristics:
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "TI Command"
@@ -566,11 +567,47 @@ local_access:
     WRITE1, no pairing, no account, no cloud dependency at any step.
   covers:
     - "power on/off, brightness, speed, all display modes"
-    - "text/image/animation upload (DATS/data/DATCP)"
+    - "text and image upload (DATS/data/DATCP), and choosing a built-in animation (ANIM)"
     - "DIY sync draw and music/rhythm visualizer"
     - "timer schedule (SCHD/STSC) and clock sync (TIME)"
     - "firmware OTA from the app-bundled images"
-  not_covered: []
+  not_covered:
+    - "custom animation upload: the app has parts of it but never uses them"
+
+protocol_details:
+  bitmap_layouts:
+    verification: "reported"
+    basis: "The vendor app's image and drawing encoders. Not tried on hardware."
+    notes: >
+      A pixel is on when any of its red, green or blue values passes the
+      threshold. Data goes column by column from the left. The packer follows
+      the size code, not the shape: 5X36N uses the 12x48 packer.
+    sizes:
+      STYPE5X36: { packer: "5x36", image_bytes: 36 }
+      STYPE5X36N: { packer: "12x48", image_bytes: 72, linked_drawing_bytes: 72 }
+      STYPE12X48: { packer: "12x48", image_bytes: 72 }
+      STYPE12X48N: { packer: "12x48", linked_drawing_bytes: 144 }
+      STYPE14X56: { packer: null, notes: "The app knows the size and has a text encoder for it that nothing calls. It has no image encoder." }
+      STYPE16X64: { packer: "16x64", image_bytes: 128, linked_drawing_bytes: 256 }
+    packers:
+      5x36:
+        on_when: ">= 128"
+        layout: "One byte per column. Rows 0-4 are bits 0x10, 0x08, 0x04, 0x02, 0x01."
+        example: { lit_column_row: [[0, 0], [0, 4]], first_bytes_hex: "11" }
+      12x48:
+        on_when: "> 128"
+        layout: "Three bytes per pair of columns: first column rows 0-7 (row 0 is 0x80), then rows 8-11 of the first column in the high four bits and of the second in the low four, then second column rows 0-7."
+        example: { lit_column_row: [[0, 0], [0, 8], [0, 11], [1, 8], [1, 11]], first_bytes_hex: "809900" }
+      16x64:
+        on_when: "> 128"
+        layout: "Two bytes per column: rows 0-7, then rows 8-15. The top row of each byte is 0x80."
+        example: { lit_column_row: [[0, 0], [0, 15]], first_bytes_hex: "8001" }
+  encryption_vectors:
+    verification: "reported"
+    notes: "AES-128-ECB with the static key above, one zero-padded 16-byte block each. Worked out here from the app's key, not captured."
+    set_brightness_100: { plaintext_hex: "064c4947485464000000000000000000", ciphertext_hex: "1a7a2a5917b4934834e5de2ed27c6d6b" }
+    start_1368_bytes: { plaintext_hex: "08444154530558000000000000000000", ciphertext_hex: "8e2be23bbe77b93d5f343a971e1d4d34" }
+    data_block: { plaintext_hex: "0f0102030405060708090a0b0c0d0e0f", ciphertext_hex: "778eb18eb74955692fdb372adc258885" }
 
 entities:
   - platform: "light"

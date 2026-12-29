@@ -1,0 +1,277 @@
+# BlueSmart mia 2 Baby Bottle Sleeve — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static review of the Android app com.bluesmart.mia 3.6.3. See
+# research-notes/bluesmart-mia.md for its hash and for what is known about the product.
+# Nothing here was tried on hardware, so every fact is `reported`.
+# The test vectors are invented (tests/test_app_review_specs.py).
+
+device:
+  name: "BlueSmart mia 2 Baby Bottle Sleeve"
+  manufacturer: "BlueSmart"
+  manufacturer_status: "abandoned"
+  model: "F18A"
+  aliases: ["mia2"]
+  type: "bottle-sensor"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  safety_advisory:
+    severity: "warning"
+    summary: "Check the milk temperature by hand before feeding."
+    detail: >
+      Nobody has compared this sleeve's temperature or weight with a real
+      instrument. Use the readings as a log, not to decide whether milk is safe
+      to drink or how much a baby needs.
+  notes: >
+    A sleeve for a baby bottle that weighs the milk and measures its temperature
+    and angle. The maker's website is gone and the app was withdrawn. The sleeve
+    keeps a list of feeds that a phone can read over Bluetooth LE.
+
+    This covers the mia 2 only. The first mia is set up differently.
+
+  identification:
+    notes: "The app's product number for the mia 2 is F0102. The FCC id is 2AHNX-F18A."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^mia.{3,20}$"
+        verification: "reported"
+        notes: "The app's own rule. The name has a dash with the serial number after it. Check for the service 0000ffd0-0000-1000-8000-00805f9b34fb."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Reading should work without the account. The app sets the clock and writes a baby ID on first use; whether a new sleeve needs that is not known."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The app."
+        description: "Connect and read. Do not write the baby ID."
+        ble:
+          service_uuid: "0000ffd0-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000ffd3-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000ffd2-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Connect to the sleeve."
+            actor: "user"
+          - action: "Read the software revision, battery and scale factor."
+            actor: "client"
+          - action: "Subscribe to 0000ffd5-0000-1000-8000-00805f9b34fb for the current feed."
+            actor: "client"
+          - action: "For stored feeds, follow protocol_details.stored_feeds."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Stored feeds", "A 20-character baby ID from the app"]
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Not checked."
+
+services:
+  - uuid: "0000ffa0-0000-1000-8000-00805f9b34fb"
+    name: "Status"
+    characteristics:
+      - uuid: "0000ffa1-0000-1000-8000-00805f9b34fb"
+        name: "Error status"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "error_code", type: "uint16", endianness: "little", notes: "The meanings are not known."}
+      - uuid: "0000ffa2-0000-1000-8000-00805f9b34fb"
+        name: "Clock"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_time:
+            description: "Set the clock that stamps the stored feeds."
+            template: ["{unix_time}"]
+            parameters:
+              unix_time:
+                type: "uint32"
+                endianness: "little"
+                unit: "s"
+                description: "Seconds since 1970, UTC."
+            verification: "reported"
+      - uuid: "0000ffa3-0000-1000-8000-00805f9b34fb"
+        name: "Battery"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", device_class: "battery"}
+          - {offset: 1, length: 1, name: "charging", type: "uint8", notes: "1 while charging."}
+      - uuid: "0000ffa4-0000-1000-8000-00805f9b34fb"
+        name: "Scale factor"
+        properties: ["read"]
+        notes: "A decimal number as ASCII text, for example 0.13. Weight is the raw weight times this number."
+      - uuid: "0000ffa9-0000-1000-8000-00805f9b34fb"
+        name: "Time zone"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_timezone:
+            description: "Set the offset from UTC."
+            template: ["{offset_seconds}"]
+            parameters:
+              offset_seconds:
+                type: "int32"
+                endianness: "little"
+                unit: "s"
+            verification: "reported"
+  - uuid: "0000ffd0-0000-1000-8000-00805f9b34fb"
+    name: "Feeds"
+    characteristics:
+      - uuid: "0000ffd1-0000-1000-8000-00805f9b34fb"
+        name: "Number of stored feeds"
+        properties: ["read"]
+        notes: "A little-endian number. The size was not recorded, so use the length that arrives."
+      - uuid: "0000ffd2-0000-1000-8000-00805f9b34fb"
+        name: "Stored feed"
+        properties: ["notify"]
+        role: "notify"
+        notes: "One stored feed, 20 bytes or more. A record_id of 0 or 65535 means empty."
+        format:
+          - {offset: 0, length: 2, name: "record_id", type: "uint16", endianness: "little"}
+          - {offset: 2, length: 4, name: "start_time", type: "uint32", endianness: "little", role: "timestamp"}
+          - {offset: 6, length: 4, name: "end_time", type: "uint32", endianness: "little", role: "timestamp"}
+          - {offset: 12, length: 2, name: "milk_temperature", type: "uint16", endianness: "little", device_class: "temperature", unit: "C", scale: 0.02, value_offset: -273.15, notes: "The app drops the decimals. Raw 0 means no reading."}
+          - {offset: 14, length: 1, name: "angle", type: "uint8"}
+          - {offset: 16, length: 4, name: "weight_raw", type: "uint32", endianness: "little", notes: "Multiply by the scale factor. Firmware newer than 1.0.35 adds two more weights at 20 and 24, in the same form."}
+      - uuid: "0000ffd3-0000-1000-8000-00805f9b34fb"
+        name: "Ask for a stored feed"
+        properties: ["write"]
+        role: "command"
+        commands:
+          read_feed:
+            description: "Ask for one stored feed. It arrives as a notification on 0000ffd2-0000-1000-8000-00805f9b34fb."
+            template: ["{index}"]
+            parameters:
+              index:
+                type: "uint16"
+                endianness: "little"
+            verification: "reported"
+      - uuid: "0000ffd4-0000-1000-8000-00805f9b34fb"
+        name: "Baby ID"
+        properties: ["read"]
+        notes: "20 characters that tie the sleeve to a baby in the app, filled up with the digit 0. The app writes 20 zero bytes to remove the sleeve from the account. Do not write here: what that erases is not known."
+      - uuid: "0000ffd5-0000-1000-8000-00805f9b34fb"
+        name: "Current feed"
+        properties: ["notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "state", type: "uint8", notes: "2 feeding, 3 asleep."}
+          - {offset: 2, length: 1, name: "angle", type: "uint8"}
+          - {offset: 3, length: 1, name: "feed_active", type: "uint8", notes: "The app shows the feed only when this is 1."}
+          - {offset: 4, length: 1, name: "tilted", type: "uint8", notes: "1 while the bottle is tilted."}
+          - {offset: 11, length: 1, name: "bottle_id", type: "uint8"}
+          - {offset: 14, length: 2, name: "milk_temperature", type: "uint16", endianness: "little", device_class: "temperature", unit: "C", scale: 0.02, value_offset: -273.15, notes: "The app drops the decimals. Raw 0 means no reading."}
+          - {offset: 16, length: 4, name: "start_time", type: "uint32", endianness: "little", role: "timestamp"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision"
+        properties: ["read"]
+  - uuid: "f000ffc0-0451-4000-b000-000000000000"
+    name: "TI OAD"
+    notes: "The firmware-update path. Leave it alone; see features[type: firmware_update]."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["ti_oad"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "stack_characteristic"
+      services: ["f000ffc0-0451-4000-b000-000000000000"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "No firmware file or recovery route is known. Leave it alone."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "0000ffa3-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+  - platform: "sensor"
+    name: "Milk temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ffd5-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "milk_temperature"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth for all readings. The account only shared the history between phones."
+
+protocol_details:
+  stored_feeds:
+    - "Read the scale factor from ffa4."
+    - "Subscribe to ffd2."
+    - "Read the number of stored feeds from ffd1."
+    - "Write the next index to ffd3 with read_feed and wait for the record on ffd2."
+    - "Read ffd1 again and go on until every feed has arrived."
+  weight:
+    formula: "raw weight x scale factor, decimals dropped"
+    without_scale_factor: "The app then uses a fixed formula in 32-bit arithmetic that overflows from raw 1074 up, so its result is not useful. Show the raw number instead."
+    unit: "The app shows milliliters."
+  test_vectors:
+    origin: "Built here; not captured from a sleeve."
+    stored_feed: {hex: "010000f153657df15365aabbc63c0100e8030000", record_id: 1, seconds: 125, temperature_c: 38, weight_raw: 1000, scale_factor: "0.13", weight: 130}
+    current_feed: {hex: "02002d0101000000000000070000c63c00f15365", state: 2, angle: 45, bottle_id: 7, temperature_c: 38}
+    set_time: {seconds: 1700000000, hex: "00f15365"}
+    set_timezone: {seconds: -28800, hex: "808fffff"}
+
+evidence:
+  documentation_review: >
+    Read from the app. An earlier note took ffd4 for the feeding data; it is the
+    baby ID.
+
+remaining_unknowns:
+  - "Whether a sleeve that was never set up sends readings."
+  - "How the first index is chosen when some feeds were already read."
+  - "What the error codes mean."
+
+helpful_urls:
+  - title: "FCC filing 2AHNX-F18A"
+    url: "https://fccid.io/2AHNX-F18A"
+    kind: "teardown"
+    description: "Photos and the manual of the mia 2."

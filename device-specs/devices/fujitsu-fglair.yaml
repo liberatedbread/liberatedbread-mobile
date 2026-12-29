@@ -1,0 +1,881 @@
+# Fujitsu General FGLair Wi-Fi adapters (Ayla Networks LAN mode) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only, no code transcribed):
+#   - deiger/AirCon (GPL-3.0), commit b86e483 (2026-12-12) — the Ayla LAN-mode
+#     server: local registration, key exchange, key derivation, the encrypted
+#     command/datapoint channel, and the FGLair property set.
+#   - rewardone/ayla-iot-unofficial (MIT), commit 220dc50 (2026-08-22) — the
+#     library behind Home Assistant's cloud fujitsu_fglair integration: the
+#     model-type table (AP-WA/WB/WC/WD/WF), capability bits, value scaling.
+#   - Mmodarre/pyfujitsu (MIT) — earlier cloud client; region hosts.
+#   - Fujitsu General UTY-TFSXW1 / UTY-TFSXZ1 Setting Manual, part 9382758004-03
+#     (setup modes, setup-AP name and PIN, LEDs, the 10 s Setting-button reset).
+# Every key, random, time and ciphertext in protocol_details.ayla_lan.test_vectors
+# is invented for this document; none comes from a real unit. The vendor app's
+# embedded Ayla application credentials are described by role only.
+
+device:
+  name: "Fujitsu General FGLair Wi-Fi adapters (UTY-TFSXW1, UTY-TFSXZ1 and built-in FGLair modules)"
+  manufacturer: "Fujitsu General (module platform: Ayla Networks)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The local-registration,
+      key-exchange and encrypted datapoint channel are from deiger/AirCon,
+      whose author and users run it against HiSense and Fujitsu Ayla modules;
+      the FGLair property names, value codes and model-type split are from
+      deiger/AirCon and rewardone/ayla-iot-unofficial, which agree on them.
+      The key-derivation and encryption test vectors were computed here from
+      invented inputs by transcribing the published algorithm, and are
+      checked by tests/test_fujitsu_fglair_spec.py; they prove the
+      transcription is self-consistent, not that a module accepts it. Setup,
+      LEDs and reset are from Fujitsu's setting manual. Every wire fact is
+      therefore `reported`.
+  protocol: "wifi"
+  category: "climate"
+  transport: "http"
+  integration: "identify_only"
+  aliases:
+    - "FGLair"
+    - "UTY-TFSXW1"
+    - "UTY-TFSXZ1"
+    - "AP-WD1E"
+    - "AP-WC1E"
+    - "Fujitsu Wireless LAN adapter"
+    - "Fujitsu Smartphone Link"
+  companion_apps:
+    - name: "FGLair"
+      package: "com.fujitsu.fglair"
+      role: "primary"
+      platform: "android"
+      notes: >
+        Provisions the adapter (WPS or setup AP), binds it to the owner's
+        Ayla account, and controls it through the Ayla cloud. Its account is
+        also the only source of the per-unit LAN key the local path needs
+        (pairing.pin). Fujitsu's newer adapters (setup AP names AP-WH... /
+        AP-WJ...) use the AIRSTAGE Mobile app on a different platform and are
+        NOT covered by this spec.
+  notes: >
+    Fujitsu General's FGLair wireless LAN adapters (the UTY-TFSXW1 and
+    UTY-TFSXZ1 retrofit adapters, plus indoor units with the module built
+    in) run Ayla Networks' embedded agent. The same agent, with a different
+    property set, is in HiSense AEH-W4B1/W4E1 modules and their rebadges. The
+    FGLair line is being replaced by AIRSTAGE Mobile adapters, so it is a
+    soft-abandonment case: the cloud still answers, new adapters are hard to
+    buy, and the local path below is what outlives the cloud.
+
+    WHY IDENTIFY-ONLY. Local control exists but a generic renderer cannot
+    drive it, for two reasons. (1) The direction is inverted: the client does
+    not send commands to the module. It registers itself with the module and
+    must then run an HTTP SERVER that the module connects back to, both to
+    exchange session keys and to pull queued commands and push property
+    values. (2) The session keys are derived from a per-unit LAN key that only
+    the Ayla cloud hands out, to the FGLair account the unit is bound to.
+    A client that can run an HTTP listener and holds that key can implement
+    everything here from the document; what would earn `supported` is a
+    consumer-side Ayla LAN-mode handler plus a way to import the key.
+
+    FLOW (protocol_details.ayla_lan has the bytes):
+      0. Once, while the cloud answers: sign in to Ayla with the FGLair
+         account, list devices, and fetch each unit's lanip_key and
+         lanip_key_id (cloud.endpoints). Store them with the unit's LAN IP.
+      1. Client starts an HTTP server on its own LAN address (any port) and
+         POSTs local_reg.json to the module on TCP 80, naming that address,
+         port and the URI prefix /local_lan. The module answers 202.
+      2. The module POSTs <prefix>/key_exchange.json to the client with its
+         random_1, time_1 and key_id; the client answers with random_2 and
+         time_2. Both sides derive two AES-256-CBC + HMAC-SHA256 key sets
+         from the LAN key and those four values.
+      3. Whenever the client has something to send it re-registers with
+         notify 1; the module then GETs <prefix>/commands.json and receives
+         one encrypted, signed command. The module POSTs property values to
+         <prefix>/property/datapoint.json (encrypted, signed) on change and
+         in answer to GET commands.
+      4. The client re-sends local_reg (PUT) about every 10 s as keep-alive.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/deiger/AirCon"
+    license: "GPL-3.0"
+    notes: >
+      Ayla publishes partner documentation for its LAN mode, but not the wire
+      format. deiger/AirCon implements the server side from observation of
+      HiSense and Fujitsu modules; rewardone/ayla-iot-unofficial and
+      Mmodarre/pyfujitsu document the cloud API and the Fujitsu property
+      set. They agree on every property name and value used here.
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    ssid_prefix: "AC-UTY-"
+    notes: >
+      The adapter's setup AP is named AC-UTY- followed by twelve characters
+      (setting manual; the label on the adapter prints the SSID, MAC and the
+      setup-AP PIN). On the LAN the module advertises nothing that any source
+      records: no mDNS, SSDP or answered broadcast. The Ayla model identifier
+      (oem_model, e.g. AP-WD1E for a UTY-TFSXW1) is a cloud attribute, not
+      something the module announces locally. A unit is identified by its
+      cloud device record (DSN, oem_model, lan_ip, mac) fetched in setup.
+
+  discovery:
+    none: >
+      The module announces nothing on the LAN that any source documents. Its
+      address comes from the vendor cloud's device record (the lan_ip field
+      fetched together with the LAN key) or from the router's DHCP table, and
+      every client gives the unit a DHCP reservation and stores that address.
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Two stages, both unavoidable for a factory-fresh unit: the FGLair app
+      puts the adapter on Wi-Fi and binds it to an Ayla account, then a
+      client fetches the unit's LAN key from the Ayla cloud with that
+      account. No source documents provisioning without the app or a way to
+      obtain the LAN key without the cloud. After both stages the unit can be
+      firewalled off the internet (deiger/AirCon README); a stored key keeps
+      working locally. If the FGLair/Ayla service closes, units whose keys
+      were saved keep local control, and a new, reset or second-hand unit
+      cannot be brought up at all. FETCH AND KEEP THE KEY WHILE THE CLOUD
+      ANSWERS.
+    methods:
+      - type: "wps"
+        name: "FGLair app, Button mode (WPS), then fetch the LAN key"
+        role: "primary"
+        verified: false
+        description: >
+          The setting manual's Button mode: sign in to FGLair, add an air
+          conditioner, press the router's WPS button, then hold the adapter's
+          Setting button 3 s; the app registers the unit to the account. Then
+          fetch the unit's LAN key from the Ayla cloud.
+        stages:
+          - type: "wps"
+            name: "Adapter on Wi-Fi and bound to the account"
+            verified: false
+            description: "Vendor app plus the router's WPS button."
+            steps:
+              - action: "Power the indoor unit and wait at least 60 s, until LED 1 (green) is no longer flashing."
+                actor: "user"
+                expect: "LED 1 on; LED 2 (orange) flashing 2 s on / 2 s off."
+              - action: "In FGLair, sign in (or create the account), tap + to add an air conditioner, and choose Button mode."
+                actor: "user"
+              - action: "Press the WPS button on the router."
+                actor: "user"
+              - action: "Hold the adapter's Setting button for 3 s."
+                actor: "user"
+                glyph: "generic/hold-button.svg"
+                expect: "LED 2 changes to 2 s on / 0.5 s off, then LED 1 and LED 2 are both steady."
+              - action: "Tap Register in the app."
+                actor: "user"
+                expect: "LED 1 and LED 2 flash twice together and the app reports success; it can take a few minutes."
+                timeout_seconds: 300
+          - type: "cloud_account"
+            name: "Fetch the LAN key"
+            verified: false
+            description: "One-time cloud fetch of lanip_key, lanip_key_id and the unit's LAN IP."
+            cloud:
+              provider: "Ayla Networks field service, FGLair application"
+              local_alternative: >
+                None for the key itself. After it is stored, control is local
+                and the unit may be firewalled from the internet.
+            steps:
+              - action: "Sign in to the Ayla user service of the account's region with the FGLair email and password and the FGLair app's Ayla application id and secret (cloud.auth)."
+                actor: "client"
+                expect: "An access_token."
+              - action: "GET /apiv1/devices.json from the region's Ayla device service; for each FGLair unit note dsn, oem_model, lan_ip and mac."
+                actor: "client"
+              - action: "GET /apiv1/dsns/<dsn>/lan.json for each unit and store lanip.lanip_key and lanip.lanip_key_id with the unit's LAN IP."
+                actor: "client"
+                expect: "A lanip object carrying the key string and its integer id. Store both; they are a live credential."
+              - action: "Reserve the unit's IP address in the router's DHCP settings."
+                actor: "user"
+      - type: "softap_http"
+        name: "FGLair app, Manual mode (setup AP), then fetch the LAN key"
+        role: "alternative"
+        verified: false
+        description: >
+          The setting manual's Manual mode, for a router without WPS: the
+          phone joins the adapter's AC-UTY-... access point using the PIN on
+          the adapter's label, and the app hands the module the home SSID and
+          passphrase. The module-side HTTP exchange the app performs on that
+          AP is not documented by any source read for this spec. Then fetch
+          the LAN key as in the primary method.
+        stages:
+          - type: "softap_http"
+            name: "Adapter on Wi-Fi via its setup AP"
+            verified: false
+            description: "Vendor app on the adapter's own access point."
+            softap:
+              ssid_prefix: "AC-UTY-"
+              ssid_examples:
+                - "AC-UTY-XXXXXXXXXXXX"
+              open_network: false
+              passphrase_source: >
+                The PIN printed on the adapter's wireless LAN label (some
+                models have no PIN). Per unit; never record one.
+            steps:
+              - action: "In FGLair, sign in, tap + and choose Manual mode."
+                actor: "user"
+              - action: "Join the AC-UTY-... network shown on the adapter's label, entering the label's PIN as the password (on iOS, from the system Wi-Fi settings)."
+                actor: "user"
+              - action: "Pick the home 2.4 GHz network in the app, enter its password and tap Connect device."
+                actor: "user"
+                expect: "LED 1 and LED 2 flash twice together and the app reports success."
+                timeout_seconds: 300
+          - type: "cloud_account"
+            name: "Fetch the LAN key"
+            verified: false
+            description: "Identical to the primary method's second stage."
+            cloud:
+              provider: "Ayla Networks field service, FGLair application"
+              local_alternative: "None for the key itself; see the primary method."
+            steps:
+              - action: "Sign in to Ayla with the FGLair account and fetch /apiv1/dsns/<dsn>/lan.json for the unit, as in the primary method."
+                actor: "client"
+                expect: "lanip_key and lanip_key_id, stored with the unit's LAN IP."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Clears the adapter's Wi-Fi settings and returns it to the unconfigured
+        state. The air conditioner's own settings are untouched. Whether it
+        also clears the module's cloud registration, and whether the LAN key
+        changes when the unit is set up again, is not documented; deiger's
+        server refuses a key exchange whose key_id differs from the stored one
+        and tells the user to re-run discovery, which is what a changed key
+        would look like.
+      description: >
+        Fujitsu's manual pairs this with an app step: before a router change,
+        disposal or transfer, also unregister the air conditioner in the
+        FGLair app. The manual warns that a new owner cannot set up an
+        adapter the previous owner neither unregistered nor reset; the
+        account binding lives in the cloud, so the second-hand case may need
+        Fujitsu service even after the button reset.
+      procedures:
+        - name: "Setting button held 10 s"
+          verified: false
+          basis: "Fujitsu UTY-TFSXW1 / UTY-TFSXZ1 Setting Manual (part 9382758004-03), section 5, Initialization."
+          applies_to: ["UTY-TFSXW1", "UTY-TFSXZ1"]
+          hold_seconds: 10
+          power_state: "on"
+          glyph: "generic/hold-button.svg"
+          indicator: "All LEDs flash three times together (0.5 s on/off); LED 1 then flashes 2 s / 0.5 s, and after about 60 s the adapter is back to LED 1 on, LED 2 flashing 2 s / 2 s."
+          steps:
+            - action: "Optionally first remove the air conditioner from the FGLair account in the app."
+              actor: "user"
+            - action: "Hold the Setting button on the adapter for 10 seconds."
+              actor: "user"
+              expect: "All LEDs flash three times together."
+            - action: "Wait about 60 s."
+              actor: "device"
+              expect: "LED 1 steady, LED 2 flashing slowly: ready for setup."
+              timeout_seconds: 90
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: >
+        The manual's procedure for a new router is: unregister in the app,
+        reset the adapter, set it up again with either method. Re-fetch the
+        LAN key afterwards and compare key_id with the stored one. The LAN IP
+        will usually change too.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Home Wi-Fi SSID and passphrase"
+        - "Ayla device identity and the LAN key (lanip_key, lanip_key_id)"
+      issued_to_client:
+        - "lanip_key and lanip_key_id, from the Ayla cloud (not from the device)"
+      notes: >
+        Whether the app protects the home passphrase on the setup AP is not
+        documented. The LAN key is a per-unit secret: treat it like a password
+        and never publish one.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      notes: >
+        The "pin" is the unit's LAN key: lanip_key (a string, used as UTF-8
+        bytes) with its integer lanip_key_id. It is issued by the Ayla cloud
+        to the account the unit is bound to (GET /apiv1/dsns/<dsn>/lan.json)
+        and nowhere else; the module never discloses it on the LAN. Per unit;
+        never record one.
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      recovery: >
+        Not documented how many LAN clients a module serves at once. The
+        FGLair app and cloud keep working alongside a local server. A key
+        exchange refused for key_id mismatch means the stored key is stale:
+        fetch it again.
+      notes: >
+        Fujitsu allows one FGLair account per adapter; extra phones share the
+        same login. The LAN key belongs to that account's unit.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        No button or window gates the LAN session: a module on the network
+        answers local_reg from any host, but only a host holding the LAN key
+        can complete the key exchange and produce or read signed traffic.
+    unpair:
+      supported: false
+      notes: >
+        No local revocation. Whether removing the unit from the account, or
+        resetting it, rotates the LAN key is not established.
+    notes: >
+      An app-layer gate: anyone on the LAN can POST local_reg.json, but the
+      session keys are derived from the cloud-issued LAN key and the module
+      checks the HMAC of every command. The key is the whole of the
+      authorisation, so the cloud's continued existence matters only until
+      the key is stored.
+
+  variants:
+    - model: "Ayla model type A (AP-WA1E-AP-WA6E, AP-WC1E-AP-WC4E, AP-WD1E)"
+      notes: >
+        Swing via af_vertical_swing / af_horizontal_swing (0 off, 1 on).
+        Sensed room temperature in display_temperature. AP-WD1E is the
+        UTY-TFSXW1 and AP-WC1E the UTY-TFSXZ1 (setting manual).
+    - model: "Ayla model type B (AP-WB1E-AP-WB4E)"
+      notes: >
+        Swing via af_vertical_move_step1 / af_horizontal_move_step1, where
+        ayla-iot-unofficial writes 3 for swing on and 0 for off. No sensed
+        room temperature is read for this type.
+    - model: "Ayla model type F (AP-WF1E-AP-WF4E)"
+      notes: "As type A."
+
+local_access:
+  status: "native"
+  summary: >
+    The stock adapter speaks Ayla's LAN mode: after a one-time cloud fetch of
+    the per-unit LAN key, a LAN host that runs a small HTTP server can read
+    and set every FGLair property with no internet connection.
+  covers:
+    - "Power on/off, operation mode, set point, fan speed"
+    - "Vertical and horizontal swing (and louvre position steps)"
+    - "Economy mode"
+    - "Room temperature and, on units that report it, outdoor temperature"
+  not_covered:
+    - "Wi-Fi provisioning and account binding (FGLair app and cloud only)"
+    - "Obtaining the LAN key (cloud only)"
+    - "Firmware updates"
+  hardware:
+    - name: "Benas09/FujitsuAC (faircon) ESP32 adapter"
+      vendor: "Community project (MIT)"
+      url: "https://github.com/Benas09/FujitsuAC"
+      role: "replacement_part"
+      notes: >
+        Replaces the Wi-Fi adapter with an ESP32 speaking the indoor unit's
+        own serial bus and exposing MQTT; needs no Ayla account or LAN key.
+        A different protocol from this spec; recorded as the route for a unit
+        whose key can no longer be fetched.
+
+cloud:
+  required: true
+  vendor_service: "Ayla Networks IoT cloud (field service), FGLair application"
+  failure_mode: >
+    Already-stored LAN keys keep working locally (deiger/AirCon users firewall
+    their units). Without the cloud: no FGLair app control, no remote access,
+    no new provisioning, and no way to obtain the LAN key for a new, reset or
+    second-hand unit.
+  auth:
+    type: "bearer_token"
+    endpoint: "/users/sign_in.json"
+    notes: >
+      POST to the regional user service with the account email and password
+      plus the FGLair app's Ayla application id and application secret (one
+      pair per region, embedded in the app; open-source clients carry them,
+      this spec does not). Returns access_token and refresh_token; later
+      calls send the header "Authorization: auth_token <access_token>".
+      /users/refresh_token.json renews it.
+    verification: "reported"
+  endpoints:
+    - path: "/users/sign_in.json"
+      method: "POST"
+      name: "Sign in (user service)"
+      returns: "access_token, refresh_token, expires_in."
+      verification: "reported"
+    - path: "/apiv1/devices.json"
+      method: "GET"
+      name: "List devices (device service)"
+      returns: "One device object per unit: dsn, product_name, oem_model (AP-W..E), model, sw_version, mac, lan_ip, connection_status."
+      verification: "reported"
+    - path: "/apiv1/dsns/{dsn}/lan.json"
+      method: "GET"
+      name: "LAN key"
+      returns: "A lanip object with lanip_key (string) and lanip_key_id (integer): the only input to the local session keys."
+      verification: "reported"
+    - path: "/apiv1/dsns/{dsn}/properties.json"
+      method: "GET"
+      name: "All properties"
+      returns: "Every property with name, base_type, read_only and current value; how the cloud-only clients read state."
+      verification: "reported"
+    - path: "/apiv1/dsns/{dsn}/properties/{name}/datapoints.json"
+      method: "POST"
+      name: "Set a property via the cloud"
+      returns: "Body {\"datapoint\": {\"value\": <v>}}; the cloud relays it to the unit. Home Assistant's fujitsu_fglair integration works this way."
+      verification: "reported"
+  egress:
+    - host: "user-field.aylanetworks.com"
+      contacted_by: "app"
+      roles: ["account"]
+      region: "US and default"
+      when_blocked:
+        impact: "none"
+        workaround: "Fetch and store the LAN key before blocking."
+      verification: "reported"
+      basis: "deiger/AirCon discovery and rewardone/ayla-iot-unofficial constants."
+    - host: "user-field-eu.aylanetworks.com"
+      contacted_by: "app"
+      roles: ["account"]
+      region: "EU"
+      when_blocked:
+        impact: "none"
+        workaround: "Fetch and store the LAN key before blocking."
+      verification: "reported"
+      basis: "deiger/AirCon, ayla-iot-unofficial and pyfujitsu."
+    - host: "user-field.ayla.com.cn"
+      contacted_by: "app"
+      roles: ["account"]
+      region: "China"
+      when_blocked:
+        impact: "none"
+      verification: "reported"
+      basis: "deiger/AirCon and pyfujitsu."
+    - host: "ads-field.aylanetworks.com"
+      contacted_by: "app"
+      roles: ["api"]
+      region: "US and default"
+      when_blocked:
+        impact: "none"
+        workaround: "Fetch and store the LAN key before blocking."
+      verification: "reported"
+      basis: "deiger/AirCon discovery and ayla-iot-unofficial."
+    - host: "ads-eu.aylanetworks.com"
+      contacted_by: "app"
+      roles: ["api"]
+      region: "EU"
+      when_blocked:
+        impact: "none"
+        workaround: "Fetch and store the LAN key before blocking."
+      verification: "reported"
+      basis: "deiger/AirCon and ayla-iot-unofficial. pyfujitsu uses ads-field-eu.aylanetworks.com instead."
+    - host: "ads-field.ayla.com.cn"
+      contacted_by: "app"
+      roles: ["api"]
+      region: "China"
+      when_blocked:
+        impact: "none"
+      verification: "reported"
+      basis: "deiger/AirCon and pyfujitsu."
+  notes: >
+    The egress list covers what the app and the key-fetching client contact.
+    The host names the MODULE itself connects to are not recorded by any
+    source read here, so block the unit by address at the router rather than
+    by name. Whether the module's LAN mode keeps working indefinitely with
+    no cloud reachable is reported by deiger/AirCon users, not tested here;
+    Ayla's dashboard lets the OEM set a LAN key lifetime and keep-alive, and
+    Fujitsu's values are unknown.
+
+protocol_details:
+  ayla_lan:
+    transport: >
+      Plain HTTP/1.1 with JSON bodies in both directions; the confidentiality
+      is in the body. Client to module: TCP 80 on the module, one resource
+      (local_reg.json). Module to client: the module opens HTTP connections to
+      the IP and port the client registered, under the URI prefix the client
+      registered (deiger uses /local_lan). Several clients report that a
+      module refuses to call back to an address outside its own subnet, so
+      the server must be on the unit's subnet (deiger's --local_ip option
+      exists for multi-homed hosts).
+    local_registration:
+      request: "POST http://<module>/local_reg.json first; PUT for every later refresh"
+      body_example: '{"local_reg": {"ip": "192.168.1.51", "notify": 0, "port": 8888, "uri": "/local_lan"}}'
+      fields:
+        ip: "The client's own LAN address, where it runs its HTTP server."
+        port: "The client's server port (any; deiger's examples use 8888)."
+        uri: "URI prefix the module prepends to the paths below."
+        notify: "1 when the client has commands queued, else 0. A local_reg with notify 1 makes the module fetch <uri>/commands.json."
+      success: "HTTP 202 Accepted, empty body. Anything else: retry with backoff (deiger: six tries, then mark the unit offline)."
+      keep_alive: "deiger re-sends (PUT) at most every 10 s when idle, immediately when a command is queued."
+    server_paths:
+      - {method: "POST", path: "<uri>/key_exchange.json", purpose: "Session key exchange (below)."}
+      - {method: "GET", path: "<uri>/commands.json", purpose: "Module pulls one encrypted command; the client answers 200 with {enc, sign}. An empty command is {\"seq_no\": n, \"data\": {}}."}
+      - {method: "POST", path: "<uri>/property/datapoint.json", purpose: "Module pushes one encrypted property value; answer 200 with an empty body."}
+      - {method: "POST", path: "<uri>/property/datapoint/ack.json", purpose: "Same body as datapoint.json; sent as an acknowledgement. deiger handles both identically."}
+      - {method: "POST", path: "<uri>/node/property/datapoint.json", purpose: "Node (gateway child) variant; deiger handles it identically. Not seen from FGLair units by any source."}
+    key_exchange:
+      request_example: '{"key_exchange": {"ver": 1, "proto": 1, "random_1": "Rnd1ExampleAbCdE", "time_1": 123456789012, "key_id": 4242}}'
+      response_example: '{"random_2": "Rnd2ExampleFgHiJ", "time_2": 987654321098}'
+      rules:
+        - "Accept only ver 1 and proto 1 with no truthy 'sec' member (deiger answers 400 otherwise)."
+        - "key_id must equal the stored lanip_key_id. If it differs the stored key is stale; deiger answers 404 and the user must fetch the key again."
+        - "random_2: 16 random characters from [A-Za-z0-9]. time_2: any non-negative integer below 2^40 (deiger uses a monotonic clock in ns mod 2^40). Both are echoed back as JSON string and number."
+        - "The module may repeat the exchange at any time (for example after a module restart or when its key lifetime lapses); re-derive both key sets and restart both CBC chains every time."
+    key_derivation:
+      lan_key: "lanip_key as UTF-8 bytes (it is used as the HMAC key, not decoded)."
+      hmac: "HMAC-SHA256 throughout."
+      build_key: "build_key(m) = HMAC(lan_key, HMAC(lan_key, m) || m)"
+      times_as_text: "time_1 and time_2 enter as their decimal ASCII digits."
+      client_to_module_seed: "random_1 || random_2 || time_1 || time_2"
+      module_to_client_seed: "random_2 || random_1 || time_2 || time_1"
+      per_seed: >
+        sign_key = build_key(seed || "0") (32 bytes); crypto_key =
+        build_key(seed || "1") (32 bytes, AES-256); iv = first 16 bytes of
+        build_key(seed || "2").
+    message_encryption:
+      cipher: "AES-256-CBC with crypto_key."
+      padding: "Zero bytes up to a multiple of 16 (not PKCS#7). The receiver strips trailing 0x00 bytes."
+      iv_chaining: >
+        deiger/AirCon keeps one CBC context per direction for the life of a
+        key exchange: the first message in a direction uses that direction's
+        derived iv, and every later message continues the chain (its IV is the
+        last ciphertext block of the previous message in the same direction).
+        A client that resets the IV per message will fail from the second
+        message on.
+      signature: "sign = Base64(HMAC-SHA256(sign_key, plaintext)), over the plaintext JSON BEFORE padding."
+      envelope: '{"enc": "<Base64 ciphertext>", "sign": "<Base64 HMAC>"}'
+      client_to_module: "Encrypt and sign with the client_to_module key set (commands.json responses)."
+      module_to_client: "Decrypt and verify with the module_to_client key set (datapoint posts). Reject a bad signature."
+    plaintext_messages:
+      set_property: '{"seq_no": <n>, "data": {"properties": [{"property": {"base_type": "integer", "name": "<property>", "value": <int>, "id": "<8 random [A-Za-z0-9]>"}}]}}'
+      get_property: '{"seq_no": <n>, "data": {"cmds": [{"cmd": {"method": "GET", "resource": "property.json?name=<property>", "uri": "/local_lan/property/datapoint.json", "data": "", "cmd_id": <k>}}]}}'
+      empty: '{"seq_no": <n>, "data": {}}'
+      datapoint_from_module: '{"seq_no": <m>, "data": {"name": "<property>", "value": <int>}}'
+      sequence_rules:
+        - "seq_no on commands is the client's counter, from 0, +1 per commands.json answer."
+        - "seq_no on datapoints is the module's counter. deiger drops one lower than the last seen unless it is 0 (the module restarts its count)."
+        - "A command carries no acknowledgement; read the property back (get_property) or wait for the module's datapoint."
+        - "One command per commands.json fetch. With more queued, keep notify at 1 in the next local_reg."
+        - "base_type is 'integer' for operation_mode, fan_speed, adjust_temperature and the step properties, and 'boolean' for the swing and economy flags (deiger), with value 0 or 1."
+    fujitsu_properties:
+      operation_mode: "integer, read/write. 0 off, 1 on, 2 auto, 3 cool, 4 dry, 5 fan, 6 heat; 1 turns the unit on in its last mode. Power is part of this property: there is no separate power property."
+      fan_speed: "integer, read/write. 0 quiet, 1 low, 2 medium, 3 high, 4 auto."
+      adjust_temperature: "integer, read/write. Set point in 0.1 °C (240 = 24.0 °C). ayla-iot-unofficial rounds to 0.5 °C steps; range 16-30 °C in heat, 18-30 °C otherwise."
+      display_temperature: "integer, read-only. Room temperature: °C = raw / 100 - 50 (4000 = -10 °C, 9500 = 45 °C) per ayla-iot-unofficial, which rounds to 0.5 °C. Type A and F only. Writing refresh = 1 first makes the unit report a fresh value. deiger instead scales it by 0.1, which is inconsistent with that mapping."
+      outdoor_temperature: "integer, read-only, same scale as display_temperature; only some units report it."
+      af_vertical_swing: "boolean 0/1, read/write. Vertical swing, types A and F."
+      af_horizontal_swing: "boolean 0/1, read/write. Horizontal swing, types A and F."
+      af_vertical_direction: "integer, read/write. Vertical louvre position step (deiger default 3); range not documented."
+      af_horizontal_direction: "integer, read/write. Horizontal louvre position step; range not documented."
+      af_vertical_move_step1: "integer, read/write. Type B vertical louvre; 3 = swing, 0 = off per ayla-iot-unofficial."
+      af_horizontal_move_step1: "integer, read/write. Type B horizontal louvre, same values."
+      economy_mode: "boolean 0/1, read/write."
+      refresh: "integer, write 1 to request fresh sensor values (ayla-iot-unofficial, via the cloud; whether it works over LAN is unverified)."
+      device_capabilities: "integer bit mask, read-only (cloud property; see capability_bits)."
+      device_name: "string, read-only: the name set in the app."
+    capability_bits:
+      "0": "cool"
+      "1": "dry"
+      "2": "fan"
+      "3": "heat"
+      "4": "auto"
+      "5": "fan auto"
+      "6": "fan high"
+      "7": "fan medium"
+      "8": "fan low"
+      "9": "fan quiet"
+      "10": "vertical swing"
+      "11": "horizontal swing"
+      "12": "economy mode"
+      "13": "minimum heat"
+      "14": "energy-saving fan"
+      "16": "powerful mode"
+      "17": "outdoor low noise"
+      "18": "coil dry"
+    model_types:
+      A: ["AP-WA1E", "AP-WA2E", "AP-WA3E", "AP-WA4E", "AP-WA5E", "AP-WA6E", "AP-WC1E", "AP-WC2E", "AP-WC3E", "AP-WC4E", "AP-WD1E"]
+      B: ["AP-WB1E", "AP-WB2E", "AP-WB3E", "AP-WB4E"]
+      F: ["AP-WF1E", "AP-WF2E", "AP-WF3E", "AP-WF4E"]
+    test_vectors:
+      notes: >
+        Every input is invented. Computed in this project by transcribing the
+        derivation and encryption rules above (HMAC-SHA256, AES-256-CBC, zero
+        padding, chained IV); tests/test_fujitsu_fglair_spec.py recomputes
+        them from these rules alone. Not captured from a module.
+      lanip_key: "ExampleLanipKey-NotReal-00000001"
+      lanip_key_id: 4242
+      random_1: "Rnd1ExampleAbCdE"
+      time_1: 123456789012
+      random_2: "Rnd2ExampleFgHiJ"
+      time_2: 987654321098
+      client_to_module:
+        sign_key: "7d81f9b264f526a9c41ab3958d6bd562fd7a5e5543d4d4d983e9cd22ea28e551"
+        crypto_key: "2ba68a387f6cfdb78d8480b8776b305260c9a06b5ce42af6875c9032e6dc0f1a"
+        iv: "604c8b6ea3b04bf033028dc014c2bc2a"
+      module_to_client:
+        sign_key: "4f5e0fde8be91e3beb659b5f814872bec2ed6833ca27347f223ed1910782885f"
+        crypto_key: "30dd4b14b28fcfd985611e117031a6b92510c87fbe539065bbd934d5db39484b"
+        iv: "b02de3e3634998ca6410cc14737067a5"
+      messages:
+        - direction: "client_to_module"
+          plaintext: '{"seq_no": 0, "data": {"properties": [{"property": {"base_type": "integer", "name": "operation_mode", "value": 3, "id": "Ab12Cd34"}}]}}'
+          enc: "1D8Pk4Fom+nJQ/a6EkUY65Dj/7EEG+hTZte2KecQ6hQNRtKvMEkMgtOLnPKxmwwS1jhgpqCPCJjowi1THtuQzVBm+CyLhbVh4BIRTOM/CnkLjexAuYmmhVRX+UwXM6CfLTS7Z114yjTimAeWseiYfb3nl5VcJVVnYBC5nOf/BFiwiiLVefdUQyutkGnqzGhP"
+          sign: "ZZD+YoiA9o/NdxWVDUMm2eMcagLi3/oNry3pB+/xUaU="
+        - direction: "client_to_module"
+          notes: "Second message in the same direction: its CBC chain continues from the previous ciphertext."
+          plaintext: '{"seq_no": 1, "data": {"properties": [{"property": {"base_type": "integer", "name": "adjust_temperature", "value": 240, "id": "Ef56Gh78"}}]}}'
+          enc: "2IhNBdnpn3RYWEOwesQ3hzpGIAjsogMhm58B3Nd2vw+v44DB669Ra+26E7hb135zO6+SSYhxk4GxErkvgGl0KP/ZDYZfbWL8kBIw3RJT/VSfoCUARjlQ0dBB58Yei7voN/V4Wlp0czdU5MtZM9BZoCP3bnknqPHi9Ip+hMxge7m7P22eKZr8hCNOe42T1AIZ"
+          sign: "FU+ISS8B5I2bDSXDvZmlFQiCzEHF8TQOgs3M98H4G2M="
+        - direction: "module_to_client"
+          plaintext: '{"seq_no": 7, "data": {"name": "adjust_temperature", "value": 240}}'
+          enc: "wi4o0/On9NbpjsCv1aSv7agqPzMdWl75R4copnDBR3eUkBqmDIK6vSSegIpJ0Fn50f8qJORuPDFXm5zbKlBSFrCnx3zpRU6H4lnVcovE6WU="
+          sign: "tu/4L05O0Pd+fHvhzfGZY8h7t+H6BJH4r1nobkkHjIY="
+
+payload_formats:
+  FglairDatapoint:
+    description: >
+      The decrypted body of a module POST to <uri>/property/datapoint.json:
+      one property value. Interpret value by name with the fields below.
+    fields:
+      - {name: "operation_mode", description: "0 off, 1 on, 2 auto, 3 cool, 4 dry, 5 fan, 6 heat."}
+      - {name: "fan_speed", description: "0 quiet, 1 low, 2 medium, 3 high, 4 auto."}
+      - {name: "adjust_temperature", unit: "C", scale: 0.1, description: "Set point, integer tenths of a degree Celsius."}
+      - {name: "display_temperature", unit: "C", scale: 0.01, value_offset: -50, description: "Room temperature (types A and F): raw / 100 - 50."}
+      - {name: "outdoor_temperature", unit: "C", scale: 0.01, value_offset: -50, description: "Outdoor temperature where reported; same scale."}
+      - {name: "af_vertical_swing", description: "0 off, 1 on (types A, F)."}
+      - {name: "af_horizontal_swing", description: "0 off, 1 on (types A, F)."}
+      - {name: "economy_mode", description: "0 off, 1 on."}
+    parse_rules:
+      - "Base64-decode enc, decrypt with the module_to_client key set continuing that direction's CBC chain, strip trailing 0x00 bytes, and verify sign over the stripped plaintext before parsing."
+      - "Parse as JSON; data.name is the property, data.value its raw integer."
+      - "An empty data object carries nothing; ignore it."
+      - "Drop a seq_no lower than the last one seen unless it is 0."
+    example: '{"seq_no": 7, "data": {"name": "adjust_temperature", "value": 240}}'
+
+http_endpoints:
+  - method: "POST"
+    path: "/local_reg.json"
+    name: "Local registration"
+    status: "unverified"
+    description: >
+      On the module, TCP 80. Registers the caller's HTTP server (ip, port,
+      uri) for the LAN session; answered 202. See
+      protocol_details.ayla_lan.local_registration.
+  - method: "PUT"
+    path: "/local_reg.json"
+    name: "Local registration refresh / notify"
+    status: "unverified"
+    description: >
+      Same body as the POST. Keep-alive about every 10 s; with notify 1 it
+      tells the module to fetch a queued command. Answered 202.
+
+commands:
+  register_local:
+    description: >
+      Register this client's HTTP server with the module (step 1 of the flow).
+      Plain, unencrypted; anyone on the LAN can send it.
+    transport: "http"
+    method: "POST"
+    path: "/local_reg.json"
+    body: '{"local_reg": {"ip": "{server_ip}", "notify": {notify}, "port": {server_port}, "uri": "/local_lan"}}'
+    parameters:
+      server_ip: {type: "string", description: "The client's own LAN IPv4 address, on the module's subnet."}
+      server_port: {type: "integer", min: 1, max: 65535, description: "Port of the client's HTTP server."}
+      notify: {type: "integer", min: 0, max: 1, description: "1 if a command is queued for the module to fetch."}
+    example_body: '{"local_reg": {"ip": "192.168.1.51", "notify": 0, "port": 8888, "uri": "/local_lan"}}'
+    example_notes: "Client at 192.168.1.51 serving on 8888. The module answers 202 and then POSTs /local_lan/key_exchange.json to 192.168.1.51:8888."
+    verification: "reported"
+  refresh_local:
+    description: "Keep-alive and notify: the same body sent with PUT."
+    transport: "http"
+    method: "PUT"
+    path: "/local_reg.json"
+    body: '{"local_reg": {"ip": "{server_ip}", "notify": {notify}, "port": {server_port}, "uri": "/local_lan"}}'
+    parameters:
+      server_ip: {type: "string", description: "As register_local."}
+      server_port: {type: "integer", min: 1, max: 65535, description: "As register_local."}
+      notify: {type: "integer", min: 0, max: 1, description: "1 if a command is queued."}
+    example_body: '{"local_reg": {"ip": "192.168.1.51", "notify": 1, "port": 8888, "uri": "/local_lan"}}'
+    verification: "reported"
+  set_operation_mode:
+    description: >
+      Plaintext of the command that sets mode (and power: 0 off, 1 on).
+      Not sent by the client as a request: it is encrypted and signed with
+      the client_to_module key set and returned as the body of the module's
+      next GET /local_lan/commands.json.
+    transport: "http"
+    method: "GET"
+    path: "/local_lan/commands.json"
+    body: '{"seq_no": {seq_no}, "data": {"properties": [{"property": {"base_type": "integer", "name": "operation_mode", "value": {mode}, "id": "{id}"}}]}}'
+    parameters:
+      seq_no: {type: "integer", min: 0, description: "Client command counter."}
+      mode: {type: "integer", min: 0, max: 6, description: "0 off, 1 on, 2 auto, 3 cool, 4 dry, 5 fan, 6 heat."}
+      id: {type: "string", description: "8 random characters from [A-Za-z0-9]."}
+    example_body: '{"seq_no": 0, "data": {"properties": [{"property": {"base_type": "integer", "name": "operation_mode", "value": 3, "id": "Ab12Cd34"}}]}}'
+    example_notes: "Cool. protocol_details.ayla_lan.test_vectors.messages[0] is this plaintext encrypted."
+    verification: "reported"
+  set_temperature:
+    description: "Plaintext command setting adjust_temperature, delivered as set_operation_mode is."
+    transport: "http"
+    method: "GET"
+    path: "/local_lan/commands.json"
+    body: '{"seq_no": {seq_no}, "data": {"properties": [{"property": {"base_type": "integer", "name": "adjust_temperature", "value": {target_raw}, "id": "{id}"}}]}}'
+    parameters:
+      seq_no: {type: "integer", min: 0, description: "Client command counter."}
+      target_raw: {type: "integer", min: 160, max: 300, unit: "C", scale: 0.1, description: "Set point in tenths of a degree Celsius, in 5 (0.5 °C) steps. 18.0 °C minimum outside heat mode."}
+      id: {type: "string", description: "8 random characters from [A-Za-z0-9]."}
+    example_body: '{"seq_no": 1, "data": {"properties": [{"property": {"base_type": "integer", "name": "adjust_temperature", "value": 240, "id": "Ef56Gh78"}}]}}'
+    example_notes: "24.0 °C. test_vectors.messages[1]."
+    verification: "reported"
+  set_fan_speed:
+    description: "Plaintext command setting fan_speed."
+    transport: "http"
+    method: "GET"
+    path: "/local_lan/commands.json"
+    body: '{"seq_no": {seq_no}, "data": {"properties": [{"property": {"base_type": "integer", "name": "fan_speed", "value": {fan}, "id": "{id}"}}]}}'
+    parameters:
+      seq_no: {type: "integer", min: 0, description: "Client command counter."}
+      fan: {type: "integer", min: 0, max: 4, description: "0 quiet, 1 low, 2 medium, 3 high, 4 auto."}
+      id: {type: "string", description: "8 random characters from [A-Za-z0-9]."}
+    example_body: '{"seq_no": 2, "data": {"properties": [{"property": {"base_type": "integer", "name": "fan_speed", "value": 4, "id": "Ij90Kl12"}}]}}'
+    verification: "reported"
+  set_vertical_swing:
+    description: "Plaintext command setting af_vertical_swing (types A and F). Type B uses af_vertical_move_step1 with 3 on / 0 off and base_type integer."
+    transport: "http"
+    method: "GET"
+    path: "/local_lan/commands.json"
+    body: '{"seq_no": {seq_no}, "data": {"properties": [{"property": {"base_type": "boolean", "name": "af_vertical_swing", "value": {enabled}, "id": "{id}"}}]}}'
+    parameters:
+      seq_no: {type: "integer", min: 0, description: "Client command counter."}
+      enabled: {type: "integer", min: 0, max: 1, description: "1 swing, 0 stop."}
+      id: {type: "string", description: "8 random characters from [A-Za-z0-9]."}
+    example_body: '{"seq_no": 3, "data": {"properties": [{"property": {"base_type": "boolean", "name": "af_vertical_swing", "value": 1, "id": "Mn34Op56"}}]}}'
+    verification: "reported"
+  set_horizontal_swing:
+    description: "Plaintext command setting af_horizontal_swing (types A and F). Type B uses af_horizontal_move_step1."
+    transport: "http"
+    method: "GET"
+    path: "/local_lan/commands.json"
+    body: '{"seq_no": {seq_no}, "data": {"properties": [{"property": {"base_type": "boolean", "name": "af_horizontal_swing", "value": {enabled}, "id": "{id}"}}]}}'
+    parameters:
+      seq_no: {type: "integer", min: 0, description: "Client command counter."}
+      enabled: {type: "integer", min: 0, max: 1, description: "1 swing, 0 stop."}
+      id: {type: "string", description: "8 random characters from [A-Za-z0-9]."}
+    example_body: '{"seq_no": 4, "data": {"properties": [{"property": {"base_type": "boolean", "name": "af_horizontal_swing", "value": 0, "id": "Qr78St90"}}]}}'
+    verification: "reported"
+  get_property:
+    description: >
+      Plaintext command asking the module to report one property; it answers
+      with a datapoint POST (payload_formats.FglairDatapoint). deiger queues
+      one per known property at start and every 10 minutes.
+    transport: "http"
+    method: "GET"
+    path: "/local_lan/commands.json"
+    body: '{"seq_no": {seq_no}, "data": {"cmds": [{"cmd": {"method": "GET", "resource": "property.json?name={property}", "uri": "/local_lan/property/datapoint.json", "data": "", "cmd_id": {cmd_id}}}]}}'
+    parameters:
+      seq_no: {type: "integer", min: 0, description: "Client command counter."}
+      property: {type: "string", description: "Property name, e.g. operation_mode."}
+      cmd_id: {type: "integer", min: 0, description: "Client counter for GET commands."}
+    example_body: '{"seq_no": 5, "data": {"cmds": [{"cmd": {"method": "GET", "resource": "property.json?name=display_temperature", "uri": "/local_lan/property/datapoint.json", "data": "", "cmd_id": 0}}]}}'
+    verification: "reported"
+
+entities:
+  - platform: "climate"
+    name: "Air Conditioner"
+    unit: "C"
+    min_temp: 16
+    max_temp: 30
+    temp_step: 0.5
+    features: ["target_temperature", "hvac_mode", "fan_mode", "swing_mode"]
+    notes: >
+      Documentary: no consumer drives it (integration identify_only). Modes
+      from operation_mode (0 off, 2 auto, 3 cool, 4 dry, 5 fan_only, 6 heat;
+      1 turns on in the last mode), fan from fan_speed, set point from
+      adjust_temperature x 0.1, current temperature from display_temperature
+      (raw / 100 - 50), swing from the af_*_swing flags. Which modes, fan
+      speeds and swing axes a unit has is in device_capabilities (cloud). The
+      minimum set point is 18 °C outside heat mode.
+
+evidence:
+  documentation_review: >
+    Read on 2026-12-27: deiger/AirCon at b86e483 (README; the server's
+    notifier, query handlers, key/config, device and property modules, and
+    its cloud discovery); rewardone/ayla-iot-unofficial at 220dc50 (the
+    Fujitsu device module and constants, the generic Ayla device and API
+    modules); Mmodarre/pyfujitsu (API module); Benas09/FujitsuAC README; the
+    Home Assistant fujitsu_fglair integration page; Ayla's OEM dashboard help
+    page on LAN-mode template settings; and Fujitsu's UTY-TFSXW1/UTY-TFSXZ1
+    setting manual. The vendor APK (com.fujitsu.fglair 3.4.2, acquired for
+    the research note) was not decompiled: the open clients already cover the
+    protocol. All facts are derived; no code is transcribed; the app's
+    embedded Ayla application credentials, which the open clients carry,
+    are deliberately not reproduced.
+  artifacts:
+    - type: community_repo
+      artifact: "deiger/AirCon, commit b86e483 (GPL-3.0)"
+      url: "https://github.com/deiger/AirCon"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        local_reg / keep-alive, the server paths, key exchange and its
+        rejection rules, key derivation, zero padding, chained CBC, signature,
+        command and datapoint shapes, sequence handling, the FGLair property
+        set and the AP-W[ACDF]nE / AP-WBnE model split, and the cloud key
+        fetch (sign_in, devices, lan.json).
+    - type: community_repo
+      artifact: "rewardone/ayla-iot-unofficial, commit 220dc50 (MIT)"
+      url: "https://github.com/rewardone/ayla-iot-unofficial"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        FGLair model types A/B/F and their oem_model lists, value enums,
+        capability bits, set-point scaling and limits, the sensed-temperature
+        mapping and refresh property, swing properties per type, regional
+        hosts.
+    - type: community_repo
+      artifact: "Mmodarre/pyfujitsu (MIT)"
+      url: "https://github.com/Mmodarre/pyfujitsu"
+      obtained_via: "GitHub, 2026-12-27"
+      description: "Earlier FGLair cloud client: regional hosts and the datapoints endpoint."
+    - type: vendor_documentation
+      artifact: "Fujitsu General UTY-TFSXW1 / UTY-TFSXZ1 Setting Manual, part 9382758004-03"
+      url: "https://aclimatconsulting.com/wp-content/uploads/2022/09/uty-tfsxw1_sm_compr.pdf"
+      description: "Button (WPS) and Manual (AC-UTY-... AP with label PIN) setup, LED states, the 10 s Setting-button reset, one account per adapter."
+  open_questions: >
+    The module-side HTTP exchange on the setup AP; whether a reset or account
+    removal rotates the LAN key; Fujitsu's LAN key lifetime and keep-alive
+    settings and whether LAN mode survives indefinitely with no cloud; the
+    host names the module contacts; whether refresh works over LAN; the
+    louvre step ranges; and how many simultaneous LAN clients a module
+    accepts.
+
+remaining_unknowns:
+  - "The LAN key exists only in the Ayla cloud: no source documents any way to obtain it from the module or the app on the LAN. A unit whose key was never fetched cannot be controlled locally once the FGLair service is gone (only the Benas09 replacement adapter remains)."
+  - "Provisioning on the AC-UTY-... setup AP: the HTTP exchange between the app and the module is undocumented, so Wi-Fi setup without the FGLair app is not possible from this spec."
+  - "Whether a factory reset, account removal or re-provisioning changes lanip_key / lanip_key_id."
+  - "How long LAN mode keeps working with the cloud blocked (Ayla's OEM key-lifetime and keep-alive settings for FGLair are unknown); deiger/AirCon users report it works indefinitely."
+  - "display_temperature scaling: ayla-iot-unofficial maps raw/100 - 50 °C, deiger/AirCon scales by 0.1. The first matches its 4000-9500 sensed range and is used here."
+  - "Whether FGLair units in the US region report adjust_temperature in tenths of °C like EU units (ayla-iot-unofficial assumes so everywhere; deiger tags fglair-us as a Fahrenheit app)."
+  - "Ranges of af_vertical_direction / af_horizontal_direction and the type-B move_step values other than 0 and 3."
+  - "The module's own cloud host names, MAC OUI and DHCP host name."
+  - "Firmware update path (cloud-driven OTA is likely on Ayla modules but not documented by any source)."
+
+helpful_urls:
+  - title: "deiger/AirCon — Ayla LAN API server for HiSense and Fujitsu FGLair"
+    url: "https://github.com/deiger/AirCon"
+    kind: "implementation"
+    description: "GPL-3.0. The local server this spec's LAN flow is derived from; Home Assistant add-on with MQTT discovery."
+  - title: "rewardone/ayla-iot-unofficial"
+    url: "https://github.com/rewardone/ayla-iot-unofficial"
+    kind: "implementation"
+    description: "MIT. Ayla cloud library with the Fujitsu HVAC device model used by Home Assistant."
+  - title: "Home Assistant: Fujitsu FGLair integration"
+    url: "https://www.home-assistant.io/integrations/fujitsu_fglair/"
+    kind: "other"
+    description: "Cloud-polling integration (since 2024.9); lists the AP-WA/WB/WC/WD/WF names it supports."
+  - title: "Benas09/FujitsuAC — local ESP32 replacement adapter"
+    url: "https://github.com/Benas09/FujitsuAC"
+    kind: "implementation"
+    description: "MIT. Replaces the Wi-Fi adapter with an ESP32 on the indoor unit's serial bus; no cloud or LAN key."
+  - title: "Fujitsu UTY-TFSXW1 / UTY-TFSXZ1 Setting Manual (PDF)"
+    url: "https://aclimatconsulting.com/wp-content/uploads/2022/09/uty-tfsxw1_sm_compr.pdf"
+    kind: "manual"
+    description: >
+      Fujitsu's setting manual for the UTY-TFSXW1 (AP-WD1E) and UTY-TFSXZ1
+      (AP-WC1E) adapters, hosted by a distributor: both setup modes, the LED
+      table and the 10-second Setting-button reset used in this spec.

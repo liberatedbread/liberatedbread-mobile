@@ -1,0 +1,209 @@
+# Shearwater dive computers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - libdivecomputer at d96210b4324417870b4ba27538ff140037f08336: framing,
+#     reads, log download and models.
+#   - subsurface at e6ebf3c5e88ba4d0f94344528b6d00b360763e99: Bluetooth
+#     names and services.
+#   - kenthejr/shearwater-rs at e7373913be94bc64323217ae5e229a611dff28df:
+#     characteristic, and a download from a real Perdix 2.
+
+device:
+  name: "Shearwater Dive Computers"
+  manufacturer: "Shearwater Research"
+  manufacturer_status: "active"
+  aliases: ["Shearwater Perdix", "Shearwater Teric", "Shearwater Petrel 3", "Shearwater Peregrine", "Shearwater Tern"]
+  testing:
+    status: untested
+    notes: "Written from open-source clients. Not tried on a Shearwater by this project."
+  protocol: "ble"
+  type: "dive-computer"
+  category: "wearable"
+  safety_advisory:
+    severity: "warning"
+    summary: "For copying the logbook only. Do not plan or run a dive from data read this way."
+    detail: "This reads dives already done. It changes no settings. Decompression limits come from the dive computer, not from a log viewer."
+  notes: >
+    Reads the model, serial number, firmware and dive log. The user starts
+    Bluetooth from the dive computer's menu each time.
+
+    Setting the clock and updating firmware are possible over the same link
+    and are left out on purpose.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Shearwater publishes no protocol. libdivecomputer has supported it for years."
+
+  identification:
+    local_names: ["Perdix", "Perdix 2", "Teric", "Peregrine", "Peregrine TX", "Tern", "Petrel 3", "NERD 2"]
+    notes: "Matched by name; no source shows whether the service is advertised. Petrel and Petrel 2 both call themselves Petrel; the first has no BLE. The name does not tell similar models apart, so read the model."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^(Perdix( 2)?|Teric|Peregrine( TX)?|Tern|Petrel( 3)?|NERD 2)$"
+        notes: "Only while Bluetooth is on in the computer's menu."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Start Bluetooth on the dive computer each time."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Shearwater's Bluetooth guide, libdivecomputer and Subsurface."
+        description: "Start Bluetooth on the computer, connect and read."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "On the dive computer, open the dive log or Bluetooth menu and start Bluetooth."
+            actor: "user"
+            expect: "It waits for a connection for a few minutes."
+          - action: "Connect, turn on notifications on 27b7570b and ask for the model."
+            actor: "client"
+            expect: "One byte from protocol_details.models."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not covered here."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Start Bluetooth from the menu and connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No password was found. Someone at the dive computer has to start Bluetooth."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The open-source clients do not bond over BLE. The older Bluetooth Classic models do pair."
+
+  variants:
+    - {model: "Perdix / Perdix AI / Perdix 2 / Petrel 2 / Petrel 3 / NERD 2 / Teric / Peregrine / Peregrine TX / Tern / Tern TX", notes: "This spec."}
+    - {model: "Predator / Petrel / NERD", notes: "Bluetooth Classic serial only, 115200 baud. The same messages without the two leading BLE bytes. Predator keeps its log differently."}
+    - {model: "Perdix 3", notes: "Service 1aa44039-1667-4b29-87cc-dfecaaf31d97 and a longer frame header. See protocol_details.perdix_3."}
+
+services:
+  - uuid: "fe25c237-0ece-443c-b0aa-e02033e7029d"
+    name: "Dive computer"
+    characteristics:
+      - uuid: "27b7570b-359e-45a3-91bb-cf7e70049bd2"
+        name: "Data"
+        properties: ["write", "write_without_response", "notify"]
+        notes: "Requests and replies. See protocol_details.frame."
+        commands:
+          read_model:
+            description: "Ask for the model. The reply holds one byte."
+            value: [0x01, 0x00, 0xFF, 0x01, 0x04, 0x00, 0x22, 0x80, 0x60, 0xC0]
+            verification: "reported"
+          read_serial_number:
+            description: "Ask for the serial number: eight letters and digits in hex. Do not log it."
+            value: [0x01, 0x00, 0xFF, 0x01, 0x04, 0x00, 0x22, 0x80, 0x10, 0xC0]
+            verification: "reported"
+          read_firmware:
+            description: "Ask for the firmware version, as text."
+            value: [0x01, 0x00, 0xFF, 0x01, 0x04, 0x00, 0x22, 0x80, 0x11, 0xC0]
+            verification: "reported"
+          read_log_address:
+            description: "Ask where the dive log starts. See protocol_details.log."
+            value: [0x01, 0x00, 0xFF, 0x01, 0x04, 0x00, 0x22, 0x80, 0x21, 0xC0]
+            verification: "reported"
+
+payload_formats:
+  ReadReply:
+    description: "A reply after joining the pieces and undoing the escapes. This one is a made-up Perdix 2."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "01 ff."}
+      - {index: 2, length: 1, name: "length", role: "framing", description: "Payload length + 1."}
+      - {index: 3, length: 1, name: "zero", role: "framing"}
+      - {index: 4, length: 1, name: "answer", role: "framing", description: "62, or 7f for an error."}
+      - {index: 5, length: 2, name: "id", role: "framing", description: "The item asked for, high byte first."}
+      - {index: 7, name: "data"}
+    example: "01 ff 05 00 62 80 60 0b"
+
+protocol_details:
+  frame:
+    request: "ff 01, payload length + 1, 00, payload"
+    reply: "01 ff, payload length + 1, 00, payload"
+    escaping: "SLIP: the frame ends with c0. Inside it, c0 is sent as db dc and db as db dd."
+    ble_pieces: "Up to 20 bytes each. The first two bytes are the number of pieces and this piece's number from 0; the other 18 carry the escaped frame. Take these two bytes off every notification before joining them."
+    checksum: "None."
+    error: "7f, the request's first byte, then a code."
+  models: {3: "Petrel or Petrel 2", 4: "NERD", 5: "Perdix", 6: "Perdix AI", 7: "NERD 2", 8: "Teric", 9: "Peregrine", 10: "Petrel 3", 11: "Perdix 2", 12: "Tern or Tern TX", 13: "Peregrine TX", 14: "Perdix 3"}
+  log:
+    base: "Bytes 1-4 of the reply to read_log_address, high byte first. 80000000 is the current format. For c0000000, 90000000 or dd000000 use c0000000, the older format."
+    start_reading: "35, then 00 plain or 10 compressed, then 34, a 4-byte address and a 3-byte size, high byte first. The reply starts 75."
+    next_block: "36 and a block number from 1. The reply is 76, the number and the data."
+    finish: "37. The reply is 77 00."
+    list_of_dives:
+      read: "Address e0000000, size 000600, plain."
+      record_size: 32
+      records_per_page: 48
+      fields: "Bytes 0-1: a5c4 is a dive and 5a23 a deleted one. Bytes 4-7 identify the dive. Bytes 20-23 are its address, high byte first."
+      more: "If all 48 are used, read the same address again for the next page."
+    dive:
+      read: "Address base + the dive's address, size ffffff, compressed."
+      unpack: "Read 9 bits at a time, high bit first. If the top bit is set, the low 8 are a byte. If not, the value is a count of zero bytes, and 0 is the end. Then XOR every byte from the 33rd on with the result 32 bytes earlier."
+    dive_format: "See libdivecomputer's parser."
+  end_of_session: "libdivecomputer finishes with 2e 90 20 00, which makes the computer leave Bluetooth mode. Leaving the menu does the same."
+  perdix_3: "The header is ff 01 00 and a 2-byte length, high byte first, with no + 1. There are no piece bytes, and next_block has a 00 at the end."
+
+entities:
+  - platform: "button"
+    name: "Read Model"
+    command_characteristic: "27b7570b-359e-45a3-91bb-cf7e70049bd2"
+    commands:
+      press: "read_model"
+  - platform: "button"
+    name: "Read Firmware"
+    command_characteristic: "27b7570b-359e-45a3-91bb-cf7e70049bd2"
+    commands:
+      press: "read_firmware"
+
+remaining_unknowns:
+  - "The characteristics on the Perdix 3. Subsurface picks them by what they can do."
+  - "What each error code means. One client saw 31 for a dive asked for without compression."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "libdivecomputer at d96210b4324417870b4ba27538ff140037f08336"
+      url: "https://github.com/libdivecomputer/libdivecomputer"
+      description: "Framing, reads, download, compression and models."
+    - type: "public_implementation"
+      artifact: "subsurface at e6ebf3c5e88ba4d0f94344528b6d00b360763e99"
+      url: "https://github.com/subsurface/subsurface"
+      description: "Names and service UUIDs."
+    - type: "public_implementation"
+      artifact: "kenthejr/shearwater-rs at e7373913be94bc64323217ae5e229a611dff28df"
+      url: "https://github.com/kenthejr/shearwater-rs"
+      description: "Characteristic UUID, a request seen on air, and Perdix 2 results."
+
+helpful_urls:
+  - title: "Shearwater Bluetooth guide"
+    url: "https://shearwater.com/pages/bluetooth-guide-mobile"
+    kind: "vendor_support"
+    description: "How to start Bluetooth on each model."
+  - title: "libdivecomputer"
+    url: "https://github.com/libdivecomputer/libdivecomputer"
+    kind: "implementation"
+    description: "The library most dive-log programs use."

@@ -5,6 +5,14 @@ delisted — but the last APK decompiles cleanly and the watch speaks a trivial
 framed protocol over RFCOMM. Voice models also work as a generic BT speakerphone
 with zero software.
 
+> **Partly promoted (2026-12-28).** The Notifier now has a spec at
+> `device-specs/devices/martian-notifier.yaml`, with a page at
+> `docs/devices/martian-notifier.md`. It covers battery, firmware version, clock
+> and date, from
+> [martian-notifier-toolkit](https://github.com/haise-dev/martian-notifier-toolkit)
+> (MIT), whose author tried them on a watch. Showing a notification is still
+> open. This note stays the account for the voice models.
+
 ## Device / Company Status
 - **Products**: Passport/Victory/G2G (2013, BT Classic + microphone/speaker),
   Notifier MN200 (2014), mVoice / mVoice G2 (2016-2018, Alexa tie-in).
@@ -45,10 +53,24 @@ with zero software.
 - App requests legacy permissions and expects old Android; a clean-room client
   from the recovered frame format is the better path.
 
+## What the Notifier toolkit adds (2026-12-28)
+- The control channel of the Notifier is RFCOMM **channel 1**, with authentication
+  and encryption. The watch is paired from its own menu.
+- Its frame is `3C op 00 len payload 3E`. That is the frame above for payloads
+  under 256 bytes; the toolkit reads the high length byte as a sequence number.
+- `0A` asks for battery and version and is answered by `09`; `36` for the build;
+  `29` sets the time as big-endian Unix seconds; `2E` the month and day; `0C` keeps
+  the link open. `03` means accepted, `04` refused. `09`, `29` and `36` match the
+  numbers recovered from the app.
+- The BLE service is `dd721820-53a8-11e3-b3d3-0002a5d5c51b` with characteristic
+  `dd721821-53a8-11e3-b3d3-0002a5d5c51b`, not FFF0. What it accepts is unknown.
+- The toolkit tried text and alert messages with several layouts, and the watch
+  accepted none of them.
+
 ## Open Questions
-- Which opcodes the BLE-based Notifier/mVoice models share (FFF0 over GATT
-  appears in the same APK — dual transport) — live capture on a Notifier would
-  confirm.
+- The payload of the notification messages (2, 5, 37, 40). A capture of the old app
+  sending one would answer it.
+- Which opcodes the mVoice models share.
 - Whether watches enforce the app's AUTHORIZE (55) handshake before accepting
   config — try a raw client first, fall back to replaying the init sequence
   (`write(1,{4})` -> `write(1,{1})` observed in ConnectedThread).

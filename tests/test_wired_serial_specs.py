@@ -155,6 +155,22 @@ def test_cansmart_fuse_steps_agree_on_the_limit():
     assert all(found[f"set_fuse_limit_{n}"]["advanced"] for n in (1, 2, 3))
 
 
+def test_cansmart_writes_that_can_silence_the_brake_light_are_advanced():
+    # A circuit can be the brake light, a turn signal or the horn. Anything that takes one
+    # away from the bike, or reassigns it, needs a confirmation; handing every circuit
+    # back stays one tap, because it is how a test is undone.
+    found = messages("denali-cansmart")
+    for name in ("write_roles", "circuit_on", "circuit_off", "all_circuits_off",
+                 "enable_rule", "disable_rule"):
+        assert found[name].get("advanced") is True, name
+        assert "parked" in found[name]["advanced_reason"], name
+    for name in ("circuit_release", "all_circuits_release"):
+        assert not found[name].get("advanced"), name
+    advisory = load("denali-cansmart")["device"]["safety_advisory"]
+    assert advisory["severity"] == "warning"
+    assert "brake light" in advisory["detail"]
+
+
 def test_cansmart_rule_numbers():
     spec = load("denali-cansmart")
     details, found = spec["protocol_details"], messages("denali-cansmart")

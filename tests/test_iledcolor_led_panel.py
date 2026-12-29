@@ -1,5 +1,6 @@
 """Check iLEDColor packet checksums and advertised-geometry offsets."""
 
+from hashlib import sha256
 from pathlib import Path
 
 import yaml
@@ -14,8 +15,34 @@ SPEC = yaml.safe_load(
 
 def _commands():
     service = SPEC["services"][0]
-    characteristic = service["characteristics"][0]
-    return characteristic["commands"]
+    return {
+        name: command
+        for characteristic in service["characteristics"]
+        for name, command in characteristic.get("commands", {}).items()
+    }
+
+
+def _crc32c(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x82F63B78 if crc & 1 else 0)
+    return crc ^ 0xFFFFFFFF
+
+
+def _native_stream(native: dict) -> bytes:
+    """Encode the worked example: item CRC, programme header, address table, item."""
+    item = bytes.fromhex(native["item_header_hex"])
+    for rgb in native["frame_rgb"]:
+        item += bytes(rgb) * (32 * 64)
+    item += bytes.fromhex(native["duration_example_hex"])
+    return (
+        _crc32c(item).to_bytes(4, "big")
+        + bytes.fromhex(native["programme_header_hex"])
+        + bytes.fromhex(native["partition_address_table_hex"])
+        + item
+    )
 
 
 def _assert_big_endian_sum(packet: list[int]) -> None:
@@ -89,6 +116,56 @@ def test_vendor_native_animation_uses_raw_rgb_frames():
     ]
 
 
+def test_crc32c_check_value():
+    assert _crc32c(b"123456789") == 0xE3069283
+
+
+def test_native_stream_encodes_to_the_documented_crc_length_and_hash():
+    native = SPEC["protocol_details"]["live_upload"]["native_animation_example"]
+    stream = _native_stream(native)
+    assert len(stream) == native["stream_body_bytes"]
+    assert stream[:4].hex() == native["item_data_crc32c"]
+    assert sha256(stream).hexdigest() == native["stream_body_sha256"]
+
+    size = native["chunk_payload_bytes"]
+    chunks = [stream[i : i + size] for i in range(0, len(stream), size)]
+    assert len(chunks) == native["chunks"]
+    assert len(chunks[-1]) == native["last_chunk_payload_bytes"]
+    # handle 00, length = payload + 8, u32 sequence, u16 chunk length
+    first = b"\x54\x00" + (size + 8).to_bytes(2, "big") + bytes(4) + size.to_bytes(2, "big")
+    assert first.hex() == native["first_chunk_header_hex"]
+
+
+def test_live_upload_record_stays_apart_from_the_worked_example():
+    upload = SPEC["protocol_details"]["live_upload"]
+    live = upload["native_animation_live_result"]
+    packet = bytes.fromhex(live["start_request_hex"])
+    assert packet[4:8].hex() == live["item_data_crc32c"]
+    assert int.from_bytes(packet[8:12], "big") == live["stream_body_bytes"]
+    assert live["stream_body_bytes"] == 24 + live["item_bytes"]
+    assert sum(packet[:-2]) & 0xFFFF == int.from_bytes(packet[-2:], "big")
+    example = upload["native_animation_example"]
+    assert example["item_data_crc32c"] != live["item_data_crc32c"]
+    assert "result" not in example
+
+
+def test_continue_reply_declares_a_shorter_length_than_other_replies():
+    responses = SPEC["protocol_details"]["live_upload"]["responses"]
+    for name, text in responses.items():
+        packet = bytes.fromhex(text)
+        _assert_big_endian_sum(list(packet))
+        declared = int.from_bytes(packet[2:4], "big")
+        body = len(packet) - 4
+        assert declared == (body - 2 if name == "continue_first_chunk" else body), name
+
+
+def test_end_stream_is_sent_with_the_bulk_data():
+    command, data = SPEC["services"][0]["characteristics"][:2]
+    assert "end_stream" not in command["commands"]
+    assert data["uuid"].startswith("0000a952")
+    assert "end_stream" in data["commands"]
+
+
 def test_start_request_vector_matches_documented_transfer():
     native = SPEC["protocol_details"]["live_upload"]["native_animation_example"]
     request = native["start_request"]
@@ -96,7 +173,8 @@ def test_start_request_vector_matches_documented_transfer():
     assert len(packet) == native["start_packet_bytes"] == 17
     assert packet[:4] == bytes.fromhex("54 06 00 0d")
     assert packet[4:8].hex() == native["item_data_crc32c"]
-    assert int.from_bytes(packet[8:12], "big") == native["logical_transfer_bytes"]
+    # Only the stream body is announced, not the start and end packets.
+    assert int.from_bytes(packet[8:12], "big") == native["stream_body_bytes"]
     assert packet[12:15] == bytes(3)
     assert request["payload_hex"] == packet[4:-2].hex()
     assert sum(packet[:-2]) & 0xFFFF == int.from_bytes(packet[-2:], "big")

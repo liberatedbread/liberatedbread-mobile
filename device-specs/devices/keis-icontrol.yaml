@@ -1,0 +1,184 @@
+# Keis iControl heated clothing controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Keis iControl app for Android 1.0, static analysis: commands, replies and pairing.
+
+device:
+  name: "Keis iControl Heat Controller"
+  manufacturer: "Keis Apparel"
+  manufacturer_status: "active"
+  aliases: ["Keis Bluetooth power controller"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a Keis controller by this project."
+  protocol: "ble"
+  type: "heat-controller"
+  category: "wearable"
+  notes: >
+    An optional Bluetooth power controller for Keis heated motorcycle clothing. It has three
+    heat levels and off. The app sends no temperature and the controller reports none.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. Do not make a rider look at a phone to change the level. What the heater
+      does when the connection is lost is not known, so send off before disconnecting, and
+      never re-apply a level after reconnecting without asking. Keep Off within one tap. Try
+      a new client on an unworn garment first. This spec is not affiliated with Keis, whose
+      instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Keis publishes an app but no protocol."
+
+  identification:
+    local_name_prefix: "KEIS-CCAF"
+    notes: "The service is a stock serial service on Microchip Bluetooth modules, so other products have it too: never match on it alone. The app also accepts a nameless device whose address starts with 00:1E:C0:5, a Microchip range that proves nothing about the maker."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "contains"
+            value: "KEIS-CCAF"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The first connection is confirmed with a button press on the controller."
+    methods:
+      - type: "ble_direct"
+        name: "Confirm on the controller"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Ask to be added, press the button, then read the level."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect the controller to the clothing and its power."
+            actor: "user"
+          - action: "Connect, subscribe, and wait a tenth of a second."
+            actor: "client"
+          - action: "The first time, write a0."
+            actor: "client"
+          - action: "Press the button on the controller within 30 seconds."
+            actor: "user"
+            expect: "The controller sends a1."
+          - action: "Write 37 to ask for the level."
+            actor: "client"
+            expect: "37 and the level."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The app skips the button press for a controller it already knows."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found. The app only remembers the address, so the button press may not keep anyone else out."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Write a0, then press the button on the controller within 30 seconds."
+
+  variants:
+    - {model: "Bluetooth power controller", notes: "The app does not name a model number."}
+
+services:
+  - uuid: "00035b03-58e6-07dd-021a-08123a000300"
+    name: "Serial"
+    characteristics:
+      - uuid: "00035b03-58e6-07dd-021a-08123a000301"
+        name: "Commands and replies"
+        properties: ["write", "notify"]
+        notes: "Commands are one byte. The controller also sends a single level byte (30, 32, 34 or 36) when the level changes, a1 when the button confirms pairing, and f1 when it wants the app to disconnect."
+        format_match:
+          offset: 0
+          value: 0x37
+          notes: "The reply to get_level."
+        format:
+          - {offset: 0, length: 1, name: "reply", type: "uint8", role: "framing"}
+          - offset: 1
+            length: 1
+            name: "level"
+            type: "uint8"
+            values: {0x30: "Off", 0x32: "Low", 0x34: "Medium", 0x36: "High", 0xFF: "Off"}
+        commands:
+          set_level:
+            description: "Set the heat level."
+            template: ["{level}"]
+            parameters:
+              level: {type: "uint8", allowed: [0x30, 0x32, 0x34, 0x36], labels: ["Off", "Low", "Medium", "High"], default: 0x30, description: "Heat level."}
+            notes: "Heats clothing worn against the body. Ask the wearer first. The app's button goes from Off straight to High; do not copy that."
+            verification: "reported"
+          "off":
+            description: "Turn the heat off."
+            value: [0x30]
+            verification: "reported"
+          get_level:
+            description: "Ask for the current level."
+            value: [0x37]
+            verification: "reported"
+          request_pairing:
+            description: "Ask to be added. The wearer then presses the button on the controller."
+            value: [0xA0]
+            verification: "reported"
+
+entities:
+  - platform: "select"
+    name: "Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    state_mapping:
+      value: "level"
+    command_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    commands:
+      select_option: "set_level"
+  - platform: "button"
+    name: "Heat Off"
+    icon: "mdi:power"
+    command_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    commands:
+      press: "off"
+
+helpful_urls:
+  - title: "Keis Bluetooth power controller"
+    url: "https://keisapparel.com/products/heated-clothing-optional-bluetooth-power-controller"
+    kind: "vendor_support"
+    description: "Keis's page for the controller."
+
+remaining_unknowns:
+  - "Whether the controller ignores commands before the button is pressed."
+  - "Whether heating goes on after the connection is lost."
+  - "How hot each level is."
+  - "How a controller that drives two garments shows up."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Keis iControl for Android, com.propagation.keis 1.0 (2)"
+      sha256: "8773dbfd4e5b773ec65f0c5a349b8f011e52fcf1b60e6fb0612cdadbea89155c"
+      description: "Names, commands, replies and the pairing sequence."

@@ -5,11 +5,19 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import re
 import socket
 import sys
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
+from urllib.parse import urlsplit
+
+SSDP_ADDR = "239.255.255.250"
+SSDP_PORT = 1900
+MAX_DESCRIPTION = 65536
 
 
 @dataclass
@@ -30,10 +38,62 @@ def load_zeroconf():
     return ServiceBrowser, ServiceListener, Zeroconf
 
 
+def msearch(st: str, timeout: float) -> list[tuple[str, str]]:
+    """Search for one SSDP target. Return each raw reply and who sent it."""
+    packet = (
+        "M-SEARCH * HTTP/1.1\r\n"
+        f"HOST: {SSDP_ADDR}:{SSDP_PORT}\r\n"
+        'MAN: "ssdp:discover"\r\n'
+        "MX: 1\r\n"
+        f"ST: {st}\r\n\r\n"
+    ).encode()
+    responses: list[tuple[str, str]] = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as sock:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        sock.sendto(packet, (SSDP_ADDR, SSDP_PORT))
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                sock.settimeout(max(0.1, deadline - time.monotonic()))
+                data, (sender, _port) = sock.recvfrom(4096)
+            except socket.timeout:
+                break
+            responses.append((data.decode("utf-8", errors="replace"), sender))
+    return responses
+
+
+def header(raw: str, name: str) -> str:
+    """One header of a raw SSDP reply, or ""."""
+    match = re.search(rf"(?im)^{re.escape(name)}:\s*(.+)$", raw)
+    return match.group(1).strip() if match else ""
+
+
+def fetch_xml(url: str, sender: str, timeout: float) -> ET.Element:
+    """GET an XML document, only from the device whose reply named it.
+
+    Anything on the network can answer a search with any LOCATION, so a URL
+    that points at another host, or is not http, is refused.
+    """
+    parts = urlsplit(url)
+    if parts.scheme != "http" or parts.hostname != sender:
+        raise ValueError(f"{sender} sent a LOCATION that is not its own: {url}")
+    conn = http.client.HTTPConnection(sender, parts.port or 80, timeout=timeout)
+    try:
+        conn.request("GET", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
+        reply = conn.getresponse()
+        if reply.status != 200:
+            raise ValueError(f"HTTP {reply.status} from {url}")
+        return ET.fromstring(reply.read(MAX_DESCRIPTION))
+    finally:
+        conn.close()
+
+
 def decode_txt(properties) -> dict[str, str]:
     txt: dict[str, str] = {}
     for key, value in (properties or {}).items():
         k = key.decode("utf-8", errors="replace") if isinstance(key, bytes) else str(key)
+        if value is None:  # a key with no value, which TXT records allow
+            value = ""
         v = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
         txt[k] = v
     return txt

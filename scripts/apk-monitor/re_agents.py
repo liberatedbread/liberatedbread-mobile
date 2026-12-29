@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Launch reverse-engineering agents across Claude, OpenAI, and a local QWEN model.
 
-Each agent gets the same context (APK scan results, existing protocol docs, meta-prompt)
-and works on its own git branch.  Results (transcripts + specs) are saved to a
+Each agent gets the same context (APK scan results, existing protocol docs, meta-prompt).
+They run one after another.  Results (transcripts + specs) are saved to a
 configurable transcripts repo.
 """
 
@@ -20,6 +20,11 @@ from typing import Optional
 from config import DEFAULT_OPENAI_BASE_URL, ModelConfig, MAX_TOKENS
 
 log = logging.getLogger("re_agents")
+
+# Under the gitignored workspace/. Nothing has checked a candidate yet, and the
+# validator and index builder read every YAML file under device-specs/.
+SPEC_CANDIDATES = "workspace/apk-monitor/candidates/specs"
+DOC_CANDIDATES = "workspace/apk-monitor/candidates/docs"
 
 
 @dataclass
@@ -337,14 +342,14 @@ def run_agent(
         if spec_yaml or protocol_doc:
             result.success = True
             if spec_yaml:
-                spec_dir = root_dir / "device-specs" / "candidates"
+                spec_dir = root_dir / SPEC_CANDIDATES
                 spec_dir.mkdir(parents=True, exist_ok=True)
                 spec_path = spec_dir / f"{task.target_id}_{agent_name}.yaml"
                 spec_path.write_text(spec_yaml)
                 result.spec_path = str(spec_path)
 
             if protocol_doc:
-                doc_dir = root_dir / "docs" / "devices" / "candidates"
+                doc_dir = root_dir / DOC_CANDIDATES
                 doc_dir.mkdir(parents=True, exist_ok=True)
                 doc_path = doc_dir / f"{task.target_id}_{agent_name}.md"
                 doc_path.write_text(protocol_doc)

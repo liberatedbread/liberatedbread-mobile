@@ -1,0 +1,244 @@
+# Dual XGPS150A and XGPS160 GPS receivers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Dual's own SDKs: dualav/XGPS-SDK-Android at
+#     e38673668c10158f91a856e266c9ae98985735fe and dualav/XGPS-SDK-iOS at
+#     bb64ea4d9644b8c9214e4d7acb1527b38adff7af. No licence, so facts only.
+#   - XGPS150A owner's manual, for pairing.
+
+device:
+  name: "Dual XGPS150A and XGPS160 GPS Receivers"
+  manufacturer: "Dual Electronics"
+  manufacturer_status: "active"
+  aliases: ["XGPS150", "XGPS150A", "XGPS160", "SkyPro"]
+  companion_apps:
+    - {name: "SkyPro GPS Status Tool", package: "com.namsung.xgps160", role: "primary", platform: "android", notes: "XGPS160."}
+  testing:
+    status: untested
+    notes: "Written from Dual's SDKs and manual. Not tried on a Dual receiver by this project."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  type: "gps-receiver"
+  category: "sensor"
+  notes: >
+    Pocket GPS receivers for tablets and laptops. They send standard NMEA
+    text over a Bluetooth serial port, mixed with Dual's own battery and
+    settings messages. Reading a position needs no command.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/dualav/XGPS-SDK-Android"
+    notes: "Dual publishes SDK source but no description of the protocol."
+
+  identification:
+    local_name_prefixes: ["XGPS150", "XGPS160"]
+    notes: "Classic Bluetooth names. The XGPS150A adds a dash and the last six digits of its serial number, so do not publish the full name."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            values: ["XGPS150", "XGPS160"]
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair it once. No app or account is needed."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair and open the serial port"
+        verified: false
+        basis: "XGPS150A manual and Dual's SDK."
+        description: "Pair in the host's Bluetooth settings, then open the serial port."
+        steps:
+          - action: "XGPS150A: slide the mode switch towards the USB connector for Android, Windows or macOS."
+            actor: "user"
+          - action: "Hold the power button for about 3 seconds."
+            actor: "user"
+            expect: "The blue light blinks."
+          - action: "Pair with it. If asked for a code, enter 0000 or 1234."
+            actor: "user"
+          - action: "Open serial port 00001101-0000-1000-8000-00805f9b34fb and read."
+            actor: "client"
+            expect: "Lines starting $GP. The blue light stays on."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The XGPS150A manual has none."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "It reconnects to the last host by itself. Switch that host's Bluetooth off to pair another."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No login."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+      notes: "Or 1234. Printed in the manual, and only used if the host asks."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: "Disconnect the last host. The XGPS160 is sold as taking five at once."
+    enter_pairing_mode:
+      required: false
+      notes: "It can be paired whenever it is on and not connected."
+
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "Dual's Android SDK opens the serial port."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "vendor_mfi"
+      verification: "reported"
+      basis: "Dual's iOS SDK uses Apple's accessory link, com.dualav.xgps150. The iPhone also uses the receiver as its own location source."
+
+  variants:
+    - {model: "XGPS150A", notes: "GPS. Has a mode switch."}
+    - {model: "XGPS160", notes: "GPS and GLONASS, up to 10 positions a second, and stores logs."}
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "ascii_lines"
+    line_terminator: "0a"
+    correlation: "none"
+    notes: "NMEA lines are mixed with binary messages. Tell them apart by the first byte: see protocol_details.stream."
+
+commands:
+  request_settings:
+    description: "Ask for settings. The reply is a line starting XCFG."
+    transport: "rfcomm"
+    value: [0x51, 0x30, 0x30, 0x30, 0x0a]
+    verification: "reported"
+  pause_stream:
+    description: "Stop sending positions. For use while reading logs."
+    transport: "rfcomm"
+    value: [0x88, 0xee, 0x01, 0x0a, 0x81]
+    verification: "reported"
+  resume_stream:
+    description: "Send positions again."
+    transport: "rfcomm"
+    value: [0x88, 0xee, 0x01, 0x0b, 0x82]
+    verification: "reported"
+
+payload_formats:
+  RmcSentence:
+    description: "Standard NMEA text split by commas: time, position, speed and course. index counts the parts, from 0."
+    fields:
+      - {index: 0, name: "sentence", role: "framing", description: "$GPRMC."}
+      - {index: 1, name: "time", role: "timestamp", description: "UTC, hhmmss.sss."}
+      - {index: 2, name: "valid", description: "A is valid, V is not."}
+      - {index: 3, name: "latitude", description: "ddmm.mmmm: degrees, then minutes."}
+      - {index: 4, name: "north_south", description: "N or S. S is negative."}
+      - {index: 5, name: "longitude", description: "dddmm.mmmm."}
+      - {index: 6, name: "east_west", description: "E or W. W is negative."}
+      - {index: 7, name: "speed", unit: "kn"}
+      - {index: 8, name: "course", unit: "°", description: "From true north."}
+      - {index: 9, name: "date", role: "timestamp", description: "UTC, ddmmyy."}
+    parse_rules:
+      - "After * come two hex digits: XOR of every character between $ and *."
+  GgaSentence:
+    description: "Standard NMEA text. Parts 2-5 are the position, as in RmcSentence parts 3-6."
+    fields:
+      - {index: 6, name: "fix", description: "0 none, 1 GPS, 2 corrected."}
+      - {index: 7, name: "satellites"}
+      - {index: 9, name: "altitude", unit: "m"}
+  DeviceStatus:
+    description: "Nine bytes, sent by the receiver now and then."
+    fields:
+      - {index: 0, length: 1, name: "start", role: "framing", description: "40, '@'."}
+      - {index: 1, length: 2, name: "battery_voltage", type: "uint16", endianness: "big", unit: "V", scale: 0.0064453125, description: "3.5 V is empty and 4.15 V full."}
+      - {index: 3, length: 1, name: "charger", description: "Bit 6 is set with a charger connected."}
+      - {index: 5, length: 1, name: "charging", description: "Bit 2 is set while charging. Bits 5 and 6 tell the GPS chip."}
+  Settings:
+    description: "Text reply to request_settings, all in hex digits."
+    fields:
+      - {index: 0, length: 4, name: "start", role: "framing", description: "XCFG."}
+      - {index: 5, length: 2, name: "flags", description: "Bit 4 short sentences, 6 logging, 7 overwrite old logs. On the XGPS150, bits 0-3 are the rate: 0 is 1 a second, 8 is 8, others 5."}
+      - {index: 7, length: 4, name: "gps_power_time", description: "Unit not known."}
+      - {index: 11, length: 4, name: "bluetooth_power_time", description: "Unit not known."}
+
+protocol_details:
+  verification: "reported"
+  stream:
+    "24": "'$': an NMEA line."
+    "50, 4e or 4c": "'P', 'N' or 'L': an NMEA line with $G left off, when short sentences are on. How the checksum is worked out then is not settled."
+    "40": "'@': DeviceStatus."
+    "58": "'X': Settings."
+    "88": "Binary message: 88 ee, length, data, then the low byte of the sum of all bytes before it."
+    "b5": "u-blox binary, b5 62."
+  sentences: "The SDK reads GGA, RMC, GSA and GSV."
+  left_out: "Commands to change settings, handle logs, restart the GPS and update firmware."
+
+entities:
+  - {platform: "sensor", name: "Latitude", unit: "°", notes: "RmcSentence latitude and north_south, when valid is A."}
+  - {platform: "sensor", name: "Longitude", unit: "°", notes: "RmcSentence longitude and east_west, when valid is A."}
+  - {platform: "sensor", name: "Altitude", unit: "m", notes: "GgaSentence altitude."}
+  - {platform: "sensor", name: "Speed", unit: "kn", notes: "RmcSentence speed."}
+  - {platform: "sensor", name: "Battery Voltage", device_class: "voltage", unit: "V", notes: "DeviceStatus battery_voltage."}
+
+remaining_unknowns:
+  - "The full name of the XGPS160."
+  - "Bytes 4 and 6-8 of the status message."
+  - "The unit of the two power times."
+
+helpful_urls:
+  - title: "XGPS-SDK-Android"
+    url: "https://github.com/dualav/XGPS-SDK-Android"
+    kind: "implementation"
+    description: "Dual's own client source."
+  - title: "XGPS150A owner's manual"
+    url: "https://www.dualav.com/wp-content/uploads/2025/05/XGPS150A-OM-07424.pdf"
+    kind: "manual"
+    description: "For the XGPS150A only."
+
+evidence:
+  artifacts:
+    - type: "vendor_source"
+      artifact: "dualav/XGPS-SDK-Android at e38673668c10158f91a856e266c9ae98985735fe"
+      url: "https://github.com/dualav/XGPS-SDK-Android"
+      description: "Names, serial port and sentences."
+    - type: "vendor_source"
+      artifact: "dualav/XGPS-SDK-iOS at bb64ea4d9644b8c9214e4d7acb1527b38adff7af"
+      url: "https://github.com/dualav/XGPS-SDK-iOS"
+      description: "How the mixed stream is told apart, battery conversion, settings and commands."
+    - type: "vendor_documentation"
+      artifact: "XGPS150A owner's manual"
+      url: "https://www.dualav.com/wp-content/uploads/2025/05/XGPS150A-OM-07424.pdf"
+      description: "Pairing, name, codes and mode switch."

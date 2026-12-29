@@ -67,10 +67,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
-import yaml
+from _specs import DEVICES_DIR as SPECS_DIR
+from _specs import REPO_ROOT, load_specs
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SPECS_DIR = REPO_ROOT / "device-specs" / "devices"
 DEFAULT_OUT_DIR = REPO_ROOT / "site" / "api" / "v1" / "blocklists"
 SOURCE_URL = "https://github.com/liberatedbread/liberatedbread-protocol-specs"
 FIREWALL_URL = "https://liberatedbread.com/firewall/"
@@ -189,18 +188,6 @@ class Selection:
 
 
 _TRUST = {"confirmed": 0, "reported": 1, "hypothesis": 2}
-# libyaml when present: this reads every spec in the tree, and the pure-Python
-# loader makes that the slowest step of a docs build.
-_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-
-
-def load_specs(specs_dir: Path = SPECS_DIR) -> dict[str, dict]:
-    """Every spec under *specs_dir*, by id. Parsed once per build, not cached:
-    ``mkdocs serve`` re-runs the hook in-process after an edit."""
-    return {
-        path.stem: yaml.load(path.read_text(encoding="utf-8"), Loader=_LOADER) or {}
-        for path in sorted(specs_dir.glob("*.yaml"))
-    }
 
 
 def load_entries(specs_dir: Path = SPECS_DIR, specs: dict[str, dict] | None = None) -> list[Entry]:
@@ -776,6 +763,11 @@ def main(argv: list[str] | None = None) -> int:
         "pointing it at a real host: nothing there speaks the vendor's protocol)",
     )
     args = parser.parse_args(argv)
+    if not args.format:
+        if args.time_server or args.sinkhole:
+            parser.error("--time-server and --sinkhole need --format")
+        if args.device and not (args.check or args.coverage):
+            parser.error("--device needs --format")
 
     specs = load_specs()
     entries = load_entries(specs=specs)

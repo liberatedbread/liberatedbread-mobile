@@ -58,7 +58,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/spider-farmer-ggs.md
+- device-specs/devices/spider-farmer-ggs.yaml
 
 ## References (URLs only)
 - https://github.com/cr0ssn0tice/Spider-Farmer-GGS-Controller-MQTT

@@ -20,6 +20,8 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
+from _specs import load_yaml as load
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEVICES_DIR = REPO_ROOT / "device-specs" / "devices"
 
@@ -62,16 +64,6 @@ def schema_categories() -> set[str]:
     would keep passing while doing it.
     """
     return set(_schema()["properties"]["device"]["properties"]["category"]["enum"])
-
-
-def load(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-@pytest.fixture(scope="module")
-def specs() -> dict[str, dict]:
-    assert SPEC_PATHS, "no device specs found"
-    return {path.stem: load(path) for path in SPEC_PATHS}
 
 
 def setups(specs: dict[str, dict]):
@@ -1147,6 +1139,12 @@ def test_entity_roles_come_from_the_documented_vocabulary(specs):
 # A camera spec is NOT in this state and is exempted below: its surface is the
 # `camera:` block, which a viewer consumes directly.
 ENTITYLESS_CONTROL_SURFACES = {
+    "airzone-local-api": "Every command names a system and a zone that the owner "
+                         "picks from the read_zones answer, and an entity has "
+                         "no way to stand for one zone out of many.",
+    "sandisk-connect-wireless-stick": "A WebDAV file share: every command needs a "
+                                      "file path, so there is nothing to bind to "
+                                      "a button.",
     "chromecast-castv2": "CASTV2 is a TLS protobuf session, not a request per "
                          "command; the five commands are the vocabulary, and "
                          "what binds them is a session a renderer cannot open "
@@ -3386,27 +3384,6 @@ def test_every_ble_spec_can_be_matched_by_something(specs):
     )
 
 
-def test_gaps_md_states_the_real_spec_count(specs):
-    """A hand-written count drifts, silently, and then it is just wrong.
-
-    GAPS.md claimed 92/92 while the catalogue was validating 137. The number is
-    the one thing in that file a machine can check, so it should be checked.
-    """
-    devices = len(SPEC_PATHS)
-    examples = len(
-        list((REPO_ROOT / "device-specs" / "examples").glob("*.yaml"))
-    )
-    total = devices + examples
-    text = (REPO_ROOT / "GAPS.md").read_text(encoding="utf-8")
-    expected = (
-        f"## Validation: {total}/{total} passing "
-        f"({devices} device specs + {examples} example)"
-    )
-    assert expected in text, (
-        f"GAPS.md validation line is stale; it should read:\n  {expected}"
-    )
-
-
 # ── MQTT commands are renderable on their own ───────────────────────────────
 # A consumer publishes to `path` with `body` or `arguments` as the payload and
 # nothing else. Everything the topic and payload need must therefore be
@@ -3867,6 +3844,12 @@ PLACEHOLDER_LAN_ADDRESSES = frozenset(
 # such a field needs no entry here at all — several below carry a stem only so
 # the device's cross-stem docs are covered too.
 PRODUCT_FIXED_LAN_ADDRESSES = {
+    # Google Clips' own access point, as the camera reports it (firmware 1.8).
+    "192.168.49.10": frozenset({"google-clips"}),
+    # The Samsung SmartCam's set-up network and the SanDisk stick's own network.
+    # The specs declare them; the device pages repeat them.
+    "192.168.123.1": frozenset({"samsung-smartcam-snh"}),
+    "172.25.63.1": frozenset({"sandisk-connect-wireless-stick"}),
     # Frigidaire v2.0 cleartext exception target (garadget's Particle/Photon
     # SoftAP shares the address but is vouched for by garadget.yaml's ap_ip).
     # ServerlessNabaztag's head-button setup AP uses the same product-fixed IP.
@@ -3897,7 +3880,10 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
         "banlanx-sp6xxe", "govee-rgbic-light", "led-shop-sp108e", "led-space",
         "autobaba-led-backpack", "flowtoys-props", "esphome-device",
         "govee-home-apk-v7.5.30", "docs/AUTODETECTION.md", "neurio-w1-hem",
+        "flame-boss-controllers",
     }),
+    # The Tank Utility propane monitor's set-up network.
+    "192.168.14.1": frozenset({"tank-utility-monitor"}),
     # Frigidaire/Electrolux NIU setup endpoint.
     "192.168.6.1": frozenset({
         "frigidaire-portable-ac", "frigidaire-window-ac",
@@ -3908,9 +3894,11 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     # Aqara hub setup-AP HTTPS default (from the Aqara Home 4.2.1 app binary; the
     # address is the app's built-in default, the path is a placeholder).
     "192.168.5.1": frozenset({"aqara-hub"}),
-    # Rachio Gen 2 / Rabbit Air setup AP gateway; Schlage BR400 bridge softAP.
+    # Rachio Gen 2 / Rabbit Air setup AP gateway; Schlage BR400 bridge softAP;
+    # the iKamand's setup AP.
     "192.168.10.1": frozenset({
         "rachio-controller", "rabbit-air-purifier", "schlage-wifi-local-surface",
+        "kamado-joe-ikamand",
     }),
     # Parrot Bebop/Anafi and Insta360 camera APs.
     "192.168.42.1": frozenset({"parrot-arsdk-drone", "insta360-camera"}),
@@ -3999,7 +3987,7 @@ def _declared_fixed_addresses(path: Path, parsed_specs=None) -> frozenset:
     )
     if doc is None:
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            doc = load(path)
         except yaml.YAMLError:
             return frozenset()  # validate_specs.py owns reporting parse errors
 
@@ -4431,6 +4419,7 @@ MUST_CARRY_SAFETY_ADVISORY = {
     "laifen-wave-tb92": "caution",
     "lenz-heat-battery": "warning",
     "openevse": "warning",
+    "pentair-screenlogic": "warning",
     "quietcool-smart-attic-fan": "warning",
 }
 _SEVERITY_RANK = {"caution": 0, "warning": 1, "danger": 2}

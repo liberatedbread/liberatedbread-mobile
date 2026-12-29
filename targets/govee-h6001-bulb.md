@@ -56,7 +56,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/govee-h6001-bulb.md
+- device-specs/devices/govee-h6001-bulb.yaml
 
 ## References (URLs only)
 - https://github.com/chvolkmann/govee_btled

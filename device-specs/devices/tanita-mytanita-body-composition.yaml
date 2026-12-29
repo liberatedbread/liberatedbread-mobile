@@ -1,0 +1,226 @@
+# Tanita My TANITA body composition monitors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - My TANITA for Android 4.1.6 (286), static analysis: name, service,
+#     messages, scales.
+#   - Tanita BC-401 instruction manual: linking, memory.
+
+device:
+  name: "Tanita Body Composition Monitor (My TANITA)"
+  manufacturer: "Tanita"
+  manufacturer_status: "active"
+  aliases: ["Tanita BC-401", "Tanita RD-953", "Tanita RD-545", "Tanita RD-901", "Tanita BC-333"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a Tanita by this project."
+  protocol: "ble"
+  type: "body-composition-scale"
+  category: "scale"
+  notes: >
+    Bathroom scales that measure weight, body fat, muscle, water and more.
+    The app starts a measurement or collects the stored ones. Each result is
+    a list of tagged values.
+
+    The scale keeps a profile for each person, with height, birth date and
+    sex. This spec reads profiles but leaves out saving one, because that
+    replaces what is in the slot. Create the profile with the vendor's app or
+    on the scale first.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Tanita publishes an app but no protocol."
+
+  identification:
+    local_names: ["TNT_PAIR"]
+    notes: "The app looks for this exact name. Every model here uses it, so read the model with get_device_info."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "TNT_PAIR"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair once, and have a profile on the scale."
+    methods:
+      - type: "ble_direct"
+        name: "Pair and connect"
+        verified: false
+        basis: "Static analysis of the vendor's app and the BC-401 manual."
+        description: "Pair, connect, set the clock, fetch the stored results."
+        ble:
+          pairing_required: true
+          pin_source: "None found."
+          service_uuid: "273e5100-6b90-4779-83b8-b8bf1dadac35"
+        steps:
+          - action: "On a BC-401, start with the scale off and hold SET for 3 seconds. Keep the phone within 5 m."
+            actor: "user"
+          - action: "Pair, then connect, wait 1.5 seconds and turn on notifications."
+            actor: "client"
+          - action: "Send the messages in protocol_details.session."
+            actor: "client"
+            expect: "The number of stored results."
+        troubleshooting:
+          - symptom: "The phone cannot connect again"
+            remedy: "Remove the scale from the phone's Bluetooth settings and pair again."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth bond", "An ID for the app that saved the profile"]
+      issued_to_client: ["The Bluetooth bond"]
+      notes: "Some models can also join Wi-Fi. That is not covered."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      advertised_name: "TNT_PAIR"
+      advertised_name_match: "exact"
+      notes: "The BC-401 only links when it starts from off."
+    notes: "The app always pairs first. Whether the scale answers without it is not known."
+
+services:
+  - uuid: "273e5100-6b90-4779-83b8-b8bf1dadac35"
+    name: "Body composition monitor"
+    characteristics:
+      - uuid: "273e5107-6b90-4779-83b8-b8bf1dadac35"
+        name: "Requests"
+        properties: ["write"]
+        notes: "Messages in the format of Message, cut into pieces of 16 bytes, each with the header in Fragment. The commands here are complete, header included."
+        commands:
+          disconnect:
+            description: "Tell the scale the client is leaving."
+            value: [0x00, 0x00, 0x00, 0x06, 0x00, 0x04, 0x00, 0x01, 0x00, 0xFA]
+            verification: "reported"
+          get_device_info:
+            description: "Ask for the model, unit and versions."
+            value: [0x00, 0x00, 0x00, 0x06, 0x00, 0x04, 0x00, 0x20, 0x00, 0xDB]
+            verification: "reported"
+          start_measurement:
+            description: "Start a measurement for the chosen person. They must be ready to step on."
+            value: [0x00, 0x00, 0x00, 0x06, 0x00, 0x04, 0x20, 0x10, 0x00, 0xCB]
+            verification: "reported"
+          get_result_count:
+            description: "Ask how many results are stored."
+            value: [0x00, 0x00, 0x00, 0x06, 0x00, 0x04, 0x30, 0x00, 0x00, 0xCB]
+            verification: "reported"
+      - uuid: "273e510e-6b90-4779-83b8-b8bf1dadac35"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Pieces with the same header. Join them by number, then read a Reply."
+
+payload_formats:
+  Fragment:
+    description: "The four bytes in front of each piece of up to 16 bytes."
+    fields:
+      - {index: 0, length: 3, name: "numbers", role: "framing", description: "Two 12-bit numbers, high bits first: this piece, counted from 0, and the last piece."}
+      - {index: 3, length: 1, name: "piece_length", role: "framing", description: "Bytes that follow."}
+  Message:
+    description: "What the client sends. Numbers are HIGH byte first."
+    fields:
+      - {index: 0, length: 2, name: "length", role: "framing", description: "Bytes that follow: the payload plus 3."}
+      - {index: 2, length: 2, name: "type", role: "framing", description: "See protocol_details.message_types."}
+      - {index: 4, name: "payload", role: "framing", description: "Then one checksum byte: ff minus the low byte of the sum of everything before it."}
+  Reply:
+    description: "What the scale sends. Numbers are HIGH byte first."
+    fields:
+      - {index: 0, length: 2, name: "length", role: "framing", description: "Bytes that follow: the payload plus 4."}
+      - {index: 2, length: 2, name: "type", role: "framing", description: "The request's type with the top bit set."}
+      - {index: 4, length: 1, name: "status", description: "See protocol_details.status."}
+      - {index: 5, name: "payload", role: "framing", description: "Then the checksum, as in Message."}
+
+protocol_details:
+  session:
+    - "0010 set the clock"
+    - "0020 device information"
+    - "1000 read profile, with the slot number"
+    - "3000 count the stored results"
+    - "3010 fetch one, with its number, from the count down to 1"
+    - "0001 disconnect"
+  session_notes: "The app also saves an ID of its own with 0002 the first time, and sends it with 0003 on later visits before anything else. To measure now, send 2010 before 3000."
+  message_types:
+    "0001": "Disconnect. Payload 00."
+    "0002": "Save the app's ID, 36 characters of ASCII"
+    "0003": "Check the app's ID. A first payload byte of 0 in the reply means accepted."
+    "0010": "Set the clock: 6a32, the date, 6a33, the time"
+    "0020": "Device information. Payload 00."
+    "1000": "Read a profile. Payload is the slot."
+    "2010": "Measure now. Payload 00."
+    "3000": "Count of stored results. Payload 00."
+    "3010": "One stored result. Payload is its number."
+  status:
+    0: "OK"
+    1: "Measurement failed"
+    2: "Device error"
+    3: "Age out of range"
+    4: "No profile"
+    5: "Bad message"
+    6: "Too long"
+    7: "Out of order"
+    8: "Wrong device type"
+  result:
+    layout: "One byte with the result's number, then a list: a two-byte tag and its value, with no length. All f means no reading."
+    unknown_tags: "Tags 7e21 to 7e7e are followed by a length byte and can be skipped. Any other unknown tag means the rest cannot be read."
+    tags:
+      "6a32": {name: "date", length: 2, encoding: "days since 2000-01-01"}
+      "6a33": {name: "time", length: 3, encoding: "half-seconds since midnight, local time"}
+      "6021": {name: "weight", length: 2, scale: 0.01, unit: "the scale's weight unit"}
+      "6022": {name: "body_fat", length: 2, scale: 0.1, unit: "%"}
+      "6023": {name: "muscle_mass", length: 2, scale: 0.01, unit: "the scale's weight unit"}
+      "6024": {name: "muscle_score", length: 1, encoding: "bit 7 is the sign, the rest is the size"}
+      "6025": {name: "visceral_fat", length: 2, scale: 0.1}
+      "6027": {name: "basal_metabolic_rate", length: 2, scale: 1, unit: "kcal"}
+      "6028": {name: "metabolic_age", length: 1, scale: 1, unit: "years"}
+      "6029": {name: "bone_mass", length: 2, scale: 0.01, unit: "the scale's weight unit"}
+      "602a": {name: "body_water_mass", length: 2, scale: 0.01, unit: "the scale's weight unit"}
+      "602b": {name: "body_water", length: 2, scale: 0.1, unit: "%"}
+      "6056": {name: "bmi", length: 2, scale: 0.1}
+      "6a38": {name: "figure", length: 1, scale: 1}
+      "6a3b": {name: "activity_level", length: 1, scale: 1}
+      "6a3e": {name: "height", length: 2, scale: 0.1, unit: "cm"}
+  device_information: "Two bytes of vendor, two of model code, then tags: 6a16 model name (8 characters), 6a15 weight unit in four bytes (1 kg, 2 lb, 4 st-lb), 6a29 Bluetooth address (6), 6a2e serial number (4). Do not log the last two."
+  other_characteristics: "On old Android versions the app writes to 273e5108 and listens on 273e510d; it can also use 273e5108 with 273e510f."
+
+remaining_unknowns:
+  - "Whether the scale gives results to a client whose ID it has not saved."
+  - "Which values each model sends."
+  - "The unit of height is not stated in the app's data; cm fits the numbers."
+  - "The numbers for figure and activity level."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "My TANITA for Android, com.tanita.mytanita 4.1.6 (286)"
+      sha256: "f0c462e3501e66e7bd0ed98e723308aa6beee530022863554d1dbe3a9d641e57"
+
+helpful_urls:
+  - title: "Tanita BC-401 instruction manual"
+    url: "https://tanita.eu/media/pdf/products-tanita/bcm-consumer/bc-401/manuals/bc-401-instruction-manual-%28en%29-2019.pdf"
+    kind: "manual"
+    description: "The BC-401 only."
+  - title: "Where to download the My TANITA app"
+    url: "https://support.tanita.eu/support/solutions/articles/60000662878-where-can-i-download-the-mytanita-app-"
+    kind: "vendor_support"
+    description: "Tanita Europe's download page for the app this spec was read from."

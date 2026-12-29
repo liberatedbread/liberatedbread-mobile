@@ -1,15 +1,15 @@
 # Brava Oven
 
 > **Status**: Research — cloud protocol documented from static app analysis; no app-visible local surface recovered
-> **Protocol**: Wi-Fi (HTTPS REST + Socket.IO 1.x / Engine.IO 3 "DeviceNet" over WebSocket); no BLE path in the reviewed app
+> **Protocol**: Wi-Fi (HTTPS REST + Socket.IO 1.x / Engine.IO 3 "DeviceNet" over WebSocket). The oven also uses Bluetooth, but only for its wireless temperature probe
 > **Manufacturer**: Brava Home Inc. (acquired by Middleby Corporation, 2019)
-> **Manufacturer Status**: Shutdown — ceased normal business operations effective 2026-03-06; cloud still answering as of 2026-08-18 but may be discontinued at any time
+> **Manufacturer Status**: Shutdown — ceased normal business operations effective 2026-03-06; cloud still answering as of 2026-08-18 and mostly on 2026-12-27, when `devicenet.brava.com` returned 503
 
 ## Overview
 
 The Brava Oven is a countertop smart oven that cooks with six infrared
 lamps ("Pure Light Cooking") across three zones, watched by an internal
-camera, with a wired temperature probe and a colour touchscreen instead of
+camera, with a wired or wireless temperature probe and a colour touchscreen instead of
 knobs. It is documented here because its maker is gone and its app-mediated
 functions — account linking, app control, status, telemetry, camera and
 cloud-delivered content — depend on Brava's cloud. The reviewed app exposes
@@ -23,6 +23,32 @@ It uses "DeviceNet", a legacy Socket.IO bus at `devicenet.brava.com`, whose
 message vocabulary and topic namespace are documented below. A replacement
 service remains an experiment: oven token custody, actor binding and TLS
 trust are still unknown.
+
+## What works without Brava's cloud
+
+| | Without the cloud |
+|---|---|
+| Manual cooking on the oven's touchscreen | Yes, according to Brava. Not tested by us |
+| Recipes already on the oven | Probably, but which ones is not known |
+| The app: starting cooks, status, camera, alerts | No. It only reaches the oven through Brava's servers |
+| New recipes, linking an oven, updates | No |
+
+There is no known way to control the oven from your own network or over Bluetooth. A
+replacement for Brava's server might work, but nobody has checked whether the oven would
+accept one. Even a cook sent from the app needs someone to press the button on the oven.
+
+### Wireless temperature probe
+
+Since the August 2023 update the oven pairs with Brava's wireless TempSensor over
+Bluetooth, from the oven's touchscreen. The probe (PM891) belongs to the MeatStick PM890
+family. An [open-source reader](https://github.com/jsittner/ha-themeatstick-ble) exists
+for MeatStick probes, so reading Brava's directly may be possible. Nobody has tried it.
+
+### Updates and recipes
+
+The list of current software versions is public, but not where the oven downloads the software from, so there is no way to update
+an oven by hand. Brava's recipe index can be downloaded without an account, but there is
+no known way to load it into an oven. The spec has the addresses.
 
 ## Hardware
 
@@ -169,8 +195,9 @@ on `prefs.brava.com`, and a cook-camera video relay on AWS API Gateway
 ### Scope of the no-local-surface finding
 
 The reviewed app contains no mDNS advertisement, SoftAP provisioning flow or
-direct HTTP-to-oven client. The FCC grant covers Wi-Fi client radios only
-and no Bluetooth. These facts establish no **app-visible** local surface;
+direct HTTP-to-oven client. The oven's Bluetooth is only
+known to be used for the wireless probe. The 2018 FCC grant lists Wi-Fi only, but it
+predates that probe. These facts establish no **app-visible** local surface;
 they do not establish that no undocumented oven-side listener exists.
 
 ## Cloud Dependency & Home Assistant Guidance
@@ -205,6 +232,7 @@ hardware/firmware examination are separate follow-up tasks.
 - [x] jadx (native shell + manifest)
 - [x] hbc-file-parser / hbc-decompiler (Hermes v94 bundle → pseudo-JS)
 - [x] Live HTTPS probes of the vendor cloud (2026-08-18)
+- [x] Public recipe index, version list and service status (2026-12-27)
 - [x] Focused offline auth/transport/topic re-review (2026-11-30; no new requests)
 - [ ] Hardware capture of DeviceNet traffic (requires a linked oven)
 - [ ] DNS-redirect TLS-pinning probe against the oven
@@ -212,7 +240,7 @@ hardware/firmware examination are separate follow-up tasks.
 
 ## References
 
-- [FCC filing 2AOGABRAVAONE](https://fccid.io/2AOGABRAVAONE) — Wi-Fi-only grant, no Bluetooth
+- [FCC filing 2AOGABRAVAONE](https://fccid.io/2AOGABRAVAONE) — 2018, lists Wi-Fi only; older than the wireless probe
 - [Brava support / shutdown notice](https://support.brava.com/) — operations ceased 2026-03-06; services may be discontinued at any time
 - Machine-readable spec: `device-specs/devices/brava-oven.yaml` (sources: `com.brava` v1.20.8, sha256 `884e566f…b6216`, APKPure CDN, 2026-08)
 

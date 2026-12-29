@@ -1,0 +1,227 @@
+# Teltonika EYE Sensor (BTSMP1) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: Teltonika's own wiki page for the BTSMP1, which documents the
+# broadcast, the settings service and a worked example.
+
+device:
+  name: "Teltonika EYE Sensor (BTSMP1)"
+  manufacturer: "Teltonika"
+  manufacturer_status: "active"
+  aliases: ["BTSMP1", "Teltonika EYE Sensor"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's documentation. Not tried on an EYE Sensor by this project."
+  protocol: "ble"
+  type: "environmental-sensor"
+  category: "sensor"
+  category_hierarchy: ["measurement", "temperature"]
+  notes: >
+    A small sealed Bluetooth 4.2 tag, made for vehicle trackers, that
+    broadcasts temperature, humidity, movement, tilt, a magnet switch and its
+    battery. Nothing has to connect to it.
+
+    By default it broadcasts an Eddystone or iBeacon packet and puts the
+    readings in the scan response, so the scanner must scan actively. When it
+    is set to the EYE Sensors mode on its own, the readings are in the
+    broadcast itself.
+
+    The EYE Beacon, the EN 12830 temperature-recording version and the mesh
+    version are not covered.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "Teltonika publishes the broadcast layout and the settings characteristics."
+
+  identification:
+    manufacturer_data:
+      company_id: 2202
+      company_id_hex: "0x089A"
+      description: "9a 08 on air, then protocol version 01."
+    notes: "The company ID covers all Teltonika products. Check that the next byte is 01."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2202
+            match: "prefix"
+            pattern: "01"
+            description: "Readings are in this data; see payload_formats. The company ID covers every Teltonika product, so the payload must start with protocol version 01."
+        notes: "Use an active scan. A passive scan sees only the iBeacon or Eddystone packet in the default mode."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Works as shipped, unless it was ordered in hibernation."
+    methods:
+      - type: "ble_direct"
+        name: "Listen"
+        verified: false
+        basis: "Teltonika's BTSMP1 wiki page."
+        description: "Scan actively and decode the readings."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "If the sensor was shipped asleep, hold any magnet against it until its LED blinks."
+            actor: "user"
+            expect: "It starts broadcasting."
+          - action: "Scan actively for manufacturer data 0x089A followed by 01, and decode it."
+            actor: "client"
+            expect: "A reading about every 5 seconds at the default interval."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The settings service has a restore-defaults command. No button or magnet reset is documented."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["six-digit settings PIN"]
+      issued_to_client: []
+      notes: "Readings are broadcast in the clear. The settings PIN is 123456 on every new sensor, so change it: anyone nearby who knows it can change settings or put the sensor to sleep."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Reading needs no pairing. Changing settings needs a connection and the PIN."
+
+services:
+  - uuid: "e61c0000-7df2-4d4e-8e6d-c611745b92e9"
+    name: "Settings"
+    notes: >
+      Not needed for readings. Changing settings takes the PIN first, and
+      0010 written to the command characteristic to keep them. The byte order
+      of the two-byte settings is not documented, so no command is given here.
+    characteristics:
+      - uuid: "e61c0001-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Broadcast mode"
+        properties: ["read", "write"]
+        format:
+          - offset: 0
+            length: 1
+            name: "broadcast_mode"
+            type: "uint8"
+            values:
+              0: "iBeacon"
+              1: "Eddystone"
+              2: "EYE Sensor"
+              3: "iBeacon and EYE Sensor"
+              4: "Eddystone and EYE Sensor"
+        notes: "From firmware 01.02.10 only 0-2 are used, and the readings are switched on separately in e61c0021."
+      - uuid: "e61c0002-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Broadcast interval"
+        properties: ["read", "write"]
+        notes: "Two bytes, 1000-10000 ms, 5000 by default."
+      - uuid: "e61c0003-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Repeat interval"
+        properties: ["read", "write"]
+        notes: "Two bytes, 20-1000 ms, 100 by default."
+      - uuid: "e61c0004-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Repeats"
+        properties: ["read", "write"]
+        notes: "Two bytes, 1-10. Only used when the broadcast interval is over 2000 ms."
+      - uuid: "e61c0007-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Command"
+        properties: ["write"]
+        notes: "Save, restart, bootloader and restore-defaults commands. Not needed for reading."
+      - uuid: "e61c0008-7df2-4d4e-8e6d-c611745b92e9"
+        name: "PIN"
+        properties: ["write"]
+        notes: "Six digits. Wrong tries are counted, up to 10, and there is a timeout."
+      - uuid: "e61c0016-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Device name"
+        properties: ["read", "write"]
+        notes: "ASCII, up to 12 characters."
+      - uuid: "e61c0021-7df2-4d4e-8e6d-c611745b92e9"
+        name: "Sensors in use"
+        properties: ["read", "write"]
+        notes: "Firmware 01.02.10 and later. Bit 0 temperature, 1 humidity, 2 magnet, 3 movement. All four are on by default."
+  - uuid: "e61c0000-7df3-4d4e-8e6d-c611745b92e9"
+    name: "Readings"
+    characteristics:
+      - uuid: "e61c0001-7df3-4d4e-8e6d-c611745b92e9"
+        name: "Scan response copy"
+        properties: ["read"]
+        notes: "17 bytes: the scan response data, for a client that is already connected. Its exact start is only shown in a picture in the vendor's page."
+
+payload_formats:
+  EyeSensorBroadcast:
+    description: >
+      Manufacturer data after the two company bytes. The flags say which
+      fields follow. Fields that are off are left out, so later ones move up.
+      Numbers are HIGH byte first. The positions here are for a packet with
+      every field.
+    fields:
+      - {index: 0, length: 1, name: "version", role: "framing", description: "01."}
+      - {index: 1, length: 1, name: "flags", description: "Bit 0 temperature follows, 1 humidity follows, 2 has a magnet switch, 3 magnet detected (only if bit 2 is set), 4 movement follows, 5 tilt follows, 6 battery low (under 15%), 7 battery voltage follows."}
+      - {index: 2, length: 2, name: "temperature", unit: "C", scale: 0.01, description: "Signed."}
+      - {index: 4, length: 1, name: "humidity", unit: "%", scale: 1}
+      - {index: 5, length: 2, name: "movement", description: "Top bit is set while moving. The other 15 bits count movements."}
+      - {index: 7, length: 1, name: "pitch", unit: "°", scale: 1, description: "Signed, -90 to 90."}
+      - {index: 8, length: 2, name: "roll", unit: "°", scale: 1, description: "Signed, -180 to 180."}
+      - {index: 10, length: 1, name: "battery_voltage", unit: "mV", scale: 10, value_offset: 2000, description: "raw x 10 + 2000."}
+    parse_rules:
+      - "Stop if the version is not 01."
+      - "Read the flags, then take each field that is present, in this order: temperature, humidity, movement, tilt, battery voltage."
+      - "The magnet and low-battery states are only in the flags. They have no bytes of their own."
+      - "Some systems hand over the company ID with the data. Skip it first."
+    example: "01 b7 08 b4 12 0c cb 0b ff c7 67"
+
+protocol_details:
+  worked_example:
+    source: "The vendor's own example packet."
+    data: "01 b7 08 b4 12 0c cb 0b ff c7 67"
+    temperature_c: 22.28
+    humidity_percent: 18
+    magnet_detected: false
+    moving: false
+    movement_count: 3275
+    pitch_degrees: 11
+    roll_degrees: -57
+    battery_low: false
+    battery_mv: 3030
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["unknown"]
+      transport: "ble"
+      verification: "reported"
+      notes: "The vendor's EYE App updates the firmware over Bluetooth, and the settings service has a command that enters the bootloader. The upload itself is not documented."
+
+remaining_unknowns:
+  - "How temperatures below zero are sent. The vendor's tracker documentation calls the value signed, but its broadcast table does not say, and gives no example."
+  - "Byte order of the two-byte settings."
+  - "What the sensor sends when one of its parts fails."
+  - "Android package of the EYE App."
+
+helpful_urls:
+  - title: "Teltonika: EYE Sensor / BTSMP1"
+    url: "https://wiki.teltonika-gps.com/view/EYE_SENSOR_/_BTSMP1"
+    kind: "vendor_support"
+    description: "The vendor's page: broadcast layout, worked example, settings and hibernation."
+  - title: "Teltonika: EYE FAQ"
+    url: "https://wiki.teltonika-gps.com/view/EYE_FAQ"
+    kind: "vendor_support"
+    description: "Battery, range and app questions."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      url: "https://wiki.teltonika-gps.com/view/EYE_SENSOR_/_BTSMP1"
+      description: "Read 2026-12-28. Every layout here comes from it."

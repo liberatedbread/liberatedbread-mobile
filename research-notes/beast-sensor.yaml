@@ -38,6 +38,7 @@ ble:
           name: beast_a_char2
         - uuid: "bea5760d-503d-4920-b000-101e7306b003"
           name: beast_a_char3
+          description: IMU notifications on the Agile VBT sensor (reported, see status.prior_art)
         - uuid: "bea5760d-503d-4920-b000-101e7306b004"
           name: beast_a_char4
         - uuid: "bea5760d-503d-4920-b000-101e7306b005"
@@ -78,3 +79,5 @@ status:
   uuids_recovered: true   # full BEA5760D GATT family
   protocol_recovered: false  # char semantics + frame format TBD
   hci_snoop_needed: true
+  prior_art:  # reported, not tested here
+    - https://github.com/BojanMakivic/beast-sensor  # Agile VBT sensor, same GATT family; IMU frame decoded

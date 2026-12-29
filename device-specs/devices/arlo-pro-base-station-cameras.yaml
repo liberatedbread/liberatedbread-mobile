@@ -1,0 +1,267 @@
+# Arlo base station cameras, own base station: Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Arlo battery cameras (base station protocol)"
+  manufacturer: "Arlo (originally NETGEAR)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No camera was used. Everything comes from arlo-cam-api, whose authors worked
+      out the protocol from an Arlo VMB4000 base station and run it with real cameras.
+  protocol: "wifi"
+  category: "camera"
+  type: "security_camera"
+  pictogram: "ip-camera"
+  transport: "tcp"
+  companion_apps:
+    - name: "Arlo Secure"
+      role: "primary"
+      platform: "cross_platform"
+      notes: "Works only through Arlo's own base station and cloud, not with this method."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Arlo does not publish the link between camera and base station."
+  security_advisory:
+    severity: "reported"
+    summary: "The camera's video stream has no password and no encryption."
+    detail: "Anyone on the same Wi-Fi network as the cameras can watch them. Give the cameras a network of their own."
+    advisory_url: "https://github.com/brianschrameck/arlo-cam-api"
+  notes: >
+    An Arlo base station is a Wi-Fi router with a small server. A computer that
+    takes its place can use the cameras without Arlo's cloud: the cameras join its
+    Wi-Fi, report motion, battery and temperature to it, and serve video over
+    RTSP. This needs a computer that stays on; a phone cannot do it alone.
+
+  identification:
+    default_port: 4000
+    notes: >
+      The camera connects to TCP port 4000 on its default gateway and sends a
+      registration message. SystemModelNumber in it names the model. It also
+      listens on TCP 4000 for requests.
+
+  discovery:
+    none: >
+      The camera is not looked up. It connects to the base station, whose address
+      it takes from DHCP as the default gateway.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The camera must join a Wi-Fi network where your computer is, or stands in for, the default gateway."
+    methods:
+      - type: "wps"
+        name: "Join your own base station"
+        role: "primary"
+        verified: false
+        basis: "arlo-cam-api's instructions."
+        description: "Run a WPA2 access point with WPS, then use the camera's Sync button."
+        steps:
+          - action: "Run a 2.4 GHz access point with WPA2 and WPS, named in the base station's style, such as NETGEAR07. Give out its own address as default gateway."
+            actor: "user"
+          - action: "Listen on TCP port 4000 at that address."
+            actor: "client"
+          - action: "Start WPS push-button mode on the access point, then press Sync on the camera."
+            actor: "user"
+            expect: "The camera joins and sends a registration message."
+      - type: "wps"
+        name: "Take over an existing base station's network"
+        role: "alternative"
+        verified: false
+        basis: "arlo-cam-api's instructions, which recommend this way."
+        description: "Give your access point the same name, WPA2 key and channel as your own Arlo base station."
+        steps:
+          - action: "Get the key by joining the base station with a computer's WPS push-button mode while Sync is active."
+            actor: "user"
+          - action: "Set up your access point with that name and key, unplug the Arlo base station, and wait a few minutes."
+            actor: "user"
+            expect: "The cameras connect by themselves."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found for the camera itself. Syncing it to another base station replaces the old network."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Press Sync again to move the camera to another base station, including back to Arlo's."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Base station Wi-Fi name and key"]
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Sync button"
+          verified: false
+          basis: "arlo-cam-api's instructions."
+          steps:
+            - action: "Press Sync on the base station or start WPS on your access point, then press Sync on the camera."
+              actor: "user"
+    notes: "Joining the Wi-Fi network is the only check. The messages carry no login."
+
+  variants:
+    - {model: "VMC4030P", notes: "Pro 2."}
+    - {model: "VMC5040", notes: "Ultra. Video is on port 555."}
+    - {model: "VMC2030B", notes: "Essential Spotlight."}
+    - {model: "AVD1001", notes: "Video doorbell. Accepts requests only from the default gateway's address."}
+    - {model: "AAD1001", notes: "Audio doorbell. Uses TCP port 4100."}
+
+camera:
+  feed_host_source: "device"
+  enable_required: false
+  streams:
+    - name: "Live"
+      transport: "rtsp"
+      url_template: "rtsp://{address}/live"
+      default_port: 554
+      served_by: "device"
+      auth: "none"
+      notes: >
+        Port 555 on 4K cameras. Use UDP. The client must send RTCP receiver reports,
+        or the camera ends the stream after a few seconds, and must send TEARDOWN
+        when it stops. One viewer at a time.
+
+commands:
+  get_status:
+    description: "Ask for battery, temperature, signal and counters. The camera acknowledges, then sends a status message on a new connection."
+    transport: "tcp-json"
+    body: '{"Type":"statusRequest","ID":{id}}'
+    parameters: &id
+      id: {type: "integer", min: 1, description: "Message number. The reply has the same one."}
+    example_body: '{"Type":"statusRequest","ID":19}'
+    verification: "reported"
+  arm:
+    description: "Report motion and record when it is seen."
+    transport: "tcp-json"
+    body: '{"Type":"registerSet","ID":{id},"SetValues":{"PIRTargetState":"Armed","PIRStartSensitivity":80,"PIRAction":"Stream","VideoMotionEstimationEnable":true,"VideoMotionSensitivity":80,"AudioTargetState":"Disarmed"}}'
+    parameters: *id
+    verification: "reported"
+  disarm:
+    description: "Stop reporting motion."
+    transport: "tcp-json"
+    body: '{"Type":"registerSet","ID":{id},"SetValues":{"PIRTargetState":"Disarmed","AudioTargetState":"Disarmed","VideoMotionEstimationEnable":false,"DefaultMotionStreamTimeLimit":10}}'
+    parameters: *id
+    verification: "reported"
+  set_microphone:
+    description: "Switch the microphone."
+    transport: "tcp-json"
+    body: '{"Type":"registerSet","ID":{id},"SetValues":{"AudioMicEnable":{enabled}}}'
+    parameters:
+      id: {type: "integer", min: 1}
+      enabled: {type: "boolean"}
+    verification: "reported"
+  set_video:
+    description: "Video size and bit rate."
+    transport: "tcp-json"
+    body: '{"Type":"registerSet","ID":{id},"SetValues":{"VideoOutputResolution":"{resolution}","VideoTargetBitrate":{bitrate}}}'
+    parameters:
+      id: {type: "integer", min: 1}
+      resolution: {type: "string", enum: ["720p", "1080p"]}
+      bitrate: {type: "integer", min: 400, max: 2000, description: "Kilobits per second. Used values: 400, 600, 1250, 2000."}
+    verification: "reported"
+  set_clock:
+    description: "Set the camera's clock. The emulator does this after every status message."
+    transport: "tcp-json"
+    body: '{"Type":"registerSet","ID":{id},"SetValues":{"EpochBsTime":{seconds}}}'
+    parameters:
+      id: {type: "integer", min: 1}
+      seconds: {type: "integer", min: 0, description: "Unix time in seconds."}
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Arm"
+    commands: {press: "arm"}
+  - platform: "button"
+    name: "Disarm"
+    commands: {press: "disarm"}
+
+payload_formats:
+  frame:
+    description: "Every message, both ways: L:, the length of the JSON in decimal, a space, then the JSON."
+    parse_rules:
+      - "Read until the space, then read exactly that many bytes."
+      - "One message and one acknowledgement per connection."
+    example: 'L:32 {"Type":"statusRequest","ID":19}'
+  acknowledgement:
+    description: "The receiver answers every message with this and the same ID. Without it the message has failed."
+    example: '{"Type":"response","ID":19,"Response":"Ack"}'
+  registration:
+    description: "First message after the camera joins or restarts. The camera forgets its settings, so send them again."
+    fields:
+      - {name: "SystemModelNumber", description: "Model, such as VMC4030P."}
+      - {name: "SystemSerialNumber", role: "identity", description: "Serial number. Personal, so do not log it."}
+      - {name: "SystemFirmwareVersion", description: "Camera firmware."}
+      - {name: "Capabilities", description: "List of feature names."}
+  status:
+    description: "Sent by the camera from time to time and after get_status."
+    fields:
+      - {name: "BatPercent", description: "Battery, percent."}
+      - {name: "Bat1Volt", description: "Battery voltage, V."}
+      - {name: "ChargingState", description: "Off when not charging."}
+      - {name: "Temperature", description: "°C, near room temperature when on battery."}
+      - {name: "SignalStrengthIndicator", description: "Wi-Fi signal as a small whole number, 4 in the sample."}
+    example: '{"Type":"status","ID":2,"SystemSerialNumber":"EXAMPLE","BatPercent":89,"ChargingState":"Off","Bat1Volt":7.814,"Temperature":20,"SignalStrengthIndicator":4}'
+  alert:
+    description: "An event. AlertType says which."
+    fields:
+      - {name: "AlertType", description: "See values."}
+      - {name: "PIRMotion.Triggered", description: "True when motion was seen."}
+      - {name: "StreamDuration", description: "Seconds, in the timeout alerts."}
+    values:
+      pirMotionAlert: "Motion"
+      motionTimeoutAlert: "Motion ended"
+      audioAlert: "Sound"
+      audioTimeoutAlert: "Sound ended"
+      buttonPressAlert: "Doorbell pressed"
+    example: '{"Type":"alert","ID":7,"AlertType":"pirMotionAlert","PIRMotion":{"Triggered":true,"TriggerLevel":7970,"zones":[]}}'
+
+protocol_details:
+  verification: "reported"
+  ports: {cameras_and_video_doorbell: 4000, audio_doorbell: 4100}
+  directions: "Both sides listen on the same port. The camera connects for registration, status and alerts. The base station connects for requests."
+  talk_back: "RTP to UDP port 5000 on the camera: G.711 mu-law, 8000 Hz, mono. Reported to stop while video is playing."
+
+cloud:
+  required: false
+  vendor_service: "Arlo cloud, used by Arlo's base station and app"
+  failure_mode: "None when your own base station is used."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Local video, motion and battery, through a computer that replaces the Arlo base station."
+  covers: ["Live video", "Motion and doorbell alerts", "Battery and temperature", "Arming"]
+  not_covered: ["The Arlo app", "Cameras joined directly to home Wi-Fi", "Recordings in Arlo's cloud"]
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      artifact: "brianschrameck/arlo-cam-api@01489ea9b14bcc44bf115c271a3ff5c92f866849"
+      url: "https://github.com/brianschrameck/arlo-cam-api"
+      description: "Framing, messages, ports, tested models. Continues Meatballs1/arlo-cam-api."
+
+helpful_urls:
+  - title: "arlo-cam-api"
+    url: "https://github.com/brianschrameck/arlo-cam-api"
+    kind: "implementation"
+    description: "Replacement base station server, with network setup."
+  - title: "Arlo Pro 2 user manual (PDF)"
+    url: "https://care.arlo.com/en-us/images/documents/arlopro2/arlo_pro_2_um.pdf"
+    kind: "manual"
+    description: "Arlo Pro 2 camera VMC4030P and its base station: Sync button and lights."
+
+remaining_unknowns:
+  - "Whether the UserStreamActive setting must be changed before video is opened. The project's code and comments disagree on its values."
+  - "The range of SignalStrengthIndicator."
+  - "Whether newer firmware still accepts another base station."

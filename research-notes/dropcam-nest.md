@@ -1,5 +1,20 @@
 # Dropcam / Nest Cam (pre-Google-Home era) — DUD: verified cloud-locked, rejected
 
+## Update 2026-12-27: the Dropcam HD has a hardware rescue
+- [weegeeday/Dropcam-Rooter](https://github.com/weegeeday/Dropcam-Rooter) (MIT,
+  last change 2026-09-15) roots Dropcams built on the Ambarella A5s, such as the
+  2013 Dropcam HD, over micro-USB and without soldering. It boots a temporary
+  kernel into RAM, then dumps, patches and reflashes the configuration partition.
+- [weegeeday/Droprcam](https://github.com/weegeeday/Droprcam) (MIT, last change
+  2026-09-03) then replaces the camera's cloud client. It serves
+  `rtsp://<camera-ip>/stream1`, plus an HTTP API on port 8080 for night vision,
+  LEDs, microphone and speaker. There is a
+  [Home Assistant integration](https://github.com/weegeeday/Droprcam-HACS).
+- Dropcam Pro support is planned there. The Nest Cams are not covered.
+- It writes to flash, so it can brick a camera. Not tested here.
+
+The verdict below still holds for **stock firmware**.
+
 ## Verdict
 **Rejected.** No local protocol exists. Dropcam HD, Dropcam Pro, and the
 first-gen Nest Cam Indoor/Outdoor stream exclusively through the Google/Nest
@@ -10,9 +25,10 @@ all, the only integration even with 3rd party apps is via the Google cloud."
 ## Kill date
 Google ended all support on **2024-04-08** (announced 2023-04-07): Dropcam
 and Nest Secure stopped working as networked devices; Nest-app access was
-withdrawn. Units are now e-waste unless hardware-hacked — there is no
-firmware path to local streaming. (Slashdot/PaidContent report 2023-04-07;
-PCWorld "left for dead" list 2025-02; LightNOW recap 2026-02.)
+withdrawn. Units are now e-waste unless hardware-hacked: stock firmware has no
+path to local streaming (see the update above for the Dropcam HD).
+(Slashdot/PaidContent report 2023-04-07; PCWorld "left for dead" list 2025-02;
+LightNOW recap 2026-02.)
 
 ## Newer Nest Cams — same answer
 Google Home-era Nest Cams (2021+) use WebRTC via the cloud-mediated SDM

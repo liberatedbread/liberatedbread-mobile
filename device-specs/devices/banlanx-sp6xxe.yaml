@@ -111,7 +111,9 @@ device:
     app: 0000ff12/ff14/ff15-... (probably an accessory/remote family on
     service 0000ff10-..., not SP6xxE).
   identification:
-    local_name_prefix: "SP6"
+    # No bare name prefix: "SP6" alone is three letters any product could
+    # start with. The advertised name is the model (SP601E, SP630E, SP63AE,
+    # SP64AE ...), which only the ble_scan regex below can pin down.
     manufacturer_data:
       company_id: 20563
       company_id_hex: "0x5053"
@@ -125,8 +127,11 @@ device:
       - type: "ble_scan"
         ble:
           local_name:
-            match: "prefix"
-            value: "SP6"
+            # SP6, two hex-ish model digits (0-9, A-F), then E: every
+            # documented model name (SP601E ... SP64AE). Unanchored at the end
+            # in case a unit appends a suffix; that is not established.
+            match: "regex"
+            value: "^SP6[0-9A-F]{2}E"
           manufacturer_data:
             company_id: 20563
             match: "masked"

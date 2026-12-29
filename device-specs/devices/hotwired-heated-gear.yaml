@@ -51,7 +51,7 @@ device:
       This controls a heated garment worn against the body. Too high a level,
       or heat left on unattended, can burn skin.
     detail: >-
-      set_heat is advanced: choose the level with the wearer, start low, and
+      Choose the heat level with the wearer, start low, and
       display the commanded level at all times. Do not use it on anyone who
       cannot feel or react to heat (reduced sensation, asleep, unconscious, a
       child). The device decides what happens when the BLE link drops, so a

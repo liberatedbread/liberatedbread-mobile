@@ -119,6 +119,64 @@ nav:
           - Hioki Instruments with the Z3210 Adapter: devices/hioki-z3210-instruments.md
           - OWON Bluetooth Multimeters: devices/owon-bluetooth-multimeter.md
           - Skywatch BL Pocket Weather Stations: devices/skywatch-bl.md
+          - Teltonika EYE Sensor: devices/teltonika-eye-sensor.md
+          - RainPoint HCS048B Water Flow Meter: devices/rainpoint-hcs048b.md
+          - Powerpal Energy Monitor: devices/powerpal.md
+          - Meshtastic Radios: devices/meshtastic-radio.md
+          - Honeywell HPA250B Air Purifier: devices/honeywell-hpa250b.md
+          - NutriBullet Balance: devices/nutribullet-balance.md
+          - Air Mentor Pro: devices/air-mentor-pro.md
+          - Oregon Scientific Weather@Home: devices/oregon-weather-at-home.md
+          - Grundfos ALPHA3: devices/grundfos-alpha3.md
+          - Logitech POP Home Switch: devices/logitech-pop-switch.md
+          - Duravit SensoWash Starck f: devices/duravit-sensowash-starck-f.md
+          - Geberit AquaClean: devices/geberit-aquaclean.md
+          - OOLER Sleep System: devices/ooler-sleep-system.md
+          - Eaton HALO Home: devices/eaton-halo-home.md
+          - Flexwarm / 8K Heated Coat: devices/flexwarm-8k-heated-coat.md
+          - Härkila HEAT Control Clothing: devices/harkila-heat-control.md
+          - Keis iControl Heat Controller: devices/keis-icontrol.md
+          - Hotronic XLP BT Battery Packs: devices/hotronic-xlp-bt.md
+          - Digitsole Warm Series Insoles: devices/digitsole-warm-series.md
+          - clim8 Clim8 and Glove8 Heated Clothing: devices/clim8-core8-glove8.md
+          - clim8 Power8 Heated Clothing: devices/clim8-power8.md
+          - ThermaCELL ProFLEX Heated Insoles and Heat Pack: devices/thermacell-heated-insoles.md
+          - Quanta Vici Smart Heated Gloves: devices/quanta-vici-heated-gear.md
+          - Heatlover Heated Clothing: devices/heatlover-heated-gear.md
+          - WARMFT Heated Gear: devices/warmft-heated-gear.md
+          - Savior Heat and Snow Deer Heated Gear: devices/savior-heat.md
+          - Macna Heated Motorcycle Gear: devices/macna-heated-gear.md
+          - Furygan Fury Heat System Gloves: devices/furygan-heat-system.md
+          - Dr.warm Heated Gear: devices/dr-warm-heated-gear.md
+          - Thermrup Smart Heat Duo Insoles: devices/thermrup-smart-heat.md
+          - A&D UA-651BLE Blood Pressure Monitor: devices/and-ua-651ble.md
+          - greenTEG CORE Body Temperature Sensor: devices/greenteg-core.md
+          - Favero Assioma Power Meter Pedals: devices/favero-assioma.md
+          - OpenBCI Ganglion: devices/openbci-ganglion.md
+          - Rapsodo MLM2PRO: devices/rapsodo-mlm2pro.md
+          - Shearwater Dive Computers: devices/shearwater-dive-computers.md
+          - SOOIL Dana Insulin Pumps: devices/sooil-dana-insulin-pumps.md
+          - BACtrack Bluetooth Breathalyzers: devices/bactrack-breathalyzers.md
+          - CTEK CS ONE Battery Charger (Gen 2): devices/ctek-cs-one-gen2.md
+          - Tohnichi CEM3-G-BT Torque Wrench: devices/tohnichi-cem3-g-bt.md
+          - RADEX RD1212-BT Geiger Counter: devices/radex-rd1212-bt.md
+          - Casella dBadge2 Noise Dosimeter: devices/casella-dbadge2.md
+          - Tanita Body Composition Monitors (My TANITA): devices/tanita-mytanita-body-composition.md
+          - SKF QuickCollect Vibration Sensor: devices/skf-quickcollect-cmdt-391.md
+          - SOLA GO! smart Digital Level: devices/sola-go-smart.md
+          - Hanna HALO2 pH Tester: devices/hanna-halo2.md
+          - Honeywell BW Solo Gas Detector: devices/honeywell-bw-solo.md
+          - Nix Mini 2 and Pro 2 Color Sensors: devices/nix-mini-2-pro-2.md
+          - Testo Smart Probes (405i, 549i): devices/testo-smart-probes.md
+          - Godox UL60Bi Lite: devices/godox-ul60bi-lite.md
+          - SpeedyBee Flight Controllers (Bluetooth): devices/speedybee-flight-controllers.md
+          - "BBC micro:bit": devices/bbc-microbit.md
+          - "Nordic Thingy:52": devices/nordic-thingy52.md
+          - Adafruit Bluefruit LE: devices/adafruit-bluefruit-le.md
+          - Arduino Nano 33 BLE Sense (Science Journal): devices/arduino-nano-ble-sense.md
+          - Zebra ZQ500 Series Mobile Printers: devices/zebra-zq5-mobile-printers.md
+          - OM SYSTEM and Olympus Cameras (OM Image Share): devices/om-system-cameras.md
+          - BLE-MIDI (reference): devices/ble-midi.md
           - Atlas Wearables Wristband: devices/atlas-wristband.md
           - Bosch GLM Laser Distance Meters: devices/bosch-glm-rangefinder.md
           - Leica DISTO D1 / D110 Laser Distance Meters: devices/leica-disto-d1.md
@@ -135,6 +193,7 @@ nav:
           - Safetech Quicklock Padlock: devices/safetech-smart-padlock.md
           - TIRO LED Helmet Display: devices/led-helmet-display.md
           - iPixel Color LED Panels: devices/ipixel-color-led-panel.md
+          - XYAO LED Matrix: devices/xyao-led-matrix.md
           - Triones/HappyLighting LED Strips: devices/qh-happylighting-led-strips.md
           - Adaprox Fingerbot / Fingerbot Plus: devices/adaprox-fingerbot.md
           - Tuya Bluetooth Soil Tester: devices/tuya-bt-soil-tester.md
@@ -279,7 +338,23 @@ nav:
           - "Oura Ring Gen3 and Ring 4": devices/oura-ring.md
           - "Philips Hue Lights (Bluetooth)": devices/philips-hue-bluetooth.md
           - "Bluetooth Mesh Lights (any brand)": devices/bluetooth-mesh-light.md
+          - "Google Clips Camera (GC-6013)": devices/google-clips.md
+          - "Samsung Gear VR Controller (SM-R324)": devices/samsung-gear-vr-controller.md
+          - "IKAWA Home Coffee Roaster": devices/ikawa-home-roaster.md
+          - "Lockitron Bolt": devices/lockitron-bolt.md
+          - "Tile Bluetooth Trackers": devices/tile-trackers.md
+          - "Levi's Trucker Jacket with Jacquard by Google (2017)": devices/levis-jacquard-jacket.md
+          - "PulsePet GoBone": devices/pulsepet-gobone.md
+          - "Earin M-2 Earbuds": devices/earin-m2.md
+          - "Cerevo XON SNOW-1 Snowboard Bindings": devices/cerevo-xon-snow-1.md
+          - "BlueSmart mia 2 Baby Bottle Sleeve": devices/bluesmart-mia-2.md
       - Bluetooth Classic Devices:
+          - "Nuheara IQbuds": devices/nuheara-iqbuds.md
+          - Zephyr BioHarness 3 and HxM BT: devices/zephyr-bioharness.md
+          - GME XRS Connect UHF CB Radios: devices/gme-xrs-connect.md
+          - Shokz OpenRun Pro 2 and OpenSwim Pro: devices/shokz-headphones.md
+          - Epson LabelWorks LW-600P: devices/epson-labelworks-lw600p.md
+          - Dual XGPS150A and XGPS160 GPS Receivers: devices/dual-xgps-receivers.md
           - Quin / Daviky Smart Pill Boxes: devices/quin-pillcalendar.md
           - "Quin / Daviky Rotating Pill Dispenser (A-1281)": devices/quin-a1281.md
           - "94Fifty Smart Sensor Basketball": devices/94fifty-basketball.md
@@ -296,7 +371,12 @@ nav:
           - "Jawbone Jambox / Big Jambox / Mini Jambox": devices/jawbone-jambox.md
           - "Nura Nuraphone (original over-ear)": devices/nura-nuraphone.md
           - "Parrot Zik / Zik 2.0 / Zik 3": devices/parrot-zik.md
+          - "Martian Notifier (MN200)": devices/martian-notifier.md
       - WiFi Devices:
+          - Anova Precision Oven: devices/anova-precision-oven.md
+          - NETGEAR Nighthawk and Orbi Routers: devices/netgear-soap-routers.md
+          - Arlo Cameras With Your Own Base Station: devices/arlo-pro-base-station-cameras.md
+          - Cassia Bluetooth Gateways: devices/cassia-bluetooth-gateways.md
           - Belkin Wemo Smart Devices: devices/wemo-devices.md
           - Anki Vector Robot: devices/vector-robot.md
           - Matic Robot (4MA0001): devices/matic-robot.md
@@ -382,6 +462,9 @@ nav:
           - Gree Air Conditioner (LAN): devices/gree-ac-lan.md
           - Midea Air Conditioner (LAN): devices/midea-ac-lan.md
           - BGH Smart Control Air Conditioners (UDP): devices/bgh-smart-control.md
+          - Daikin Wi-Fi Adapters (BRP069/BRP072/BRP084): devices/daikin-wifi-adapters.md
+          - Fujitsu FGLair Wi-Fi Adapters (Ayla LAN): devices/fujitsu-fglair.md
+          - Samsung Legacy Wi-Fi Air Conditioners (TLS 2878 / HTTPS 8888): devices/samsung-legacy-ac.md
           - Radio Thermostat CT30/CT50/CT80: devices/radiothermostat-ct50.md
           - Smarter iKettle / Coffee: devices/smarter-ikettle.md
           - WeatherFlow Tempest: devices/weatherflow-tempest-udp.md
@@ -419,8 +502,20 @@ nav:
           - "Big Ass Fans Haiku with SenseME (legacy)": devices/big-ass-fans-senseme.md
           - "Furbo Dog Camera": devices/furbo-dog-camera.md
           - "Eye-Fi X2 / Mobi Wi-Fi SD Cards (receiver)": devices/eye-fi-cards.md
+          - "Pentair ScreenLogic / ScreenLogic2 Protocol Adapter": devices/pentair-screenlogic.md
           - "Fitbit Aria FB201 (protocol-v3 receiver)": devices/fitbit-aria-fb201.md
           - "Brother My Stitch Monitor (read-only LAN)": devices/brother-embroidery-lan.md
+          - "Kamado Joe iKamand": devices/kamado-joe-ikamand.md
+          - "SanDisk Connect Wireless Stick": devices/sandisk-connect-wireless-stick.md
+          - "Samsung SmartCam (SNH models)": devices/samsung-smartcam-snh.md
+          - "Plum Lightpad (P1000)": devices/plum-lightpad.md
+          - "Sevenhugs Smart Remote (SR1A)": devices/sevenhugs-smart-remote.md
+          - "Airzone Air Conditioning (Local API)": devices/airzone-local-api.md
+          - "Grizzl-E Wi-Fi EV Chargers": devices/grizzl-e-ev-charger.md
+          - "Autarco Solar Inverters (Modbus TCP)": devices/autarco-inverter-modbus.md
+          - "Flame Boss Controllers": devices/flame-boss-controllers.md
+          - "Tank Utility / Generac Propane Monitor": devices/tank-utility-monitor.md
+          - "ActronConnect Module (readings)": devices/actronconnect-module.md
       - Zigbee Devices:
           - Zigbee Soil Tester (TS0601 family): devices/zigbee-soil-tester.md
           - LeakSmart Zigbee Water Valve: devices/leaksmart-valve-zigbee.md
@@ -447,6 +542,7 @@ nav:
       - Executive Summary: EXEC_SUMMARY.md
       - Candidate Devices & Hardware Sourcing: research/device-candidates.md
       - Missing Devices (2026-09 survey): research/missing-devices.md
+      - Bluetooth Leads (2026-12): research/bluetooth-leads-2026-12.md
       - Weekly Device Sweeps: research/weekly-sweeps.md
       - Clean-room Rules: CLEANROOM_RULES.md
       - Auto-detection Workflow: AUTODETECTION.md

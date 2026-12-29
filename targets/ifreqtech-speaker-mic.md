@@ -236,7 +236,7 @@ Since there is no companion app, the HCI snoop log is the **sole source of proto
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- `docs/specs/ifreqtech-speaker-mic.md` — narrative protocol documentation
+- `device-specs/devices/ifreqtech-speaker-mic.yaml` — narrative protocol documentation
 - Note: current `device-specs/` schema is BLE-only (GATT services/characteristics) and WiFi (HTTP/MQTT). This Bluetooth Classic device requires a different spec format. Consider:
   - HFP/AT command reference
   - Custom SPP protocol documentation (if applicable)

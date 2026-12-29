@@ -35,9 +35,21 @@ history. Kickstarter-era device (~2014), sold at ~$289.
 - SHA-256: `6a40470da1c501ef2a4c001ad0865f57dc82e170ed0a202a471aae3e7a92fb10`.
 - Delisted from Play (404); fetchable from APKPure.
 
+## Prior art (found 2026-12-27)
+- [BojanMakivic/beast-sensor](https://github.com/BojanMakivic/beast-sensor)
+  (Python, no licence file, last change 2026-07-19) is a working tracker for the
+  **Agile VBT** sensor, which uses the GATT family above. The IMU stream is
+  notifications on `bea5760d-503d-4920-b000-101e7306b003`.
+- Frame as decoded there: eight little-endian 16-bit values. First an unsigned
+  sequence counter, then a signed world-to-body quaternion in x, y, w, z order,
+  then signed X, Y, Z acceleration in milli-g. About 47.6 packets per second.
+- It connects without a pairing step.
+- That the Agile VBT sensor is Beast hardware is an inference from the shared
+  UUIDs. Nobody reports running it against a Beast-branded unit.
+
 ## Open questions
-- Which characteristics carry the IMU stream vs commands (mapping is in obfuscated
-  field assignments; a short jadx follow-up or one HCI snoop resolves it).
-- Frame format (sample rate, packing, calibration).
+- Which characteristics carry commands, and what the other five in service A do.
+  The IMU stream is `...b003`, at least on the Agile VBT sensor.
+- Whether Beast-branded units use the frame format above.
 - Advertised name prefix ("Beast"? — unverified).
 - Whether pairing requires bonding/auth.

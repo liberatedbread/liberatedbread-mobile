@@ -36,7 +36,9 @@ lan:
     commands:
       list_devices: "reported: aprontest -l"
       set_attribute: "reported: aprontest -e <id> -t <attribute> -v <value>"
-    integrations: danielolson13/wink-mqtt at e83d3f9a (archival)
+    integrations: >
+      danielolson13/wink-mqtt at e83d3f9a (archival); mikekap/wink-mqtt-rs;
+      TRIUMPHANTWILLE/homeassistant-wink-local (HTTPS API on 8888, SSH for pairing)
     limitations: not a root method; no cloud catalog/pairing/enrollment replacement; no Hub 2 route
 
 protocol:
@@ -63,6 +65,9 @@ status:
     - consumerreports.org/smart-home/wink-tells-users-pay-up-or-we-will-disable-smart-home-hub/ (2020-07-14)
     - xdaforums.com/t/wink-hub-root.2969205/ (2014; archival Hub 1 firmware 0.33-era)
     - github.com/danielolson13/wink-mqtt/tree/e83d3f9a6faa93e1fc1e0813a857eb41fc8f2ee5 (rooted Hub 1 2.49/2.66)
+    - github.com/TRIUMPHANTWILLE/homeassistant-wink-local (rooted Hub 1; reports a 7-day token life)
+    - github.com/mikekap/wink-mqtt-rs (rooted Hub 1; MQTT)
+    - github.com/Clawd-DenCo/wink-relay-zha-router (rooted Wink Relay, not the hub)
     - community.home-assistant.io/t/rooted-wink-local-control/4733 (2016; archival)
     - community.home-assistant.io/t/wink-component-local-control/112822 (2019-04)
     - forums.homeseer.com Wink-v1-to-mcsMQTT hack (2021-02; archival)

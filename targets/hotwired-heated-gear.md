@@ -183,7 +183,7 @@ codename — confirm from the APK manifest and native library names.
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- `docs/specs/hotwired-heated-gear.md` — message formats, UUIDs, level table, examples, tests
+- `device-specs/devices/hotwired-heated-gear.yaml` — message formats, UUIDs, level table, examples, tests
 - `device-specs/devices/hotwired-heated-gear.yaml` once the UUIDs are confirmed (schema-validated;
   do **not** publish invented opcodes — follow the `motool-slacker.yaml` precedent of shipping
   UUIDs only when command bytes are not yet recovered)

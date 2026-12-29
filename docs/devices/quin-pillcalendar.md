@@ -1,6 +1,6 @@
 # Quin / Daviky Smart Pill Boxes (A170, A1310)
 
-> **Status**: Spec Available
+> **Status**: Mostly verified on the A170; the A1310 has not been tried
 > **Protocol**: Bluetooth Classic SPP (BLE for discovery only)
 > **Manufacturer**: ZHUHAI QUIN TECHNOLOGY CO., LTD. (brand Daviky)
 > **Manufacturer Status**: Active

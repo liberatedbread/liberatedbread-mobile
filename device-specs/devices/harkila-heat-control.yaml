@@ -1,0 +1,222 @@
+# Härkila HEAT Control clothing — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Härkila HEAT Control app for Android 1.0.0, static analysis: frames, pairing and
+#     temperature range.
+#   - Härkila's HEAT page: how the clothing is powered and regulated.
+
+device:
+  name: "Härkila HEAT Control Clothing"
+  manufacturer: "Härkila"
+  manufacturer_status: "active"
+  aliases: ["Harkila HEAT Control"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a Härkila garment by this project."
+  protocol: "ble"
+  type: "heated-garment"
+  category: "wearable"
+  notes: >
+    Heated hunting jackets, vests and base layers that run from a USB power bank. The
+    garment holds the temperature it is set to.
+
+    Not every Härkila heated product uses this app. Others use iWarm or clim8, and those are
+    different protocols.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. What the heater does when the connection is lost is not known, so send
+      turn_off before disconnecting, and never re-apply a level after reconnecting without
+      asking. Keep Off within one tap. Try a new client on an unworn garment first. This
+      spec is not affiliated with Härkila, whose instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Härkila publishes an app but no protocol."
+
+  identification:
+    local_names: ["Button"]
+    notes: "The advertised name is just Button, which many products could use, and the app matches on nothing else. Whether the service is advertised is not known, so connect and check for 226c0000-6476-4566-7562-66734470666d before sending anything."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Button"
+        notes: "The last byte of the service data is 1 while the garment is in pairing mode."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The first connection stores a key that the client makes up. No account is involved."
+    methods:
+      - type: "ble_direct"
+        name: "Pair and connect"
+        verified: false
+        basis: "Static analysis of the vendor's app and its on-screen guide."
+        description: "Give the garment a random key once, and send the same key on every later connection."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect the pocket lead to a charged power bank."
+            actor: "user"
+          - action: "The first time, press and hold the control button on the garment until it flashes blue quickly."
+            actor: "user"
+          - action: "Connect, subscribe to 226c00bb and wait half a second."
+            actor: "client"
+          - action: "The first time, make up eight random bytes, keep them, and send pair. Later, send verify with the same bytes."
+            actor: "client"
+            expect: "A reply whose last byte is 1."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found. Pairing again gives the garment a new key."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send verify with the key from pairing."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The same eight-byte key"]
+      issued_to_client: ["Eight-byte key made up by the client when pairing"]
+      notes: "Keep the key private: whoever has it can turn the heat on. It is not the Bluetooth kind of pairing."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Press and hold the control button until it flashes blue quickly. Only needed the first time."
+
+  variants:
+    - {model: "Clothing that works with the HEAT Control app", notes: "The app does not list models."}
+
+services:
+  - uuid: "226c0000-6476-4566-7562-66734470666d"
+    name: "HEAT Control"
+    characteristics:
+      - uuid: "226c00aa-6476-4566-7562-66734470666d"
+        name: "Commands"
+        properties: ["write"]
+        notes: "Every frame is 43 47, the command, 01 for a request, the number of data bytes, and the data. There is no checksum."
+        commands:
+          pair:
+            description: "Give the garment a new key. It must be in pairing mode."
+            template: [0x43, 0x47, 0x01, 0x01, 0x08, "{key}"]
+            parameters:
+              key: {type: "bytes", min_length: 8, max_length: 8, description: "Eight random bytes. Keep them."}
+            advanced: true
+            advanced_reason: "Replaces the key, which may lock out another phone."
+            verification: "reported"
+          verify:
+            description: "Send the key from pairing. Do this first on every connection."
+            template: [0x43, 0x47, 0x02, 0x01, 0x08, "{key}"]
+            parameters:
+              key: {type: "bytes", min_length: 8, max_length: 8, description: "The key from pairing."}
+            verification: "reported"
+          read_temperature:
+            description: "Ask for the temperature. The app does this every five seconds."
+            value: [0x43, 0x47, 0x03, 0x01, 0x00]
+            verification: "reported"
+          set_temperature:
+            description: "Set the temperature to hold."
+            template: [0x43, 0x47, 0x04, 0x01, 0x01, "{celsius}"]
+            parameters:
+              celsius: {type: "uint8", min: 30, max: 53, default: 30, unit: "C", description: "Whole degrees. 30-53 is the app's dial."}
+            notes: "Heats clothing worn against the body. Ask the wearer first. The app sets 38 °C as soon as it connects; do not copy that."
+            verification: "reported"
+          turn_on:
+            description: "Turn the heat on."
+            value: [0x43, 0x47, 0x05, 0x01, 0x01, 0x01]
+            notes: "Heats clothing worn against the body. Set a temperature first."
+            verification: "reported"
+          turn_off:
+            description: "Turn the heat off."
+            value: [0x43, 0x47, 0x05, 0x01, 0x01, 0x00]
+            verification: "reported"
+      - uuid: "226c00bb-6476-4566-7562-66734470666d"
+        name: "Replies"
+        properties: ["notify"]
+        format_match:
+          offset: 2
+          value: 0x03
+          notes: "The reply to read_temperature. See payload_formats for the rest."
+        format:
+          - {offset: 0, length: 2, name: "header", type: "uint16", endianness: "big", role: "framing", notes: "0x4347."}
+          - {offset: 2, length: 1, name: "command", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "direction", type: "uint8", role: "framing", notes: "0 is a reply. Ignore the frame if it is 1."}
+          - {offset: 4, length: 1, name: "data_length", type: "uint8", role: "framing"}
+          - {offset: 5, length: 1, name: "temperature", type: "uint8", unit: "C"}
+
+payload_formats:
+  Reply:
+    description: "Answer to a command. The app takes the last byte as the result."
+    fields:
+      - {index: 0, length: 2, name: "header", role: "framing", description: "43 47."}
+      - {index: 2, length: 1, name: "command", role: "framing", description: "The command it answers."}
+      - {index: 3, length: 1, name: "direction", role: "framing", description: "00 for a reply."}
+      - {index: 4, length: 1, name: "data_length", role: "framing", description: "Number of data bytes."}
+      - {index: 5, length: 1, name: "result", description: "pair and verify: 1 is accepted. read_temperature: degrees Celsius."}
+    example: "43 47 03 00 01 26"
+  StatusText:
+    description: "The garment also sends plain text when its own button is used: Temp=<degrees> Status=<number>."
+    parse_rules:
+      - "Split at the space, then at the equals sign."
+      - "Temp is the target in degrees Celsius."
+      - "Status 0 means the heat is on."
+    example: "Temp=38 Status=0"
+
+entities:
+  - platform: "climate"
+    name: "Heat"
+    icon: "mdi:heat-wave"
+    unit: "C"
+    min_temp: 30
+    max_temp: 53
+    temp_step: 1
+    state_characteristic: "226c00bb-6476-4566-7562-66734470666d"
+    state_mapping:
+      value: "temperature"
+    command_characteristic: "226c00aa-6476-4566-7562-66734470666d"
+    commands:
+      set_temperature: "set_temperature"
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+    notes: "Send verify first on each connection."
+
+helpful_urls:
+  - title: "Härkila HEAT"
+    url: "https://harkila.com/en-us/explore/heat"
+    kind: "vendor_support"
+    description: "How the clothing is powered and switched. It does not describe the app."
+
+remaining_unknowns:
+  - "Whether the temperature read back is measured or the target."
+  - "Whether the garment refuses commands before verify."
+  - "Whether heating goes on after the connection is lost."
+  - "What Status values other than 0 mean."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Härkila HEAT Control for Android, com.harkila.app 1.0.0 (1)"
+      sha256: "f76acf89e233ab305dedc99082c61d7fa46fdde474ed52e24ed8ae8db6c84d6e"
+      description: "Frames, pairing, temperature range and the setup guide."

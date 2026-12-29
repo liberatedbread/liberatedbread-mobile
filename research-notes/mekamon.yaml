@@ -15,25 +15,36 @@ transport:
 
 ble:
   advertising:
-    name_patterns: []  # TBD — needs live scan; app strings show per-robot "mekaId" identifiers
-    service_uuids: []  # TBD — Unity/native BLE plugin; UUIDs not recovered in cheap static sweep
-  services: []
+    name_patterns: ["MEKA_"]  # reported: name contains this, in any case
+    service_uuids: []  # TBD
+  services:  # reported, see protocol.references
+    - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+      name: nordic_uart_service
+      characteristics:
+        - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+          name: uart_write
+        - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+          name: uart_notify
 
 protocol:
   note: >
     Unauthenticated BLE GATT control confirmed by community hack (Raspberry Pi drove
-    the robot autonomously, hackaday.io project 159212, 2021). Command framing for
-    gait/servo/IR-battle not publicly mapped. App is Unity (169 MB XAPK); BLE layer
-    lives in a plugin — next step is jadx/il2cpp pass on managed DLLs or one HCI snoop.
+    the robot autonomously, hackaday.io project 159212, 2021). Framing and commands
+    are documented by two community projects (see references): COBS-encoded message,
+    checksum byte, 0x00. Accepted commands differ between firmware 1.10 and 2.13.
   references:
     - hackaday.com/2021/11/03/hacking-the-mekamon-robot-to-add-new-capabilities/
     - hackaday.io/project/159212  # Pi-based BLE control + autonomy
+    - github.com/dzik32/Mekamon-BLE-Project/blob/main/MEKAMON_PROTOCOL.md  # MIT
+    - github.com/yabbas/mekamon/blob/main/PROTOCOL.md  # tried on firmware 1.10 and 2.13
+    - github.com/deltanetworks404/MekaMon-Remote  # Android
+    - github.com/zredlined/control-my-mekamon  # 2019
 
 status:
   apk_acquired: true          # com.reachrobotics.mekamon 2.3.0 (54) XAPK via apkeep apk-pure
   apk_decompiled: false       # Unity app; needs targeted pass on BLE plugin DLLs
-  uuids_recovered: false
-  protocol_recovered: false
-  hci_snoop_needed: true      # or one nRF Connect scan + targeted decompile
+  uuids_recovered: false      # not by us; published by the community
+  protocol_recovered: false   # not by us; published by the community
+  hci_snoop_needed: false     # a check on a real robot is still needed
   cloud_dependency: none_for_control
-  difficulty: medium          # dead company + feasible BLE + thin published docs = greenfield spec work
+  difficulty: easy_to_medium  # two published protocol documents to build a spec from

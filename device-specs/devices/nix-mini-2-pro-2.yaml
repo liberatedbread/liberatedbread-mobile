@@ -1,0 +1,206 @@
+# Nix Mini 2 and Pro 2 colour sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Nix Toolkit for Android 1.8.20 (435), static analysis: names,
+#     services, scanning, battery.
+
+device:
+  name: "Nix Mini 2 and Pro 2 Color Sensors"
+  manufacturer: "Nix Sensor"
+  manufacturer_status: "active"
+  aliases: ["Nix Mini", "Nix Mini 2", "Nix Pro", "Nix Pro 2", "Nix QC"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a Nix by this project."
+  protocol: "ble"
+  type: "color-sensor"
+  category: "tool"
+  notes: >
+    Small sensors that measure the colour of a surface. Light the lamp, ask
+    for a scan and three raw numbers come back. Calibration numbers stored in
+    the sensor turn them into a standard colour (XYZ).
+
+    The Mini, Pro and QC share the service, but the steps here were worked
+    out for the Mini 2 and Pro 2. The Mini 3 and Spectro models use another
+    service and are not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Nix licenses a developer kit but does not publish the Bluetooth messages."
+
+  identification:
+    local_names: ["Nix Mini", "Nix Mini 2", "Nix Pro", "Nix Pro 2", "Nix QC"]
+    notes: "The app matches the whole name."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["Nix Mini", "Nix Mini 2", "Nix Pro", "Nix Pro 2", "Nix QC"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Wake it and connect."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, wait until it is ready, scan."
+        ble:
+          pairing_required: false
+          service_uuid: "bebc4000-c4ba-e4a6-4422-dbb176d3a537"
+        steps:
+          - action: "Switch the sensor on and hold it flat on the surface."
+            actor: "user"
+          - action: "Connect and turn on notifications on Ready and Scan data."
+            actor: "client"
+            expect: "Ready is 1."
+          - action: "Follow protocol_details.scan."
+            actor: "client"
+            expect: "Eight bytes of scan data within 5 seconds."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+
+services:
+  - uuid: "bebc4000-c4ba-e4a6-4422-dbb176d3a537"
+    name: "Color sensor"
+    notes: "Numbers are low byte first."
+    characteristics:
+      - uuid: "bebc4001-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Start scan"
+        properties: ["write"]
+        commands:
+          scan:
+            description: "Take one raw scan with the lamp as it is."
+            value: [0xFF]
+            verification: "reported"
+      - uuid: "bebc4002-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Scan data"
+        properties: ["notify"]
+        notes: "The app does not use the first two bytes. Mind the order: the third channel comes before the second."
+        format:
+          - {offset: 2, length: 2, name: "channel_1", type: "uint16", endianness: "little"}
+          - {offset: 4, length: 2, name: "channel_3", type: "uint16", endianness: "little"}
+          - {offset: 6, length: 2, name: "channel_2", type: "uint16", endianness: "little"}
+      - uuid: "bebc4003-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Lamp"
+        properties: ["write"]
+        commands:
+          lamp_off:
+            description: "Lamp off."
+            value: [0x00]
+            verification: "reported"
+          lamp_on:
+            description: "Lamp on, 5000 K."
+            value: [0xFF]
+            verification: "reported"
+          lamp_on_6500k:
+            description: "Lamp on, 6500 K. Pro 2."
+            value: [0xFE]
+            verification: "reported"
+      - uuid: "bebc4004-c4ba-e4a6-4422-dbb176d3a537"
+        name: "USB power"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "usb_power", type: "uint8", values: {0: "No", 1: "Yes"}}
+      - uuid: "bebc4005-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Ready"
+        properties: ["notify"]
+        notes: "The app does not scan until this is 1."
+        format:
+          - {offset: 0, length: 1, name: "ready", type: "uint8", values: {0: "No", 1: "Yes"}}
+      - uuid: "bebc400b-c4ba-e4a6-4422-dbb176d3a537"
+        name: "X calibration"
+        properties: ["read"]
+        notes: "Ten 64-bit floating point numbers, for daylight D50 and the 2° observer."
+      - uuid: "bebc400c-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Y calibration"
+        properties: ["read"]
+        notes: "As X."
+      - uuid: "bebc400d-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Z calibration"
+        properties: ["read"]
+        notes: "As X."
+      - uuid: "bebc4018-c4ba-e4a6-4422-dbb176d3a537"
+        name: "Temperature level"
+        properties: ["notify"]
+        notes: "A raw number the app uses to correct the colour. Its scale is not known."
+        format:
+          - {offset: 0, length: 2, name: "temperature_raw", role: "framing", type: "uint16", endianness: "little"}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery (standard UUID)"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        notes: "Not a percentage. See protocol_details.battery."
+        format:
+          - {offset: 0, length: 1, name: "battery_raw", role: "framing", type: "int8"}
+
+protocol_details:
+  scan:
+    - "lamp_off, then scan. If any channel is above 50, outside light is getting in."
+    - "lamp_on, wait 10 ms, then scan. This is the reading."
+    - "lamp_off."
+    - "The Pro 2 also scans with lamp_on_6500k."
+  colour:
+    formula: "(c0 r r + c1 r g + c2 r b + c3 r + c4 g g + c5 g b + c6 g + c7 b b + c8 b + c9) / 100"
+    inputs: "r, g and b are channels 1, 2 and 3. c0 to c9 are the ten numbers of X, Y or Z calibration."
+    left_out: "The app also corrects for temperature, so this result can differ slightly from the app's."
+  battery:
+    level: "5 x battery_raw + 1410"
+    percent_above: {1863: 100, 1813: 90, 1775: 80, 1750: 70, 1725: 60, 1713: 50, 1700: 40, 1688: 30, 1663: 20, 1588: 10}
+
+entities:
+  - {platform: "button", name: "Lamp On", icon: "mdi:lightbulb-on", command_characteristic: "bebc4003-c4ba-e4a6-4422-dbb176d3a537", commands: {press: "lamp_on"}}
+  - {platform: "button", name: "Lamp Off", icon: "mdi:lightbulb-off", command_characteristic: "bebc4003-c4ba-e4a6-4422-dbb176d3a537", commands: {press: "lamp_off"}}
+
+remaining_unknowns:
+  - "The first two bytes of scan data."
+  - "The scale of the temperature level."
+  - "The steps for the Mini, Pro and QC."
+  - "How to scan with a Mini 3 or a Spectro, which use service 72d51000-b0da-4368-952f-dd2a64db5b61."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Nix Toolkit for Android, com.nixsensor.nixapp 1.8.20 (435)"
+      sha256: "6ecf6f55bdb2dfbba0c41516e8708ca4037e7ca9131590d4e05f69952caf4740"
+      description: "Hash of the downloaded package."
+
+helpful_urls:
+  - title: "Nix Toolkit"
+    url: "https://play.google.com/store/apps/details?id=com.nixsensor.nixapp"
+    kind: "vendor_support"
+    description: "Nix's app for all its sensors."

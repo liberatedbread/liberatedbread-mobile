@@ -1,0 +1,191 @@
+# Grizzl-E Wi-Fi EV chargers, local web interface — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: mclare/grizzl_e-for-HA (MIT) at dda0c70, 2026-12-06: the local half
+# of a Home Assistant integration.
+# Nothing here was run by this project, so every fact is `reported`.
+
+device:
+  name: "Grizzl-E Wi-Fi EV Charger"
+  manufacturer: "United Chargers"
+  manufacturer_status: "active"
+  aliases: ["Grizzl-E Smart", "Grizzl-E Connect", "Grizzl-E Ultimate", "Grizzl-E Duo"]
+  type: "ev-charger"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "energy"
+  notes: >
+    Home chargers for electric cars. Since September 2025 United Chargers asks 199
+    dollars for pointing one at a charging server of your own (OCPP).
+
+    The charger's own web page is still free. One request to it gives everything the
+    page shows: power, current, energy and state. That is read-only: no open client
+    changes settings this way.
+
+  security_advisory:
+    severity: "reported"
+    summary: "The charger's web page has no password until the owner sets one."
+    detail: "Set a user name and password under Page Access, and never open the charger to the internet."
+
+  identification:
+    default_port: 80
+
+  discovery:
+    none: >
+      No announcement is recorded. Look for the charger in the router's device list
+      and send POST /main: a Grizzl-E answers with JSON that holds verFWMain and
+      sessionEnergy.
+    identity:
+      stable_keys: ["serialNum", "stationId"]
+      display: "model"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "United Chargers' manual describes how to join the charger to Wi-Fi. That part is not covered here."
+    methods:
+      - type: "device_ui"
+        verified: false
+        description: "Use a charger that is already on the network."
+        steps:
+          - action: "Open the charger's web page and set a user name and password under Page Access."
+            actor: "user"
+          - action: "POST /main with HTTP Basic sign-in."
+            actor: "client"
+            expect: "200 and JSON."
+        issues_credentials:
+          page_username:
+            user_entered: true
+            notes: "Chosen by the owner under Page Access."
+          page_password:
+            user_entered: true
+            notes: "Chosen by the owner under Page Access."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Described in the maker's manual. Not covered here."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Name and password of the home network"
+        - "The page's user name and password"
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    pin:
+      source: "user_chosen"
+      notes: "HTTP Basic, only after the owner sets a password."
+
+auth_schemes:
+  page_access:
+    type: "http_basic"
+    credential: "page_password"
+    username: "{page_username}"
+    password: "{page_password}"
+    description: "Page Access on the charger. Leave it out if none is set."
+
+http_endpoints:
+  - method: "POST"
+    path: "/main"
+    name: "Everything the page shows"
+    description: "No body. The open client asks every 5 seconds. The content type of the answer may be wrong, so read it as JSON anyway. Numbers can arrive as text."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "state", type: "integer", description: "0 power-up, 1 self-test, 2 standby, 3 car connected, 4 charging, 5 charging complete, 6 disabled, 7 error."}
+        - {name: "pilot", type: "integer", description: "0 no car, 1 car connected."}
+        - {name: "powerMeas", type: "number", description: "Watts."}
+        - {name: "curMeas1", type: "number", description: "Amperes."}
+        - {name: "voltMeas1", type: "number", description: "Volts."}
+        - {name: "sessionEnergy", type: "number", description: "kWh in this session."}
+        - {name: "totalEnergy", type: "number", description: "kWh since new."}
+        - {name: "sessionTime", type: "number", description: "Seconds."}
+        - {name: "sessionStarted", type: "integer", description: "Not 0 while a session runs."}
+        - {name: "temperature1", type: "number", description: "°C."}
+        - {name: "temperature2", type: "number", description: "°C."}
+        - {name: "RSSI", type: "integer", description: "dBm."}
+        - {name: "verFWMain", type: "string", description: "Firmware of the charger."}
+        - {name: "verFWWifi", type: "string", description: "Firmware of the Wi-Fi part."}
+        - {name: "serialNum", type: "string"}
+        - {name: "model", type: "string"}
+
+commands:
+  read_status:
+    description: "Read power, energy, state and versions."
+    transport: "http"
+    method: "POST"
+    path: "/main"
+    auth: ["page_access"]
+    parameters:
+      page_username:
+        type: "string"
+        source: "credential:page_username"
+        description: "User name from Page Access."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_endpoint: "/main"
+    notes: "Field powerMeas."
+  - platform: "sensor"
+    name: "Session Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_endpoint: "/main"
+    notes: "Field sessionEnergy."
+  - platform: "sensor"
+    name: "Total Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_endpoint: "/main"
+    notes: "Field totalEnergy."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Readings work on the home network. Changing the current or the schedule needs the maker's cloud, or its paid OCPP option."
+  covers: ["power", "energy", "state", "temperature", "versions"]
+  not_covered: ["start and stop", "current limit", "schedules"]
+
+protocol_details:
+  second_cable: >
+    The Duo puts its second cable under other names: curMeas1C2 for the current, the
+    same voltMeas1 for the voltage, and a 2 after every other name, such as
+    powerMeas2 and state2. curMeas2 and voltMeas2 are phases, not cables.
+
+evidence:
+  code_review: "Field names, units and the order of the states come from the integration."
+
+remaining_unknowns:
+  - "Which addresses the web page uses to change the current limit. The browser's network tools on a charger would show it."
+  - "How the charger's set-up network works."
+  - "Whether older Grizzl-E Smart firmware answers the same way."
+
+helpful_urls:
+  - title: "Grizzl-E for Home Assistant"
+    url: "https://github.com/mclare/grizzl_e-for-HA"
+    kind: "implementation"
+    description: "Local readings, or control through the maker's cloud."
+  - title: "United Chargers user manuals"
+    url: "https://grizzl-e.com/user-manuals"
+    kind: "vendor_support"
+    description: "Set-up and Page Access."

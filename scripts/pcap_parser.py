@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Basic BLE packet capture parser for IoT protocol analysis.
 
-Reads a btsnoop or pcap/pcapng file and extracts BLE ATT (Attribute Protocol)
+Reads a pcap/pcapng file and extracts BLE ATT (Attribute Protocol)
 operations -- writes, reads, and notifications -- grouped by characteristic
 handle.  Useful as a starting point for reverse engineering device protocols.
 
@@ -78,7 +78,7 @@ def try_parse_pcap(filepath: Path) -> list[tuple[int, int, bytes]]:
             file=sys.stderr,
         )
         print(
-            "Without dpkt, only raw HCI/btsnoop analysis is available.",
+            "Nothing can be read without it.",
             file=sys.stderr,
         )
         return []
@@ -140,8 +140,8 @@ def main() -> int:
         print("No ATT operations found (or dpkt not installed).")
         print()
         print("If you're working with an Android HCI snoop log, convert it first:")
-        print("  wireshark -r btsnoop_hci.log -w capture.pcapng")
-        return 0
+        print("  tshark -r btsnoop_hci.log -w capture.pcapng")
+        return 1
 
     # Optionally filter by handle.
     handle_filter = None

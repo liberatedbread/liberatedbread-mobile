@@ -370,4 +370,4 @@ entities:
         "3": "paired remotes only"
     commands:
       select_option: "set_remote_mode"
-    notes: "The set command is advanced because app-only mode can disable an existing handheld remote."
+    notes: "App-only mode can disable an existing handheld remote; confirm with the owner before changing it."

@@ -1,5 +1,9 @@
 # Nuheara IQbuds / IQbuds Boost / IQbuds² MAX — Research Notes
 
+> **Update 2026-12-28.** There is a spec now: `device-specs/devices/nuheara-iqbuds.yaml`. It wins
+> where this note differs. The vendor ID is `0x043A` and the command list is known. Orecchio
+> bought the brand in December 2026.
+
 ## What it is
 Nuheara (Perth, Australia) hearing-enhancement true-wireless earbuds: IQbuds (2017),
 IQbuds Boost (2018, in-app hearing self-test / EarID), IQbuds² MAX (2020, ANC).

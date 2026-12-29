@@ -20,7 +20,8 @@ device:
   type: "dog-training-collar"
   category: "other"
   safety_advisory:
-    severity: "caution"
+    severity: "warning"
+    acknowledge_required: true
     summary: "The static command gives the dog an electric pulse. Start at level 1 and never hold it for more than a few seconds."
     detail: >
       The collar delivers static pulses through two contact points on the
@@ -150,7 +151,7 @@ services:
             value: [0x55, 0x36, 0x31, 0x33, 0x33, 0x30]
             verification: "reported"
           static:
-            description: "Give one static pulse at level 1-15 (\"U6123\" and a level byte). Repeating it every 333 ms makes it continuous."
+            description: "Give one static pulse at level 1-15 (\"U6123\" and a level byte). Repeating it every 333 ms makes it continuous. Start at level 1, and stop repeating within 10 seconds: the collar is not known to stop by itself."
             template: [0x55, 0x36, 0x31, 0x32, 0x33, "{level}"]
             parameters:
               level:

@@ -1,0 +1,298 @@
+# Oregon Scientific Weather@Home Bluetooth stations — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - sighmon/raspberry-pi-bluetooth-temperature: the original decoder (IDTW211R).
+#   - chrvadala/weather-station and thepsi/bluetemp: characteristic UUIDs (IDTW211R).
+#   - p7lejo/home-assistant-oregon-idtw211r: history and battery (IDTW213R).
+
+device:
+  name: "Oregon Scientific Weather@Home"
+  manufacturer: "Oregon Scientific"
+  manufacturer_status: "unsupported"
+  aliases: ["Weather@Home EMR211", "EMR211X", "RAR213HG", "RAR218HG", "BAR218HG", "BAR218HGX"]
+  testing:
+    status: untested
+    notes: "Read from four open-source clients. Not tried on a Weather@Home station by this project."
+  protocol: "ble"
+  type: "weather-station"
+  category: "sensor"
+  notes: >
+    A desk weather station with wireless outdoor sensors. The base sends
+    indoor and outdoor temperature and humidity, today's highs and lows, and
+    a week of hourly history over Bluetooth.
+
+    One message covers the base and sensors 1 to 3. Sensors 4 to 7 use another
+    characteristic whose contents were not decoded.
+
+    Not the Oregon Scientific Anywhere Weather Kit, which is a different
+    product.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Several independent clients agree on the current readings."
+
+  identification:
+    local_names: ["IDTW211R", "IDTW213R", "IDTW218H"]
+    service_uuids: ["74e7fe00-c6a4-11e2-b7a9-0002a5d5c51b"]
+    notes: "The name is an internal model code, not the one on the box. Either the name or the vendor service is enough."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "IDTW21"
+          service_uuid: "74e7fe00-c6a4-11e2-b7a9-0002a5d5c51b"
+        notes: "The station uses a random address type."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account. The outdoor sensors pair with the base by radio, as in the manual."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and subscribe"
+        verified: false
+        basis: "Four open-source clients."
+        description: "Connect and subscribe to every vendor characteristic. The current readings then arrive."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+          service_uuid: "74e7fe00-c6a4-11e2-b7a9-0002a5d5c51b"
+        steps:
+          - action: "Close the Weather@Home app on nearby phones."
+            actor: "user"
+          - action: "Connect and subscribe to every characteristic of the vendor service that notifies or indicates."
+            actor: "client"
+            expect: "Two 20-byte messages on 74e78e10, starting 01 and 82."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The clients connect without pairing."
+
+  variants:
+    - {model: "EMR211", notes: "Advertises IDTW211R."}
+    - {model: "RAR213HG", notes: "Advertises IDTW213R. One client's comments call it RAR218HG."}
+    - {model: "BAR218HG", notes: "Advertises IDTW218H. Adds pressure, which is not decoded."}
+
+services:
+  - uuid: "74e7fe00-c6a4-11e2-b7a9-0002a5d5c51b"
+    name: "Weather@Home"
+    notes: "Subscribe to all of it, as every client does. There are two more characteristics that indicate, 74e78e01 and 74e78e02, and a third, 74e78e2c; what they carry is mostly not known."
+    characteristics:
+      - uuid: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+        name: "Base and sensors 1 to 3"
+        properties: ["indicate"]
+        notes: >
+          Two messages share this characteristic. This format is the current
+          readings, starting 01. The highs and lows start 82; see
+          payload_formats.HighsAndLows.
+        format_match: {offset: 0, value: 0x01}
+        format:
+          - {offset: 0, length: 1, name: "message_type", type: "uint8", role: "framing"}
+          - {offset: 1, length: 2, name: "indoor_temperature", type: "int16", endianness: "little", scale: 0.1, unit: "C", no_reading: {values: {0x7fff: "no reading"}}}
+          - {offset: 3, length: 2, name: "sensor_1_temperature", type: "int16", endianness: "little", scale: 0.1, unit: "C", no_reading: {values: {0x7fff: "no sensor"}}}
+          - {offset: 5, length: 2, name: "sensor_2_temperature", type: "int16", endianness: "little", scale: 0.1, unit: "C", no_reading: {values: {0x7fff: "no sensor"}}}
+          - {offset: 7, length: 2, name: "sensor_3_temperature", type: "int16", endianness: "little", scale: 0.1, unit: "C", no_reading: {values: {0x7fff: "no sensor"}}}
+          - {offset: 9, length: 1, name: "indoor_humidity", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no reading"}}}
+          - {offset: 10, length: 1, name: "sensor_1_humidity", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no sensor"}}}
+          - {offset: 11, length: 1, name: "sensor_2_humidity", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no sensor"}}}
+          - {offset: 12, length: 1, name: "sensor_3_humidity", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no sensor"}}}
+          - {offset: 13, length: 1, name: "temperature_trend", type: "uint8", notes: "Raw. The coding is not known."}
+          - {offset: 14, length: 1, name: "humidity_trend", type: "uint8", notes: "Raw. The coding is not known."}
+          - {offset: 15, length: 1, name: "indoor_humidity_high", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no reading"}}}
+          - {offset: 16, length: 1, name: "indoor_humidity_low", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no reading"}}}
+          - {offset: 17, length: 1, name: "sensor_1_humidity_high", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no sensor"}}}
+          - {offset: 18, length: 1, name: "sensor_1_humidity_low", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no sensor"}}}
+          - {offset: 19, length: 1, name: "sensor_2_humidity_high", type: "uint8", unit: "%", no_reading: {values: {0x7f: "no sensor"}}}
+      - uuid: "74e78e14-c6a4-11e2-b7a9-0002a5d5c51b"
+        name: "Sensors 4 to 7"
+        properties: ["indicate"]
+        notes: "Layout not published. One client expects it to match the first three."
+      - uuid: "74e78e20-c6a4-11e2-b7a9-0002a5d5c51b"
+        name: "Pressure"
+        properties: ["indicate"]
+        notes: "Layout not known. One client waits for it before sending a history request."
+      - uuid: "74e78e03-c6a4-11e2-b7a9-0002a5d5c51b"
+        name: "Request"
+        properties: ["write", "indicate"]
+        commands:
+          get_history_indoor:
+            description: "Ask for the base's hourly history."
+            value: [0x81, 0x00, 0xff]
+            verification: "reported"
+          get_history_sensor:
+            description: "Ask for an outdoor sensor's hourly history."
+            template: [0x81, "{sensor}", 0xff]
+            parameters:
+              sensor: {type: "uint8", min: 0x10, max: 0x12, labels: ["Sensor 1", "Sensor 2", "Sensor 3"]}
+            verification: "reported"
+      - uuid: "74e78e04-c6a4-11e2-b7a9-0002a5d5c51b"
+        name: "History"
+        properties: ["notify"]
+        notes: "Many 18-byte messages, five hours in each. See payload_formats.HourlyHistory."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery (standard)"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Base battery"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+
+payload_formats:
+  HighsAndLows:
+    description: "On 74e78e10 when byte 0 is 82. 20 bytes. Temperatures are signed, low byte first, in tenths of a degree C; 7fff is none. Humidity 7f is none."
+    fields:
+      - {index: 0, length: 1, name: "message_type", type: "uint8", role: "framing", description: "82."}
+      - {index: 1, length: 1, name: "sensor_2_humidity_low", type: "uint8", unit: "%"}
+      - {index: 2, length: 1, name: "sensor_3_humidity_high", type: "uint8", unit: "%"}
+      - {index: 3, length: 1, name: "sensor_3_humidity_low", type: "uint8", unit: "%"}
+      - {index: 4, length: 2, name: "indoor_temperature_high", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 6, length: 2, name: "indoor_temperature_low", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 8, length: 2, name: "sensor_1_temperature_high", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 10, length: 2, name: "sensor_1_temperature_low", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 12, length: 2, name: "sensor_2_temperature_high", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 14, length: 2, name: "sensor_2_temperature_low", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 16, length: 2, name: "sensor_3_temperature_high", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+      - {index: 18, length: 2, name: "sensor_3_temperature_low", type: "int16", endianness: "little", scale: 0.1, unit: "C"}
+    example: "82 7f 7f 7f fb 00 e3 00 22 01 b6 00 ff 7f ff 7f ff 7f ff 7f"
+  HourlyHistory:
+    description: "18 bytes on 74e78e04. Five samples of a signed temperature, low byte first, in tenths of a degree C, and a humidity byte."
+    fields:
+      - {index: 0, length: 1, name: "source", type: "uint8", role: "framing", description: "00 indoor, 10 to 12 sensors 1 to 3."}
+      - {index: 1, length: 1, name: "first_sample", type: "uint8", role: "framing", description: "Number of the first sample here. 1 is the current hour; higher is older."}
+      - {index: 2, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.1, unit: "C", description: "First of five. The next starts 3 bytes on."}
+      - {index: 4, length: 1, name: "humidity", type: "uint8", unit: "%", description: "First of five. 7f is none."}
+      - {index: 17, length: 1, name: "trailer", type: "uint8", role: "framing", description: "Changes between sessions. Meaning not known; do not check it."}
+    parse_rules:
+      - "Sample n (0 to 4) is at 2 + 3n: temperature, then humidity."
+    example: "10 01 80 00 40 7b 00 40 76 00 41 72 00 42 6f 00 45 26"
+
+entities:
+  - platform: "sensor"
+    name: "Indoor Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "indoor_temperature"}
+  - platform: "sensor"
+    name: "Indoor Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "indoor_humidity"}
+  - platform: "sensor"
+    name: "Sensor 1 Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "sensor_1_temperature"}
+  - platform: "sensor"
+    name: "Sensor 1 Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "sensor_1_humidity"}
+  - platform: "sensor"
+    name: "Sensor 2 Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "sensor_2_temperature"}
+  - platform: "sensor"
+    name: "Sensor 2 Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "sensor_2_humidity"}
+  - platform: "sensor"
+    name: "Sensor 3 Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "sensor_3_temperature"}
+  - platform: "sensor"
+    name: "Sensor 3 Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "74e78e10-c6a4-11e2-b7a9-0002a5d5c51b"
+    state_mapping: {value: "sensor_3_humidity"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+
+protocol_details:
+  verification: "reported"
+  sensor_low_battery: >
+    An 8-byte message 00 19 07 00 00 00 XX 00 reports the outdoor sensors'
+    batteries: bits 0, 1 and 2 of XX are sensors 1, 2 and 3, set when low.
+    Seen on an IDTW213R at value handle 000e, which by order is probably
+    74e78e02.
+  handles: "Some clients use fixed handles such as 000c. The UUIDs here work without them."
+
+remaining_unknowns:
+  - "The pressure layout on the BAR218HG."
+  - "Whether sensors 4 to 7 use the layout of the first three."
+  - "The trend codes."
+  - "Which characteristic carries the low-battery message; 74e78e02 is inferred."
+  - "The order of history samples is one author's reading, still marked provisional."
+  - "How to set the clock."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "sighmon/raspberry-pi-bluetooth-temperature, commit 9b515fb2116b669a8d00a487ce3f35234a8801c6"
+      url: "https://github.com/sighmon/raspberry-pi-bluetooth-temperature/tree/9b515fb2116b669a8d00a487ce3f35234a8801c6"
+      description: "Current readings, highs and lows."
+    - type: "public_implementation"
+      artifact: "chrvadala/weather-station, commit 0689b404e372964a8727f9adf5327ca92c537a01"
+      url: "https://github.com/chrvadala/weather-station/tree/0689b404e372964a8727f9adf5327ca92c537a01"
+      description: "Characteristic UUIDs and the message type byte."
+    - type: "public_implementation"
+      artifact: "thepsi/bluetemp, commit 51d8b8621b733e12dee2f2df1778aeb27dedfe48"
+      url: "https://github.com/thepsi/bluetemp/tree/51d8b8621b733e12dee2f2df1778aeb27dedfe48"
+      description: "Characteristic UUIDs, subscribing to all, history request."
+    - type: "public_implementation"
+      artifact: "p7lejo/home-assistant-oregon-idtw211r, commit 2dd1bde6122dcabdaef53103a78e6968064d6fbc"
+      url: "https://github.com/p7lejo/home-assistant-oregon-idtw211r/tree/2dd1bde6122dcabdaef53103a78e6968064d6fbc"
+      description: "Hourly history, sensor batteries, captured messages."
+
+helpful_urls:
+  - title: "Weather@Home Bluetooth stations"
+    url: "https://weather.oregonscientific.com/products_ble.asp"
+    kind: "vendor_support"
+    description: "The vendor's list of the family."
+  - title: "BAR218HG manual"
+    url: "https://oregonscientific.com/global/manual/BAR218HG.pdf"
+    kind: "manual"
+    description: "User manual for the BAR218HG base and its sensors."

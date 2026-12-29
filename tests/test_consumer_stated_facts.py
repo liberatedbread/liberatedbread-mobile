@@ -15,14 +15,11 @@ import zlib
 from pathlib import Path
 
 import pytest
-import yaml
+
+from catalogue import catalogue
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVICES = ROOT / "device-specs" / "devices"
-CATALOGUE = {
-    path.stem: yaml.load(path.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-    for path in sorted(DEVICES.glob("*.yaml"))
-}
+CATALOGUE = catalogue()
 
 HEX_TOKEN = re.compile(r"^(?:[0-9A-Fa-f]{2}|\{(\w+)\})$")
 
@@ -123,7 +120,7 @@ def test_a_json_body_is_a_document_that_nothing_wraps():
             blanks = {b[1:-1] for b in PLACEHOLDER.findall(command["body"])}
             assert blanks == set(command.get("parameters") or {}), f"{name} {command_name}"
             assert isinstance(json.loads(PLACEHOLDER.sub("0", command["body"])), dict | list)
-    assert declared == {"sengled-wifi-bulb", "wiz-wifi-light"}
+    assert declared == {"anova-precision-oven", "sengled-wifi-bulb", "wiz-wifi-light"}
 
 
 def test_every_sengled_and_wiz_command_says_its_body_is_json():
@@ -474,6 +471,7 @@ def test_a_tagged_setup_step_carries_both_halves():
         "bgh-smart-control",
         "dyson-air-purifier",
         "green-mountain-grills",
+        "samsung-legacy-ac",
         "sengled-wifi-bulb",
         "vector-robot",
         "wemo-devices",

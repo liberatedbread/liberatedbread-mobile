@@ -46,7 +46,7 @@ TARGET_SUMMARY="$OUT_ROOT/$TARGET_ID/summary.md"
   echo
   echo "## Packages"
   for p in "${PKGS[@]}"; do
-    echo "- \\`$p\\`"
+    echo "- \`$p\`"
   done
   echo
   echo "## APK scan results"
@@ -78,22 +78,22 @@ scan_apk() {
 
   {
     echo "### $pkg"
-    echo "- APK: \\`$apk\\`"
-    echo "- jadx log: \\`$summary_dir/jadx.log\\`"
-    echo "- apktool log: \\`$summary_dir/apktool.log\\`"
-    echo "- protocol hints: \\`$summary_dir/rg_protocol_hints.txt\\`"
+    echo "- APK: \`$apk\`"
+    echo "- jadx log: \`$summary_dir/jadx.log\`"
+    echo "- apktool log: \`$summary_dir/apktool.log\`"
+    echo "- protocol hints: \`$summary_dir/rg_protocol_hints.txt\`"
     echo
   } >> "$TARGET_SUMMARY"
 }
 
 for pkg in "${PKGS[@]}"; do
-  mapfile -t APKS < <(find "$APK_ROOT" -type f -name "*.apk" | rg "/${pkg}([_/.-]|$)" || true)
+  mapfile -t APKS < <(find "$APK_ROOT" -type f -name "*.apk" | grep -E "/${pkg//./\\.}([_/.-]|$)" || true)
 
   if [[ "${#APKS[@]}" -eq 0 ]]; then
     {
       echo "### $pkg"
-      echo "- No APK found under \\`$APK_ROOT\\`"
-      echo "- Next: run \\`./scripts/fetch_apks_apkeep.sh\\` or \\`./scripts/pull_apks_adb.sh\\`"
+      echo "- No APK found under \`$APK_ROOT\`"
+      echo "- Next: run \`./scripts/fetch_apks_apkeep.sh\` or \`./scripts/pull_apks_adb.sh\`"
       echo
     } >> "$TARGET_SUMMARY"
     continue

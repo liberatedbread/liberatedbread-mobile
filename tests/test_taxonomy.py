@@ -2,8 +2,7 @@
 
 from pathlib import Path
 
-import yaml
-
+from catalogue import catalogue as specs
 from build_index import Spec, build_manifest
 from generate_index import build_entry
 
@@ -30,13 +29,6 @@ CATEGORY_DOMAINS = {
     "health": "measurement",
     "scale": "measurement",
 }
-
-
-def specs():
-    return {
-        path.stem: yaml.safe_load(path.read_text(encoding="utf-8"))
-        for path in (ROOT / "device-specs" / "devices").glob("*.yaml")
-    }
 
 
 def test_category_hierarchies_use_the_controlled_vocabulary():

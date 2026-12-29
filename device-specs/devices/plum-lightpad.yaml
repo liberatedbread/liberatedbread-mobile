@@ -1,0 +1,465 @@
+# Plum Lightpad wall dimmer (P1000) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - pickerin/haas-plum-lightpad (MIT) at dfd92fd, 2026-11-06: a protocol
+#     reference that marks what is confirmed, and a one-file tool (plumctl.py) that
+#     puts a pad on Wi-Fi over Bluetooth and controls it.
+#   - heathbar/plum-lightpad-python (MIT) at 56ade51, 2020-03-28: the library that
+#     Home Assistant used until 2025. It agrees on discovery, the sign-in header,
+#     the settings request and the event stream.
+# Nothing here was run by this project, so every fact is `reported`.
+
+device:
+  name: "Plum Lightpad (P1000)"
+  manufacturer: "Plum (formerly Ube)"
+  manufacturer_status: "shutdown"
+  model: "P1000"
+  type: "wall-dimmer"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "light"
+  notes: >
+    A touch-sensitive wall dimmer with a glow ring, a motion sensor and an energy
+    meter. Plum and its cloud are gone, and so is the app. Home Assistant removed
+    its integration in November 2025 because that asked the cloud for keys.
+
+    A pad can be put on a network and controlled without the cloud. Bluetooth LE
+    carries the Wi-Fi name and password, and HTTPS on the home network does the
+    rest. A pad that never belonged to a Plum account needs no key. A pad that did
+    asks for its old house token, and a factory reset over Bluetooth removes that.
+
+    Levels run from 0 to 255 and power is in whole watts.
+
+  security_advisory:
+    severity: "reported"
+    summary: "No more updates, and some of it has no sign-in at all."
+    detail: >
+      Anyone on the network can follow presence and light changes on port 2708. A pad
+      without a house token accepts every command. Its certificate is self-signed,
+      and older firmware only speaks TLS 1.0 or 1.1. Keep the pads on a network
+      without internet access.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "This is mains wiring in a wall box. Stay within its load limits."
+    detail: >
+      120 V, neutral required. At most 400 W incandescent, 300 W magnetic low
+      voltage or 150 W LED, and less when heat tabs were snapped off. Never use it
+      for sockets or motors.
+
+  identification:
+    local_name_prefixes: ["Plum Lightpad"]
+    lan_protocols: ["plum-lightpad-udp"]
+    mac_prefixes:
+      - prefix: "C8:8E:D1:7"
+        confidence: "low"
+        notes: "Block that the IEEE registry gives to Ube (Plum). Whether every pad uses it is not recorded."
+    default_port: 8443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "Older firmware drops a client that offers TLS 1.2 or newer. Try again with TLS 1.1 as the highest version."
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 43770
+          broadcast_address: "255.255.255.255"
+          # ASCII "PLUM"
+          probe_hex: "504c554d"
+          passive_ok: true
+          response_format: "delimited"
+          delimiter: " "
+          response_match:
+            - source: "field:0"
+              match: "exact"
+              value: "PLUM"
+          identity_mapping:
+            stable_keys:
+              - source: "field:2"
+                key: "lpid"
+            display:
+              source: "field:2"
+        verification: "reported"
+        notes: >
+          The answer is text: PLUM, a number (8888 seen), the pad's id and its HTTPS
+          port. Example: PLUM 8888 8429176c-bf88-4aee-be07-b6a9064cf1ab 8443. Send
+          the probe a few times, because pads miss some. They also announce
+          themselves about every 5 minutes.
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Plum Lightpad"
+          service_uuids:
+            - "0000baab-0000-1000-8000-00805f9b34fb"
+        verification: "reported"
+        notes: "Only for about 2 minutes after someone holds the glass for 3 seconds."
+    identity:
+      stable_keys: ["lpid"]
+      display: "lpid"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Wi-Fi goes in over Bluetooth. 2.4 GHz only, and the network name must be visible. The pad has no set-up network of its own."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "Give the pad a Wi-Fi name and password over Bluetooth. No key is involved."
+        ble:
+          advertised_name: "Plum Lightpad"
+          advertised_name_match: "exact"
+          service_uuid: "ba149c04-3d72-49c9-bd16-05e3276abd36"
+          write_characteristic: "dead0002-beef-caff-babe-000000000000"
+          read_characteristic: "dead0001-beef-caff-babe-000000000000"
+          pairing_required: false
+        steps:
+          - action: "Hold a finger on the glass for about 3 seconds."
+            actor: "user"
+            expect: "The ring flashes dark blue. The pad can be reached over Bluetooth for about 2 minutes."
+          - action: "Connect, subscribe to dead0001-beef-caff-babe-000000000000 and send set_wifi."
+            actor: "client"
+            expect: "The pad joins the network within 10 to 40 seconds."
+          - action: "Send the UDP probe and note the pad's id. Use this one, not the one in the Bluetooth messages."
+            actor: "client"
+          - action: "Send get_info without a token."
+            actor: "client"
+            expect: "200: no token needed. 401: the pad still has the token of an old Plum account."
+        issues_credentials:
+          house_token_hash:
+            user_entered: true
+            notes: >
+              Only if the pad belonged to a Plum account and you do not want to reset
+              it. Look for the house token in old scripts, phone backups or Home
+              Assistant logs, and take its SHA-256.
+        troubleshooting:
+          - symptom: "401 on every request."
+            causes:
+              - "The pad belonged to a Plum account. Send the old token, or do a factory reset, which erases it."
+          - symptom: "The secure connection fails."
+            causes:
+              - "Old firmware. Offer TLS 1.1 at most."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the Wi-Fi settings, the configuration and any Plum token. The pad then rewrites its firmware from its own recovery copy."
+      description: "Send factory_reset over Bluetooth. No button for it is known."
+      procedures:
+        - name: "Over Bluetooth"
+          verified: false
+          basis: "plumctl.py."
+          power_state: "on"
+          steps:
+            - action: "Hold the glass for 3 seconds, connect and send factory_reset."
+              actor: "client"
+            - action: "Leave the power on for several minutes, until the ring settles."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send set_wifi again. It replaces the old network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Name and password of the home network"
+        - "The house token of the Plum account it belonged to, if any"
+      issued_to_client: []
+      notes: "The Wi-Fi password crosses Bluetooth unencrypted."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      notes: "Only pads from a Plum account: the house token from the old cloud."
+    enter_pairing_mode:
+      required: true
+      advertised_name: "Plum Lightpad"
+      advertised_name_match: "exact"
+      window_seconds: 120
+      indicator: "The ring flashes dark blue."
+      procedures:
+        - name: "Hold the glass"
+          glyph: "generic/hold-button.svg"
+          verified: false
+          basis: "Plum's own guide and plumctl.py."
+          hold_seconds: 3
+          power_state: "on"
+    unpair:
+      supported: false
+      requires_factory_reset: true
+      clears: "The house token, with everything else."
+
+services:
+  - uuid: "ba149c04-3d72-49c9-bd16-05e3276abd36"
+    name: "Lightpad set-up"
+    characteristics:
+      - uuid: "dead0002-beef-caff-babe-000000000000"
+        name: "Requests"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          One JSON object as text, followed by a full stop, carriage return and line
+          feed. Write it in pieces of 20 to 61 bytes with response, 0.1 s apart.
+        commands:
+          set_wifi:
+            description: 'Join a network: {"method":"POST","request":"wifi","ssid":"...","password":"..."}. Replaces the old network.'
+            encoding: "json"
+            parameters:
+              ssid:
+                type: "string"
+                description: "Network name."
+              password:
+                type: "string"
+                description: "Network password. Sent as readable text."
+            verification: "reported"
+          set_level_ble:
+            description: 'Set the brightness: {"method":"POST","request":"level","level":128}.'
+            encoding: "json"
+            parameters:
+              level:
+                type: "uint8"
+                min: 0
+                max: 255
+            verification: "reported"
+          factory_reset:
+            description: 'Erase the pad: {"method":"POST","request":"resetToFactoryDefaults"}.'
+            encoding: "json"
+            advanced: true
+            advanced_reason: "Erases everything, including the token. Takes several minutes, and the power must stay on."
+            verification: "reported"
+      - uuid: "dead0001-beef-caff-babe-000000000000"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Text. Its format is not described."
+
+auth_schemes:
+  house_token:
+    type: "header"
+    credential: "house_token_hash"
+    headers:
+      X-Plum-House-Access-Token: "{house_token_hash}"
+    description: "Only for pads that still belong to an old Plum account: SHA-256 of the house token, 64 hexadecimal digits."
+
+http_endpoints:
+  - method: "POST"
+    path: "/v2/getLightpadInfo"
+    name: "Firmware, address and Wi-Fi name"
+    request_body:
+      content_type: "application/json"
+      example: '{"lpid":"8429176c-bf88-4aee-be07-b6a9064cf1ab"}'
+  - method: "POST"
+    path: "/v2/getLightpadMetrics"
+    name: "Brightness and power"
+    request_body:
+      content_type: "application/json"
+      example: '{"lpid":"8429176c-bf88-4aee-be07-b6a9064cf1ab"}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "level", type: "integer", description: "0 to 255."}
+        - {name: "power", type: "integer", description: "Whole watts."}
+  - method: "POST"
+    path: "/v2/setLightpadLevel"
+    name: "Set the brightness"
+    description: "Answers 204."
+    request_body:
+      content_type: "application/json"
+      example: '{"lpid":"8429176c-bf88-4aee-be07-b6a9064cf1ab","level":128}'
+  - method: "POST"
+    path: "/v2/getLightpadConfig"
+    name: "Read the settings"
+  - method: "POST"
+    path: "/v2/setLightpadConfig"
+    name: "Change settings"
+    description: "Only the keys that are sent change. See protocol_details.settings."
+    request_body:
+      content_type: "application/json"
+      example: '{"lpid":"8429176c-bf88-4aee-be07-b6a9064cf1ab","config":{"glowEnabled":false}}'
+  - method: "POST"
+    path: "/v2/getLogicalLoadMetrics"
+    name: "Brightness and power of a load"
+    description: "For pads from a Plum account. Body {\"llid\": \"...\"}."
+  - method: "POST"
+    path: "/v2/setLogicalLoadLevel"
+    name: "Set the brightness of a load"
+    description: "For pads from a Plum account. Body {\"llid\": \"...\", \"level\": 128}."
+  - method: "POST"
+    path: "/v2/setLogicalLoadGlow"
+    name: "Light the glow ring for a while"
+    description: "Body: llid, intensity (0 to 1), timeout (ms), red, green, blue and white (0 to 255)."
+
+commands:
+  get_info:
+    description: "Firmware version, addresses and Wi-Fi name. Also shows whether a token is needed."
+    transport: "http"
+    method: "POST"
+    path: "/v2/getLightpadInfo"
+    headers:
+      Content-Type: "application/json"
+    body: '{"lpid":"{lpid}"}'
+    parameters:
+      lpid:
+        type: "string"
+        source: "instance:lpid"
+        description: "The pad's id, from the UDP answer."
+    verification: "reported"
+  get_level:
+    description: "Read brightness and power."
+    transport: "http"
+    method: "POST"
+    path: "/v2/getLightpadMetrics"
+    headers:
+      Content-Type: "application/json"
+    body: '{"lpid":"{lpid}"}'
+    parameters:
+      lpid:
+        type: "string"
+        source: "instance:lpid"
+        description: "The pad's id, from the UDP answer."
+    verification: "reported"
+  set_level:
+    description: "Set the brightness. 0 is off."
+    transport: "http"
+    method: "POST"
+    path: "/v2/setLightpadLevel"
+    headers:
+      Content-Type: "application/json"
+    body: '{"lpid":"{lpid}","level":{level}}'
+    parameters:
+      lpid:
+        type: "string"
+        source: "instance:lpid"
+        description: "The pad's id, from the UDP answer."
+      level:
+        type: "integer"
+        min: 0
+        max: 255
+    verification: "reported"
+  set_level_with_token:
+    description: "Set the brightness of a pad that still has a Plum token."
+    transport: "http"
+    method: "POST"
+    path: "/v2/setLogicalLoadLevel"
+    auth: ["house_token"]
+    headers:
+      Content-Type: "application/json"
+    body: '{"llid":"{llid}","level":{level}}'
+    parameters:
+      llid:
+        type: "string"
+        description: "Id of the load, from the old account. POST /v2/getLightpad with the lpid and the token also gives it."
+      level:
+        type: "integer"
+        min: 0
+        max: 255
+    verification: "reported"
+  set_ring_on_motion:
+    description: "Choose whether the ring lights up when someone comes near."
+    transport: "http"
+    method: "POST"
+    path: "/v2/setLightpadConfig"
+    headers:
+      Content-Type: "application/json"
+    body: '{"lpid":"{lpid}","config":{"glowEnabled":{enabled}}}'
+    parameters:
+      lpid:
+        type: "string"
+        source: "instance:lpid"
+        description: "The pad's id, from the UDP answer."
+      enabled:
+        type: "boolean"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_endpoint: "/v2/getLightpadMetrics"
+    notes: "Field power."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Set-up over Bluetooth and control over the home network, with no cloud."
+  covers: ["set-up", "brightness", "power", "motion events", "glow ring", "factory reset"]
+  not_covered: ["linking two pads to one light", "rooms and scenes"]
+
+protocol_details:
+  requests: >
+    POST https://<address>:8443/v2/<method> with a JSON body. The first secure
+    connection takes about 3 seconds, so keep it open. Send one request at a time.
+  sign_in:
+    header: "X-Plum-House-Access-Token: SHA-256 of the house token as hexadecimal"
+    notes: >
+      heathbar's library sends lower-case digits and plumctl upper-case ones, so the
+      pad seems to accept both. The token came from the Plum cloud. Old scripts,
+      phone backups or Home Assistant debug logs may still hold it.
+  events:
+    transport: "TCP port 2708, plain text, no sign-in"
+    framing: "One JSON object, then a full stop and a line feed. Repeats are normal: drop a message that equals the last one."
+    types:
+      dimmerchange: "level, 0 to 255. After touches and after requests."
+      power: "watts"
+      pirSignal: "signal, a number. The strength of the motion signal, not a yes or no. One project counts more than 10 as motion."
+      configchange: "changes, the full settings"
+  settings:
+    defaultLevel: "0 to 255. Level after a tap (128)."
+    rememberLastDimLevel: "true or false. A tap returns to the last level instead."
+    minimumLevel: "0 to 255 (40). Raise it if LED lamps flicker."
+    dimEnabled: "false makes it an on/off switch"
+    fadeOnTime: "ms (500)"
+    fadeOffTime: "ms (500)"
+    slowFadeTime: "ms (15000). Press and hold to fade out."
+    pirSensitivity: "0 to 255 (175)"
+    glowEnabled: "true or false. The ring lights up on motion."
+    glowColor: "red, green, blue and white, 0 to 255 each"
+    glowIntensity: "0.0 to 1.0"
+    glowTimeout: "s (5)"
+    glowFade: "ms (1000)"
+    glowTracksDimmer: "true or false"
+    forceGlow: "true or false. The ring stays on."
+  hardware: "Freescale i.MX28 with Linux on a microSD card inside, according to two owners"
+
+evidence:
+  documentation_review: >
+    The revival project separates what several programs confirm from what is
+    inferred. Its page still calls the set-up over Bluetooth an open question; its
+    newer tool does it. The requests by lpid come from that tool alone, the requests
+    by llid from both sources.
+
+remaining_unknowns:
+  - "Which firmware versions accept requests by lpid. 2.6.10 is the newest version named."
+  - "How to link two pads to one light without the cloud. The tool can do it, but needs a password shared by all pads that its author does not publish."
+  - "Whether a factory reset keeps the newest firmware or goes back to an older one."
+  - "What the Bluetooth answers look like."
+  - "What the level in a multi-pad load means. One library uses the highest level of its pads."
+
+helpful_urls:
+  - title: "haas-plum-lightpad"
+    url: "https://github.com/pickerin/haas-plum-lightpad"
+    kind: "implementation"
+    description: "plumctl.py sets up and controls a pad. A Home Assistant add-on is planned."
+  - title: "Plum protocol reference"
+    url: "https://github.com/pickerin/haas-plum-lightpad/blob/main/docs/REQUIREMENTS.md"
+    kind: "protocol_writeup"
+    description: "Everything known, with a mark for how sure each point is."
+  - title: "plum-lightpad-python"
+    url: "https://github.com/heathbar/plum-lightpad-python"
+    kind: "implementation"
+    description: "The older library, for pads that still have their token."

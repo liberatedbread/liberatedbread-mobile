@@ -1,0 +1,264 @@
+# A&D Medical UA-651BLE blood pressure monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - A&D UA-651BLE instruction manual (1WMPD4004427D): pairing, storage and
+#     symbols.
+#   - HEADS-project/ThingML-BLE: published GATT listing and measurement
+#     bytes.
+#   - GHzJeff/ha-ad-bp-ble: pairing order, clock and transfer, from a real
+#     monitor.
+#   - samcday/ua651ble and derdilla/blood-pressure-monitor-fl: advertised
+#     name.
+
+device:
+  name: "A&D Medical UA-651BLE Blood Pressure Monitor"
+  manufacturer: "A&D Medical"
+  manufacturer_status: "active"
+  aliases: ["UA-651BLE", "A&D Deluxe Connected Blood Pressure Monitor"]
+  testing:
+    status: untested
+    notes: "Written from the manual and published captures. Not tried on a UA-651BLE by this project."
+  protocol: "ble"
+  type: "blood-pressure-monitor"
+  category: "health"
+  safety_advisory:
+    severity: "warning"
+    summary: "Readings are a personal log, not a diagnosis or a basis for changing medication."
+    detail: "This only collects readings the monitor has already taken. Show them as sent, with their date, and follow a clinician's advice."
+  notes: >
+    An upper-arm cuff that uses the standard Bluetooth Blood Pressure
+    service. It keeps readings it could not deliver and sends them all the
+    next time it connects.
+
+    The older A&D UA-767PBT-C and UC-321PBT-C use Bluetooth Classic and are
+    not covered.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://www.bluetooth.com/specifications/specs/"
+        title: "Bluetooth Blood Pressure Service"
+        covers: "The measurement format."
+    notes: "The manual names the Bluetooth profile. The pairing order comes from other people's work."
+
+  identification:
+    local_name_prefix: "A&D_UA-651BLE_"
+    notes: "The rest of the name is the end of the monitor's address, so do not log it. The name may only be in the scan response. The Blood Pressure service alone does not say which brand it is."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "A&D_UA-651BLE_"
+        notes: "It advertises while pairing and for a short time after a measurement."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or app is needed, but it has to be paired. Bond first: a write before bonding drops the connection."
+    methods:
+      - type: "ble_direct"
+        name: "Pair, then collect readings"
+        verified: false
+        basis: "A&D manual, and the GHzJeff/ha-ad-bp-ble integration."
+        description: "Pair with the monitor, set its clock, then collect after each measurement."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "With the monitor off, hold START until Pr shows, then let go."
+            actor: "user"
+            expect: "Pr on the display."
+          - action: "Connect and bond."
+            actor: "client"
+          - action: "Write the local time to 2a08."
+            actor: "client"
+          - action: "Take a measurement."
+            actor: "user"
+          - action: "Reconnect while it advertises, set the time again and turn on indications on 2a35."
+            actor: "client"
+            expect: "One indication for each stored reading."
+        troubleshooting:
+          - symptom: "Pairing fails."
+            causes:
+              - "The manual says to take the batteries out, put them back and try again."
+              - "One Intel adapter under BlueZ failed with an authentication error where an ESPHome Bluetooth proxy worked."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair again. A new pairing replaces the old one."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["One Bluetooth bond", "Undelivered readings"]
+      issued_to_client: []
+      notes: "The Bluetooth bond is the only credential."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      single_bond: true
+      recovery: "Hold START until Pr shows and pair with the new phone or computer."
+      notes: "The manual says pairing a new device unpairs the first."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Hold START"
+          verified: false
+          basis: "A&D UA-651BLE manual."
+          power_state: "off"
+          indicator: "Pr on the display."
+          steps:
+            - action: "Hold START until Pr shows, then let go."
+              actor: "user"
+              expect: "The monitor can be paired."
+    notes: "No code was mentioned in any source."
+
+services:
+  - uuid: "00001810-0000-1000-8000-00805f9b34fb"
+    name: "Blood Pressure"
+    characteristics:
+      - uuid: "00002a35-0000-1000-8000-00805f9b34fb"
+        name: "Blood Pressure Measurement"
+        properties: ["indicate"]
+        notes: >
+          Numbers are low byte first. Pressures and pulse are IEEE 11073
+          SFLOATs: the low 12 bits are a signed number and the high 4 bits a
+          signed power of ten. The offsets below are for flags 0x16, which is
+          what this monitor was seen to send. Work out the offsets if the
+          flags differ.
+        format:
+          - {offset: 0, length: 1, name: "flags", type: "uint8", role: "framing", notes: "Bit 0 kPa instead of mmHg, bit 1 date and time, bit 2 pulse, bit 3 user, bit 4 status."}
+          - {offset: 1, length: 2, name: "systolic", type: "uint16", endianness: "little", unit: "mmHg", no_reading: {values: {0x07FF: "the measurement failed"}}, notes: "SFLOAT."}
+          - {offset: 3, length: 2, name: "diastolic", type: "uint16", endianness: "little", unit: "mmHg", no_reading: {values: {0x07FF: "the measurement failed"}}, notes: "SFLOAT."}
+          - {offset: 5, length: 2, name: "mean_arterial_pressure", type: "uint16", endianness: "little", unit: "mmHg", no_reading: {values: {0x07FF: "the measurement failed"}}, notes: "SFLOAT."}
+          - {offset: 7, length: 2, name: "year", type: "uint16", endianness: "little", role: "timestamp"}
+          - {offset: 9, length: 1, name: "month", type: "uint8", role: "timestamp"}
+          - {offset: 10, length: 1, name: "day", type: "uint8", role: "timestamp"}
+          - {offset: 11, length: 1, name: "hour", type: "uint8", role: "timestamp"}
+          - {offset: 12, length: 1, name: "minute", type: "uint8", role: "timestamp"}
+          - {offset: 13, length: 1, name: "second", type: "uint8", role: "timestamp"}
+          - {offset: 14, length: 2, name: "pulse", type: "uint16", endianness: "little", unit: "bpm", no_reading: {values: {0x07FF: "the measurement failed"}}, notes: "SFLOAT."}
+          - {offset: 16, length: 2, name: "status", type: "uint16", endianness: "little", notes: "Standard bits: 0 movement, 1 cuff too loose, 2 irregular pulse, 3-4 pulse out of range, 5 wrong position."}
+      - uuid: "00002a49-0000-1000-8000-00805f9b34fb"
+        name: "Blood Pressure Feature"
+        properties: ["read"]
+      - uuid: "00002a08-0000-1000-8000-00805f9b34fb"
+        name: "Date Time"
+        properties: ["read", "write"]
+        notes: "The monitor stamps readings with this clock."
+        commands:
+          set_clock:
+            description: "Set the clock to local time. Only write this after bonding."
+            template: ["{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}"]
+            parameters:
+              year: {type: "uint16", endianness: "little", min: 2000, max: 2099, description: "Year."}
+              month: {type: "uint8", min: 1, max: 12, description: "Month."}
+              day: {type: "uint8", min: 1, max: 31, description: "Day."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Minute."}
+              second: {type: "uint8", min: 0, max: 59, description: "Second."}
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: "Standard. It includes the serial number, which should not be logged."
+  - uuid: "233bf000-5a34-1b6d-975c-000d5690abe4"
+    name: "A&D service"
+    notes: "One characteristic, 233bf001-5a34-1b6d-975c-000d5690abe4, which can be read and written. Nobody has said what it does. Do not write to it."
+
+payload_formats:
+  BloodPressure:
+    description: "Published bytes from a UA-651BLE."
+    fields:
+      - {index: 0, length: 18, name: "measurement", description: "See 2a35."}
+    example: "16 7d 00 50 00 66 00 e1 07 01 10 0c 27 36 40 00 00 00"
+
+entities:
+  - platform: "sensor"
+    name: "Systolic Pressure"
+    unit: "mmHg"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "systolic"
+  - platform: "sensor"
+    name: "Diastolic Pressure"
+    unit: "mmHg"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "diastolic"
+  - platform: "sensor"
+    name: "Mean Arterial Pressure"
+    unit: "mmHg"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mean_arterial_pressure"
+  - platform: "sensor"
+    name: "Pulse"
+    unit: "bpm"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pulse"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+
+remaining_unknowns:
+  - "What the A&D service is for."
+  - "How many readings it keeps, and whether it deletes them once sent. One app's notes say it does."
+  - "Whether the UT-201BLE-A thermometer and other A&D products pair in the same way."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "A&D UA-651BLE instruction manual, 1WMPD4004427D"
+      description: "Pairing, one paired device, storage of undelivered readings."
+    - type: "public_implementation"
+      artifact: "HEADS-project/ThingML-BLE at a7aa1580ece9e520f777601093a07b39fcb26d7b"
+      url: "https://github.com/HEADS-project/ThingML-BLE"
+      description: "GATT listing and sample measurements."
+    - type: "public_implementation"
+      artifact: "GHzJeff/ha-ad-bp-ble at 3a40a42da9fe9cc198e221bc79d16a8515729c16"
+      url: "https://github.com/GHzJeff/ha-ad-bp-ble"
+      description: "Bond first, then the clock, then indications. Its author used a real monitor."
+    - type: "public_implementation"
+      artifact: "samcday/ua651ble at 382ee2f898d2c237f2d2dce8cffd0eef494df60c"
+      url: "https://github.com/samcday/ua651ble"
+      description: "Advertised name."
+
+helpful_urls:
+  - title: "GHzJeff/ha-ad-bp-ble"
+    url: "https://github.com/GHzJeff/ha-ad-bp-ble"
+    kind: "implementation"
+    description: "Home Assistant integration."
+  - title: "samcday/ua651ble"
+    url: "https://github.com/samcday/ua651ble"
+    kind: "implementation"
+    description: "Command-line client for Linux."

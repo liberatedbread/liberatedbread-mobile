@@ -1,5 +1,9 @@
 # Earin M-1 / M-2 — Research Notes
 
+> **Update 2026-12-28.** There is a spec now: `device-specs/devices/earin-m2.yaml`. It wins
+> where this note differs. The app reviewed here is the M-2 app; the M-1 had its own. Answers
+> come back on the request characteristic, and the other one carries only events.
+
 ## What it is
 Earin (Swedish startup, ex-Sony Ericsson engineers) — among the first true-wireless
 earbuds: M-1 (2015, Kickstarter), M-2 (2017, NXP MiGLO NFMI link). Companion app
@@ -29,7 +33,7 @@ control (M-1); firmware/config for M-2.
 ## BLE GATT layout
 Earin's proprietary "CAP" protocol:
 - **CAP service** `be7386e3-8627-cf85-d743-dab853c7da70`
-  - Requests (write): `19df2d7b-c4d0-47ff-a8f4-61173f363a42`
+  - Requests (write) and answers (notify): `19df2d7b-c4d0-47ff-a8f4-61173f363a42`
   - Events (notify): `619a19cb-64d4-4728-81f4-3684aa7bcc66`
   - Upgrade/DFU: `c40a47f8-b5fb-462f-b259-84b65b02aa57`
 - Standard: CCCD `2902`; SPP `1101` also referenced.

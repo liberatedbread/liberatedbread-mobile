@@ -10,6 +10,7 @@ import csv
 import json
 import logging
 import re
+import shutil
 import subprocess
 import urllib.request
 import urllib.parse
@@ -101,8 +102,8 @@ def search_apkpure(query: str, limit: int = 20) -> list[str]:
     seen: set[str] = set()
     result: list[str] = []
     for pkg in found:
-        pkg = pkg.strip().lower()
-        if pkg not in seen and not pkg.startswith("com.apkpure") and not pkg.startswith("com.google"):
+        # Package IDs are case-sensitive: com.divoom.Divoom is a real one.
+        if pkg not in seen and not pkg.lower().startswith(("com.apkpure", "com.google")):
             seen.add(pkg)
             result.append(pkg)
         if len(result) >= limit:
@@ -123,6 +124,7 @@ def download_apk(package_id: str, out_dir: Path, apkeep_source: str = "apk-pure"
         cmd += ["-e", email, "-t", aas_token]
     cmd.append(str(out_dir))
 
+    already_there = set(out_dir.glob("*.apk"))
     log.info("Downloading %s via apkeep (%s)", package_id, apkeep_source)
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=300)
@@ -139,8 +141,9 @@ def download_apk(package_id: str, out_dir: Path, apkeep_source: str = "apk-pure"
     # Find the file that was just created
     candidates = sorted(out_dir.glob(f"*{package_id}*"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not candidates:
-        # apkeep sometimes uses the bare package name
-        candidates = sorted(out_dir.glob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+        # Named some other way: take what this download added, never an older app.
+        new = set(out_dir.glob("*.apk")) - already_there
+        candidates = sorted(new, key=lambda p: p.stat().st_mtime, reverse=True)
     return candidates[0] if candidates else None
 
 
@@ -156,6 +159,11 @@ def discover_new_apks(
 
     Returns a list of dicts: {"package_id": str, "apk_path": str}
     """
+    if not shutil.which("apkeep"):
+        # Stop before anything is marked as seen, or it is never tried again.
+        log.error("apkeep not found.  Install from https://github.com/EFForg/apkeep")
+        return []
+
     targets_csv = root_dir / "targets" / "targets.csv"
     state_file = workspace_dir / "apk-monitor" / "seen_packages.json"
     apk_dir = workspace_dir / "apks" / "monitor"

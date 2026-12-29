@@ -1,0 +1,259 @@
+# OpenBCI Ganglion — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - OpenBCI/Documentation at e168ecdce018c1d2ce7a4fa0c545c8def4776eec:
+#     data format and commands.
+#   - brainflow-dev/brainflow at db7ea489b4bba4a2d479b0111237ef797abbbdf9:
+#     UUIDs and both packet formats.
+#   - OpenBCI/OpenBCI_Ganglion_Library at
+#     b6058e62ac8242ac8051e50d45a9db59d3aa1bfc: firmware 3.
+
+device:
+  name: "OpenBCI Ganglion"
+  manufacturer: "OpenBCI"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: "Written from OpenBCI's documents and open-source clients. Not tried on a Ganglion by this project."
+  protocol: "ble"
+  type: "biosensing-board"
+  category: "health"
+  safety_advisory:
+    severity: "warning"
+    summary: "A research board, not a medical device. Run it from batteries only while anyone is wired to it."
+    detail: "Never connect the board, or electrodes on a person, to mains-powered equipment. The signals are not for diagnosis."
+  notes: >
+    A four-channel board for EEG, EMG and ECG signals, sampled 200 times a
+    second, with an accelerometer.
+
+    There are two packet formats. Read the firmware revision first and pick
+    one; the wrong choice gives numbers that look plausible.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/OpenBCI/OpenBCI_Ganglion_Library"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://docs.openbci.com/Ganglion/GanglionDataFormat/"
+        title: "Ganglion Data Format"
+        covers: "Packets and scaling."
+    notes: "Hardware, firmware and format are published."
+
+  identification:
+    local_name_prefix: "Ganglion"
+    notes: "The service, fe84, belongs to the radio module's maker and is on other products too. BrainFlow also looks for boards named Simblee, which is the module's default."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Ganglion"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No setup or account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "OpenBCI's documents and BrainFlow."
+        description: "Connect and start the stream."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the board on from its battery."
+            actor: "user"
+          - action: "Connect and read 2a28. If it starts with 3 use the firmware 3 format, otherwise firmware 2."
+            actor: "client"
+          - action: "Subscribe to 2d30c082 and write b to 2d30c083."
+            actor: "client"
+            expect: "About 100 packets a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Settings go back to normal when the board is switched off or on."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No password. Anyone nearby can connect while the board is free."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "None needed."
+
+services:
+  - uuid: "0000fe84-0000-1000-8000-00805f9b34fb"
+    name: "Simblee serial"
+    characteristics:
+      - uuid: "2d30c082-f39f-4ce6-923f-3484ea480596"
+        name: "Data"
+        properties: ["notify"]
+        notes: "Up to 20 bytes. The first says what the rest is; see protocol_details.packets."
+        format:
+          - {offset: 0, length: 1, name: "packet_id", type: "uint8", role: "framing"}
+      - uuid: "2d30c083-f39f-4ce6-923f-3484ea480596"
+        name: "Commands"
+        properties: ["write"]
+        notes: "One ASCII character each. 1 2 3 4 switch a channel off and ! @ # $ switch it on."
+        commands:
+          start_stream:
+            description: "Start sending samples."
+            value: [0x62]
+            verification: "reported"
+          stop_stream:
+            description: "Stop sending samples."
+            value: [0x73]
+            verification: "reported"
+          accelerometer_on:
+            description: "Add accelerometer readings."
+            value: [0x6E]
+            verification: "reported"
+          accelerometer_off:
+            description: "Stop accelerometer readings."
+            value: [0x4E]
+            verification: "reported"
+          impedance_start:
+            description: "Start the electrode contact test. The board passes a tiny current through the electrodes."
+            value: [0x7A]
+            verification: "reported"
+          impedance_stop:
+            description: "Stop the electrode contact test."
+            value: [0x5A]
+            verification: "reported"
+          test_signal_on:
+            description: "Send a square wave in place of the electrodes."
+            value: [0x5B]
+            verification: "reported"
+          test_signal_off:
+            description: "Go back to the electrodes."
+            value: [0x5D]
+            verification: "reported"
+          soft_reset:
+            description: "Restart the board."
+            value: [0x76]
+            advanced: true
+            advanced_reason: "Stops a recording."
+            verification: "reported"
+      - uuid: "2d30c084-f39f-4ce6-923f-3484ea480596"
+        name: "Disconnect"
+        properties: ["write"]
+        notes: "The client writes here to close the link."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision"
+        properties: ["read"]
+        notes: "Text. A first character of 3 means the firmware 3 format."
+
+payload_formats:
+  Samples18:
+    description: "Two samples of four channels at 18 bits each: channels 1 to 4, then 1 to 4 again. Bits are packed high bit first."
+    fields:
+      - {index: 0, length: 1, name: "packet_id", role: "framing", description: "Firmware 2: 1-100. Firmware 3: 0-99."}
+      - {index: 1, length: 18, name: "samples", description: "Eight 18-bit numbers."}
+      - {index: 19, length: 1, name: "accelerometer", unit: "g", scale: 0.032, description: "Signed. One axis at a time, and only when switched on."}
+    parse_rules:
+      - "The lowest bit of each number repeats its sign. Clear it, then read the number as two's complement."
+      - "Two packets go out for every four samples, so 100 a second."
+  Samples19:
+    description: "As Samples18 with 19 bits each and no accelerometer byte."
+    fields:
+      - {index: 0, length: 1, name: "packet_id", role: "framing", description: "Firmware 2: 101-200. Firmware 3: 100-199."}
+      - {index: 1, length: 19, name: "samples", description: "Eight 19-bit numbers."}
+  Raw24:
+    description: "Firmware 2 only, packet 0: one full sample to start the differences from."
+    fields:
+      - {index: 0, length: 1, name: "packet_id", role: "framing", description: "0."}
+      - {index: 1, length: 12, name: "samples", description: "Four signed 24-bit numbers, high byte first."}
+
+protocol_details:
+  microvolts_per_count: 0.001869917138805
+  packets:
+    firmware_2:
+      raw: [0, 0]
+      bits_18: [1, 100]
+      bits_19: [101, 200]
+      meaning: "Differences. New sample = the one before it - the number sent. The second sample in a packet is worked out from the first."
+    firmware_3:
+      bits_18: [0, 99]
+      bits_19: [100, 199]
+      shift_18: 6
+      shift_19: 5
+      meaning: "Whole samples with the lowest bits cut off. Multiply by 2 to the power of the shift to get 24-bit counts."
+    both:
+      impedance: "201 to 204 are channels 1 to 4 and 205 is the reference. The rest is the resistance in ohms, as text."
+      text: "206 is part of a message and 207 is the end of one."
+  lost_packets: "On firmware 2 a lost packet leaves every later value wrong until the next packet 0."
+
+entities:
+  - platform: "button"
+    name: "Start Stream"
+    command_characteristic: "2d30c083-f39f-4ce6-923f-3484ea480596"
+    commands:
+      press: "start_stream"
+  - platform: "button"
+    name: "Stop Stream"
+    command_characteristic: "2d30c083-f39f-4ce6-923f-3484ea480596"
+    commands:
+      press: "stop_stream"
+  - platform: "button"
+    name: "Start Contact Test"
+    command_characteristic: "2d30c083-f39f-4ce6-923f-3484ea480596"
+    commands:
+      press: "impedance_start"
+  - platform: "button"
+    name: "Stop Contact Test"
+    command_characteristic: "2d30c083-f39f-4ce6-923f-3484ea480596"
+    commands:
+      press: "impedance_stop"
+
+remaining_unknowns:
+  - "Which axis each accelerometer byte is. OpenBCI's documents and BrainFlow disagree."
+  - "Whether any boards were sold with firmware between 2 and 3."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "OpenBCI/Documentation at e168ecdce018c1d2ce7a4fa0c545c8def4776eec"
+      url: "https://github.com/OpenBCI/Documentation"
+      description: "Ganglion data format and commands."
+    - type: "public_implementation"
+      artifact: "brainflow-dev/brainflow at db7ea489b4bba4a2d479b0111237ef797abbbdf9"
+      url: "https://github.com/brainflow-dev/brainflow"
+      description: "Handles both firmware formats."
+    - type: "public_implementation"
+      artifact: "OpenBCI/OpenBCI_Ganglion_Library at b6058e62ac8242ac8051e50d45a9db59d3aa1bfc"
+      url: "https://github.com/OpenBCI/OpenBCI_Ganglion_Library"
+      description: "Board firmware 3."
+
+helpful_urls:
+  - title: "OpenBCI documentation"
+    url: "https://docs.openbci.com/Ganglion/GanglionDataFormat/"
+    kind: "protocol_writeup"
+    description: "Data format."
+  - title: "BrainFlow"
+    url: "https://github.com/brainflow-dev/brainflow"
+    kind: "implementation"
+    description: "Client library for this and other boards."

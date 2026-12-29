@@ -34,10 +34,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import jsonschema
 import yaml
 
+import _specs
+from _specs import DEVICES_DIR as SPECS_DIR
+from _specs import REPO_ROOT, load_schema
+from validate_specs import document_errors, make_validator
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SPECS_DIR = REPO_ROOT / "device-specs" / "devices"
-SCHEMA_PATH = REPO_ROOT / "device-specs" / "schema.json"
+
 DEFAULT_API_DIR = REPO_ROOT / "site" / "api" / "v1"
 
 
@@ -60,12 +62,6 @@ class Spec:
     path: Path
 
 
-def load_schema() -> Dict[str, Any]:
-    """Load the JSON Schema and return it as a dict."""
-    with open(SCHEMA_PATH, encoding="utf-8") as f:
-        return json.load(f)
-
-
 def discover_specs() -> List[str]:
     """Return sorted list of YAML spec file paths under SPECS_DIR."""
     return sorted(glob.glob(str(SPECS_DIR / "*.yaml")))
@@ -73,17 +69,14 @@ def discover_specs() -> List[str]:
 
 def load_yaml(path: Path) -> Dict[str, Any]:
     """Load a YAML file and return its contents as a dict."""
-    with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+    data = _specs.load_yaml(path)
     if not isinstance(data, dict):
         raise ValueError(f"Expected a YAML mapping in {path}, got {type(data).__name__}")
     return data
 
 
-# The checked validator for the schema object last validated against.
-# `check_schema` validates the whole schema against its metaschema and was
-# run once PER SPEC: about 0.4 s each, which made `--check` and the tests that
-# sweep the catalogue spend minutes re-proving the same schema 200 times.
+# The checked validator for the schema object last validated against, because
+# checking the schema costs more than checking a spec.
 # One slot, not a map: a long-lived caller (the `mkdocs serve` hook loads a
 # fresh schema on every rebuild) would otherwise keep every schema it ever
 # loaded. Matched by identity, and the schema is held so its id cannot be
@@ -94,20 +87,21 @@ _VALIDATOR: Optional[Tuple[Dict[str, Any], Any]] = None
 def _validator_for(schema: Dict[str, Any]) -> Any:
     global _VALIDATOR
     if _VALIDATOR is None or _VALIDATOR[0] is not schema:
-        validator_cls = jsonschema.validators.validator_for(schema)
-        validator_cls.check_schema(schema)
-        _VALIDATOR = (schema, validator_cls(schema))
+        _VALIDATOR = (schema, make_validator(schema))
     return _VALIDATOR[1]
 
 
 def validate_spec(spec: Dict[str, Any], schema: Dict[str, Any], path: Path) -> None:
-    """Validate *spec* against *schema*; raise on failure."""
-    errors = list(_validator_for(schema).iter_errors(spec))
+    """Validate *spec* against *schema*; raise on failure.
+
+    The rules are validate_specs.py's, so the published API cannot carry a
+    spec that the CI gate rejects.
+    """
+    errors = document_errors(spec, _validator_for(schema))
     if errors:
-        lines = [f"Validation failed for {path.relative_to(REPO_ROOT)}:"]
-        for err in errors:
-            lines.append(f"  {err.json_path}: {err.message}")
-        raise jsonschema.ValidationError("\n".join(lines))
+        raise jsonschema.ValidationError(
+            "\n  ".join([f"Validation failed for {path.relative_to(REPO_ROOT)}:", *errors])
+        )
 
 
 def git_last_modified(path: Path, fallback: str) -> str:
@@ -245,7 +239,7 @@ def build_manifest(
             "checksum": spec.checksum,
         })
 
-    # Sort by device id, not by the filename order iter_spec_files() yields.
+    # Sort by device id, not by the filename order discover_specs() yields.
     # The two disagree whenever one id is a prefix of another: `cat-printer`
     # sorts before `cat-printer-mxw01`, but `cat-printer.yaml` sorts after
     # `cat-printer-mxw01.yaml` because '-' < '.'.

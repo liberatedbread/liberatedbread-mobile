@@ -1,0 +1,303 @@
+# Furygan Fury Heat System gloves — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Fury Heat System app for Android v1.1.12, static analysis.
+
+device:
+  name: "Furygan Fury Heat System Gloves"
+  manufacturer: "Furygan (electronics by Lucie Labs)"
+  manufacturer_status: "active"
+  aliases: ["Fury Heat System"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on Furygan gloves by this project."
+  protocol: "ble"
+  type: "heated-gloves"
+  category: "wearable"
+  notes: >
+    Heated motorcycle gloves. Each glove is its own Bluetooth device, and
+    commands go to both. Three set levels, a boost, and a higher boost that works
+    only when the gloves are plugged into the motorcycle.
+
+    Every packet starts with a counter byte, and the app opens each connection
+    with an exchange of its own; see protocol_details.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Furygan publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      What the garment does when the Bluetooth link drops is unknown. The gloves do report switching off for
+      overheating.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    manufacturer_data:
+      company_id: 57607
+      company_id_hex: "0xE107"
+      additional_company_ids: [13824]
+      description: "07 e1 on air, followed by a version, a format byte of 3 or 4 and the product number 00 36. Another format puts 00 36 (13824) where the company goes. The maker uses 0xE107 for other products too, so check the product number."
+    notes: "The service UUID is also shared with other products by the same maker."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 57607
+            match: "masked"
+            pattern: "00000036"
+            mask: "0000ffff"
+            description: "Product 00 36 is the heated glove."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app claims the gloves with an opening exchange on each connection."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Fit charged batteries and press the glove's button until the blue LED flashes."
+            actor: "user"
+          - action: "Connect, turn on notifications, and send the unlock message until the glove answers with 01."
+            actor: "client"
+          - action: "Answer with register_ack, then wait for a status message."
+            actor: "client"
+            expect: "35 at byte 1, with the side, level and stored powers."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory reset was found. Unpairing from the app that claimed the gloves releases them."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["pairing_id"]
+      issued_to_client: []
+      notes: "The glove advertises a two-byte pairing ID that the client chose. It is an identifier and not a secret."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_owner: true
+      notes: "The app ignores gloves that advertise another client's pairing ID. 00 00 means free."
+    enter_pairing_mode:
+      required: true
+      notes: "Needed the first time."
+      procedures:
+        - name: "Glove button"
+          verified: false
+          basis: "Instructions in the vendor's app."
+          steps:
+            - action: "Press the button on each glove until the blue LED flashes."
+              actor: "user"
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      notes: "Send unpair to both gloves."
+
+services:
+  - uuid: "d973f2e0-b19e-11e2-9e96-0800200c9a66"
+    name: "Lucie Labs messages"
+    characteristics:
+      - uuid: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+        name: "Command"
+        properties: ["write_without_response"]
+        notes: "A packet is a counter byte, a message number and its data, 20 bytes at most. The glove answers 18 to most commands."
+        commands:
+          heat_off:
+            description: "Turn the heat off."
+            template: ["{packet_id}", 0x30, 0x00]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+            verification: "reported"
+          set_heat_level:
+            description: "Set the heat level."
+            template: ["{packet_id}", 0x30, "{level}"]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+              level: {type: "uint8", min: 0, max: 5, labels: ["Off", "Low", "Medium", "High", "Boost", "Super Boost"], description: "Super Boost only works when plugged into the motorcycle. The app does not offer it otherwise."}
+            verification: "reported"
+          unlock:
+            description: "Open the session. See protocol_details for the token."
+            template: ["{packet_id}", 0x00, "{token}", "{pairing_id}"]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+              token: {type: "bytes", min_length: 16, max_length: 16, description: "Computed from the serial number the glove advertises."}
+              pairing_id: {type: "bytes", min_length: 2, max_length: 2, description: "Your own fixed choice. Not 00 00, ff ff, 30 0d or 2d 68."}
+            verification: "reported"
+          register_ack:
+            description: "Answer the glove's 01 message."
+            template: ["{packet_id}", 0x02]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+            verification: "reported"
+          cancel_preheat:
+            description: "Cancel a planned preheat."
+            template: ["{packet_id}", 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+            verification: "reported"
+          preheat:
+            description: "Heat at Boost after a delay, as the app does."
+            template: ["{packet_id}", 0x39, 0x04, "{duration}", "{delay}"]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+              duration: {type: "uint32", endianness: "big", min: 0, max: 300000, default: 300000, unit: "ms", description: "How long to heat. The app always sends five minutes."}
+              delay: {type: "uint32", endianness: "big", min: 0, max: 2147483647, unit: "ms", description: "Time from now until heating starts."}
+            advanced: true
+            advanced_reason: "Starts heating later, when nobody may be watching."
+            verification: "reported"
+          unpair:
+            description: "Release the glove so another client can claim it."
+            template: ["{packet_id}", 0x16, 0xDE, 0xAD, 0xCA, 0xFE]
+            parameters:
+              packet_id: {type: "uint8", auto: "sequence", description: "Packet counter. Starts at 0 on each connection."}
+            advanced: true
+            advanced_reason: "Drops the pairing with the owner's app."
+            verification: "reported"
+
+      - uuid: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+        name: "Messages"
+        properties: ["notify"]
+        notes: "This layout is the status message, 35 at byte 1. Others are in payload_formats."
+        format_match:
+          offset: 1
+          value: 0x35
+          notes: "Status."
+        format:
+          - {offset: 2, length: 1, name: "side", role: "identity", type: "uint8", values: {0: "Left", 1: "Right"}}
+          - {offset: 3, length: 1, name: "heat_level", type: "uint8", values: {0: "Off", 1: "Low", 2: "Medium", 3: "High", 4: "Boost", 5: "Super Boost"}}
+          - {offset: 4, length: 1, name: "low_power", type: "uint8", unit: "%"}
+          - {offset: 5, length: 1, name: "medium_power", type: "uint8", unit: "%"}
+          - {offset: 6, length: 1, name: "high_power", type: "uint8", unit: "%"}
+          - {offset: 7, length: 1, name: "twin_mode", type: "uint8", values: {0: "Off", 1: "On"}}
+
+payload_formats:
+  Battery:
+    description: "38 at byte 1. Two-byte numbers are high byte first."
+    fields:
+      - {index: 2, length: 1, name: "side", role: "identity", description: "0 left, 1 right."}
+      - {index: 3, length: 1, name: "battery", unit: "%", description: "The low seven bits. The top bit is set when plugged into the motorcycle."}
+      - {index: 4, length: 2, name: "time_left", unit: "min", description: "Heating time left."}
+      - {index: 6, length: 2, name: "max_time_left", unit: "min", description: "Not explained in the app."}
+    example: "07 38 00 50 00 78 00 f0"
+  Level:
+    description: "34 at byte 1: side at byte 2 and heat level at byte 3. Sent when the level changes."
+    fields:
+      - {index: 2, length: 1, name: "side", role: "identity", description: "0 left, 1 right."}
+      - {index: 3, length: 1, name: "heat_level", description: "0-5, as in the status."}
+  Register:
+    description: "01 at byte 1. The glove has accepted the unlock."
+    fields:
+      - {index: 2, length: 4, name: "firmware_checksum", role: "identity", description: "Identifies the firmware."}
+      - {index: 6, length: 4, name: "bootloader_checksum", role: "identity", description: "Identifies the bootloader."}
+      - {index: 10, length: 1, name: "battery", unit: "%", description: "As in Battery."}
+  PowerOff:
+    description: "17 at byte 1. The glove is switching off."
+    fields:
+      - {index: 2, length: 1, name: "reason", description: "0 low battery, 1 button, 2 overheating, 3 unpaired, 4 updating, 5 phone."}
+
+protocol_details:
+  opening_exchange:
+    step_1: "Send unlock. Repeat every 1.5 seconds until message 01 arrives."
+    step_2: "Answer 01 with register_ack."
+    step_3: "If message 03 arrives, answer with 04 and 16 bytes: the four bytes that follow the 03, then your receive time and send time in milliseconds, then the Unix time in seconds, or ff ff ff ff. All are four bytes, high byte first."
+  token: "Number the eight serial bytes s0-s7. The token is s0^s2, s1^s4, s2^s0, s3^s7, s4^s6, s5^s1, s6^s3, s7^s2, s0^s1, s1^s5, 00, s3^s4, s0^s4, s5^s7, s6^s3, s7^s5, where ^ is XOR."
+  token_vector: {serial: "01 02 03 04 05 06 07 08", token: "02 07 02 0c 02 04 03 0b 03 04 00 01 04 0e 03 0e"}
+  advertisement: "After the company ID: version, format byte (3 or 4), product 00 36, pairing ID (2), serial (8), then side: 0 left, 1 right, ff not set. With format 2 the product takes the company's place, so everything after the format byte moves up two."
+  stored_powers: "Message 31 with three bytes sets the low, medium and high powers. The app starts from 25, 50 and 75%. Boost is 100% and Super Boost 120%."
+  long_messages: "Data that does not fit in one packet continues in packets with ff in place of the message number."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      services: ["d973f2e0-b19e-11e2-9e96-0800200c9a66"]
+      image:
+        signing: "unknown"
+        source: "bundled_in_app"
+        notes: "The app contains firmware and bootloader files for board versions 0 and 1."
+      enter:
+        how: "unknown"
+        notes: "The app sends a start message on the same service. It is not written out here."
+      dfu_mode:
+        notes: "Uses the same service, with its own message numbers."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Heat Off"
+    icon: "mdi:power-off"
+    command_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    commands:
+      press: "heat_off"
+  - platform: "select"
+    name: "Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+    state_mapping:
+      value: "heat_level"
+    command_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    commands:
+      select_option: "set_heat_level"
+  - platform: "button"
+    name: "Cancel Preheat"
+    icon: "mdi:timer-off"
+    command_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    commands:
+      press: "cancel_preheat"
+
+remaining_unknowns:
+  - "Whether the glove insists on the full opening exchange, and whether it refuses another client's pairing ID."
+  - "Whether the packet counter has to be in order."
+  - "What twin mode does."
+
+helpful_urls:
+  - title: "Fury Heat System on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.lucielabs.apps_android_furygan_ui"
+    description: "The vendor's app."
+  - title: "Fury Heat System on the App Store"
+    url: "https://apps.apple.com/us/app/fury-heat-system/id1478866139"
+    description: "The vendor's app."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Fury Heat System for Android, com.lucielabs.apps_android_furygan_ui v1.1.12 (83)"
+      sha256: "0006d4777276d30e1e9eb4781b3763e0bc77594b99c250f7c062131f5e2656bf"
+      description: "Hash of the XAPK. Advertisement, opening exchange, messages and bundled update files."

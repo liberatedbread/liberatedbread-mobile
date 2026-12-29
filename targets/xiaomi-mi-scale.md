@@ -62,7 +62,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/xiaomi-mi-scale.md
+- device-specs/devices/xiaomi-mi-scale.yaml
 
 ## References (URLs only)
 - https://github.com/oliexdev/openScale

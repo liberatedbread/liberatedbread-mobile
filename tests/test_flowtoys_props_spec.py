@@ -115,3 +115,20 @@ def test_usb_update_commands_explain_why_they_are_advanced():
     for name, command in commands.items():
         assert command.get("advanced") is True, name
         assert (command.get("advanced_reason") or "").strip(), name
+
+
+def test_no_spec_claims_every_osc_endpoint_by_service_type():
+    """_osc._udp is generic: any OSC app or controller advertises it."""
+    from pathlib import Path
+
+    import yaml
+
+    devices = Path(__file__).resolve().parents[1] / "device-specs" / "devices"
+    offenders = []
+    for path in sorted(devices.glob("*.yaml")):
+        device = yaml.safe_load(path.read_text(encoding="utf-8"))["device"]
+        for method in (device.get("discovery") or {}).get("methods") or []:
+            mdns = method.get("mdns") or {}
+            if mdns.get("service_type") == "_osc._udp.local." and not mdns.get("txt_match"):
+                offenders.append(path.stem)
+    assert offenders == []

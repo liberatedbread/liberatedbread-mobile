@@ -355,7 +355,7 @@ services:
                 type: "string"
                 description: "LOW/HIGH on reported two-speed fans; MEDIUM only after exact live FanType THREE, for timer and humidity speed alike."
           start_timer:
-            description: "Advanced two-step start: send SetTime, then require V1 Result=Success on the sole in-flight SetTime (any present Api must also match) or V2 A=7,F=TRUE before SetMode Timer. Failure, malformed, wrong-operation and timeout outcomes emit no Timer activation."
+            description: "Two-step start: send SetTime, then require V1 Result=Success on the sole in-flight SetTime (any present Api must also match) or V2 A=7,F=TRUE before SetMode Timer. Failure, malformed, wrong-operation and timeout outcomes emit no Timer activation."
             notes: "Starts a mains-powered fan at the selected speed and duration. Confirm the installation, current FanType and values, and keep ordinary Idle stop available for recovery."
             verification: "reported"
             parameters:

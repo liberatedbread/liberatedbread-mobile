@@ -1,0 +1,276 @@
+# Grundfos ALPHA3 circulation pump — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - ESPHome's alpha3 component: requests, replies and pairing.
+#   - openHAB's Grundfos Alpha Bluetooth binding: name, energy, counters, modes, captured messages.
+#   - 83noit/grundfos-ble and eman/alpha-hwr: the frame and family advertisement, on sister pumps.
+
+device:
+  name: "Grundfos ALPHA3"
+  manufacturer: "Grundfos"
+  manufacturer_status: "active"
+  aliases: ["ALPHA3 Model B", "Alpha3"]
+  testing:
+    status: untested
+    notes: "Read from open-source clients. Not tried on an ALPHA3 by this project."
+  protocol: "ble"
+  type: "circulation-pump"
+  category: "climate"
+  notes: >
+    A heating circulation pump. Over Bluetooth it reports flow, head, power,
+    current, speed, energy used, running time and starts. This spec reads
+    those and describes how the mode is changed, but offers no control.
+
+    ESPHome names Model B as the one that works. Model A is not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Grundfos publishes its serial bus protocol, GENIbus. The Bluetooth messages use the same framing."
+
+  safety_advisory:
+    severity: "caution"
+    summary: "This pump moves the water in a heating system. Stopping it or changing its mode can leave a house cold, freeze pipes or trip a boiler."
+    detail: "This spec only reads. A client that adds mode writing should ask first, and show the pump's own state afterwards."
+
+  identification:
+    local_names: ["Alpha3"]
+    notes: "openHAB matches this exact name. After connecting, service fe5d must be present; it belongs to Grundfos and is on several of its pumps, so it does not tell them apart."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Alpha3"
+        notes: "Used by openHAB. A sister pump, the ALPHA2 GO, advertises fe5d; whether the ALPHA3 does is not recorded."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair once at the pump. No account."
+    methods:
+      - type: "ble_direct"
+        name: "Pair at the pump"
+        verified: false
+        basis: "ESPHome's instructions for the ALPHA3."
+        description: "Start a connection, press the pump's Bluetooth button when it asks, then subscribe."
+        ble:
+          pairing_required: true
+          pin_source: "None. A button press confirms it."
+          service_uuid: "0000fe5d-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Close Grundfos GO on nearby phones."
+            actor: "user"
+          - action: "Connect and ask for an encrypted, bonded link."
+            actor: "client"
+          - action: "Press the pump's Bluetooth button within a few seconds."
+            actor: "user"
+            expect: "The bond completes."
+          - action: "Subscribe to the pump characteristic and send a request."
+            actor: "client"
+            expect: "A reply in two or three notifications."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "If the client loses its bond, remove it there and pair at the pump again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      recovery: "Close Grundfos GO or whatever else is connected, then try again."
+      notes: "One client at a time. Grundfos GO cannot connect while another client holds the link."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Bluetooth button"
+          verified: false
+          basis: "ESPHome's instructions for the ALPHA3."
+          steps:
+            - action: "Press the Bluetooth button on the pump while the client is connecting."
+              actor: "user"
+      notes: "The pump waits only a few seconds."
+
+services:
+  - uuid: "0000fe5d-0000-1000-8000-00805f9b34fb"
+    name: "Grundfos pump"
+    characteristics:
+      - uuid: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+        name: "Pump messages"
+        properties: ["write_without_response", "notify"]
+        notes: >
+          One request, then its reply in notifications of up to 20 bytes. Join
+          them until there are byte 1 + 4 bytes, check the checksum, then use
+          payload_formats. Send one request at a time.
+        commands:
+          read_flow_head:
+            description: "Ask for flow and head."
+            value: [0x27, 0x07, 0xe7, 0xf8, 0x0a, 0x03, 0x5d, 0x01, 0x21, 0x52, 0x1f]
+            verification: "reported"
+          read_motor:
+            description: "Ask for voltage, current, power and speed."
+            value: [0x27, 0x07, 0xe7, 0xf8, 0x0a, 0x03, 0x57, 0x00, 0x45, 0x8a, 0xcd]
+            verification: "reported"
+          read_energy:
+            description: "Ask for the total energy used."
+            value: [0x27, 0x07, 0xe7, 0xf8, 0x0a, 0x03, 0x57, 0x00, 0x01, 0x82, 0x8d]
+            verification: "reported"
+          read_counters:
+            description: "Ask for the number of starts and the running time."
+            value: [0x27, 0x07, 0xe7, 0xf8, 0x0a, 0x03, 0x5d, 0x00, 0x01, 0x45, 0x4c]
+            verification: "reported"
+          read_operating_mode:
+            description: "Ask whether the pump runs normally, is stopped, or is forced to minimum or maximum."
+            value: [0x27, 0x07, 0xe7, 0xf8, 0x0a, 0x03, 0x56, 0x00, 0x06, 0xc5, 0x5a]
+            verification: "reported"
+          read_control_mode:
+            description: "Ask for the control mode, such as radiator or underfloor."
+            value: [0x27, 0x07, 0xe7, 0xf8, 0x0a, 0x03, 0x56, 0x00, 0x0a, 0x04, 0xd6]
+            verification: "reported"
+
+payload_formats:
+  FlowHead:
+    description: "Joined reply to read_flow_head, object type 0130, 39 bytes. All numbers are high byte first; float32 7fffffff means not available."
+    fields:
+      - {index: 13, length: 4, name: "flow", type: "float32", endianness: "big", scale: 3600, unit: "m³/h", description: "Sent in cubic metres per second."}
+      - {index: 17, length: 4, name: "head", type: "float32", endianness: "big", scale: 0.0001, unit: "m", description: "Sent in tenths of a millimetre of water."}
+    example: "24 23 f8 e7 0a 1f 00 01 30 01 00 00 18 39 52 a6 6c 46 8f 48 ac 7f ff ff ff 7f ff ff ff 41 ff 21 39 7f ff ff ff 44 a8"
+  Motor:
+    description: "Joined reply to read_motor, object type 0100, 52 bytes."
+    fields:
+      - {index: 13, length: 4, name: "mains_voltage", type: "float32", endianness: "big", unit: "V"}
+      - {index: 21, length: 4, name: "motor_current", type: "float32", endianness: "big", unit: "A"}
+      - {index: 25, length: 4, name: "power", type: "float32", endianness: "big", unit: "W"}
+      - {index: 33, length: 4, name: "motor_speed", type: "float32", endianness: "big", unit: "rpm"}
+    example: "24 30 f8 e7 0a 2c 00 01 00 01 00 00 25 43 57 87 8b 43 97 81 80 3d 21 b0 00 40 f1 9c 00 40 ea 4a 40 45 36 fd b4 ff c0 00 00 42 1c 00 00 42 04 00 00 01 73 17"
+  Energy:
+    description: "Joined reply to read_energy, object type 00e8, 41 bytes."
+    fields:
+      - {index: 13, length: 8, name: "energy", type: "float64", endianness: "big", scale: 0.0000002777777778, unit: "kWh", description: "Sent in joules."}
+    example: "24 25 f8 e7 0a 21 00 00 e8 01 00 00 1a 41 d4 54 77 b5 50 8c a8 40 53 80 00 00 01 40 53 80 00 41 d4 54 77 b5 50 8c a8 69 d9"
+  Counters:
+    description: "Joined reply to read_counters, object type 00f8. Version 1 has 20 bytes of data, version 2 has 28; these two numbers stay in place."
+    fields:
+      - {index: 13, length: 4, name: "start_count", type: "int32", endianness: "big", description: "Ignore a negative value."}
+      - {index: 21, length: 4, name: "running_time", type: "int32", endianness: "big", unit: "s", description: "Ignore a negative value."}
+    example: "24 1f f8 e7 0a 1b 00 00 f8 01 00 00 14 00 00 00 29 00 00 00 13 00 07 c4 6a 00 00 f8 2e 00 00 00 fc 00 00"
+  Mode:
+    description: "Joined reply to read_operating_mode and read_control_mode, object type 012f, 22 bytes. The reply does not say which was asked; go by the request."
+    fields:
+      - {index: 14, length: 1, name: "operating_mode", type: "uint8", description: "After read_operating_mode: 0 normal, 1 stop, 2 minimum, 3 maximum."}
+      - {index: 15, length: 1, name: "control_mode", type: "uint8", description: "After read_control_mode: 0 constant pressure, 1 proportional pressure, 2 constant curve, 13 radiator, 14 underfloor, 15 radiator and underfloor."}
+    example: "24 12 f8 e7 0a 0e 00 01 2f 01 00 00 07 00 06 00 7f ff ff ff b2 16"
+
+entities:
+  - platform: "sensor"
+    name: "Flow"
+    unit: "m³/h"
+    command_characteristic: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+    commands: {poll: "read_flow_head"}
+    notes: "FlowHead flow. The reply spans two notifications."
+  - platform: "sensor"
+    name: "Head"
+    unit: "m"
+    command_characteristic: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+    commands: {poll: "read_flow_head"}
+    notes: "FlowHead head."
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    command_characteristic: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+    commands: {poll: "read_motor"}
+    notes: "Motor power."
+  - platform: "sensor"
+    name: "Motor Speed"
+    unit: "rpm"
+    command_characteristic: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+    commands: {poll: "read_motor"}
+    notes: "Motor motor_speed."
+  - platform: "sensor"
+    name: "Energy"
+    device_class: "energy"
+    unit: "kWh"
+    command_characteristic: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+    commands: {poll: "read_energy"}
+    notes: "Energy energy."
+  - platform: "sensor"
+    name: "Running Time"
+    unit: "s"
+    command_characteristic: "859cffd1-036e-432a-aa28-1a0085b87ba9"
+    commands: {poll: "read_counters"}
+    notes: "Counters running_time."
+
+protocol_details:
+  verification: "reported"
+  frame: >
+    Byte 0 is 27 for a request and 24 for a reply. Byte 1 counts the bytes
+    from byte 2 up to the checksum. Then the destination and source
+    addresses, the data, and a two-byte checksum, high byte first.
+  checksum: "CRC-16, polynomial 1021, start ffff, result inverted, over byte 1 up to the checksum."
+  reply_data: >
+    From byte 4: class 0a, a length, a status (0 is good), the object type
+    (2 bytes), its version (1) and its data length (3). The data starts at
+    byte 13. Check the type and length before reading a number.
+  mode_writing: >
+    openHAB changes a mode by reading its 7-byte object, changing one byte
+    (offset 1 for the operating mode, 2 for the control mode) and writing the
+    whole object back: 27 14 e7 f8 0a 90 56, the two-byte number from the
+    read, 01 2f 01 00 00 07, the 7 bytes, checksum. The frame is 24 bytes and
+    goes out as 20 and then 4. It is not a command here because the other
+    six bytes must come from the pump.
+
+remaining_unknowns:
+  - "Whether the ALPHA3 puts fe5d in its advertisement."
+  - "The other numbers in each reply."
+  - "Control modes 3 to 12, which openHAB does not offer."
+  - "The length of the pairing window."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "esphome/esphome, commit f12dd6241660e2e89569e6fbf20fb14570a2403d, alpha3 component"
+      url: "https://github.com/esphome/esphome/tree/f12dd6241660e2e89569e6fbf20fb14570a2403d/esphome/components/alpha3"
+      description: "Service, requests, reply layout for flow, head and motor."
+    - type: "public_implementation"
+      artifact: "openhab/openhab-addons, commit e262cc245a5973e1c624686321485a46df1006d2, bluetooth.grundfosalpha"
+      url: "https://github.com/openhab/openhab-addons/tree/e262cc245a5973e1c624686321485a46df1006d2/bundles/org.openhab.binding.bluetooth.grundfosalpha"
+      description: "Advertised name, energy, counters, modes and captured replies."
+    - type: "public_implementation"
+      artifact: "83noit/grundfos-ble, commit 7bb2997a55bb29dcdb00634a87ac8f5fce9b07d4"
+      url: "https://github.com/83noit/grundfos-ble/tree/7bb2997a55bb29dcdb00634a87ac8f5fce9b07d4"
+      description: "Frame and checksum, on an ALPHA2 GO."
+    - type: "public_implementation"
+      artifact: "eman/alpha-hwr, commit e5549f140eda049b4f459bbd8d2eebdbaff8b7e3"
+      url: "https://github.com/eman/alpha-hwr/tree/e5549f140eda049b4f459bbd8d2eebdbaff8b7e3"
+      description: "The same service and framing on an ALPHA HWR."
+
+helpful_urls:
+  - title: "ESPHome Grundfos Alpha3 component"
+    url: "https://esphome.io/components/sensor/alpha3/"
+    kind: "implementation"
+    description: "Pairing instructions and which model works."
+  - title: "openHAB Grundfos Alpha binding"
+    url: "https://www.openhab.org/addons/bindings/bluetooth.grundfosalpha/"
+    kind: "implementation"
+    description: "Readings and mode control for the ALPHA3."

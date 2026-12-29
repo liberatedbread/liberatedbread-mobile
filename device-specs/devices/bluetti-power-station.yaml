@@ -94,6 +94,19 @@ device:
     charging behaviour; treat as advanced.
 
     Cloud dependency: none for anything documented here.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands switch a mains AC inverter on and off remotely; an unexpected change can cut power to a load or energise a socket."
+    detail: >-
+      A power station's AC outlets carry mains voltage. Switching AC output
+      off over BLE stops whatever is plugged in, which matters for a fridge, a
+      medical device or a sump pump. Switching it on energises outlets someone
+      may be handling. Keep an eye on the unit when you use the AC output
+      controls, never automate them without a way to see the result, and treat
+      the front panel as the authority. This is an unofficial client of an
+      undocumented protocol and is not affiliated with Bluetti; the
+      manufacturer's own instructions govern.
+    acknowledge_required: false
   identification:
     local_name_advisory: true  # the owner can rename it
 

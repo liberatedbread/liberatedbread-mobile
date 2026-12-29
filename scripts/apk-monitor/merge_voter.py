@@ -13,14 +13,20 @@ import logging
 import re
 import shutil
 import subprocess
+import sys
 import textwrap
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+# The spec validator lives one directory up, beside this package.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from config import DEFAULT_OPENAI_BASE_URL, ModelConfig
-from re_agents import _call_anthropic, _call_openai
+from _specs import load_schema
+from re_agents import DOC_CANDIDATES, SPEC_CANDIDATES, _call_anthropic, _call_openai
+from validate_specs import load_and_check, make_validator
 
 log = logging.getLogger("merge_voter")
 
@@ -32,13 +38,14 @@ class Vote:
     score: int        # 1-10
     reasoning: str
     issues: list[str]
+    clean_room_pass: bool = False
 
 
 @dataclass
 class MergeDecision:
     target_id: str
     winner: str           # agent name with best spec
-    total_votes: int
+    total_votes: int      # votes cast for the winner
     avg_score: float
     merged: bool
     merge_branch: str
@@ -51,7 +58,7 @@ def _load_candidates(root_dir: Path, target_id: str,
     """Load candidate files from a subdirectory.
 
     Args:
-        subdir: Relative path under root_dir (e.g. "device-specs/candidates").
+        subdir: Relative path under root_dir (e.g. SPEC_CANDIDATES).
         extension: File extension including dot (e.g. ".yaml").
     """
     candidates: dict[str, str] = {}
@@ -159,14 +166,52 @@ def _call_reviewer(
     return _parse_vote_json(text)
 
 
+def _vote_from_review(voter: str, candidate: str, review: object) -> Optional[Vote]:
+    """Turn a reviewer's JSON into a vote, or None if it is not a usable one."""
+    try:
+        return Vote(
+            voter=voter,
+            candidate=candidate,
+            score=int(review["score"]),
+            reasoning=str(review.get("reasoning", "")),
+            issues=list(review.get("issues") or []),
+            clean_room_pass=review.get("clean_room_pass") is True,
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        log.warning("Ignoring malformed review of %s by %s: %r", candidate, voter, exc)
+        return None
+
+
+def _pick_winner(votes: list[Vote]) -> tuple[str, float, int]:
+    """Return (candidate, average score, votes for it), or ("", 0.0, 0).
+
+    The best average wins, then the most votes. A candidate that any reviewer
+    did not pass on clean-room compliance cannot win.
+    """
+    scores: dict[str, list[int]] = {}
+    for v in votes:
+        scores.setdefault(v.candidate, []).append(v.score)
+    for v in votes:
+        if not v.clean_room_pass and scores.pop(v.candidate, None):
+            log.warning("%s is out: %s did not pass it on clean-room compliance",
+                        v.candidate, v.voter)
+
+    best = ("", 0.0, 0)
+    for candidate, given in scores.items():
+        avg = sum(given) / len(given)
+        if (avg, len(given)) > best[1:]:
+            best = (candidate, avg, len(given))
+    return best
+
+
 def cross_check_and_vote(
     target_id: str,
     root_dir: Path,
     models: ModelConfig,
 ) -> MergeDecision:
     """Have each agent review the others' specs and vote."""
-    specs = _load_candidates(root_dir, target_id, "device-specs/candidates", ".yaml")
-    docs = _load_candidates(root_dir, target_id, "docs/devices/candidates", ".md")
+    specs = _load_candidates(root_dir, target_id, SPEC_CANDIDATES, ".yaml")
+    docs = _load_candidates(root_dir, target_id, DOC_CANDIDATES, ".md")
 
     if not specs:
         log.warning("No candidate specs found for %s", target_id)
@@ -193,40 +238,19 @@ def cross_check_and_vote(
             prompt = _build_review_prompt(target_id, candidate_name, spec_yaml, protocol_doc, specs)
             vote_data = _call_reviewer(reviewer_name, prompt, model, api_key, base_url)
 
-            if vote_data:
-                vote = Vote(
-                    voter=reviewer_name,
-                    candidate=candidate_name,
-                    score=int(vote_data.get("score", 0)),
-                    reasoning=vote_data.get("reasoning", ""),
-                    issues=vote_data.get("issues", []),
-                )
+            vote = _vote_from_review(reviewer_name, candidate_name, vote_data) if vote_data else None
+            if vote:
                 all_votes.append(vote)
                 log.info("Vote: %s gives %s score=%d", reviewer_name, candidate_name, vote.score)
 
-    # Tally scores per candidate
-    candidate_scores: dict[str, list[int]] = {}
-    for v in all_votes:
-        candidate_scores.setdefault(v.candidate, []).append(v.score)
-
-    best_candidate = ""
-    best_avg = 0.0
-    best_vote_count = 0
-    for candidate, scores in candidate_scores.items():
-        avg = sum(scores) / len(scores) if scores else 0
-        count = len(scores)
-        if (avg, count) > (best_avg, best_vote_count):
-            best_avg = avg
-            best_vote_count = count
-            best_candidate = candidate
-
-    if not best_candidate and candidate_scores:
-        log.warning("No candidate scored above 0 for %s", target_id)
+    best_candidate, best_avg, best_vote_count = _pick_winner(all_votes)
+    if not best_candidate and all_votes:
+        log.warning("No candidate is fit to merge for %s", target_id)
 
     return MergeDecision(
         target_id=target_id,
         winner=best_candidate,
-        total_votes=len(all_votes),
+        total_votes=best_vote_count,
         avg_score=best_avg,
         merged=False,
         merge_branch="",
@@ -256,67 +280,74 @@ def auto_merge_winner(
                  decision.avg_score, min_score, decision.target_id)
         return decision
 
-    src_spec = root_dir / "device-specs" / "candidates" / f"{decision.target_id}_{decision.winner}.yaml"
+    stem = f"{decision.target_id}_{decision.winner}"
+    src_spec = root_dir / SPEC_CANDIDATES / f"{stem}.yaml"
     dst_spec = root_dir / "device-specs" / "devices" / f"{decision.target_id}.yaml"
-    dst_spec.parent.mkdir(parents=True, exist_ok=True)
-
-    src_doc = root_dir / "docs" / "devices" / "candidates" / f"{decision.target_id}_{decision.winner}.md"
+    src_doc = root_dir / DOC_CANDIDATES / f"{stem}.md"
     dst_doc = root_dir / "docs" / "devices" / f"{decision.target_id}.md"
 
-    files_to_commit: list[str] = []
-
-    if src_spec.exists():
+    refusal = _reason_not_to_merge(src_spec, dst_spec, dst_doc)
+    if refusal:
+        log.error("Not merging %s: %s", decision.target_id, refusal)
+    else:
+        dst_spec.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_spec, dst_spec)
-        files_to_commit.append(str(dst_spec.relative_to(root_dir)))
+        files = [str(dst_spec.relative_to(root_dir))]
+        if src_doc.exists():
+            shutil.copy2(src_doc, dst_doc)
+            files.append(str(dst_doc.relative_to(root_dir)))
+        _commit_on_branch(decision, root_dir, files)
 
-    if src_doc.exists():
-        shutil.copy2(src_doc, dst_doc)
-        files_to_commit.append(str(dst_doc.relative_to(root_dir)))
-
-    # Save the vote decision as metadata
+    # Save the vote decision as metadata, now that `merged` is known.
     decision_dir = root_dir / "workspace" / "apk-monitor" / "decisions"
     decision_dir.mkdir(parents=True, exist_ok=True)
-    decision_file = decision_dir / f"{decision.target_id}.json"
-    with open(decision_file, "w") as f:
+    with open(decision_dir / f"{decision.target_id}.json", "w") as f:
         json.dump(asdict(decision), f, indent=2, default=str)
-
-    if files_to_commit:
-        branch = f"re-merged/{decision.target_id}/{datetime.now(timezone.utc).strftime('%Y%m%d')}"
-        branch_created = False
-        try:
-            subprocess.run(
-                ["git", "checkout", "-b", branch],
-                cwd=root_dir, capture_output=True, check=True,
-            )
-            branch_created = True
-            for fpath in files_to_commit:
-                subprocess.run(
-                    ["git", "add", fpath],
-                    cwd=root_dir, capture_output=True, check=True,
-                )
-            msg = (
-                f"Add RE spec for {decision.target_id} "
-                f"(winner: {decision.winner}, "
-                f"score: {decision.avg_score:.1f}/{decision.total_votes} votes)"
-            )
-            subprocess.run(
-                ["git", "commit", "-m", msg],
-                cwd=root_dir, capture_output=True, check=True,
-            )
-            decision.merged = True
-            decision.merge_branch = branch
-            log.info("Merged spec for %s on branch %s", decision.target_id, branch)
-        except subprocess.CalledProcessError as exc:
-            log.error(
-                "Merge commit failed for %s on branch %s: %s",
-                decision.target_id, branch if branch_created else "(not created)", exc,
-            )
 
     return decision
 
 
+def _reason_not_to_merge(src_spec: Path, dst_spec: Path, dst_doc: Path) -> str:
+    """Why the winning spec must not go into the catalogue, or "" if it may."""
+    if not src_spec.exists():
+        return f"no candidate spec at {src_spec}"
+    for existing in (dst_spec, dst_doc):
+        if existing.exists():
+            return f"{existing} already exists"
+    _, errors = load_and_check(src_spec, make_validator(load_schema()))
+    if errors:
+        return "the spec does not validate:\n  " + "\n  ".join(errors)
+    return ""
+
+
+def _commit_on_branch(decision: MergeDecision, root_dir: Path, files: list[str]) -> None:
+    """Commit *files*, and nothing else, on a new branch. Then go back."""
+    branch = f"re-merged/{decision.target_id}/{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+    message = (
+        f"Add RE spec for {decision.target_id} "
+        f"(winner: {decision.winner}, "
+        f"score: {decision.avg_score:.1f}/{decision.total_votes} votes)"
+    )
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=root_dir, capture_output=True, text=True, check=True)
+
+    try:
+        git("checkout", "-b", branch)
+        try:
+            git("add", "--", *files)
+            git("commit", "-m", message, "--", *files)
+            decision.merged = True
+            decision.merge_branch = branch
+            log.info("Merged spec for %s on branch %s", decision.target_id, branch)
+        finally:
+            # The next target must not branch from this one.
+            git("checkout", "-")
+    except subprocess.CalledProcessError as exc:
+        log.error("%s failed for %s: %s", " ".join(exc.cmd[:2]), decision.target_id, exc.stderr)
+
+
 if __name__ == "__main__":
-    import sys
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
     if len(sys.argv) < 2:

@@ -698,7 +698,7 @@ entities:
     icon: "mdi:restart"
     commands:
       press: "reboot"
-    notes: "Writes acRB; the network drops for about a minute. Advanced: confirm first."
+    notes: "Writes acRB; the network drops for about a minute, so confirm first."
 
 features:
   - type: "firmware_update"

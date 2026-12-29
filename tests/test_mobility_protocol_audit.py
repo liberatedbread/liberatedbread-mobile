@@ -100,6 +100,16 @@ def test_bluetti_identity_output_gates_and_serial_scrubbing():
         assert "notes:" in block
 
 
+def test_bluetti_ac_outlets_carry_a_mains_safety_advisory():
+    # The AC toggles are ordinary commands, so the mains hazard of the whole
+    # product is stated once where the app shows it: the safety advisory.
+    advisory = yaml.safe_load(spec("bluetti-power-station"))["device"]["safety_advisory"]
+    assert advisory["severity"] == "warning"
+    assert "mains" in advisory["summary"].lower()
+    assert "outlets" in advisory["detail"]
+    assert advisory["acknowledge_required"] is False
+
+
 def test_victron_second_ctr_block_and_sentinel_before_sign_rules():
     def counter_blocks(record_length: int) -> int:
         return (record_length + 15) // 16

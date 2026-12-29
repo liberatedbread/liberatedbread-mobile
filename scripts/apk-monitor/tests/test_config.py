@@ -1,8 +1,11 @@
 """Tests for config.py — loading, env precedence, dataclass factories."""
 
 
+from pathlib import Path
 
+import config
 from config import (
+    _KNOWN_KEYS,
     DEFAULT_CLAUDE_MODEL, DEFAULT_OPENAI_BASE_URL, ModelConfig, ResolvedPaths, load_config,
 )
 
@@ -43,6 +46,16 @@ class TestLoadConfig:
         assert "OPENAI_MODEL" not in cfg
 
 
+    def test_the_example_file_loads_without_its_comments(self, monkeypatch):
+        for key in _KNOWN_KEYS:
+            monkeypatch.delenv(key, raising=False)
+        cfg = load_config(Path(config.__file__).with_name("config.env.example"))
+        assert cfg["LOCAL_MODEL_API_KEY"] == "ollama"
+        assert cfg["MAX_NEW_APKS_PER_RUN"] == "10"
+        assert not {"PROTOCOL_DOCS_ROOT", "TRANSCRIPTS_REPO", "WORKSPACE_DIR"} & set(cfg)
+        assert set(cfg) <= _KNOWN_KEYS
+
+
 class TestModelConfig:
     def test_defaults(self):
         mc = ModelConfig.from_cfg({})
@@ -75,7 +88,7 @@ class TestModelConfig:
 class TestResolvedPaths:
     def test_defaults_use_detected_root(self):
         paths = ResolvedPaths.from_cfg({})
-        assert paths.root_dir.exists() or True  # may not exist in CI
+        assert (paths.root_dir / "AGENTS.md").is_file()
         assert paths.targets_csv.name == "targets.csv"
 
     def test_custom_root(self, tmp_path):

@@ -1,0 +1,406 @@
+# Duravit SensoWash Starck f shower toilets — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - darrenweake/esphome-sensowash: connection, frames, functions and replies, used on its author's toilet.
+
+device:
+  name: "Duravit SensoWash Starck f"
+  manufacturer: "Duravit"
+  manufacturer_status: "active"
+  aliases: ["SensoWash Starck f Plus"]
+  testing:
+    status: untested
+    notes: "Read from one open-source client. Not tried on a SensoWash by this project."
+  protocol: "ble"
+  type: "shower-toilet"
+  category: "personal_care"
+  notes: >
+    A toilet with a warm water shower, dryer, heated seat, motorised lid and,
+    where fitted, a powered flush. Bluetooth starts and stops them, changes
+    the settings and reports whether someone is seated.
+
+    This is the generation whose Bluetooth carries a plain serial protocol.
+    Other SensoWash lines, such as Classic, i and u, are not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "One client, by one author."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "This sprays warm water, blows hot air, heats a seat and moves a motorised lid. Start nothing unless you are the person sitting there."
+    detail: >
+      Do not put washing, drying or the lid in automations. A heated seat can
+      burn someone who sits for long or cannot feel heat: keep it on Low.
+      Whether the toilet stops by itself when Bluetooth drops is not known, so
+      send stop before disconnecting.
+    acknowledge_required: true
+
+  identification:
+    notes: "Neither the advertised name nor the advertised services are recorded; the client asks for the address. After connecting, the vendor service 00011111-0405-0607-0809-0a0b0c0d11ff identifies the toilet."
+
+  discovery:
+    none: >
+      The only known client is given the toilet's address by its owner and
+      does not record what the toilet broadcasts. Pick it from a scan list at
+      the toilet, then confirm it by its vendor service after connecting.
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Once, at the toilet: press its Bluetooth button so it hands out its key."
+    methods:
+      - type: "ble_direct"
+        name: "Get the key"
+        verified: false
+        basis: "The open-source client."
+        description: "Ask for the key, press the button, and store the four bytes that come back."
+        ble:
+          pairing_required: false
+          pin_source: "The toilet sends a four-byte key after its button is pressed."
+          service_uuid: "00011111-0405-0607-0809-0a0b0c0d11ff"
+        steps:
+          - action: "Connect and subscribe to 00014444."
+            actor: "client"
+          - action: "Write four zero bytes to 00014444."
+            actor: "client"
+          - action: "Press the Bluetooth button on the toilet."
+            actor: "user"
+            expect: "The toilet sends four bytes. Store them; do not log them."
+          - action: "Subscribe to 00012222."
+            actor: "client"
+            expect: "Replies to requests."
+          - action: "On later connections write the stored key instead of zeros. No button is needed."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset was found. The key appears to be fixed."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A client that lost the key asks for it again with the button."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The four-byte key"]
+      issued_to_client: ["The four-byte key"]
+      notes: "Anyone with the key and in range can use the toilet."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Bluetooth button"
+          verified: false
+          basis: "The open-source client."
+          steps:
+            - action: "With the client waiting, press the Bluetooth button on the toilet."
+              actor: "user"
+              expect: "The client receives the key."
+    notes: "No Bluetooth bond. The key is the vendor's own step after connecting."
+
+initialization:
+  - characteristic: "00014444-0405-0607-0809-0a0b0c0d11ff"
+    subscribe: true
+  - description: "Write send_key with the stored key, or request_key and wait for the button, then go on once 00014444 has answered."
+  - characteristic: "00012222-0405-0607-0809-0a0b0c0d11ff"
+    subscribe: true
+
+services:
+  - uuid: "00011111-0405-0607-0809-0a0b0c0d11ff"
+    name: "SensoWash"
+    characteristics:
+      - uuid: "00014444-0405-0607-0809-0a0b0c0d11ff"
+        name: "Key"
+        properties: ["write", "notify"]
+        notes: "Some systems do not list the subscription descriptor; the author found it at the handle after the value."
+        commands:
+          request_key:
+            description: "Ask for the key. The toilet answers after its button is pressed."
+            value: [0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+          send_key:
+            description: "Unlock with the stored key."
+            template: ["{key}"]
+            parameters:
+              key: {type: "bytes", min_length: 4, max_length: 4, source: "credential:toilet_key", description: "The four bytes the toilet sent when its button was pressed during setup."}
+            verification: "reported"
+        format:
+          - {offset: 0, length: 4, name: "toilet_key", type: "bytes", role: "key_material"}
+      - uuid: "00013333-0405-0607-0809-0a0b0c0d11ff"
+        name: "Command"
+        properties: ["write_without_response"]
+        notes: >
+          55 05, a length, the function, its data, and a sum. The length is
+          the data bytes plus 3. The sum is the low byte of everything from
+          the length on. Send at most 20 bytes per write and leave 130 ms
+          between writes.
+        commands:
+          stop:
+            description: "Stop the wash or the dryer."
+            value: [0x55, 0x05, 0x03, 0x01, 0x04]
+            verification: "reported"
+          rear_wash:
+            description: "Start the rear wash, gently: low flow, middle nozzle position, low water temperature."
+            value: [0x55, 0x05, 0x05, 0x02, 0x02, 0x01, 0x0a]
+            notes: "Only for the person seated."
+            verification: "reported"
+          lady_wash:
+            description: "Start the lady wash with the same gentle settings."
+            value: [0x55, 0x05, 0x05, 0x03, 0x02, 0x01, 0x0b]
+            notes: "Only for the person seated."
+            verification: "reported"
+          dryer:
+            description: "Start the dryer at a temperature. Use stop to end it."
+            template: [0x55, 0x05, 0x04, 0x04, "{level}", "{sum}"]
+            parameters:
+              level: {type: "uint8", min: 1, max: 3, labels: ["Low", "Warm", "Hot"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            notes: "Only for the person seated."
+            verification: "reported"
+          flush_eco:
+            description: "Small flush."
+            value: [0x55, 0x05, 0x03, 0x0c, 0x0f]
+            verification: "reported"
+          flush_full:
+            description: "Full flush."
+            value: [0x55, 0x05, 0x03, 0x0b, 0x0e]
+            verification: "reported"
+          toggle_lid:
+            description: "Open or close the lid."
+            value: [0x55, 0x05, 0x03, 0x09, 0x0c]
+            verification: "reported"
+          set_comfort_wash:
+            description: "Turn the comfort wash on or off."
+            template: [0x55, 0x05, 0x04, 0x20, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_nozzle_position:
+            description: "Nozzle position during a wash."
+            template: [0x55, 0x05, 0x04, 0x21, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 4, labels: ["1", "2", "3", "4", "5"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_water_flow:
+            description: "Water flow during a wash."
+            template: [0x55, 0x05, 0x04, 0x22, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 2, labels: ["Low", "Medium", "High"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_water_temperature:
+            description: "Water temperature during a wash."
+            template: [0x55, 0x05, 0x04, 0x23, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 3, labels: ["Off", "Low", "Medium", "High"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_seat_temperature:
+            description: "Seat heating."
+            template: [0x55, 0x05, 0x04, 0x25, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 3, labels: ["Off", "Low", "Warm", "Hot"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_beep:
+            description: "Confirmation tones."
+            template: [0x55, 0x05, 0x04, 0x40, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_night_light:
+            description: "Night light."
+            template: [0x55, 0x05, 0x04, 0x41, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 2, labels: ["Off", "On", "Automatic"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_auto_open:
+            description: "Open the lid automatically."
+            template: [0x55, 0x05, 0x04, 0x43, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_auto_close:
+            description: "Close the lid automatically."
+            template: [0x55, 0x05, 0x04, 0x44, "{setting}", "{sum}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          get_state:
+            description: "Ask whether someone is seated and the dryer runs."
+            value: [0x55, 0x05, 0x03, 0x52, 0x55]
+            verification: "reported"
+          get_settings:
+            description: "Ask for the settings."
+            value: [0x55, 0x05, 0x03, 0x50, 0x53]
+            verification: "reported"
+          get_errors:
+            description: "Ask for active errors."
+            value: [0x55, 0x05, 0x03, 0x54, 0x57]
+            verification: "reported"
+          get_descaling_days:
+            description: "Ask how many days are left until descaling."
+            value: [0x55, 0x05, 0x03, 0x69, 0x6c]
+            verification: "reported"
+      - uuid: "00012222-0405-0607-0809-0a0b0c0d11ff"
+        name: "Reply"
+        properties: ["notify"]
+        notes: >
+          Same frame as a command. Byte 3 says which reply it is; this format
+          is 53, the state. The rest are in payload_formats. The client asks
+          every 30 seconds, because changes are not reliably sent unasked.
+        format_match: {offset: 3, value: 0x53}
+        format:
+          - {offset: 0, length: 2, name: "header", type: "bytes", role: "framing"}
+          - {offset: 2, length: 1, name: "frame_length", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "reply_type", type: "uint8", role: "framing"}
+          - {offset: 4, length: 1, name: "seated", type: "uint8", mask: 0x04, values: {0: "no", 1: "yes"}}
+          - {offset: 4, length: 1, name: "dryer_running", type: "uint8", mask: 0x10, values: {0: "no", 1: "yes"}}
+
+payload_formats:
+  Settings:
+    description: "Reply 51 to get_settings. Offsets count from the start of the frame."
+    fields:
+      - {index: 0, length: 2, name: "header", role: "framing", description: "55 05."}
+      - {index: 2, length: 1, name: "frame_length", role: "framing", description: "Data bytes plus 3."}
+      - {index: 3, length: 1, name: "reply_type", role: "framing", description: "51."}
+      - {index: 4, length: 1, name: "switches", description: "Bit 0 tones; bits 2-3 night light (0 off, 1 on, 2 automatic); bit 6 open lid automatically; bit 7 close lid automatically."}
+      - {index: 5, length: 1, name: "wash", description: "Bits 2-3 are 1 when the comfort wash is on."}
+      - {index: 6, length: 1, name: "seat", description: "Bits 4-5 seat temperature: 0 off, 1 low, 2 warm, 3 hot."}
+  Errors:
+    description: "Reply 55 to get_errors. A bit for each active error."
+    fields:
+      - {index: 0, length: 2, name: "header", role: "framing", description: "55 05."}
+      - {index: 2, length: 1, name: "frame_length", role: "framing", description: "Data bytes plus 3."}
+      - {index: 3, length: 1, name: "reply_type", role: "framing", description: "55."}
+      - {index: 4, length: 1, name: "errors", description: "First data byte; there may be more. Bit b of data byte i means error i x 8 + b + 1. All zero is no error."}
+  DescalingDays:
+    description: "Reply 66 to get_descaling_days."
+    fields:
+      - {index: 0, length: 2, name: "header", role: "framing", description: "55 05."}
+      - {index: 2, length: 1, name: "frame_length", role: "framing", description: "Data bytes plus 3."}
+      - {index: 3, length: 1, name: "reply_type", role: "framing", description: "66."}
+      - {index: 4, length: 2, name: "days_left", type: "uint16", endianness: "big", unit: "d"}
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Rear Wash"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {press: "rear_wash"}
+  - platform: "button"
+    name: "Lady Wash"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {press: "lady_wash"}
+  - platform: "select"
+    name: "Dryer"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "dryer"}
+  - platform: "button"
+    name: "Small Flush"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {press: "flush_eco"}
+  - platform: "button"
+    name: "Full Flush"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {press: "flush_full"}
+  - platform: "button"
+    name: "Lid"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {press: "toggle_lid"}
+  - platform: "select"
+    name: "Comfort Wash"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_comfort_wash"}
+  - platform: "select"
+    name: "Nozzle Position"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_nozzle_position"}
+  - platform: "select"
+    name: "Water Flow"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_water_flow"}
+  - platform: "select"
+    name: "Water Temperature"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_water_temperature"}
+  - platform: "select"
+    name: "Seat Temperature"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_seat_temperature"}
+  - platform: "select"
+    name: "Tones"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_beep"}
+  - platform: "select"
+    name: "Night Light"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_night_light"}
+  - platform: "select"
+    name: "Open Lid Automatically"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_auto_open"}
+  - platform: "select"
+    name: "Close Lid Automatically"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    commands: {select_option: "set_auto_close"}
+  - platform: "binary_sensor"
+    name: "Seated"
+    state_characteristic: "00012222-0405-0607-0809-0a0b0c0d11ff"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    state_mapping: {is_on: "seated"}
+    commands: {poll: "get_state"}
+  - platform: "binary_sensor"
+    name: "Dryer Running"
+    state_characteristic: "00012222-0405-0607-0809-0a0b0c0d11ff"
+    command_characteristic: "00013333-0405-0607-0809-0a0b0c0d11ff"
+    state_mapping: {is_on: "dryer_running"}
+    commands: {poll: "get_state"}
+
+protocol_details:
+  verification: "reported"
+  examples:
+    "55 05 03 01 04": "Stop"
+    "55 05 03 0c 0f": "Small flush"
+    "55 05 03 0b 0e": "Full flush"
+  wash_settings: >
+    A wash carries its settings in two bytes: water flow x 16 + nozzle
+    position, then comfort wash (0 or 1) x 16 + water temperature. The gentle
+    values in rear_wash and lady_wash are this project's choice.
+  not_offered: "Nozzle cleaning (60, 61), draining the tank or holiday mode (62), descaling (63, about 40 minutes) and the energy saving schedule (47) are left out."
+
+remaining_unknowns:
+  - "The advertised name and data."
+  - "Which error each number is."
+  - "Whether a wash can start when nobody is seated."
+  - "Which other SensoWash models share this protocol."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "darrenweake/esphome-sensowash, commit 65af0f093ae497a4277dc199a7a847ebd871979e"
+      url: "https://github.com/darrenweake/esphome-sensowash/tree/65af0f093ae497a4277dc199a7a847ebd871979e"
+      description: "Key exchange, frames, function numbers, replies."
+
+helpful_urls:
+  - title: "ESPHome bridge for the SensoWash Starck f"
+    url: "https://github.com/darrenweake/esphome-sensowash"
+    kind: "implementation"
+    description: "A ready-made bridge to Home Assistant, with setup steps."

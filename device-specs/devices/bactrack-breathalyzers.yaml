@@ -1,0 +1,285 @@
+# BACtrack Bluetooth breathalyzers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - BACtrack's public Android SDK 2.1.3, static analysis: services,
+#     commands and results.
+#   - BACtrack's developer site: how the SDK is used.
+
+device:
+  name: "BACtrack Bluetooth Breathalyzers"
+  manufacturer: "BACtrack"
+  manufacturer_status: "active"
+  aliases: ["BACtrack C6", "BACtrack C8", "BACtrack Mobile", "BACtrack Mobile Pro", "BACtrack Vio"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's SDK. Not tried on a BACtrack by this project."
+  protocol: "ble"
+  type: "breathalyzer"
+  category: "health"
+  safety_advisory:
+    severity: "danger"
+    summary: "Never use a reading to decide whether to drive or do anything else that needs you sober."
+    detail: "Alcohol keeps being absorbed after a test, breath readings vary, and this decoding has not been checked against a real device. A result of 0.000 does not mean you are fit to drive. Not for medical, legal or workplace use."
+  notes: >
+    Breathalyzers that show the result on a phone. The phone starts a
+    countdown, the user blows, and the result comes back.
+
+    There are three message formats: C6 and C8, the newer Mobile, and the
+    older Mobile and Vio. The first two are described in full.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://developer.bactrack.com/breathalyzer_sdk/android/connecting"
+        title: "BACtrack SDK"
+        covers: "The SDK's functions, not the Bluetooth messages."
+    notes: "BACtrack gives developers an SDK with an API key. The key is checked by BACtrack's web service; nothing in the Bluetooth messages uses it."
+
+  identification:
+    service_uuids: ["d12efff0-1243-47a9-952c-f962382d49bb", "3caa0001-0060-4787-9da2-533c53b399a0", "cd06fd00-4aff-11e3-8f96-0800200c9a66"]
+    local_name_prefix: "C_Family"
+    local_names: ["SmartBreathalyzer", "SmartBreathalyzerV2"]
+    notes: "In order, the services are C6 and C8, Mobile (newer) and Vio. C6 and C8 have names starting C_Family. The older Mobile is called SmartBreathalyzer. The SDK also looks for names starting bacTrack, for the Vio."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["d12efff0-1243-47a9-952c-f962382d49bb", "3caa0001-0060-4787-9da2-533c53b399a0", "cd06fd00-4aff-11e3-8f96-0800200c9a66"]
+          local_name:
+            match: "regex"
+            value: "^(C_Family|SmartBreathalyzer|bacTrack)"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect from the app and not the phone's Bluetooth settings."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The vendor's SDK."
+        description: "Connect, listen, then start a test."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Wait at least 15 minutes after eating, drinking or smoking, then switch it on."
+            actor: "user"
+          - action: "Connect and turn on notifications: 862bfff1 on a C6 or C8, 3caa0003 on a newer Mobile."
+            actor: "client"
+          - action: "Send start_test when the user asks for it, and show the countdown."
+            actor: "client"
+          - action: "Blow when told to, until it stops."
+            actor: "user"
+            expect: "A result a few seconds later."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The SDK asks for no password or bond, so anyone nearby may be able to read a result."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The SDK does not bond."
+
+  variants:
+    - {model: "C6 / C8", notes: "Service d12efff0. A serial number starting 0 is a C6 and 1 a C8."}
+    - {model: "Mobile (newer)", notes: "Service 3caa0001."}
+    - {model: "Mobile (older)", notes: "Services fff0 and ffa0. Write to ffa1 and listen on ffa2. The same messages as the newer Mobile, filled to 20 bytes with zeros."}
+    - {model: "Vio", notes: "Service cd06fd00. See protocol_details.vio."}
+
+services:
+  - uuid: "862bfff0-7d59-4359-8b59-a96db28bc679"
+    name: "C6 and C8 control"
+    notes: "Used after connecting. The service these models advertise is d12efff0-1243-47a9-952c-f962382d49bb."
+    characteristics:
+      - uuid: "862bfff1-7d59-4359-8b59-a96db28bc679"
+        name: "C6 and C8 messages"
+        properties: ["write", "notify"]
+        notes: "The format below is the result, 80 06. Check that byte 0 is 0x80 as well. Other messages are in payload_formats.C6Message."
+        format_match:
+          offset: 1
+          value: 6
+        format:
+          - {offset: 0, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "step", type: "uint8", role: "framing"}
+          - {offset: 3, length: 2, name: "breath_alcohol", type: "uint16", endianness: "big", scale: 0.001, unit: "%", notes: "Percent blood alcohol, as 0.080. The SDK reads it this way whatever unit is chosen."}
+        commands:
+          start_test:
+            description: "Start the countdown for a test. Only send this when the user asks."
+            value: [0x00, 0x01]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery voltage. The reply starts 88."
+            value: [0x08]
+            verification: "reported"
+          get_use_count:
+            description: "Ask how many tests have been done. The reply starts 85."
+            value: [0x05, 0x0A]
+            verification: "reported"
+          set_unit:
+            description: "Choose the unit on the breathalyzer's own screen."
+            template: [0x06, 0x09, "{unit}"]
+            parameters:
+              unit: {type: "uint8", allowed: [0, 1, 4, 11, 12], labels: ["% BAC", "mg/L", "Permille", "Permille by mass", "mg"], description: "Unit."}
+            verification: "reported"
+  - uuid: "3caa0001-0060-4787-9da2-533c53b399a0"
+    name: "Mobile test"
+    notes: "Newer Mobile."
+    characteristics:
+      - uuid: "3caa0002-0060-4787-9da2-533c53b399a0"
+        name: "Mobile commands"
+        properties: ["write"]
+        commands:
+          start_test_mobile:
+            description: "Start the countdown for a test. Only send this when the user asks."
+            value: [0x02, 0x72, 0x03, 0xE0]
+            verification: "reported"
+      - uuid: "3caa0003-0060-4787-9da2-533c53b399a0"
+        name: "Mobile messages"
+        properties: ["notify"]
+        notes: "The format below is the result, step 5. Check that byte 1 is 0x81 as well. Other messages are in payload_formats.MobileMessage."
+        format_match:
+          offset: 2
+          value: 5
+        format:
+          - {offset: 0, length: 1, name: "start", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "step", type: "uint8", role: "framing"}
+          - {offset: 3, length: 2, name: "breath_alcohol_mobile", type: "uint16", endianness: "big", scale: 0.0001, unit: "%", notes: "Percent blood alcohol, as 0.0800."}
+          - {offset: 6, length: 2, name: "use_count", type: "uint16", endianness: "big", notes: "Tests done so far."}
+  - uuid: "3caa1001-0060-4787-9da2-533c53b399a0"
+    name: "Mobile lights"
+    notes: "Newer Mobile. 3caa1002 sets its two lights. Not needed for a test."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    notes: "Mobile models."
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: "2a26 is the firmware version and 2a25 the serial number, which should not be logged."
+
+payload_formats:
+  C6Message:
+    description: "Messages from a C6 or C8."
+    fields:
+      - {index: 0, length: 1, name: "message", role: "framing", description: "80 test, 85 count or unit, 88 battery."}
+      - {index: 1, length: 1, name: "step", role: "framing", description: "For 80: 01 countdown, 02 blow now, 03 blowing, 06 result, and the errors in protocol_details.c6_errors."}
+      - {index: 2, length: 1, name: "seconds", description: "For 80 01, the number to show."}
+      - {index: 3, length: 2, name: "result", unit: "%", scale: 0.001, description: "For 80 06. High byte first."}
+    parse_rules:
+      - "Battery: 88, then millivolts, low byte first. The SDK shows (volts - 3.0) / 1.2 as a percentage."
+      - "Use count: 85, a byte, then the count, low byte first. If the third byte is 09 the SDK takes the message as the unit instead, so a count ending in 09 is misread."
+    example: "80 06 00 00 50"
+  MobileMessage:
+    description: "Messages from the Mobile models."
+    fields:
+      - {index: 0, length: 1, name: "start", role: "framing", description: "02."}
+      - {index: 1, length: 1, name: "message", role: "framing", description: "81 test, 82 error, a0 command accepted."}
+      - {index: 2, length: 1, name: "step", role: "framing", description: "For 81: 1 countdown, 2 blow now, 3 blowing, 4 working it out, 5 result. For 82: the error."}
+      - {index: 3, length: 2, name: "result", unit: "%", scale: 0.0001, description: "Step 5 only. High byte first."}
+      - {index: 5, length: 1, name: "progress", description: "Seconds left in the countdown. While blowing on a newer Mobile, the part left out of 5."}
+      - {index: 6, length: 2, name: "use_count", description: "High byte first."}
+    parse_rules:
+      - "The last byte is e0."
+
+protocol_details:
+  c6_errors: {0x07: "Timed out", 0x08: "Blow error", 0x09: "Unknown", 0x0A: "Low battery", 0x0B: "Too hot or cold", 0x0C: "Too hot or cold", 0x0E: "Not calibrated", 0x0F: "Over the highest reading"}
+  mobile_errors: {1: "Timed out", 2: "Blow error", 3: "Too hot or cold", 4: "Low battery", 5: "Calibration failed", 6: "Not calibrated", 7: "Communication error", 8: "Air drawn in", 9: "Valve error"}
+  vio:
+    write_to: "cd06fd03-4aff-11e3-8f96-0800200c9a66"
+    listen_on: "cd06fd04-4aff-11e3-8f96-0800200c9a66"
+    request: "10 02, length, message, check byte, 10 17, filled to 20 bytes with zeros. The check byte is the length XORed with every message byte."
+    start_test: "76 00"
+    result: "The message is 81, a byte whose low half is 5, a byte, then the result, LOW byte first, in steps of 0.0001 %."
+  left_out: "Calibration and reset characteristics on the older Mobile."
+
+entities:
+  - platform: "sensor"
+    name: "Breath Alcohol"
+    unit: "%"
+    precision: 0.001
+    state_characteristic: "862bfff1-7d59-4359-8b59-a96db28bc679"
+    state_mapping:
+      value: "breath_alcohol"
+    variants: ["C6 / C8"]
+    notes: "Clear it when a new test starts."
+  - platform: "button"
+    name: "Start Breath Test"
+    command_characteristic: "862bfff1-7d59-4359-8b59-a96db28bc679"
+    commands:
+      press: "start_test"
+    variants: ["C6 / C8"]
+  - platform: "sensor"
+    name: "Breath Alcohol (Mobile)"
+    unit: "%"
+    precision: 0.001
+    state_characteristic: "3caa0003-0060-4787-9da2-533c53b399a0"
+    state_mapping:
+      value: "breath_alcohol_mobile"
+    variants: ["Mobile (newer)"]
+    notes: "Clear it when a new test starts."
+  - platform: "button"
+    name: "Start Breath Test (Mobile)"
+    command_characteristic: "3caa0002-0060-4787-9da2-533c53b399a0"
+    commands:
+      press: "start_test_mobile"
+    variants: ["Mobile (newer)"]
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+    variants: ["Mobile (newer)"]
+
+remaining_unknowns:
+  - "Whether a C6 or C8 result is still in % BAC when its screen is set to another unit."
+  - "Which number stands for which unit when the C6 or C8 reports it. The SDK sends one set of numbers and reads back another."
+  - "Whether results stored on the C6 and C8 can be fetched."
+  - "The Skyn wrist sensor, which is a different device."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "BACtrack breathalyzer-sdk 2.1.3 (AAR from JitPack)"
+      sha256: "d51e5a14b4596950e162deaba1e4852954fd413b93909e8b57f834442c02af25"
+      url: "https://jitpack.io/com/github/BACtrack/breathalyzer-sdk/2.1.3/breathalyzer-sdk-2.1.3.aar"
+      description: "Services, commands, results and errors for each model."
+
+helpful_urls:
+  - title: "BACtrack SDK: connecting"
+    url: "https://developer.bactrack.com/breathalyzer_sdk/android/connecting"
+    kind: "protocol_writeup"
+    description: "The vendor's guide for app developers."
+  - title: "BACtrack Android SDK"
+    url: "https://github.com/BACtrack/breathalyzer-sdk-android"
+    kind: "implementation"
+    description: "The vendor's SDK and sample."
