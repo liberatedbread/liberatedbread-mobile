@@ -26,6 +26,42 @@ verified items and most of the later asks were delivered upstream, through
   `_hap._tcp`, without a pure Matter node losing its name, and the app-side
   filter can go.
 
+## Found 2026-12-28, signing in to eufyMake
+
+- eufymake-e1, sign-in: `POST /v2/passport/login` needs the headers
+  `App_name: anker_make` and `Model_type: PC`. Without either one, the live
+  server answers `code: 10000`, "Failed to request.", for any account. With
+  both it answers 26006 for one that does not exist. The spec names the two in
+  prose and calls them "in protocol_details", where they are not. They belong
+  in the login request's `headers:`, and 10000 in its `outcomes:`. A password
+  over 20 characters is refused with 26006 too, "Password length error".
+- eufymake-e1, LAN search: the probe and the answer are known now, from an E1
+  on its own network, so the `udp_broadcast` method can state them. The app
+  reads the answer already (`protocol::pppp::discovery_fields`), and with this
+  finds a printer before any sign-in:
+
+  ```yaml
+  udp_broadcast:
+    port: 32108
+    listen_port: 32108
+    probe_hex: "f1300000"
+    passive_ok: false
+    response_format: "binary"
+    identity_mapping:
+      stable_keys:
+        - source: "binary:p2p_did"
+          key: "p2p_did"
+    response_match:
+      - source: "binary:p2p_did"
+        match: "regex"
+        value: "^[A-Z]{2}PRAKM-"
+  ```
+
+  The answer is `F1 41 00 14`, then the id: 8 bytes of prefix, a big-endian
+  u32, 8 bytes of check code. The match is needed, since any PPPP camera
+  answers the same probe. It cannot tell an E1 from the maker's plastic
+  printers, whose ids start the same way.
+
 ## Found 2026-12-28, building LED panel uploads
 
 The app already follows the public clients on each of these.

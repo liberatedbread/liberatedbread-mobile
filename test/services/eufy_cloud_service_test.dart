@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
@@ -265,6 +266,129 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('says which client it is, on every request', () async {
+      final seen = <http.Request>[];
+      await EufyCloudService(
+        client: _eufy(seen: seen),
+        seal: _fakeSeal,
+      ).fetchAccount(email: _account, password: _accountPassword);
+      expect(seen, hasLength(3));
+      for (final request in seen) {
+        expect(request.headers['App_name'], 'anker_make');
+        expect(request.headers['Model_type'], 'PC');
+      }
+    });
+
+    test('a refused client is not blamed on the password', () async {
+      final service = EufyCloudService(
+        client: _eufy(
+          loginOverride: {'code': 10000, 'msg': 'Failed to request.'},
+        ),
+        seal: _fakeSeal,
+      );
+      await expectLater(
+        service.fetchAccount(email: _account, password: _accountPassword),
+        throwsA(
+          isA<EufyCloudException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('not about your password'),
+              endsWith(': Failed to request.'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    group('the log', () {
+      late List<LogRecord> logged;
+      setUp(() {
+        final (sink, level) = (Log.sink, Log.minLevel);
+        logged = [];
+        Log.sink = logged.add;
+        Log.minLevel = LogLevel.debug;
+        addTearDown(() {
+          Log.sink = sink;
+          Log.minLevel = level;
+        });
+      });
+      String text() => logged.map((r) => r.format()).join('\n');
+
+      test('describes a failed sign-in, without who it was', () async {
+        final service = EufyCloudService(
+          client: _eufy(
+            loginOverride: {
+              'code': 10000,
+              'msg': 'Failed to request for $_account.',
+              'data': {'captcha_id': 'cap-1'},
+            },
+          ),
+          seal: _fakeSeal,
+        );
+        await expectLater(
+          service.fetchAccount(email: _account, password: _accountPassword),
+          throwsA(isA<EufyCloudException>()),
+        );
+        expect(logged.single.level, LogLevel.warning);
+        expect(
+          text(),
+          allOf(
+            contains('$_apiHost/v2/passport/login'),
+            contains('http=200 code=10000'),
+            contains('Failed to request for <redacted>'),
+            contains('data={captcha_id}'),
+          ),
+        );
+        for (final secret in [_account, _accountPassword, _sealed, 'cap-1']) {
+          expect(text(), isNot(contains(secret)));
+        }
+      });
+
+      test('has each step of a good one, and none of the keys', () async {
+        await EufyCloudService(
+          client: _eufy(),
+          seal: _fakeSeal,
+        ).fetchAccount(email: _account, password: _accountPassword);
+        for (final step in ['sign-in', 'printer list', 'printer keys']) {
+          expect(text(), contains('eufyMake $step: POST'));
+        }
+        expect(logged.where((r) => r.level == LogLevel.warning), isEmpty);
+        for (final secret in [
+          _account,
+          _accountPassword,
+          _sealed,
+          'auth-tok-123',
+          'aabbccddeeff00112233445566778899',
+          'DSK-ABC',
+          'P2P-XYZ',
+          'ST-001',
+          'LICENSE',
+        ]) {
+          expect(text(), isNot(contains(secret)));
+        }
+      });
+
+      test('says what an answer that is not JSON was', () async {
+        final service = EufyCloudService(
+          client: MockClient(
+            (_) async => http.Response(
+              '<html>blocked</html>',
+              403,
+              headers: {'content-type': 'text/html'},
+            ),
+          ),
+          seal: _fakeSeal,
+        );
+        await expectLater(
+          service.fetchAccount(email: _account, password: _accountPassword),
+          throwsA(isA<EufyCloudException>()),
+        );
+        expect(text(), contains('http=403'));
+        expect(text(), contains('type=text/html'));
+      });
     });
 
     test('explains a two-factor account instead of hanging', () async {

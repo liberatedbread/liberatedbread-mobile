@@ -65,6 +65,12 @@ class EufyCloudService {
 
   static const timeout = Duration(seconds: 20);
 
+  /// Which client this is, on every request. Without both of these the server
+  /// answers any sign-in at all with code 10000, "Failed to request.", before
+  /// it looks at the account. Tried against it on 2026-12-28 with an account
+  /// that does not exist: with them the answer is the one for a wrong password.
+  static const _clientHeaders = {'App_name': 'anker_make', 'Model_type': 'PC'};
+
   /// The MQTT broker beside [apiHost]: the one for US accounts, or the EU's.
   static String brokerFor(String apiHost) => apiHost.contains('-eu.')
       ? 'make-mqtt-eu.ankermake.com'
@@ -121,6 +127,7 @@ class EufyCloudService {
       'sign-in',
       // No token yet; this is the call that mints one.
       authToken: null,
+      secrets: [email],
     );
 
     final code = body['code'];
@@ -138,12 +145,7 @@ class EufyCloudService {
     // cannot complete here yet, so say so plainly rather than hang.
     final fa = data['fa_info'];
     if (fa is Map && fa['step'] != null && fa['step'] != 0) {
-      throw const EufyCloudException(
-        'This account has two-factor sign-in on, which this app cannot do '
-        'yet: eufyMake emails a code and expects it back. Sign in on a device '
-        'eufyMake already trusts, or turn the second factor off, then try '
-        'again.',
-      );
+      throw const EufyCloudException(_twoFactorMessage);
     }
 
     final authToken = data['auth_token'];
@@ -267,6 +269,12 @@ class EufyCloudService {
     return text.isEmpty ? null : text;
   }
 
+  static const _twoFactorMessage =
+      'This account has two-factor sign-in on, which this app cannot do '
+      'yet: eufyMake emails a code and expects it back. Sign in on a device '
+      'eufyMake already trusts, or turn the second factor off, then try '
+      'again.';
+
   String _loginCodeMessage(int code, Map<String, dynamic> body) {
     final detail = _errorDetail(body);
     final suffix = detail == null ? '' : ': $detail';
@@ -280,66 +288,108 @@ class EufyCloudService {
         'That eufyMake account is not activated yet — open the email eufyMake '
             'sent when it was created$suffix.',
       26084 => 'eufyMake has locked that account$suffix.',
+      26050 || 26052 => _twoFactorMessage,
+      10000 =>
+        'eufyMake turned this app away before looking at the account (code '
+            '10000), so this is not about your password. Its sign-in has '
+            'probably changed$suffix.',
       _ => 'eufyMake rejected the sign-in (code $code)$suffix.',
     };
   }
 
   // ── HTTP plumbing ─────────────────────────────────────────────────────────
 
+  /// POST [body] and return the JSON object that comes back.
+  ///
+  /// Every exchange is logged: where it went, how long it took, and what the
+  /// reply was. A reply is described and never quoted, since a good one is made
+  /// of keys: its `code`, the server's own message, and the NAMES of its
+  /// fields. [secrets] are masked in that message, in case it repeats one.
   Future<Map<String, dynamic>> _postJson(
     Uri uri,
     Map<String, Object?> body,
     String what, {
     required String? authToken,
-  }) => _send(
-    () => _client.post(
-      uri,
-      headers: {'Content-Type': 'application/json', 'X-Auth-Token': ?authToken},
-      body: jsonEncode(body),
-    ),
-    what,
-  );
+    List<String> secrets = const [],
+  }) async {
+    final watch = Stopwatch()..start();
+    void log(String outcome, {bool failed = false}) {
+      final line = redactAll(
+        'eufyMake $what: POST ${logSafeUrl(uri)} $outcome '
+        'after ${formatElapsed(watch.elapsed)}',
+        [...secrets, authToken],
+      );
+      failed ? Log.hub.warning(line) : Log.hub.debug(line);
+    }
 
-  Future<Map<String, dynamic>> _send(
-    Future<http.Response> Function() request,
-    String what,
-  ) async {
     final http.Response response;
     try {
-      response = await request().timeout(timeout);
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              ..._clientHeaders,
+              'X-Auth-Token': ?authToken,
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
     } on SocketException catch (e) {
+      log('could not connect: ${e.message} (${e.osError})', failed: true);
       throw EufyCloudException(
         'Could not reach eufyMake for the $what (${e.message}). If you have '
         'already blocked this network from the internet, that block is why.',
       );
     } on TimeoutException {
+      log('got no answer', failed: true);
       throw EufyCloudException(
         'eufyMake did not answer the $what within ${timeout.inSeconds}s.',
       );
     } on http.ClientException catch (e) {
+      log('failed: ${e.message}', failed: true);
       throw EufyCloudException('The $what failed: ${e.message}');
     }
 
+    Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      // Described below by what it is instead.
+    }
+    final reply = decoded is Map<String, dynamic> ? decoded : null;
+    final code = reply?['code'];
+    log(
+      'answered ${logFields({'http': response.statusCode, 'code': code, 'message': reply == null ? null : _errorDetail(reply), 'fields': _fieldNames(reply), 'data': _fieldNames(reply?['data']), 'type': response.headers['content-type'], 'bytes': response.bodyBytes.length})}',
+      failed: response.statusCode >= 400 || reply == null || code != 0,
+    );
+
     if (response.statusCode >= 400) {
-      final detail = _errorDetailIn(response.body);
+      final detail = decoded is Map ? _errorDetail(decoded) : null;
       throw EufyCloudException(
         'eufyMake answered the $what with HTTP ${response.statusCode}'
         '${detail == null ? '' : ': $detail'}.',
       );
     }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(response.body);
-    } on FormatException {
+    if (decoded == null) {
       throw EufyCloudException("eufyMake's $what reply was not JSON.");
     }
-    if (decoded is! Map<String, dynamic>) {
+    if (reply == null) {
       throw EufyCloudException(
         "eufyMake's $what reply was not the object this expects.",
       );
     }
-    return decoded;
+    return reply;
   }
+
+  /// What is in [value], with nothing it says: the names of an object's
+  /// fields, or how long a list is.
+  static String? _fieldNames(Object? value) => switch (value) {
+    null => null,
+    final Map<Object?, Object?> map => '{${map.keys.join(',')}}',
+    final List<Object?> list => '[${list.length}]',
+    _ => value.runtimeType.toString(),
+  };
 
   /// A base URL from the sign-in reply, HTTPS or nothing. The auth token rides
   /// on every follow-on request, so a plaintext host would leak it.
@@ -359,17 +409,10 @@ class EufyCloudService {
   static String? _errorDetail(Map<Object?, Object?> body) {
     final message = body['message'] ?? body['msg'];
     if (message is! String || message.trim().isEmpty) return null;
-    final text = message.trim();
+    // Its own full stop too: this goes in the middle of a sentence.
+    final text = message.trim().replaceFirst(RegExp(r'\.+$'), '');
+    if (text.isEmpty) return null;
     return text.length <= 200 ? text : '${text.substring(0, 200)}…';
-  }
-
-  static String? _errorDetailIn(String body) {
-    try {
-      final decoded = jsonDecode(body);
-      return decoded is Map ? _errorDetail(decoded) : null;
-    } on FormatException {
-      return null;
-    }
   }
 
   void close() => _client.close();

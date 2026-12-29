@@ -17,8 +17,9 @@
 //! (<https://palant.info/2025/11/05/an-overview-of-the-pppp-protocol-for-iot-cameras/>).
 //! The order of the opening, the big-endian fields and the four bytes in front
 //! of a stream's data are how clients for such cameras generally do it.
-//! **None of it has been tried on an E1**: `test/live/eufy_e1_lan_live_test.dart`
-//! is for that.
+//! An E1 has been recorded answering the search with [`Packet::Punch`], laid out
+//! as it is here. **The session after that has not been tried on one**:
+//! `test/live/eufy_e1_lan_live_test.dart` is for that.
 //!
 //! Not here: servers and relays, since the point is to need neither, and the
 //! scrambling some devices put over whole datagrams, whose key a device's init
@@ -208,6 +209,20 @@ impl Packet {
             other => Packet::Other(*other),
         })
     }
+}
+
+/// What a device's answer to [`Packet::LanSearch`] says, by the names a spec's
+/// `binary:` fields use: its id, and nothing else. Cameras by the million
+/// answer like this too, so a spec has to say how its own devices' ids start.
+pub fn discovery_fields(datagram: &[u8]) -> Option<BTreeMap<String, String>> {
+    let Packet::Punch(id) = Packet::decode(datagram)? else {
+        return None;
+    };
+    // Written out and read back, so that only what is an id gives one.
+    let text = id.to_string();
+    text.parse()
+        .is_ok_and(|read: DeviceId| read == id)
+        .then(|| BTreeMap::from([("p2p_did".to_string(), text)]))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -553,5 +568,23 @@ mod tests {
             assert_eq!(session.receive(bad), Received::default());
         }
         assert_eq!(session.state(), State::Open);
+    }
+
+    #[test]
+    fn an_answer_to_the_search_names_the_device() {
+        // The shape an E1 was recorded giving, with an invented number and code.
+        let answer = b"\xF1\x41\x00\x14USPRAKM\0\x00\x00\x30\x39ABCDE\0\0\0";
+        let fields = crate::protocol::binary_discovery::fields(answer).unwrap();
+        assert_eq!(fields["p2p_did"], "USPRAKM-012345-ABCDE");
+
+        for stray in [
+            // The search itself, which a broadcast can bring back.
+            &b"\xF1\x30\x00\x00"[..],
+            &answer[..20],
+            b"\xF1\x41\x00\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
+            b"\xF1\xE0\x00\x00",
+        ] {
+            assert_eq!(discovery_fields(stray), None);
+        }
     }
 }

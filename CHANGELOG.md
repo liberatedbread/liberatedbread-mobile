@@ -219,6 +219,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signing in to eufyMake works again up to the password check.** eufyMake now
+  turns away any app that does not say which one it is, with "code 10000:
+  Failed to request", whatever the email and password. The app now says, and no
+  longer blames the password when that happens. Each step of the sign-in is in
+  the log too, without the email, password or keys. Not yet tried with a real
+  account.
 - **myGMRS repeaters are back.** The site no longer sends frequencies, so the
   app works them out from the channel name. It also reads every page of a long
   list, and says when some could not be read.
