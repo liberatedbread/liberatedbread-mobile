@@ -57,21 +57,9 @@ class EntityKeyIndex<E> {
   /// still renders.
   List<E> get leftovers => _entities.where((e) => !_taken.contains(e)).toList();
 
-  /// Whether some curated layout in this app has a slot for [key].
-  ///
-  /// The layouts themselves are the answer, so [remoteSlots] and
-  /// [treadmillSlots] below are what the cards actually consume — declared
-  /// here rather than inline so a test can ask the question. Upstream's
-  /// vocabulary and this side's layouts are written down in two repositories
-  /// and nothing bound them: four tokens (`exit`, `menu`, `info`, `keyboard`)
-  /// had already drifted apart, and because an unplaced control still renders
-  /// in the leftover wrap, the drift had no symptom at all.
-  static bool knowsKey(String key) =>
-      remoteSlots.contains(key) || treadmillSlots.contains(key);
-
   /// The remote card's rows, in the order it fills them. `_remoteCard` builds
   /// each row from the list beside it, so these ARE the layout rather than a
-  /// second copy of it — which is what lets [knowsKey] answer honestly.
+  /// second copy of it.
   ///
   /// `power_toggle` is the raw power key a spec lists beside its stateful
   /// Power switch (Sony, Vizio, Samsung and Hisense call it "Power Key",
@@ -89,21 +77,12 @@ class EntityKeyIndex<E> {
   static const List<String> navSlots = ['back', 'home', 'exit'];
 
   /// The D-pad. Named one cell at a time because that is how the layout takes
-  /// them — each goes into its own square of the grid — and the list is
-  /// composed from the same names, so [knowsKey] cannot answer for a key no
-  /// cell actually asks for.
+  /// them: each goes into its own square of the grid.
   static const String upSlot = 'up';
   static const String leftSlot = 'left';
   static const String okSlot = 'ok';
   static const String rightSlot = 'right';
   static const String downSlot = 'down';
-  static const List<String> padSlots = [
-    upSlot,
-    leftSlot,
-    okSlot,
-    rightSlot,
-    downSlot,
-  ];
 
   /// Under the pad: the keys that act on what is on screen right now.
   static const List<String> underPadSlots = [
@@ -157,21 +136,6 @@ class EntityKeyIndex<E> {
     'input_tuner',
   ];
 
-  /// Every key the remote places, for [knowsKey].
-  static const List<String> remoteSlots = [
-    ...powerSlots,
-    ...navSlots,
-    ...padSlots,
-    ...underPadSlots,
-    ...transportSlots,
-    ...volumeSlots,
-    ...channelSlots,
-    ...miscSlots,
-    ...inputSlots,
-    ...digitSlots,
-    ...colorSlots,
-  ];
-
   /// The treadmill card's slots. Named individually for the same reason as the
   /// D-pad's: the card resolves each verb on its own, against its own fallback
   /// list of command names, so a shared `takeAll` would not describe it.
@@ -179,12 +143,6 @@ class EntityKeyIndex<E> {
   static const String pauseSlot = 'pause';
   static const String stopSlot = 'stop';
   static const String speedSlot = 'speed';
-  static const List<String> treadmillSlots = [
-    startSlot,
-    pauseSlot,
-    stopSlot,
-    speedSlot,
-  ];
 
   /// Display names each key historically matched — the remote card's rows,
   /// verbatim, plus the treadmill card's. Additive-only.
