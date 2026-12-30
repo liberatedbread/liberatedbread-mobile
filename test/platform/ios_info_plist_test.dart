@@ -47,6 +47,18 @@ void main() {
     );
   });
 
+  test('the add-to-photos string is there and says what is saved', () {
+    // The share sheet offers "Save Image" for the PNGs the UV studio exports,
+    // and without the add-only string iOS ends the app when it is tapped.
+    // NSPhotoLibraryUsageDescription does not cover it: that one is for
+    // reading the library.
+    expect(
+      (plistValue(plist, ['NSPhotoLibraryAddUsageDescription']) as String?)
+          ?.toLowerCase(),
+      allOf(contains('save'), contains('photo library')),
+    );
+  });
+
   group('iOS Info.plist grants location', () {
     // The radio subsystem asks for a position to find nearby repeaters, and
     // geolocator's iOS side goes straight to .denied without this string --

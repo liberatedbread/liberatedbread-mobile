@@ -65,6 +65,11 @@ REQUIRED_STRING_KEYS=(
   # image_picker: the app is killed on first use of the picker without these.
   "NSPhotoLibraryUsageDescription"
   "NSCameraUsageDescription"
+  # share_plus: "Save Image" in the share sheet, offered for the PNGs the UV
+  # studio exports, ends the app without the add-only string.
+  "NSPhotoLibraryAddUsageDescription"
+  # record: the app is killed the moment a light is told to follow music.
+  "NSMicrophoneUsageDescription"
   # geolocator, for the Radio tab's repeater search.
   "NSLocationWhenInUseUsageDescription"
 )

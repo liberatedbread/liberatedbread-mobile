@@ -379,6 +379,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ITMS-90683, on 0.0.4). A library the app uses for "Suggest channels near me"
   could also ask for your location in the background. The app never did, and
   that code is now left out of the iPhone build altogether.
+- **Saving an exported print file to Photos no longer closes the app** on an
+  iPhone or iPad. "Save Image" in the share sheet had no permission text.
 
 ## [0.0.4] - 2026-12-22
 

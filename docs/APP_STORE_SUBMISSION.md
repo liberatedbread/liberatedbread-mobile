@@ -454,6 +454,11 @@ loudness and a colour on the device and is dropped: nothing is stored or sent,
 so there is no Audio Data entry to declare. The permission is asked for when
 the switch is first turned on.
 
+**Photo library, add only.** The share sheet offers "Save Image" for the PNG
+print files the UV studio exports, and iOS ends the app there without
+`NSPhotoLibraryAddUsageDescription`. The app writes a picture only when the
+user picks that row and reads nothing back, so it changes no form answer.
+
 If App Review asks about the **Export tokens & passwords** screen (settings
 menu → `lib/screens/secrets_export_screen.dart`), it changes no form answer:
 it reads what the app already holds and either copies it to the clipboard or

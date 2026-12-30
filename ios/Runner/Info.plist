@@ -131,6 +131,8 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Liberated Bread prints the photos you choose on your label printer, and shows them on your LED panel.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Liberated Bread saves the print files you export to your photo library when you choose Save Image.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Liberated Bread prints the photos you take on your label printer, and shows them on your LED panel.</string>
 	<key>NSMicrophoneUsageDescription</key>
