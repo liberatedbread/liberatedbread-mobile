@@ -7,6 +7,7 @@
 import '../services/spec_codec.dart';
 import 'light_color_params.dart';
 import 'light_mode_names.dart';
+import 'phone_clock_params.dart';
 import 'value_format.dart';
 
 enum LightModeGroup {
@@ -385,35 +386,6 @@ Map<int, String>? _namesFor(
     'set_scene' when first == 1 && last == 156 => lotusSceneNames,
     'set_mode' when maker.contains('shining mask') => shiningMaskModeNames,
     _ => null,
-  };
-}
-
-/// The phone's time as [command] takes it: the parameters whose names say what
-/// part of the time they are.
-Map<String, double> phoneClockParams(CommandDto command, DateTime now) {
-  final offset = now.timeZoneOffset.inMinutes;
-  return {
-    for (final p in command.parameters)
-      if (p.userSettable && p.default_ == null)
-        if (switch (p.name) {
-              'hour' || 'hours' => now.hour,
-              'minute' || 'minutes' => now.minute,
-              'second' || 'seconds' => now.second,
-              'day' => now.day,
-              'month' => now.month,
-              'year' => (p.max ?? 9999) < 100 ? now.year % 100 : now.year,
-              // Monday is 1, as in Dart, on every device that asks.
-              'day_of_week' => now.weekday,
-              // The day as a flag, Monday the lowest.
-              'weekdays' => 1 << (now.weekday - 1),
-              'epoch' => now.millisecondsSinceEpoch ~/ 1000,
-              'tz_sign' => offset < 0 ? 0 : 1,
-              'tz_offset_minutes' => offset.abs(),
-              'language' => 0,
-              _ => null,
-            }
-            case final value?)
-          p.name: value.toDouble(),
   };
 }
 
