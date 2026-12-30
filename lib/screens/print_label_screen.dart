@@ -16,6 +16,7 @@ import '../services/print/pdf_documents.dart';
 import '../services/print/photo_source.dart';
 import '../services/print/print_target.dart';
 import '../services/spec_codec.dart';
+import '../widgets/small_spinner.dart';
 
 /// Compose a label — text lines, a date, a QR code, or a photo — and print it
 /// on a label printer, with a preview of exactly the dots that will burn.
@@ -588,11 +589,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
                   ? () => unawaited(_print())
                   : null,
               icon: _printing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const SmallSpinner(size: 18)
                   : const Icon(Icons.print_outlined),
               label: Text(_printing ? 'Sending…' : 'Print'),
             ),

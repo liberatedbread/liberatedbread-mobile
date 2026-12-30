@@ -18,6 +18,7 @@ import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
 import '../widgets/print/brother_debug_sheet.dart';
+import '../widgets/small_spinner.dart';
 import 'print_shared_file_screen.dart';
 
 /// An office or home printer's status, read over IPP: whether it is ready,
@@ -205,11 +206,7 @@ class _IppPrinterScreenState extends ConsumerState<IppPrinterScreen> {
               const _Card(
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                    SmallSpinner(),
                     SizedBox(width: 14),
                     Expanded(child: Text('Reading printer status…')),
                   ],

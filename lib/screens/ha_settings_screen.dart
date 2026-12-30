@@ -13,6 +13,7 @@ import '../providers/app_settings_provider.dart';
 import '../providers/ha_provider.dart';
 import '../services/ha_api_client.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/small_spinner.dart';
 import '../widgets/tailscale_suggestion_card.dart';
 import '../core/error_text.dart';
 
@@ -183,13 +184,7 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
         const SizedBox(height: 8),
         FilledButton.icon(
           onPressed: _busy ? null : _connect,
-          icon: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.link),
+          icon: _busy ? const SmallSpinner(size: 16) : const Icon(Icons.link),
           label: Text(_busy ? 'Connecting...' : 'Connect'),
         ),
       ],

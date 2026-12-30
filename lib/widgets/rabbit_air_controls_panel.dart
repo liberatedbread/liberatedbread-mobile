@@ -22,6 +22,7 @@ import '../services/rabbit_air_control_transport.dart';
 import '../services/rabbit_air_key_store.dart';
 import '../services/spec_codec.dart';
 import 'device_failure.dart';
+import 'small_spinner.dart';
 
 /// The Rabbit Air control surface — power, mode, fan speed, sensors and the
 /// two extra switches — rendered the same over either transport.
@@ -489,11 +490,7 @@ class RabbitAirControlsPanelState
             ),
           ),
           if (busy)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+            const SmallSpinner(size: 24)
           else if (isOn == null) ...[
             // Not a Switch: `isOn ?? false` drew a purifier nobody had heard
             // from as Off, one flip away from sending the opposite of what
@@ -552,12 +549,7 @@ class RabbitAirControlsPanelState
                   ),
                 ),
               ),
-              if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+              if (busy) const SmallSpinner(),
             ],
           ),
           if (reading?.kind == NetworkReadingKind.unknownOption)
@@ -620,11 +612,7 @@ class RabbitAirControlsPanelState
             ),
           ),
           if (busy)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+            const SmallSpinner(size: 24)
           else if (action != null)
             IconButton(
               tooltip: 'Set ${entity.name}',

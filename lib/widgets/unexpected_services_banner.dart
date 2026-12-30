@@ -15,6 +15,7 @@ import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/svc_report_provider.dart';
 import '../services/svc_report_service.dart';
 import 'confirm_dialog.dart';
+import 'small_spinner.dart';
 
 /// "Oh hey — unexpected services" (or "unexpected response"): a device
 /// exposed services its matched spec does not describe, or answered with
@@ -344,10 +345,7 @@ class _UnexpectedServicesBannerState
                   FilledButton.icon(
                     onPressed: _busy ? null : () => unawaited(_sendToServer()),
                     icon: _busy
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SmallSpinner(size: 16)
                         : const Icon(Icons.send),
                     label: Text(_busy ? 'Sending…' : 'Send report'),
                   ),

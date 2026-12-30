@@ -11,6 +11,7 @@ import '../providers/spec_pack_provider.dart';
 import '../services/spec_pack_service.dart';
 import '../core/error_text.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/small_spinner.dart';
 
 /// Install and manage downloadable packs of device definitions.
 ///
@@ -114,11 +115,7 @@ class _SpecPackSettingsScreenState
                 final install = FilledButton.icon(
                   onPressed: _busy ? null : _install,
                   icon: _busy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const SmallSpinner(size: 16)
                       : const Icon(Icons.download),
                   label: Text(_busy ? 'Installing...' : 'Install / Refresh'),
                 );

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
 import '../services/spec_codec.dart';
+import 'small_spinner.dart';
 
 /// One resolved action as [UnclaimedActions] needs to know it: its role, and
 /// the shape of the value it takes, if any.
@@ -190,11 +191,7 @@ class UnclaimedActions extends StatelessWidget {
                       ? () => onSend(action.role)
                       : null,
                   child: sendingRole == action.role
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const SmallSpinner(size: 16)
                       : Text(labelFor(action.role)),
                 ),
             ],

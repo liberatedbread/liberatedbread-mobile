@@ -29,6 +29,7 @@ import 'color_picker_dialog.dart';
 import 'confirm_dialog.dart';
 import 'led_content_dialogs.dart';
 import 'led_designs.dart';
+import 'small_spinner.dart';
 
 // Sized here for years before printing needed it too; re-exported so callers
 // that learned it from this file keep finding it.
@@ -2923,11 +2924,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   icon: _saving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const SmallSpinner(size: 16)
                       : const Icon(Icons.save_alt),
                   label: Text(_saving ? 'Saving…' : 'Save to device'),
                   // Streaming does NOT disable the save: _saveToDevice stops

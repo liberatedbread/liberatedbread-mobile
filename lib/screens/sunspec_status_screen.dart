@@ -13,6 +13,7 @@ import '../services/sunspec_client.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/read_only_commands_card.dart';
+import '../widgets/small_spinner.dart';
 
 /// Builds the client this screen reads through. A provider so a test can hand
 /// it a fake instead of a socket.
@@ -165,11 +166,7 @@ class _SunSpecStatusScreenState extends ConsumerState<SunSpecStatusScreen> {
             if (reading == null && _error == null)
               const Row(
                 children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  SmallSpinner(),
                   SizedBox(width: 14),
                   Expanded(child: Text('Reading the inverter…')),
                 ],

@@ -15,6 +15,7 @@ import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
+import '../widgets/small_spinner.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'print_label_screen.dart';
 
@@ -319,11 +320,7 @@ class _LabelPrinterScreenState extends ConsumerState<LabelPrinterScreen> {
                   ? () => unawaited(_printTestLabel())
                   : null,
               icon: _printing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const SmallSpinner(size: 18)
                   : const Icon(Icons.print_outlined),
               label: Text(_printing ? 'Sending…' : 'Print test label'),
             ),
@@ -387,11 +384,7 @@ class _StatusCard extends StatelessWidget {
       return shell(
         Row(
           children: [
-            const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            const SmallSpinner(),
             const SizedBox(width: 14),
             // Expanded so the line wraps at large text sizes instead of
             // overflowing past the spinner.

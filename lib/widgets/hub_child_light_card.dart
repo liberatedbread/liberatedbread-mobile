@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/material.dart';
 
+import 'small_spinner.dart';
+
 /// One light behind a hub: its owner-given name, an on/off switch, and a
 /// brightness slider in the device's own range.
 ///
@@ -120,11 +122,7 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                   ),
                 ),
                 if (widget.busy)
-                  const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                  const SmallSpinner(size: 24)
                 else if (isOn == null) ...[
                   // On first, as everywhere else in the app.
                   FilledButton.tonal(
