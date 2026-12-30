@@ -507,19 +507,11 @@ jobs:
           # see scripts/ci-install-frb.sh for why the check is on the binary
           # rather than on cargo's bookkeeping.
           ./scripts/ci-install-frb.sh
-          ./scripts/generate-bindings.sh
-          # Exact, whatever rustc this floats on: generate-bindings.sh drops
-          # the one comment that varies with it.
-          git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
-          # `git diff` is blind to brand-new (untracked) files, so a first-ever
-          # generated file would pass the check above. Keep in sync with
-          # scripts/test.sh.
-          untracked="$(git status --porcelain --untracked-files=all lib/src/rust rust/src/frb_generated.rs | grep '^??' || true)"
-          if [ -n "$untracked" ]; then
-            echo "FRB generated files that are not committed:"
-            echo "$untracked"
-            exit 1
-          fi
+          # Generates, then compares with what is committed, untracked files
+          # included. Exact, whatever rustc this floats on: the script drops
+          # the one comment that varies with it. scripts/test.sh runs the
+          # same command.
+          ./scripts/generate-bindings.sh --verify-committed
       # AFTER the codegen check, not before it, and the order is load-bearing.
       # `generate` rewrites rust/src/frb_generated.rs, which is an input to the
       # crate — build first and the library is immediately older than its own

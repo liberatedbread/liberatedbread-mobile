@@ -132,18 +132,8 @@ check_frb_bindings() {
     warn "  Re-pin with: cargo install --locked --force flutter_rust_bridge_codegen@${FRB_VERSION}"
     return 0
   fi
-  ./scripts/generate-bindings.sh
-  # Keep in sync with .github/workflows/ci.yml.
-  git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
-  # `git diff` is blind to brand-new (untracked) files, so a first-ever
-  # generated file would pass the check above.
-  local untracked
-  untracked="$(git status --porcelain --untracked-files=all lib/src/rust rust/src/frb_generated.rs | grep '^??' || true)"
-  if [[ -n "$untracked" ]]; then
-    echo "FRB generated files that are not committed:" >&2
-    echo "$untracked" >&2
-    return 1
-  fi
+  # The command CI's step runs: generate, then compare with what is committed.
+  ./scripts/generate-bindings.sh --verify-committed
 }
 
 cd "$PROJECT_DIR"
