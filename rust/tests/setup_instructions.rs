@@ -28,18 +28,15 @@ fn the_ember_spec_yields_renderable_help() {
         "at least one setup method should carry steps"
     );
 
-    // The factory-reset procedure is named for what it is (the label the app
-    // shows as the procedure heading), not the button motion.
+    // Every factory-reset procedure arrives with a name: it is the label the
+    // app shows as the procedure heading. What the name says is the spec's.
     let reset = help
         .factory_reset
         .as_ref()
         .expect("Ember documents a factory reset");
     assert!(
-        reset
-            .procedures
-            .iter()
-            .any(|p| p.name.starts_with("Factory reset")),
-        "the reset procedure should be labelled 'Factory reset', got {:?}",
+        !reset.procedures.is_empty() && reset.procedures.iter().all(|p| !p.name.trim().is_empty()),
+        "each reset procedure should carry a heading, got {:?}",
         reset.procedures.iter().map(|p| &p.name).collect::<Vec<_>>()
     );
 

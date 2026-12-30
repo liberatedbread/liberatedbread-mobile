@@ -74,52 +74,27 @@ fn answered(token: &str) -> NetworkDeviceDto {
     }
 }
 
+/// Both Yeelight specs surface their light, and every control on it goes out
+/// on the handler's own transport: `tcp-json` on an action means Kasa's
+/// cipher downstream. Which controls each lamp has, and what its state
+/// command is called, are its spec's to say.
 #[test]
-fn the_cube_lamp_surfaces_its_controls_on_its_own_transport() {
-    let light = only_light("yeelight-cube-lamp.yaml");
-    assert_eq!(light.state_command, "get_prop");
-    assert_eq!(light.transport.as_deref(), Some("yeelight_lan"));
-    for role in [
-        "turn_on",
-        "turn_off",
-        "toggle",
-        "set_brightness",
-        "set_color",
-        "set_color_temperature",
-        "set_segments",
-    ] {
-        assert!(roles(&light).contains(&role), "{role}: {:?}", roles(&light));
-    }
-    assert!(
-        light.actions.iter().all(|a| a.transport == "yeelight_lan"),
-        "tcp-json on an action means Kasa's cipher downstream"
-    );
-    let colour = light
-        .actions
-        .iter()
-        .find(|a| a.role == "set_color")
-        .unwrap();
-    assert_eq!(colour.user_params, vec!["rgb"]);
-    assert_eq!(colour.max, Some(16_777_215.0));
-}
-
-#[test]
-fn the_plain_bulb_spec_surfaces_its_controls_too() {
+fn the_yeelight_specs_surface_their_controls_on_their_own_transport() {
     // yeelight-wifi.yaml names the handler and binds its state since upstream
     // #127 (it named neither before, and every bulb was identify-only).
-    let light = only_light("yeelight-wifi.yaml");
-    assert_eq!(light.state_command, "get_state");
-    assert_eq!(light.transport.as_deref(), Some("yeelight_lan"));
-    for role in [
-        "turn_on",
-        "turn_off",
-        "set_brightness",
-        "set_color",
-        "set_color_temperature",
-    ] {
-        assert!(roles(&light).contains(&role), "{role}: {:?}", roles(&light));
+    for file in ["yeelight-cube-lamp.yaml", "yeelight-wifi.yaml"] {
+        let light = only_light(file);
+        assert_eq!(light.transport.as_deref(), Some("yeelight_lan"), "{file}");
+        assert!(
+            !light.actions.is_empty(),
+            "{file}: the light has no controls"
+        );
+        assert!(
+            light.actions.iter().all(|a| a.transport == "yeelight_lan"),
+            "{file}: {:?}",
+            roles(&light)
+        );
     }
-    assert!(light.actions.iter().all(|a| a.transport == "yeelight_lan"));
 }
 
 /// The whole round trip the screen's poll runs, against the reply SPECS_TO_FIX

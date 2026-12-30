@@ -690,30 +690,6 @@ fn undeclared_characteristic_still_returns_none() {
 }
 
 #[test]
-fn hotwired_climate_entity_offers_its_heat_level_and_off() {
-    // Heat is what heated gear is for, so the level is a slider. The spec adds
-    // a plain heat_off beside it, so stopping the heat stays one tap.
-    let spec = common::vendored_spec("hotwired-heated-gear.yaml");
-    let entity = spec
-        .entities
-        .iter()
-        .find(|e| e.name == "Heat Level")
-        .expect("the climate entity");
-    let actions = liberated_bread_core::spec::bindings::resolve_entity_actions(&spec, entity);
-    let level = actions
-        .iter()
-        .find(|a| a.role == "set_value")
-        .expect("the heat level is a control");
-    assert_eq!(level.command_name, Some("set_heat"));
-    let off = actions
-        .iter()
-        .find(|a| a.role == "turn_off")
-        .expect("heat must be stoppable in one tap");
-    assert_eq!(off.command_name, Some("heat_off"));
-    assert!(off.user_params.is_empty());
-}
-
-#[test]
 fn a_malformed_instances_block_degrades_instead_of_failing_the_spec() {
     // The schema documents the fallback for a consumer that cannot read an
     // `instances:` block: the entity degrades to a non-instanced one that

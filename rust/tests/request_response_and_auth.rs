@@ -1,12 +1,14 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-//! Three things the catalogue declares that this crate used to parse and
-//! never act on, held against the vendored specs that declare them:
+//! Things the catalogue declares that this crate used to parse and never
+//! act on, held against the vendored specs that declare them:
 //!
 //! - a reading that has to be ASKED for (`commands: {poll: ...}` on a BLE
-//!   sensor, or a BLE entity's `state_command`);
-//! - the power pair a BLE `climate` entity binds beside its setpoint;
+//!   sensor, or a BLE entity's `state_command`), as rules every spec in the
+//!   catalogue is swept for. Which devices are polled, and with which
+//!   command, is their specs' business and moves with a refresh; the
+//!   resolver's rules are pinned on inline specs in `spec/bindings.rs`;
 //! - a command's `auth:` and the spec's `auth_schemes:`.
 //!
 //! Plus `local_access`, which only has to cross the FFI.
@@ -15,21 +17,29 @@
 
 mod common;
 
-use common::vendored_spec;
+use common::{vendored_spec, vendored_yaml_paths};
 use std::collections::BTreeMap;
 
 use liberated_bread_core::api::device_api::DeviceSpecDto;
+use liberated_bread_core::codec::types::unsupported_write_kind;
 use liberated_bread_core::error::ProtocolError;
-use liberated_bread_core::protocol::http;
+use liberated_bread_core::protocol::{http, readonly};
 use liberated_bread_core::spec::bindings::{resolve_entity_actions, resolve_state_poll, POLL_ROLE};
 use liberated_bread_core::spec::credentials::required_credentials;
-use liberated_bread_core::spec::types::{DeviceSpec, Entity};
+use liberated_bread_core::spec::parser::parse_device_spec;
+use liberated_bread_core::spec::types::DeviceSpec;
 
-fn entity<'a>(spec: &'a DeviceSpec, name: &str) -> &'a Entity {
-    spec.entities
-        .iter()
-        .find(|e| e.name == name)
-        .unwrap_or_else(|| panic!("no entity named {name}"))
+/// Every bundled spec that parses, with its file name. One that does not is
+/// `vendored_assets.rs`'s to report.
+fn catalogue() -> Vec<(String, DeviceSpec)> {
+    vendored_yaml_paths()
+        .into_iter()
+        .filter_map(|path| {
+            let file = path.file_name()?.to_string_lossy().into_owned();
+            let spec = parse_device_spec(&std::fs::read_to_string(&path).ok()?).ok()?;
+            Some((file, spec))
+        })
+        .collect()
 }
 
 fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -50,37 +60,9 @@ fn header<'a>(request: &'a http::HttpRequest, name: &str) -> Option<&'a str> {
 // ── Readings that have to be asked for ───────────────────────────────────
 
 #[test]
-fn a_ble_state_command_resolves_as_the_reading_s_poll() {
-    let spec = vendored_spec("gocycle-ebike.yaml");
-    let poll = resolve_state_poll(&spec, entity(&spec, "Battery")).expect("Battery is polled");
-    assert_eq!(poll.role, POLL_ROLE);
-    assert_eq!(poll.command_name, Some("read_dash_data"));
-    assert!(poll.user_params.is_empty(), "a poll takes no input");
-}
-
-#[test]
-fn a_poll_binding_on_a_sensor_resolves_too() {
-    let spec = vendored_spec("humsienk-bms.yaml");
-    let polled = spec
-        .entities
-        .iter()
-        .filter(|e| resolve_state_poll(&spec, e).is_some())
-        .count();
-    assert!(
-        polled >= 10,
-        "the BMS readings are all polled, got {polled}"
-    );
-}
-
-#[test]
 fn a_poll_is_never_offered_as_a_control() {
-    for file in [
-        "gocycle-ebike.yaml",
-        "humsienk-bms.yaml",
-        "blueriiot-blue-connect.yaml",
-        "anova-precision-cooker.yaml",
-    ] {
-        let spec = vendored_spec(file);
+    let mut polled = 0;
+    for (file, spec) in catalogue() {
         for entity in &spec.entities {
             assert!(
                 resolve_entity_actions(&spec, entity)
@@ -89,83 +71,79 @@ fn a_poll_is_never_offered_as_a_control() {
                 "{file}: {} offers its poll as an action",
                 entity.name
             );
+            polled += usize::from(resolve_state_poll(&spec, entity).is_some());
+        }
+        // And across the FFI: beside the entity, never among its actions,
+        // and only where the reply it asks for can be decoded.
+        for entity in DeviceSpecDto::from(&spec).entities {
+            assert!(
+                entity.actions.iter().all(|a| a.role != POLL_ROLE),
+                "{file}: {} lists its poll as an action",
+                entity.name
+            );
+            assert!(
+                entity.poll.is_none() || entity.has_format,
+                "{file}: {} asks for a reply nothing can read",
+                entity.name
+            );
         }
     }
+    assert!(polled > 0, "no reading in the catalogue is polled any more");
 }
 
 #[test]
 fn a_read_only_handler_s_spec_resolves_no_poll() {
-    // InMotion binds `poll:` on twenty-odd readings, and its own module is
-    // the only thing allowed to write to a wheel.
-    let spec = vendored_spec("inmotion-euc.yaml");
-    assert!(spec
-        .entities
-        .iter()
-        .any(|e| e.commands.contains_key("poll")));
-    assert!(spec
-        .entities
-        .iter()
-        .all(|e| resolve_state_poll(&spec, e).is_none()));
+    // Such a handler's own module is the only thing allowed to write to its
+    // device (InMotion binds `poll:` on twenty-odd readings of a wheel).
+    // Which specs those are is the registry's to say, not a list here.
+    let mut read_only = 0;
+    for (file, spec) in catalogue() {
+        if !readonly::is_read_only(&spec) {
+            continue;
+        }
+        read_only += 1;
+        for entity in &spec.entities {
+            assert!(
+                resolve_state_poll(&spec, entity).is_none(),
+                "{file}: {} resolved a poll under a read-only handler",
+                entity.name
+            );
+        }
+    }
+    assert!(
+        read_only > 0,
+        "no vendored spec is under a read-only handler"
+    );
 }
 
 #[test]
 fn a_poll_whose_frame_needs_a_handler_stays_unsent() {
-    // Tuya BLE is an encrypted session and bhyve an envelope: both bind
-    // polls, and neither may be written as bare bytes.
-    for file in ["tuya-bt-soil-tester.yaml", "orbit-bhyve-ble.yaml"] {
-        let spec = vendored_spec(file);
-        assert!(
-            spec.entities
-                .iter()
-                .all(|e| resolve_state_poll(&spec, e).is_none()),
-            "{file} resolved a poll"
-        );
+    // A poll goes out unattended, as bare bytes. So whatever resolves is a
+    // fixed command the encoder's own gate lets onto its characteristic:
+    // Tuya BLE is an encrypted session and bhyve an envelope, both bind
+    // polls, and neither may be written that way.
+    for (file, spec) in catalogue() {
+        for entity in &spec.entities {
+            let Some(poll) = resolve_state_poll(&spec, entity) else {
+                continue;
+            };
+            let name = poll.command_name.expect("a poll names its command");
+            let command = &poll.characteristic.commands.as_ref().expect("commands")[name];
+            assert!(
+                command.value.is_some() || command.payload_bytes().is_some(),
+                "{file}: {name} is polled and is not a fixed frame"
+            );
+            assert!(
+                !command.advanced,
+                "{file}: {name} is polled and wants confirming"
+            );
+            assert_eq!(
+                unsupported_write_kind(poll.characteristic, command),
+                None,
+                "{file}: {name} is polled and cannot be written bare"
+            );
+        }
     }
-}
-
-#[test]
-fn the_poll_crosses_the_ffi_only_where_its_reply_can_be_decoded() {
-    let dto = DeviceSpecDto::from(&vendored_spec("gocycle-ebike.yaml"));
-    let battery = dto.entities.iter().find(|e| e.name == "Battery").unwrap();
-    let poll = battery.poll.as_ref().expect("Battery carries its poll");
-    assert_eq!(poll.role, "poll");
-    assert_eq!(poll.command_name.as_deref(), Some("read_dash_data"));
-    assert!(battery.actions.iter().all(|a| a.role != "poll"));
-
-    // Anova's replies are ASCII with no `format:` to read them by, so asking
-    // would be traffic for its own sake.
-    let dto = DeviceSpecDto::from(&vendored_spec("anova-precision-cooker.yaml"));
-    assert!(dto.entities.iter().all(|e| e.poll.is_none()));
-}
-
-// ── A BLE climate entity's power pair ────────────────────────────────────
-
-#[test]
-fn anova_starts_and_stops_in_one_tap() {
-    // Heating water is what a sous vide cooker is for, so the spec does not
-    // flag it advanced.
-    let spec = vendored_spec("anova-precision-cooker.yaml");
-    let actions = resolve_entity_actions(&spec, entity(&spec, "Sous Vide"));
-    let command = |role: &str| {
-        actions
-            .iter()
-            .find(|a| a.role == role)
-            .and_then(|a| a.command_name)
-    };
-    assert_eq!(command("turn_on"), Some("start_cooking"));
-    assert_eq!(command("turn_off"), Some("stop_cooking"));
-}
-
-#[test]
-fn a_climate_entity_that_binds_no_power_gets_none_inferred() {
-    // Hotwired's heated gear binds a heat level and an off. Setting a level is
-    // not turning it on, so nothing becomes "on".
-    let spec = vendored_spec("hotwired-heated-gear.yaml");
-    let roles: Vec<&str> = resolve_entity_actions(&spec, entity(&spec, "Heat Level"))
-        .iter()
-        .map(|a| a.role)
-        .collect();
-    assert_eq!(roles, ["set_value", "turn_off"]);
 }
 
 // ── auth / auth_schemes ──────────────────────────────────────────────────
