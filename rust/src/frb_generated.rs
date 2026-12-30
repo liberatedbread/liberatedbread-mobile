@@ -22207,11 +22207,14 @@ impl SseDecode for crate::api::device_api::NetworkEntitySurfaceDto {
         let mut var_stateProbes =
             <Vec<crate::api::device_api::NetworkStateProbeDto>>::sse_decode(deserializer);
         let mut var_probeVariants = <Vec<String>>::sse_decode(deserializer);
+        let mut var_extraActions =
+            <Vec<crate::api::device_api::NetworkActionDto>>::sse_decode(deserializer);
         return crate::api::device_api::NetworkEntitySurfaceDto {
             entities: var_entities,
             hidden_names: var_hiddenNames,
             state_probes: var_stateProbes,
             probe_variants: var_probeVariants,
+            extra_actions: var_extraActions,
         };
     }
 }
@@ -31007,6 +31010,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::NetworkEntitySurf
             self.hidden_names.into_into_dart().into_dart(),
             self.state_probes.into_into_dart().into_dart(),
             self.probe_variants.into_into_dart().into_dart(),
+            self.extra_actions.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -37158,6 +37162,7 @@ impl SseEncode for crate::api::device_api::NetworkEntitySurfaceDto {
             serializer,
         );
         <Vec<String>>::sse_encode(self.probe_variants, serializer);
+        <Vec<crate::api::device_api::NetworkActionDto>>::sse_encode(self.extra_actions, serializer);
     }
 }
 

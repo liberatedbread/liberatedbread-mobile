@@ -120,6 +120,7 @@ class FakeSpecCodec implements SpecCodec {
   /// The hidden-entity names [networkEntitiesForDevice]'s surface carries —
   /// declared controls the resolver could not offer.
   final List<String> networkHiddenNames;
+  final List<NetworkActionDto> networkExtraActions;
 
   /// The variant-probe commands both network surfaces carry.
   final List<NetworkStateProbeDto> networkStateProbes;
@@ -282,6 +283,7 @@ class FakeSpecCodec implements SpecCodec {
     this.networkEntities,
     this.networkCredentials = const [],
     this.networkHiddenNames = const [],
+    this.networkExtraActions = const [],
     this.networkStateProbes = const [],
     this.cameraResult,
     this.networkCapabilitiesResult,
@@ -671,6 +673,7 @@ class FakeSpecCodec implements SpecCodec {
     return NetworkEntitySurfaceDto(
       entities: networkEntities?.call(ssdpTargets) ?? const [],
       hiddenNames: networkHiddenNames,
+      extraActions: networkExtraActions,
       stateProbes: networkStateProbes,
       probeVariants: const [],
     );
@@ -687,6 +690,7 @@ class FakeSpecCodec implements SpecCodec {
     return NetworkEntitySurfaceDto(
       entities: refined ?? networkEntities?.call(ssdpTargets) ?? const [],
       hiddenNames: networkHiddenNames,
+      extraActions: networkExtraActions,
       stateProbes: networkStateProbes,
       probeVariants: networkProbeVariants,
     );

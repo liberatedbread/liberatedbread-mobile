@@ -164,7 +164,13 @@ fn the_bridge_surfaces_a_write_only_light() {
     assert_eq!(light.transport.as_deref(), Some("limitlessled_legacy_8899"));
     assert_eq!(
         roles(&light),
-        vec!["turn_on", "turn_off", "set_brightness", "set_color"]
+        vec![
+            "turn_on",
+            "turn_off",
+            "set_brightness",
+            "set_color",
+            "night_mode"
+        ]
     );
     assert!(light
         .actions

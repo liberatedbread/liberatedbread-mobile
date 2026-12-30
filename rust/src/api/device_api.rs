@@ -2857,6 +2857,7 @@ fn resolve_query_source(
 /// resolves nothing — a transport this crate cannot send, a prose role
 /// binding, an `identify_only` spec — so the screen can count what it is not
 /// showing instead of silently pretending the spec never declared it.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct NetworkEntitySurfaceDto {
     pub entities: Vec<NetworkEntityDto>,
@@ -2870,6 +2871,10 @@ pub struct NetworkEntitySurfaceDto {
     /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
     /// on a surface no reply has settled.
     pub probe_variants: Vec<String>,
+    /// Commands worth offering that no entity binds. Each one's `role` is a
+    /// name to show, not one of the roles an entity's action has.
+    #[frb(default = "const []")]
+    pub extra_actions: Vec<NetworkActionDto>,
 }
 
 /// One command a variant `state_probe` reads, with the transport its poll
@@ -2944,6 +2949,7 @@ fn network_surface_for(
             hidden_names: spec.entities.iter().map(|e| e.name.clone()).collect(),
             state_probes: Vec::new(),
             probe_variants: Vec::new(),
+            extra_actions: Vec::new(),
         });
     }
     // LIFX is driven by a dedicated binary-UDP handler, not the generic
@@ -3076,11 +3082,19 @@ fn network_surface_for(
     let probe_variants = state_keys
         .map(|keys| bindings::probe_matched_variant_names(&spec, keys))
         .unwrap_or_default();
+    let extra_actions = bindings::extra_network_actions(&spec)
+        .into_iter()
+        .map(|(role, action)| NetworkActionDto {
+            role,
+            ..NetworkActionDto::from(&action)
+        })
+        .collect();
     Ok(NetworkEntitySurfaceDto {
         entities,
         hidden_names,
         state_probes,
         probe_variants,
+        extra_actions,
     })
 }
 
@@ -3101,6 +3115,7 @@ fn handler_surface(spec: &DeviceSpec, entities: Vec<NetworkEntityDto>) -> Networ
         hidden_names,
         state_probes: Vec::new(),
         probe_variants: Vec::new(),
+        extra_actions: Vec::new(),
     }
 }
 

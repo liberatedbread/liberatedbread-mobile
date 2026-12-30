@@ -383,6 +383,10 @@ class NetworkControls {
   /// pretending the spec never declared them.
   final List<String> hiddenNames;
 
+  /// Commands no entity binds that are worth offering all the same
+  /// ([NetworkEntitySurfaceDto.extraActions]).
+  final List<NetworkActionDto> extraActions;
+
   /// The spec's declared control-path capabilities (signed session, control
   /// port, URL scheme). Null only in fixtures that never send.
   final NetworkCapabilitiesDto? capabilities;
@@ -433,6 +437,7 @@ class NetworkControls {
     required this.specYaml,
     required this.entities,
     this.hiddenNames = const [],
+    this.extraActions = const [],
     this.capabilities,
     this.rasterPrintHandler,
     this.stateProbes = const [],
@@ -528,6 +533,7 @@ final networkControlsProvider = FutureProvider.autoDispose
         final juiceNetStatus = spec.protocolHandler == juiceNetHandler;
         final htW01Settings = spec.protocolHandler == htW01Handler;
         if (surface.entities.isEmpty &&
+            surface.extraActions.isEmpty &&
             rasterPrintHandler == null &&
             !ippStatus &&
             !sunSpecStatus &&
@@ -541,6 +547,7 @@ final networkControlsProvider = FutureProvider.autoDispose
           specYaml: spec.yaml,
           entities: surface.entities,
           hiddenNames: surface.hiddenNames,
+          extraActions: surface.extraActions,
           capabilities: await codec.networkCapabilities(specYaml: spec.yaml),
           rasterPrintHandler: rasterPrintHandler,
           stateProbes: surface.stateProbes,

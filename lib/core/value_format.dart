@@ -12,6 +12,7 @@ const Map<String, String> _initialisms = {
   'uuid': 'UUID',
   'mtu': 'MTU',
   'id': 'ID',
+  'cc': 'CC',
 };
 
 /// Turn a spec identifier like `set_brightness` into a human label

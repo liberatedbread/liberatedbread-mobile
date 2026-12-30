@@ -46,7 +46,7 @@ class UnclaimedAction {
   }
 
   /// A network action. [options] is the entity's own list, which belongs to
-  /// whichever of its actions is a picker, unless the action has its own.
+  /// whichever of its actions is a picker. An action's own list always counts.
   factory UnclaimedAction.network(
     NetworkActionDto action, {
     List<NetworkOptionDto> options = const [],
@@ -59,9 +59,11 @@ class UnclaimedAction {
       max: single ? action.max : null,
       unit: displayUnit(action.unit),
       choices: [
-        if (single && _pickerRoles.contains(action.role))
+        if (single)
           for (final option
-              in action.choices.isEmpty ? options : action.choices)
+              in action.choices.isEmpty && _pickerRoles.contains(action.role)
+                  ? options
+                  : action.choices)
             if (double.tryParse(option.raw) case final value?)
               (value: value, label: option.label),
       ],

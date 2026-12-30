@@ -949,7 +949,15 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
     let (yaml, light) = load("led-shop-sp108e.yaml");
     assert_eq!(
         roles(&light),
-        ["toggle", "set_brightness", "set_color", "set_effect"],
+        [
+            "toggle",
+            "set_brightness",
+            "set_color",
+            "set_effect",
+            "set_speed",
+            "set_auto_cycle",
+            "set_white_brightness"
+        ],
         "one power key is a toggle"
     );
     assert_eq!(

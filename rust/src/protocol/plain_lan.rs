@@ -789,6 +789,74 @@ fn fixed_request(command: &SpecCommand) -> Option<&'static BinaryReply> {
     binary_reply_to(&bytes?)
 }
 
+/// The scenes of a WiZ light, 1 to 35, as its app names them.
+const WIZ_SCENES: [&str; 35] = [
+    "Ocean",
+    "Romance",
+    "Sunset",
+    "Party",
+    "Fireplace",
+    "Cosy",
+    "Forest",
+    "Pastel colours",
+    "Wake-up",
+    "Bedtime",
+    "Warm white",
+    "Daylight",
+    "Cool white",
+    "Night light",
+    "Focus",
+    "Relax",
+    "True colours",
+    "TV time",
+    "Plant growth",
+    "Spring",
+    "Summer",
+    "Autumn",
+    "Deep dive",
+    "Jungle",
+    "Mojito",
+    "Club",
+    "Christmas",
+    "Halloween",
+    "Candlelight",
+    "Golden white",
+    "Pulse",
+    "Steampunk",
+    "Diwali",
+    "White",
+    "Alarm",
+];
+
+/// Give a WiZ light's scene numbers their names, where its spec states only
+/// the range.
+pub fn name_wiz_scenes(spec: &mut DeviceSpec) {
+    for command in spec.commands.values_mut() {
+        let Some(body) = command.body.as_deref() else {
+            continue;
+        };
+        if !body.contains(r#""method":"setPilot""#) {
+            continue;
+        }
+        for (name, parameter) in &mut command.parameters {
+            if !body.contains(&format!(r#""sceneId":{{{name}}}"#))
+                || !parameter.code_table().is_empty()
+            {
+                continue;
+            }
+            let (Some(min), Some(max)) = (parameter.min, parameter.max) else {
+                continue;
+            };
+            let table: serde_yaml::Mapping = (1u64..)
+                .zip(WIZ_SCENES)
+                .filter(|(id, _)| (min..=max).contains(&(*id as f64)))
+                .map(|(id, label)| (id.into(), label.into()))
+                .collect();
+            parameter.values = Some(table.into());
+        }
+    }
+}
+
 /// Bind a light to the status frame its own spec can ask for, when the entity
 /// declares no state of its own.
 pub fn bind_binary_state(spec: &mut DeviceSpec) {

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **More of what Wi-Fi devices can do.** Commands that no control used are now
+  under "More commands" on the device's screen: number keys on a Vizio TV,
+  presets on a Bose SoundTouch, pause and resume on an OpenEVSE charger. Resume
+  asks first. Lights gain theirs on the light card: WiZ scenes by name, night
+  mode on a Mi-Light bridge, speed on an SP108E. A SoundTouch's volume can now
+  be set. Not yet tried on real hardware.
 - **Change or forget a saved code for a Wi-Fi device.** A mistyped access code,
   or one that changed on the device, can be entered again. When the device
   refuses the saved code the app now says so and asks for it. Not yet tried on

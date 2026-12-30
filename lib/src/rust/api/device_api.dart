@@ -4809,11 +4809,16 @@ class NetworkEntitySurfaceDto {
   /// on a surface no reply has settled.
   final List<String> probeVariants;
 
+  /// Commands worth offering that no entity binds. Each one's `role` is a
+  /// name to show, not one of the roles an entity's action has.
+  final List<NetworkActionDto> extraActions;
+
   const NetworkEntitySurfaceDto({
     required this.entities,
     required this.hiddenNames,
     required this.stateProbes,
     required this.probeVariants,
+    this.extraActions = const [],
   });
 
   @override
@@ -4821,7 +4826,8 @@ class NetworkEntitySurfaceDto {
       entities.hashCode ^
       hiddenNames.hashCode ^
       stateProbes.hashCode ^
-      probeVariants.hashCode;
+      probeVariants.hashCode ^
+      extraActions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4831,7 +4837,8 @@ class NetworkEntitySurfaceDto {
           entities == other.entities &&
           hiddenNames == other.hiddenNames &&
           stateProbes == other.stateProbes &&
-          probeVariants == other.probeVariants;
+          probeVariants == other.probeVariants &&
+          extraActions == other.extraActions;
 }
 
 /// A value the spec itself decides for one parameter of a control's command.

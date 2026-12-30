@@ -4181,6 +4181,7 @@ void main() {
       WidgetTester tester, {
       List<NetworkEntityDto> entities = utilityEntities,
       List<String> hiddenNames = const [],
+      List<NetworkActionDto> extraActions = const [],
       NetworkReadingDto? Function(String, Map<String, String>)? reading,
       List<NetworkRoleReadingDto> Function(String, Map<String, String>)? roles,
       MockClient? device,
@@ -4217,6 +4218,7 @@ void main() {
           specYaml: 'yaml',
           entities: entities,
           hiddenNames: hiddenNames,
+          extraActions: extraActions,
         ),
       );
     }
@@ -4249,6 +4251,55 @@ void main() {
                 )
               : null,
         );
+
+    const resume = NetworkActionDto(
+      role: 'resume',
+      commandName: 'resume_charging',
+      transport: 'http',
+      userParams: [],
+      readBack: [],
+      credentials: [],
+      instanceParams: [],
+      confirm: 'This can start charging now. Continue?',
+    );
+
+    testWidgets('commands nothing binds are under More commands', (
+      tester,
+    ) async {
+      await pumpUtility(tester, extraActions: const [resume]);
+      await tester.ensureVisible(find.text('More commands (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Resume'), findsNothing);
+      await tester.tap(find.text('More commands (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cannot show whether'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
+    });
+
+    testWidgets('alone they are open, and a declined Resume sends nothing', (
+      tester,
+    ) async {
+      await pumpUtility(
+        tester,
+        entities: const [],
+        extraActions: const [resume],
+      );
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      expect(find.text(resume.confirm!), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(codec.renderNetworkHttpCommandCalls, isEmpty);
+
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton).last);
+      await tester.pumpAndSettle();
+      expect(
+        codec.renderNetworkHttpCommandCalls.single.commandName,
+        'resume_charging',
+      );
+    });
 
     testWidgets('a cover renders its three motions and sends open', (
       tester,

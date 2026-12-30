@@ -2584,6 +2584,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               _entityCard(entity),
               const SizedBox(height: 12),
             ],
+          if (widget.controls.extraActions.isNotEmpty) ...[
+            _moreCommands(),
+            const SizedBox(height: 12),
+          ],
           if (_hiddenNames.isNotEmpty) ...[
             _hiddenControlsNote(),
             const SizedBox(height: 12),
@@ -2636,6 +2640,42 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// unknown, nowhere when the device says nothing is focused.
   Iterable<NetworkEntityDto> get _textEntities =>
       _drawableEntities.where((entity) => entity.platform == 'text');
+
+  /// What the device takes that none of its controls send, closed until asked
+  /// for: a TV's digits, a charger's Pause. Open where it is all there is.
+  Widget _moreCommands() {
+    final actions = widget.controls.extraActions;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        initiallyExpanded: _drawableEntities.isEmpty,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text('More commands (${actions.length})'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'The app sends these but cannot show whether the device did them.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          _unclaimedActions(
+            NetworkEntityDto(
+              name: widget.device.displayName,
+              stateCommand: '',
+              options: const [],
+              isInstanced: false,
+              actions: actions,
+            ),
+            const {},
+          ),
+        ],
+      ),
+    );
+  }
 
   /// The hide rule's honest half: the spec declares controls this app cannot
   /// offer yet (a transport it does not speak, a binding it cannot resolve),

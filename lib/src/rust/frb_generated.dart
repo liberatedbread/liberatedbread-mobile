@@ -21469,13 +21469,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   NetworkEntitySurfaceDto dco_decode_network_entity_surface_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return NetworkEntitySurfaceDto(
       entities: dco_decode_list_network_entity_dto(arr[0]),
       hiddenNames: dco_decode_list_String(arr[1]),
       stateProbes: dco_decode_list_network_state_probe_dto(arr[2]),
       probeVariants: dco_decode_list_String(arr[3]),
+      extraActions: dco_decode_list_network_action_dto(arr[4]),
     );
   }
 
@@ -28963,11 +28964,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_hiddenNames = sse_decode_list_String(deserializer);
     var var_stateProbes = sse_decode_list_network_state_probe_dto(deserializer);
     var var_probeVariants = sse_decode_list_String(deserializer);
+    var var_extraActions = sse_decode_list_network_action_dto(deserializer);
     return NetworkEntitySurfaceDto(
       entities: var_entities,
       hiddenNames: var_hiddenNames,
       stateProbes: var_stateProbes,
       probeVariants: var_probeVariants,
+      extraActions: var_extraActions,
     );
   }
 
@@ -36355,6 +36358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.hiddenNames, serializer);
     sse_encode_list_network_state_probe_dto(self.stateProbes, serializer);
     sse_encode_list_String(self.probeVariants, serializer);
+    sse_encode_list_network_action_dto(self.extraActions, serializer);
   }
 
   @protected

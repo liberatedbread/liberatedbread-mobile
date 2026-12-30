@@ -1225,6 +1225,38 @@ fn percent_encode(value: &str) -> String {
     out
 }
 
+/// Join a SoundTouch speaker's Volume to the command that sets it and the
+/// document that reports it.
+///
+/// The spec has all three and connects none of them: the entity names the
+/// endpoint, which is not a binding, and `set_volume` posts to it. Without
+/// this the speaker had Play, Pause and Power and no volume.
+pub fn bind_soundtouch_volume(spec: &mut DeviceSpec) {
+    const PATH: &str = "/volume";
+    const COMMAND: &str = "set_volume";
+    if !spec.commands.get(COMMAND).is_some_and(|c| {
+        c.path.as_deref() == Some(PATH)
+            && c.body
+                .as_deref()
+                .is_some_and(|body| body.starts_with("<volume>"))
+    }) {
+        return;
+    }
+    for entity in &mut spec.entities {
+        if entity.platform.as_deref() == Some("number")
+            && entity.state_endpoint.as_deref() == Some(PATH)
+            && entity.commands.is_empty()
+            && entity.state_mapping.is_empty()
+        {
+            entity.commands.insert("set_value".into(), COMMAND.into());
+            entity.state_topic = Some(PATH.to_string());
+            entity
+                .state_mapping
+                .insert("value".into(), "actualvolume".into());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
