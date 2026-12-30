@@ -12,6 +12,7 @@ import '../core/log.dart';
 import '../core/stop_signal.dart';
 import '../core/value_format.dart';
 import '../providers/printer_choices_provider.dart';
+import '../providers/saved_labels_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/print/label_content.dart';
 import '../services/print/label_renderer.dart';
@@ -20,7 +21,10 @@ import '../services/print/pdf_documents.dart';
 import '../services/print/photo_source.dart';
 import '../services/print/print_target.dart';
 import '../services/print/printer_choices_store.dart';
+import '../services/print/saved_labels_store.dart';
 import '../services/spec_codec.dart';
+import '../widgets/confirm_dialog.dart';
+import '../widgets/print/saved_labels_sheet.dart';
 import '../widgets/small_spinner.dart';
 import '../widgets/snack.dart';
 
@@ -261,6 +265,43 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
         dateLine: () => date,
       ),
     );
+  }
+
+  Future<void> _openSavedLabels() async {
+    final current = _mode == _Mode.text && !_content.isEmpty
+        ? SavedLabel.of(_content, withDate: _withDate)
+        : null;
+    final picked = await showSavedLabels(context, current: current);
+    if (picked == null || !mounted) return;
+    if (current != null &&
+        !current.sameAs(picked) &&
+        !ref.read(savedLabelsProvider).any(current.sameAs)) {
+      final replace = await confirmAction(
+        context,
+        title: 'Replace this label?',
+        message: 'What is on it now has not been saved.',
+        confirmLabel: 'Replace',
+      );
+      if (!replace || !mounted) return;
+    }
+    final content = picked.content;
+    setState(() {
+      _mode = _Mode.text;
+      for (final line in _lines) {
+        line.dispose();
+      }
+      _lines
+        ..clear()
+        ..addAll([
+          for (final line in content.lines.isEmpty ? [''] : content.lines)
+            TextEditingController(text: line),
+        ]);
+      _qr.text = content.qrData ?? '';
+      _withDate = picked.withDate;
+      _content = content;
+    });
+    // Dates it today.
+    _syncText();
   }
 
   void _scheduleRender() {
@@ -525,6 +566,11 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       appBar: AppBar(
         title: const Text('Print a label'),
         actions: [
+          IconButton(
+            tooltip: 'Saved labels',
+            icon: const Icon(Icons.bookmarks_outlined),
+            onPressed: () => unawaited(_openSavedLabels()),
+          ),
           IconButton(
             tooltip: 'Print on a regular printer',
             icon: const Icon(Icons.local_printshop_outlined),

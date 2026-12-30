@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Leave copies uncut on a networked Brother QL.** With a continuous roll,
   several copies can come out as one strip, cut at the end. Not yet tried on
   real hardware.
+- **Save a label to print again**, on any printer. A label with today's date on
+  it gets the date of the day you print it. Saved labels stay on this phone.
 
 - **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
   the app asks for the key it now offers that beside typing in the one from the

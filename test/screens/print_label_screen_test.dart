@@ -602,4 +602,72 @@ void main() {
     await tester.pump();
     expect(find.text('Cut between labels'), findsNothing);
   });
+
+  testWidgets('a saved label is printed again another day', (tester) async {
+    Future<void> openSaved() async {
+      await tester.tap(find.byTooltip('Saved labels'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    final line = find.byKey(const ValueKey('label-line-0'));
+    await _pump(tester, _RecordingTarget());
+    await openSaved();
+    expect(
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Save this label'))
+          .enabled,
+      isFalse,
+      reason: 'nothing on it',
+    );
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.enterText(line, 'Chilli');
+    await tester.tap(find.text("Add today's date"));
+    await tester.pump();
+    await openSaved();
+    await tester.tap(find.text('Save this label'));
+    await tester.pump();
+    expect(find.text('This label is saved'), findsOneWidget);
+    await _settleRender(tester);
+
+    // The next time, with something else begun.
+    await tester.pumpWidget(const SizedBox());
+    final target = _RecordingTarget();
+    await _pump(tester, target);
+    await tester.enterText(line, 'Rye');
+    await tester.pump();
+    await openSaved();
+    await tester.tap(find.widgetWithText(ListTile, 'Chilli'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Replace this label?'), findsOneWidget);
+    await tester.tap(find.text('Replace'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Rye'), findsNothing);
+    expect(tester.widget<TextField>(line).controller!.text, 'Chilli');
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, "Add today's date"),
+          )
+          .value,
+      isTrue,
+    );
+    await _settleRender(tester);
+    await _tapPrint(tester);
+    expect(target.prints, hasLength(1));
+
+    await openSaved();
+    await tester.tap(find.byTooltip('Delete Chilli'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Delete'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('No saved labels yet.'), findsOneWidget);
+  });
 }
