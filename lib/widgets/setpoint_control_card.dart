@@ -11,7 +11,6 @@ import '../core/temperature_display.dart';
 import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/spec_codec_provider.dart';
-import '../core/decimal_input.dart';
 import '../providers/temperature_unit_provider.dart';
 import '../core/entity_icon.dart';
 import '../services/ble_service.dart';
@@ -20,6 +19,7 @@ import 'ask_first.dart';
 import 'decoded_value_widget.dart';
 import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
+import 'number_dialog.dart';
 import 'unclaimed_actions.dart';
 import '../core/entity_action_params.dart';
 
@@ -686,14 +686,12 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   /// Type the number: two hours is a long way from zero a minute at a time.
   /// Only chosen here; the Set button still sends it.
   Future<void> _enter(double from) async {
-    final value = await showDialog<double>(
-      context: context,
-      builder: (context) => _NumberDialog(
-        title: widget.entity.name,
-        initial: _fmt(from),
-        unit: _unit,
-        problem: _problemWith,
-      ),
+    final value = await promptForNumber(
+      context,
+      title: widget.entity.name,
+      initial: _fmt(from),
+      unit: _unit,
+      problem: _problemWith,
     );
     if (value == null || !mounted) return;
     setState(() {
@@ -731,75 +729,6 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   }
 
   String _fmt(double v) => v.toStringAsFixed(_decimals);
-}
-
-class _NumberDialog extends StatefulWidget {
-  final String title;
-  final String initial;
-  final String? unit;
-  final String? Function(double value) problem;
-
-  const _NumberDialog({
-    required this.title,
-    required this.initial,
-    required this.unit,
-    required this.problem,
-  });
-
-  @override
-  State<_NumberDialog> createState() => _NumberDialogState();
-}
-
-class _NumberDialogState extends State<_NumberDialog> {
-  late final _field = TextEditingController(text: widget.initial)
-    ..selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: widget.initial.length,
-    );
-  String? _error;
-
-  @override
-  void dispose() {
-    _field.dispose();
-    super.dispose();
-  }
-
-  void _done() {
-    final value = double.tryParse(normalizeDecimalInput(_field.text));
-    final problem = value == null || !value.isFinite
-        ? 'Enter a number.'
-        : widget.problem(value);
-    if (problem == null) return Navigator.of(context).pop(value);
-    setState(() => _error = problem);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: Text(widget.title),
-    content: TextField(
-      controller: _field,
-      autofocus: true,
-      keyboardType: const TextInputType.numberWithOptions(
-        signed: true,
-        decimal: true,
-      ),
-      decoration: InputDecoration(
-        border: const OutlineInputBorder(),
-        labelText: 'Value',
-        suffixText: widget.unit,
-        errorText: _error,
-      ),
-      onSubmitted: (_) => _done(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _done, child: const Text('OK')),
-    ],
-  );
 }
 
 class _StepButton extends StatelessWidget {
