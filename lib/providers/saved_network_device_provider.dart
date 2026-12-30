@@ -36,8 +36,18 @@ class SavedNetworkDevicesNotifier
   Future<void> recordVariants(String? id, List<String> variants) async {
     final saved = state.where((d) => d.id == id).firstOrNull;
     if (saved == null || listEquals(saved.variants, variants)) return;
-    state = await _store.replace(saved.withVariants(variants));
+    state = await _store.replace(saved.copyWith(variants: variants));
   }
+
+  /// Keep the MAC address typed for waking the device saved as [id].
+  Future<void> recordWakeMac(String? id, String mac) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null) return;
+    state = await _store.replace(saved.copyWith(wakeMac: mac));
+  }
+
+  /// The record [device] is saved as, or null when it is not.
+  SavedNetworkDevice? savedFor(NetworkDevice device) => _existingFor(device);
 
   /// The id [device] is saved under, or null when it is not.
   String? savedIdOf(NetworkDevice device) => _existingFor(device)?.id;
@@ -110,6 +120,7 @@ class SavedNetworkDevicesNotifier
       variants: specKey == null || specKey == existing?.specKey
           ? existing?.variants ?? const []
           : const [],
+      wakeMac: existing?.wakeMac,
       // The identity the sender and screen key THIS sighting's credentials
       // and pins under, recorded so Remove can clear exactly what was
       // written. Strongest form wins on merge: a `mac:` identity is never

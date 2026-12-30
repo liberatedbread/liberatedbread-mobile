@@ -42,9 +42,11 @@ import '../services/roomba_control_service.dart';
 import '../services/roomba_controller.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
+import '../services/wake_on_lan_service.dart';
 import '../services/tuya_control_service.dart';
 import '../widgets/announce.dart';
 import '../widgets/small_spinner.dart';
+import '../widgets/snack.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/binary_sensor_card.dart' show binarySensorWording;
@@ -61,6 +63,7 @@ import '../widgets/rabbit_air_controls_panel.dart';
 import '../widgets/safety_advisory_gate.dart';
 import '../widgets/local_access_notice.dart';
 import '../widgets/unclaimed_actions.dart';
+import '../widgets/wake_mac_dialog.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'roomba_identity.dart';
 
@@ -237,6 +240,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// and the growing backoff between attempts. Without this a transient drop
   /// froze every pushed reading until the screen was reopened.
   Timer? _mqttRetry;
+
+  bool _waking = false;
+  String? _typedMac;
   Duration _mqttBackoff = Duration.zero;
   bool _polling = false;
 
@@ -2373,11 +2379,20 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final error = _error;
+    // With nothing to press yet the failure is the page, so it leads it.
+    final hasControls = _ready && !_loading;
     final failure = error == null
         ? null
         : DeviceFailure(
             error,
             actions: [
+              if (_wakes &&
+                  !_controlRefused &&
+                  !(hasControls && _wakeKeyInRemote))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _wakeButton(),
+                ),
               _setupHelpButton(),
               if (_lanKeyRefused && !_lanKeyMissing)
                 Padding(
@@ -2403,8 +2418,6 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
             ],
           );
-    // With nothing to press yet the failure is the page, so it leads it.
-    final hasControls = _ready && !_loading;
     final list = ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
       children: [
@@ -3054,6 +3067,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
+          if (_wakeKeyInRemote)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: _wakeButton(),
+              ),
+            ),
           if (power.isNotEmpty) labeledRow(power, alignment: WrapAlignment.end),
           if (nav.isNotEmpty) labeledRow(nav),
           if (up != null ||
@@ -3231,6 +3252,75 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           : () => unawaited(_send(entity, action)),
       child: Text(entity.name),
     );
+  }
+
+  late final bool _wakes = wakesOverLan(
+    category: widget.category,
+    specYaml: widget.controls.specYaml,
+  );
+
+  /// Beside the off key, for a TV with no key of its own that only turns on.
+  bool get _wakeKeyInRemote =>
+      _wakes &&
+      _buttons.isNotEmpty &&
+      !_entities.any(
+        (entity) =>
+            entity.key == 'power_on' ||
+            // The Power switch's, not a Mute switch's.
+            (entity.key ?? 'power') == 'power' &&
+                entity.actions.any((action) => action.role == 'turn_on'),
+      );
+
+  Widget _wakeButton() => FilledButton.tonalIcon(
+    onPressed: _waking ? null : () => unawaited(_wake()),
+    icon: _waking
+        ? const SmallSpinner(size: 16)
+        : const Icon(Icons.power_settings_new),
+    label: const Text('Turn on'),
+  );
+
+  /// Ask the TV to turn on, by the MAC address saved for it or one typed now.
+  /// [ask] to type one whether or not there is one already.
+  Future<void> _wake({bool ask = false}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = ref.read(savedNetworkDevicesProvider.notifier);
+    final device = widget.device;
+    var mac =
+        _typedMac ?? saved.savedFor(device)?.macToWake ?? device.advertisedMac;
+    if (ask || mac == null) {
+      mac = await askWakeMac(context, current: mac);
+      if (mac == null || !mounted) return;
+      _typedMac = mac;
+      await saved.recordWakeMac(saved.savedIdOf(device), mac);
+      if (!mounted) return;
+    }
+    setState(() => _waking = true);
+    try {
+      await ref.read(wakeOnLanClientProvider).wake(mac, lastHost: device.host);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Wake signal sent. $wakeHint'),
+          duration: const Duration(seconds: 10),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Change address',
+            onPressed: () {
+              if (mounted) unawaited(_wake(ask: true));
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.sayError(
+        e,
+        fallback: 'Could not send the wake signal. Check the Wi-Fi.',
+        context: 'wake on LAN',
+        log: Log.net,
+      );
+    } finally {
+      if (mounted) setState(() => _waking = false);
+    }
   }
 
   Widget _remoteButton(NetworkEntityDto entity) {

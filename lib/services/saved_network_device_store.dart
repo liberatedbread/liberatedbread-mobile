@@ -48,6 +48,10 @@ class SavedNetworkDevice {
   /// until it has answered once.
   final List<String> variants;
 
+  /// The MAC address a person typed for turning this device on over the
+  /// network ([macToWake]).
+  final String? wakeMac;
+
   /// Last-known address and discovery answers — the cache half. See the
   /// class doc: refreshed on sight, trusted until then.
   final String host;
@@ -115,33 +119,40 @@ class SavedNetworkDevice {
     this.category,
     this.specKey,
     this.variants = const [],
+    this.wakeMac,
     this.credentialIdentity,
     this.credentialIdentities = const {},
   });
 
-  /// This record with [variants] in place of what it had.
-  SavedNetworkDevice withVariants(List<String> variants) => SavedNetworkDevice(
-    id: id,
-    name: name,
-    lastSeen: lastSeen,
-    host: host,
-    hostname: hostname,
-    port: port,
-    ssdpPort: ssdpPort,
-    ssdpDescriptionPath: ssdpDescriptionPath,
-    ssdpTargets: ssdpTargets,
-    serviceTypes: serviceTypes,
-    answeredLanProtocols: answeredLanProtocols,
-    server: server,
-    pictogram: pictogram,
-    sources: sources,
-    txt: txt,
-    category: category,
-    specKey: specKey,
-    variants: variants,
-    credentialIdentity: credentialIdentity,
-    credentialIdentities: credentialIdentities,
-  );
+  /// The address a wake signal goes to: the typed one, else what the device
+  /// published about itself.
+  String? get macToWake => wakeMac ?? toNetworkDevice().advertisedMac;
+
+  /// This record with what is given in place of what it had.
+  SavedNetworkDevice copyWith({List<String>? variants, String? wakeMac}) =>
+      SavedNetworkDevice(
+        id: id,
+        name: name,
+        lastSeen: lastSeen,
+        host: host,
+        hostname: hostname,
+        port: port,
+        ssdpPort: ssdpPort,
+        ssdpDescriptionPath: ssdpDescriptionPath,
+        ssdpTargets: ssdpTargets,
+        serviceTypes: serviceTypes,
+        answeredLanProtocols: answeredLanProtocols,
+        server: server,
+        pictogram: pictogram,
+        sources: sources,
+        txt: txt,
+        category: category,
+        specKey: specKey,
+        variants: variants ?? this.variants,
+        wakeMac: wakeMac ?? this.wakeMac,
+        credentialIdentity: credentialIdentity,
+        credentialIdentities: credentialIdentities,
+      );
 
   /// The stable identity for [device] — see the class doc for the ladder.
   static String stableIdFor(NetworkDevice device) {
@@ -205,6 +216,7 @@ class SavedNetworkDevice {
     if (category != null) 'category': category,
     if (specKey != null) 'specKey': specKey,
     if (variants.isNotEmpty) 'variants': variants,
+    if (wakeMac != null) 'wakeMac': wakeMac,
     if (credentialIdentity != null) 'credentialIdentity': credentialIdentity,
     if (credentialIdentities.isNotEmpty)
       'credentialIdentities': [...credentialIdentities],
@@ -257,6 +269,7 @@ class SavedNetworkDevice {
       category: jsonNonEmptyString(json['category']),
       specKey: jsonNonEmptyString(json['specKey']),
       variants: jsonStringList(json['variants']),
+      wakeMac: jsonNonEmptyString(json['wakeMac']),
       credentialIdentity: jsonNonEmptyString(json['credentialIdentity']),
       credentialIdentities: jsonStringList(
         json['credentialIdentities'],

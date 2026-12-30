@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Turn a sleeping TV on from the phone.** LG, Samsung, Hisense and Panasonic
+  TVs get a Turn on key on their remote, which sends a wake signal (Wake-on-LAN);
+  Philips, Sony and Vizio TVs offer it when they do not answer. The app asks for
+  the TV's MAC address when it does not know it. A group's On wakes them too.
+  The TV must allow it in its settings. Not yet tried on real hardware.
 - **More of what Wi-Fi devices can do.** Commands that no control used are now
   under "More commands" on the device's screen: number keys on a Vizio TV,
   presets on a Bose SoundTouch, pause and resume on an OpenEVSE charger. Resume

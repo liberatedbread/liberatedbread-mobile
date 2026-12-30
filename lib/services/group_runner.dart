@@ -23,6 +23,7 @@ import 'saved_network_device_store.dart';
 import 'session_ble_service.dart';
 import 'soap_control_service.dart';
 import 'spec_codec.dart';
+import 'wake_on_lan_service.dart';
 
 /// One device taking part in a group run. [spec]/[specYaml] come from the
 /// saved match when the app has one; a member without them still runs — the
@@ -115,6 +116,9 @@ class NetworkGroupMember {
                // A Wi-Fi popled panel shows pride as a picture, which no
                // entity states: its light has no colour to set.
                if (isPopledPanel(capabilities)) GroupOp.prideMode,
+               if (record.macToWake != null &&
+                   wakesOverLan(category: category, specYaml: specYaml))
+                 GroupOp.turnOn,
              };
 
   /// [GroupMember.toConfirm] for a Wi-Fi member. Nothing for one the run leaves
@@ -838,13 +842,16 @@ class NetworkGroupRunner {
   final Future<void> Function(SavedNetworkDevice record, List<String> variants)?
   _recordVariants;
 
+  final WakeOnLanClient _wake;
+
   NetworkGroupRunner({
     required this._codec,
     required this._soap,
     required this._senderFor,
     this._credentialsFor,
     this._recordVariants,
-  });
+    WakeOnLanClient? wake,
+  }) : _wake = wake ?? WakeOnLanClient();
 
   /// [firstPosition] and [confirmed] as on [GroupRunner.run].
   Stream<GroupRunEvent> run(
@@ -981,6 +988,18 @@ class NetworkGroupRunner {
     }
     if (op == GroupOp.prideMode && isPopledPanel(member.capabilities)) {
       return _runPopledPride(member, specYaml, position, stop);
+    }
+    final mac = member.record.macToWake;
+    if (op == GroupOp.turnOn &&
+        mac != null &&
+        !supportedNetworkGroupOps(member.entities).contains(op)) {
+      // Nothing its spec lists turns it on, only this.
+      await _wake.wake(mac, lastHost: member.record.host);
+      return GroupRunEvent(
+        deviceId: member.memberId,
+        status: GroupDeviceStatus.ok,
+        detail: 'Wake signal sent',
+      );
     }
 
     final device = member.record.toNetworkDevice();

@@ -23,8 +23,10 @@ import 'package:liberated_bread_mobile/services/rabbit_air_control_service.dart'
 import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/services/wake_on_lan_service.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/fake_wake_on_lan_client.dart';
 
 NetworkActionDto _action(String role) => NetworkActionDto(
   role: role,
@@ -54,6 +56,7 @@ NetworkGroupMember _member(
   List<NetworkEntityDto> entities, {
   String? specYaml = 'yaml',
   String? category = 'tv',
+  String? wakeMac,
 }) => NetworkGroupMember(
   memberId: 'net:hn:tv.local',
   name: 'Living Room TV',
@@ -65,6 +68,7 @@ NetworkGroupMember _member(
     host: '192.0.2.9',
     ssdpPort: 8060,
     ssdpTargets: const ['roku:ecp'],
+    wakeMac: wakeMac,
   ),
   specYaml: specYaml,
   entities: entities,
@@ -76,7 +80,9 @@ void main() {
     MockClient httpClient, {
     CredentialReader Function(NetworkDevice device)? credentialsFor,
     KasaExchange? kasaExchange,
+    WakeOnLanClient? wake,
   }) => NetworkGroupRunner(
+    wake: wake,
     codec: codec,
     credentialsFor: credentialsFor,
     soap: SoapControlClient(
@@ -115,6 +121,32 @@ void main() {
     expect(all, isNotEmpty);
     return all.last;
   }
+
+  test('a TV with only an off is turned on by a wake signal', () async {
+    final wake = FakeWakeOnLanClient();
+    final run = runner(
+      FakeSpecCodec(),
+      MockClient((_) async => fail('a TV that is off answers nothing')),
+      wake: wake,
+    );
+    final off = [_powerEntity()];
+    const spec = 'Power-on is Wake-on-LAN';
+    final event = await lastEventOf(
+      run.run(GroupOp.turnOn, [
+        _member(off, specYaml: spec, wakeMac: 'A1B2C3D4E5F6'),
+      ], stop: StopSignal()),
+    );
+    expect(event.status, GroupDeviceStatus.ok);
+    expect(event.detail, 'Wake signal sent');
+    expect(wake.sent, [('A1B2C3D4E5F6', '192.0.2.9')]);
+
+    // No address, or a spec that says nothing about waking it.
+    expect(_member(off, specYaml: spec).ops, isNot(contains(GroupOp.turnOn)));
+    expect(
+      _member(off, wakeMac: 'A1B2C3D4E5F6').ops,
+      isNot(contains(GroupOp.turnOn)),
+    );
+  });
 
   group('pride mode', () {
     NetworkActionDto action(String role, [List<String> params = const []]) =>
