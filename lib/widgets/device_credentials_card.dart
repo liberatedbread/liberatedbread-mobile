@@ -29,10 +29,17 @@ class DeviceCredentialsCard extends StatelessWidget {
   /// screen's state, so the caller owns the reload.
   final Future<void> Function(String name, String value) onSave;
 
+  /// What to say instead of that these are missing, when they are held and
+  /// being replaced.
+  final String? title;
+  final String? message;
+
   const DeviceCredentialsCard({
     super.key,
     required this.missing,
     required this.onSave,
+    this.title,
+    this.message,
   });
 
   @override
@@ -52,9 +59,11 @@ class DeviceCredentialsCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    missing.length == 1
-                        ? 'This device needs one more thing'
-                        : 'This device needs ${missing.length} more things',
+                    title ??
+                        (missing.length == 1
+                            ? 'This device needs one more thing'
+                            : 'This device needs ${missing.length} more '
+                                  'things'),
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
@@ -64,8 +73,9 @@ class DeviceCredentialsCard extends StatelessWidget {
             Text(
               // Said once, at the top: the per-credential rows below carry the
               // spec's own description, which is the part that differs.
-              'Its controls stay unavailable until then — a command sent '
-              'without these has nowhere to go.',
+              message ??
+                  'Its controls stay unavailable until then — a command sent '
+                      'without these has nowhere to go.',
               style: theme.textTheme.bodySmall,
             ),
             for (final credential in missing) ...[

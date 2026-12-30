@@ -606,6 +606,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// What the spec has a person type in, held or not.
   List<NetworkCredentialDto> _askedCredentials = const [];
 
+  /// Whether any of [_askedCredentials] is held, so could be changed.
+  bool _codesHeld = false;
+
+  /// Whether the way to replace a saved code is open.
+  bool _changingCodes = false;
+
   bool get _lanKeyMissing => _tvUnpaired || _missingCredentials.isNotEmpty;
 
   /// Whether an instanced entity enumerated any children this poll — a power
@@ -1067,6 +1073,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         setState(() {
           _askedCredentials = asked;
           _missingCredentials = missing;
+          _codesHeld = missing.length < asked.length;
           _tvUnpaired = _isAndroidTv && !AndroidTvCredentials.paired(held);
         });
       }
@@ -1084,7 +1091,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // A declared derivation means the person typed the human-readable secret
     // (Dyson's sticker Wi-Fi password) and the wire value is computed from it;
     // storing what was typed would hand the broker the wrong password forever.
-    final derivation = _missingCredentials
+    final derivation = _askedCredentials
         .where((c) => c.name == name)
         .map((c) => c.derivation)
         .firstOrNull;
@@ -1106,6 +1113,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   /// The sender holds what it read; this is the moment that changed.
   Future<void> _credentialsChanged() async {
+    if (mounted) {
+      setState(() {
+        _changingCodes = false;
+        _controlRefused = false;
+      });
+    }
     _sender.refreshCredentials();
     await _sender.resetLanSession();
     await _refreshMissingCredentials();
@@ -1119,6 +1132,64 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     }
     if (mounted) await _credentialsChanged();
   }
+
+  /// Forget what was typed in for this device. Only that: a token its pairing
+  /// issued is kept, since typing cannot bring it back.
+  Future<void> _forgetCodes() async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget the saved codes?',
+      message:
+          'This phone forgets them. The device does not change, and you '
+          'will need to type them again to control it.',
+      confirmLabel: 'Forget',
+    );
+    if (!confirmed || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final store = ref.read(deviceCredentialStoreProvider);
+      for (final code in _askedCredentials) {
+        await store.forgetOne(_credentialIdentity, code.name);
+      }
+    } catch (e) {
+      Log.net.warning('could not forget saved codes', error: e);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not forget the saved codes.')),
+      );
+    }
+    if (mounted) await _credentialsChanged();
+  }
+
+  /// The quiet way to replace or drop a saved code: mistyped, or changed on
+  /// the device since. The saved one is never shown.
+  Widget _savedCodesRow() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (_changingCodes)
+        DeviceCredentialsCard(
+          missing: _askedCredentials,
+          onSave: _saveCredential,
+          title: 'Change saved codes',
+          message: 'What you enter replaces the one saved on this phone.',
+        ),
+      Wrap(
+        spacing: 8,
+        children: [
+          if (!_changingCodes)
+            TextButton.icon(
+              onPressed: () => setState(() => _changingCodes = true),
+              icon: const Icon(Icons.key_outlined),
+              label: const Text('Change saved codes'),
+            ),
+          TextButton.icon(
+            onPressed: () => unawaited(_forgetCodes()),
+            icon: const Icon(Icons.key_off_outlined),
+            label: const Text('Forget saved codes'),
+          ),
+        ],
+      ),
+    ],
+  );
 
   /// How to give this device the key it is missing, or another one.
   Widget _keyCard(List<NetworkCredentialDto> asked) => _isAndroidTv
@@ -2409,8 +2480,18 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // is a setting on the device, and saying so beats leaving the
           // user to conclude the app is broken — discovery worked, the
           // lists loaded, only control is gated.
-          if (_controlRefused) ...[
-            _controlGateNote(),
+          if (_controlRefused && _missingCredentials.isEmpty) ...[
+            if (_codesHeld)
+              DeviceCredentialsCard(
+                missing: _askedCredentials,
+                onSave: _saveCredential,
+                title: 'The device refused the saved code',
+                message:
+                    'It may be mistyped, or changed on the device since. '
+                    'Enter it again.',
+              )
+            else
+              _controlGateNote(),
             const SizedBox(height: 12),
           ],
           // Readings and plain controls first, in the order the spec
@@ -2507,6 +2588,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             _hiddenControlsNote(),
             const SizedBox(height: 12),
           ],
+          if (_codesHeld && _missingCredentials.isEmpty) _savedCodesRow(),
           const SizedBox(height: 16),
           _deviceInfo(description),
         ],

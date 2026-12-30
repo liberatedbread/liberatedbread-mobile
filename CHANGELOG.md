@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Change or forget a saved code for a Wi-Fi device.** A mistyped access code,
+  or one that changed on the device, can be entered again. When the device
+  refuses the saved code the app now says so and asks for it. Not yet tried on
+  real hardware.
 - **Devices from 95 more specs are recognised.** What the app can do with each
   one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,
