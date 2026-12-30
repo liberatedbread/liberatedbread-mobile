@@ -28,6 +28,9 @@ abstract final class TradfriCredentials {
       const [identity, key].every((name) => (held[name] ?? '').isNotEmpty);
 }
 
+/// One scene of a group, which need not have a name.
+typedef TradfriScene = ({int id, String? name});
+
 /// What the screen asks of a gateway.
 abstract class TradfriGateway {
   /// Trade the code printed under the gateway for a key of this app's own.
@@ -38,6 +41,13 @@ abstract class TradfriGateway {
   Future<List<TradfriItemDto>> items(
     String host,
     Map<String, String> credentials,
+  );
+
+  /// The scenes of one group.
+  Future<List<TradfriScene>> scenes(
+    String host,
+    Map<String, String> credentials,
+    int groupId,
   );
 
   /// Send one of the spec's writes to one device or group.
@@ -194,6 +204,46 @@ class TradfriClient implements TradfriGateway {
           // One object that does not read costs its own card.
         }
       }
+    }
+    return found;
+  }
+
+  /// More than a room needs: each is a request of its own, on a session that
+  /// takes one at a time.
+  static const _maxScenes = 30;
+
+  @override
+  Future<List<TradfriScene>> scenes(
+    String host,
+    Map<String, String> held,
+    int groupId,
+  ) async {
+    final list = await _read(
+      host,
+      held,
+      tradfriListScenesRequest(groupId: groupId),
+    );
+    final found = <TradfriScene>[];
+    if (!list.success) return found;
+    try {
+      for (final id in tradfriReadIds(payload: list.payload).take(_maxScenes)) {
+        final reply = await _read(
+          host,
+          held,
+          tradfriReadSceneRequest(groupId: groupId, sceneId: id),
+        );
+        // Removed since it was listed.
+        if (!reply.success) continue;
+        String? name;
+        try {
+          name = tradfriReadSceneName(payload: reply.payload);
+        } on AnyhowException {
+          // It is there to recall all the same.
+        }
+        found.add((id: id, name: name));
+      }
+    } on AnyhowException {
+      // No list of ids: no scenes.
     }
     return found;
   }

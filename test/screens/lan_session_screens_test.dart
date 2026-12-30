@@ -22,6 +22,7 @@ import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:liberated_bread_mobile/services/tradfri_control_service.dart';
 import 'package:liberated_bread_mobile/services/tuya_control_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/lan_crypto_api.dart';
+import 'package:liberated_bread_mobile/widgets/device_failure.dart';
 import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -91,6 +92,18 @@ class _FakeGateway implements TradfriGateway {
   final sent = <(String, int, Map<String, String>)>[];
   bool refuse = false;
 
+  /// By group id. Any other cannot be read.
+  final scenesOf = <int, List<TradfriScene>>{};
+  int? currentScene;
+
+  @override
+  Future<List<TradfriScene>> scenes(
+    String host,
+    Map<String, String> held,
+    int groupId,
+  ) async =>
+      scenesOf[groupId] ?? (throw const LanSessionException('No scenes.'));
+
   @override
   Future<Map<String, String>> enrol(String host, String code) async => {
     TradfriCredentials.identity: 'app',
@@ -117,6 +130,7 @@ class _FakeGateway implements TradfriGateway {
       brightness: brightness,
       mireds: mireds,
       percentOpen: percentOpen,
+      currentScene: kind == TradfriItemKind.group ? currentScene : null,
       model: '',
     );
     return Future.value([
@@ -126,6 +140,7 @@ class _FakeGateway implements TradfriGateway {
       item(4, 'Blind', TradfriItemKind.blind, percentOpen: 75),
       item(5, 'Lounge', TradfriItemKind.group, isOn: true, brightness: 9),
       item(6, 'Remote', TradfriItemKind.other),
+      item(7, 'Attic', TradfriItemKind.group, isOn: false, brightness: 9),
     ]);
   }
 
@@ -371,6 +386,43 @@ Future<void> main() async {
         expect(gateway.sent.last.$1, command);
         expect(gateway.sent.last.$2, id);
       }
+      await close(tester);
+    });
+
+    testWidgets('a room\'s scenes are recalled from under it', (tester) async {
+      final gateway = _FakeGateway()
+        ..scenesOf[7] = const [(id: 41, name: 'Relax'), (id: 42, name: null)];
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      // The room before it could not say, which cost neither anything else.
+      expect(find.byType(DeviceFailure), findsNothing);
+      expect(find.byType(ChoiceChip), findsNWidgets(2));
+      ChoiceChip relax() => tester.widget(
+        find.ancestor(
+          of: find.text('Relax'),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      expect(relax().selected, isFalse);
+
+      gateway.currentScene = 41;
+      await tap(tester, find.text('Relax'));
+      expect(gateway.sent.single.$1, 'group_activate_scene');
+      expect(gateway.sent.single.$2, 7);
+      expect(gateway.sent.single.$3, {'scene_id': '41'});
+      expect(relax().selected, isTrue);
+      await tap(tester, find.text('Scene 2'));
+      expect(gateway.sent.last.$3, {'scene_id': '42'});
       await close(tester);
     });
 

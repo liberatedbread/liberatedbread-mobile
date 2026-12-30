@@ -33,7 +33,10 @@ pub const SECURITY_CODE_LEN: usize = 16;
 const TRANSPORT: &str = "coap";
 const DEVICES_PATH: &str = "/15001";
 const GROUPS_PATH: &str = "/15004";
+const SCENES_PATH: &str = "/15005";
 const ENROL_PATH: &str = "/15011/9063";
+const GATEWAY_PATH: &str = "/15011/15012";
+const REBOOT_PATH: &str = "/15011/9030";
 
 // ── The spec's side ─────────────────────────────────────────────────────────
 
@@ -87,16 +90,7 @@ pub fn render_control(
     }
     let mut values = values.clone();
     values.insert("id".to_string(), id.to_string());
-    let render = |template: &str| {
-        super::walk_placeholders(template, |name| {
-            let Some(parameter) = command.parameters.get(name) else {
-                return Ok(None);
-            };
-            let value = super::resolve_parameter(command, command_name, name, &values)?;
-            let raw = to_raw(parameter, name, &value)?;
-            super::http::typed_json(Some(parameter), name, &raw).map(|v| Some(v.to_string()))
-        })
-    };
+    let render = |template| fill(command, command_name, template, &values);
     let body = render(command.body.as_deref().unwrap_or_default())?;
     // The template is the spec's; a body that is not an object is not sent.
     if !serde_json::from_str::<Value>(&body).is_ok_and(|v| v.is_object()) {
@@ -106,6 +100,63 @@ pub fn render_control(
         code: coap::code::PUT,
         path: render(command.path.as_deref().unwrap_or_default())?,
         body,
+    })
+}
+
+/// Render one of the two things the gateway itself may be asked to do: open
+/// for new remotes and sensors, or restart. By path and body, so that a reset
+/// or an enrolment is refused whatever its command is called.
+pub fn render_gateway_action(
+    spec: &DeviceSpec,
+    command_name: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<Request, ProtocolError> {
+    let refused = || {
+        Err(ProtocolError::UnsupportedCommandEncoding(format!(
+            "{command_name} is not a gateway action"
+        )))
+    };
+    super::require_handler(spec, HANDLER_NAME)?;
+    let command = super::top_level_command(spec, command_name)?;
+    if command.transport.as_deref() != Some(TRANSPORT) || command.advanced {
+        return refused();
+    }
+    let path = command.path.as_deref().unwrap_or_default();
+    let (code, body) = match (command.method.as_deref(), path, command.body.as_deref()) {
+        (Some("PUT"), GATEWAY_PATH, Some(template)) => {
+            let body = fill(command, command_name, template, values)?;
+            let only_opens = serde_json::from_str::<Value>(&body).is_ok_and(|v| {
+                v.as_object()
+                    .is_some_and(|o| o.len() == 1 && o.contains_key("9061"))
+            });
+            if !only_opens {
+                return refused();
+            }
+            (coap::code::PUT, body)
+        }
+        (Some("POST"), REBOOT_PATH, None) => (coap::code::POST, String::new()),
+        _ => return refused(),
+    };
+    Ok(Request {
+        code,
+        path: path.to_string(),
+        body,
+    })
+}
+
+fn fill(
+    command: &SpecCommand,
+    command_name: &str,
+    template: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<String, ProtocolError> {
+    super::walk_placeholders(template, |name| {
+        let Some(parameter) = command.parameters.get(name) else {
+            return Ok(None);
+        };
+        let value = super::resolve_parameter(command, command_name, name, values)?;
+        let raw = to_raw(parameter, name, &value)?;
+        super::http::typed_json(Some(parameter), name, &raw).map(|v| Some(v.to_string()))
     })
 }
 
@@ -150,6 +201,16 @@ pub fn list(groups: bool) -> Request {
 pub fn read(groups: bool, id: u32) -> Request {
     let root = if groups { GROUPS_PATH } else { DEVICES_PATH };
     get(format!("{root}/{id}"))
+}
+
+/// Ask for the ids of a group's scenes.
+pub fn list_scenes(group_id: u32) -> Request {
+    get(format!("{SCENES_PATH}/{group_id}"))
+}
+
+/// Ask for one scene.
+pub fn read_scene(group_id: u32, scene_id: u32) -> Request {
+    get(format!("{SCENES_PATH}/{group_id}/{scene_id}"))
 }
 
 // ── Enrolment ───────────────────────────────────────────────────────────────
@@ -237,12 +298,20 @@ pub struct Item {
     /// A blind's position, turned round from the wire's percent closed.
     pub percent_open: Option<u32>,
     pub battery_percent: Option<u32>,
+    /// The scene a group was last given.
+    pub current_scene: Option<u32>,
     pub model: String,
 }
 
 fn text(value: &Value) -> String {
     let raw = value.as_str().unwrap_or_default();
     raw.chars().filter(|c| !c.is_control()).take(80).collect()
+}
+
+/// A scene's name, or `None` for one that has none.
+pub fn read_scene_name(payload: &[u8]) -> Result<Option<String>, ProtocolError> {
+    let name = text(&object(payload)?["9001"]);
+    Ok(Some(name).filter(|name| !name.trim().is_empty()))
 }
 
 /// A number within `0..=max`, written as an integer, a float or a boolean.
@@ -287,6 +356,10 @@ pub fn read_item(payload: &[u8], id: u32, group: bool) -> Result<Item, ProtocolE
         mireds: number(&state["5711"], 1_000).filter(|m| *m > 0 && !group),
         percent_open: number(&state["5536"], 100).map(|closed| 100 - closed),
         battery_percent: number(&reply["3"]["9"], 100),
+        current_scene: reply["9039"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|_| group),
         model: text(&reply["3"]["1"]),
     })
 }
@@ -671,6 +744,90 @@ entities:
             crate::spec::bindings::resolve_network_actions(&spec, &spec.entities[i]).len()
         };
         assert_eq!((resolve(0), resolve(1)), (1, 0));
+    }
+
+    #[test]
+    fn scenes_are_read_and_recalled() {
+        assert_eq!(list_scenes(131073).path, "/15005/131073");
+        assert_eq!(read_scene(131073, 196608).path, "/15005/131073/196608");
+        let name = |payload: &[u8]| read_scene_name(payload);
+        assert_eq!(
+            name(br#"{"9001":"Relax"}"#).unwrap().as_deref(),
+            Some("Relax")
+        );
+        assert_eq!(name(br#"{"9003":196608}"#).unwrap(), None);
+        assert!(name(b"[]").is_err());
+        let scene = |payload: &[u8], group| read_item(payload, 1, group).unwrap().current_scene;
+        assert_eq!(scene(br#"{"9039":196608}"#, true), Some(196608));
+        assert_eq!(scene(br#"{"9039":196608}"#, false), None);
+        assert_eq!(scene(GROUP.as_bytes(), true), None);
+
+        let spec = crate::spec::parser::parse_device_spec(ACTIONS).unwrap();
+        let recall = render_control(&spec, "recall", 7, &one("scene_id", "196608")).unwrap();
+        assert_eq!(recall.path, "/15004/7");
+        assert_eq!(recall.body, r#"{"5850":1,"9039":196608}"#);
+    }
+
+    const ACTIONS: &str = r#"
+device:
+  name: "Gateway"
+  manufacturer: "M"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  category: "hub"
+protocol_details:
+  tradfri_coap:
+    transport: "CoAP over DTLS"
+commands:
+  recall:
+    transport: "coap"
+    method: "PUT"
+    path: "/15004/{id}"
+    body: '{"5850":1,"9039":{scene_id}}'
+    parameters:
+      id: { type: "integer", source: "instance:id" }
+      scene_id: { type: "integer", required: true }
+  open:
+    transport: "coap"
+    method: "PUT"
+    path: "/15011/15012"
+    body: '{"9061":{seconds}}'
+    parameters:
+      seconds: { type: "integer", required: true, min: 0 }
+  restart: { transport: "coap", method: "POST", path: "/15011/9030" }
+  hidden_restart: { transport: "coap", method: "POST", path: "/15011/9030", advanced: true }
+  reset: { transport: "coap", method: "POST", path: "/15011/9031" }
+  enrol: { transport: "coap", method: "POST", path: "/15011/9063", body: '{"9090":"x"}' }
+  other_setting: { transport: "coap", method: "PUT", path: "/15011/15012", body: '{"9023":"x"}' }
+  open_and_more: { transport: "coap", method: "PUT", path: "/15011/15012", body: '{"9061":1,"9023":"x"}' }
+  over_http: { transport: "http", method: "POST", path: "/15011/9030" }
+"#;
+
+    #[test]
+    fn a_gateway_opens_or_restarts_and_nothing_else() {
+        let spec = crate::spec::parser::parse_device_spec(ACTIONS).unwrap();
+        let render = |name: &str| render_gateway_action(&spec, name, &one("seconds", "60"));
+        let open = render("open").unwrap();
+        assert_eq!(
+            (open.code, open.path.as_str(), open.body.as_str()),
+            (coap::code::PUT, "/15011/15012", r#"{"9061":60}"#)
+        );
+        let restart = render("restart").unwrap();
+        assert_eq!(
+            (restart.code, restart.path.as_str(), restart.body.as_str()),
+            (coap::code::POST, "/15011/9030", "")
+        );
+        for name in [
+            "hidden_restart",
+            "reset",
+            "enrol",
+            "other_setting",
+            "open_and_more",
+            "over_http",
+            "recall",
+        ] {
+            assert!(render(name).is_err(), "{name}");
+        }
     }
 
     /// Drive the session against a server, whose answers `serve` makes, until

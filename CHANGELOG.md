@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Set one colour on a whole group of lights**, Bluetooth and Wi-Fi together. A
   light that cannot show the colour is left as it was, and says so. Not yet
   tried on real hardware.
+- **IKEA gateway scenes.** Each room's scenes are under it, to recall with a
+  tap. Not yet tried on real hardware.
 
 - **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
   the app asks for the key it now offers that beside typing in the one from the

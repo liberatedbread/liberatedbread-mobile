@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart' show DeviceUnreachable;
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../services/lan_session.dart';
@@ -17,6 +18,7 @@ import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
+import '../widgets/hub_scene_chips.dart';
 
 /// The lights, outlets, blinds and groups behind an IKEA TRÅDFRI gateway.
 ///
@@ -53,6 +55,10 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
   Map<String, String> _held = const {};
   List<TradfriItemDto>? _items;
   final Set<(bool, int)> _sending = {};
+
+  /// By group. Read once per load, since each is a request of its own.
+  final Map<int, List<TradfriScene>> _scenes = {};
+  int _loads = 0;
 
   /// A blind's slider while it is dragged, and until it is read again.
   final Map<int, double> _dragged = {};
@@ -113,6 +119,7 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
     if (!mounted) return;
     setState(() => _loading = false);
     if (_needsPairing) return;
+    unawaited(_readScenes());
     _poll = Timer.periodic(_pollEvery, (_) {
       // Not over a write, nor over a gateway that just refused the key.
       if (_sending.isEmpty && !_needsPairing) unawaited(_quietly());
@@ -132,6 +139,24 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       });
     } finally {
       _reading = false;
+    }
+  }
+
+  /// After the lights, which are what somebody is waiting for. A room whose
+  /// scenes cannot be read keeps the rest of its controls.
+  Future<void> _readScenes() async {
+    final load = ++_loads;
+    for (final item in _items ?? const <TradfriItemDto>[]) {
+      if (item.kind != TradfriItemKind.group) continue;
+      try {
+        final found = await _gateway.scenes(widget.device.host, _held, item.id);
+        if (!mounted || load != _loads) return;
+        setState(() => _scenes[item.id] = found);
+      } on DeviceUnreachable {
+        return;
+      } catch (_) {
+        if (!mounted || load != _loads) return;
+      }
     }
   }
 
@@ -193,7 +218,18 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
     TradfriItemDto item,
     NetworkActionDto action, [
     double? value,
-  ]) async {
+  ]) {
+    final param = action.userParams.firstOrNull;
+    return _sendCommand(item, action.commandName, {
+      if (param != null && value != null) param: '${value.round()}',
+    });
+  }
+
+  Future<void> _sendCommand(
+    TradfriItemDto item,
+    String commandName,
+    Map<String, String> values,
+  ) async {
     final key = _keyOf(item);
     setState(() {
       _sending.add(key);
@@ -201,14 +237,13 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       _error = null;
     });
     try {
-      final param = action.userParams.firstOrNull;
       await _gateway.send(
         widget.device.host,
         _held,
         specYaml: widget.controls.specYaml,
-        commandName: action.commandName,
+        commandName: commandName,
         id: item.id,
-        values: {if (param != null && value != null) param: '${value.round()}'},
+        values: values,
       );
     } catch (e) {
       _dragged.remove(item.id);
@@ -387,7 +422,11 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
         ? null
         : _action(item, 'set_color_temperature');
     final busy = _sending.contains(_keyOf(item));
+    final scenes = item.kind == TradfriItemKind.group
+        ? _scenes[item.id] ?? const <TradfriScene>[]
+        : const <TradfriScene>[];
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         HubChildLightCard(
           label: item.name,
@@ -412,6 +451,19 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
             max: max,
             reading: item.mireds!.toDouble(),
             onChangeEnd: (value) => unawaited(_send(item, warmth, value)),
+          ),
+        if (scenes.isNotEmpty)
+          HubSceneChips(
+            roomName: item.name,
+            scenes: scenes,
+            current: item.currentScene,
+            onRecall: busy
+                ? null
+                : (scene) => unawaited(
+                    _sendCommand(item, 'group_activate_scene', {
+                      'scene_id': '$scene',
+                    }),
+                  ),
           ),
       ],
     );

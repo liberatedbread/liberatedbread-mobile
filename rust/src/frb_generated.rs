@@ -45,7 +45,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.9.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 993507547;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2053633635;
 
 // Section: executor
 
@@ -15800,6 +15800,38 @@ fn wire__crate__api__lan_crypto_api__tradfri_list_request_impl(
         },
     )
 }
+fn wire__crate__api__lan_crypto_api__tradfri_list_scenes_request_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tradfri_list_scenes_request",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_group_id = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Result::<_, ()>::Ok(
+                    crate::api::lan_crypto_api::tradfri_list_scenes_request(api_group_id),
+                )?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__lan_crypto_api__tradfri_new_identity_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -15967,6 +15999,74 @@ fn wire__crate__api__lan_crypto_api__tradfri_read_request_impl(
         },
     )
 }
+fn wire__crate__api__lan_crypto_api__tradfri_read_scene_name_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tradfri_read_scene_name",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_payload = <Vec<u8>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok =
+                        crate::api::lan_crypto_api::tradfri_read_scene_name(api_payload)?;
+                    Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
+fn wire__crate__api__lan_crypto_api__tradfri_read_scene_request_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tradfri_read_scene_request",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_group_id = <u32>::sse_decode(&mut deserializer);
+            let api_scene_id = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Result::<_, ()>::Ok(crate::api::lan_crypto_api::tradfri_read_scene_request(
+                        api_group_id,
+                        api_scene_id,
+                    ))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__lan_crypto_api__tradfri_render_control_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -16002,6 +16102,48 @@ fn wire__crate__api__lan_crypto_api__tradfri_render_control_impl(
                             api_spec_yaml,
                             api_command_name,
                             api_id,
+                            api_values,
+                        )?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__lan_crypto_api__tradfri_render_gateway_action_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tradfri_render_gateway_action",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_spec_yaml = <String>::sse_decode(&mut deserializer);
+            let api_command_name = <String>::sse_decode(&mut deserializer);
+            let api_values =
+                <std::collections::HashMap<String, String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::lan_crypto_api::tradfri_render_gateway_action(
+                            api_spec_yaml,
+                            api_command_name,
                             api_values,
                         )?;
                         Ok(output_ok)
@@ -24543,6 +24685,7 @@ impl SseDecode for crate::api::lan_crypto_api::TradfriItemDto {
         let mut var_mireds = <Option<u32>>::sse_decode(deserializer);
         let mut var_percentOpen = <Option<u32>>::sse_decode(deserializer);
         let mut var_batteryPercent = <Option<u32>>::sse_decode(deserializer);
+        let mut var_currentScene = <Option<u32>>::sse_decode(deserializer);
         let mut var_model = <String>::sse_decode(deserializer);
         return crate::api::lan_crypto_api::TradfriItemDto {
             id: var_id,
@@ -24554,6 +24697,7 @@ impl SseDecode for crate::api::lan_crypto_api::TradfriItemDto {
             mireds: var_mireds,
             percent_open: var_percentOpen,
             battery_percent: var_batteryPercent,
+            current_scene: var_currentScene,
             model: var_model,
         };
     }
@@ -26654,141 +26798,147 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        401 => wire__crate__api__lan_crypto_api__tradfri_render_control_impl(
+        404 => wire__crate__api__lan_crypto_api__tradfri_render_control_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        405 => wire__crate__api__device_api__tuya_parse_broadcast_impl(
+        405 => wire__crate__api__lan_crypto_api__tradfri_render_gateway_action_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        406 => wire__crate__api__radio_api__uv5r_apply_band_limits_impl(
+        409 => wire__crate__api__device_api__tuya_parse_broadcast_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        407 => wire__crate__api__radio_api__uv5r_baud_rate_impl(port, ptr, rust_vec_len, data_len),
-        408 => {
+        410 => wire__crate__api__radio_api__uv5r_apply_band_limits_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        411 => wire__crate__api__radio_api__uv5r_baud_rate_impl(port, ptr, rust_vec_len, data_len),
+        412 => {
             wire__crate__api__radio_api__uv5r_changed_blocks_impl(port, ptr, rust_vec_len, data_len)
         }
-        409 => {
+        413 => {
             wire__crate__api__radio_api__uv5r_check_firmware_impl(port, ptr, rust_vec_len, data_len)
         }
-        410 => wire__crate__api__radio_api__uv5r_copy_band_limits_impl(
+        414 => wire__crate__api__radio_api__uv5r_copy_band_limits_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        411 => wire__crate__api__radio_api__uv5r_decode_channels_impl(
+        415 => wire__crate__api__radio_api__uv5r_decode_channels_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        412 => wire__crate__api__radio_api__uv5r_encode_channels_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        413 => {
-            wire__crate__api__radio_api__uv5r_factory_image_impl(port, ptr, rust_vec_len, data_len)
-        }
-        414 => wire__crate__api__radio_api__uv5r_firmware_impl(port, ptr, rust_vec_len, data_len),
-        415 => {
-            wire__crate__api__radio_api__uv5r_ident_magics_impl(port, ptr, rust_vec_len, data_len)
-        }
-        416 => wire__crate__api__radio_api__uv5r_ident_reply_complete_impl(
+        416 => wire__crate__api__radio_api__uv5r_encode_channels_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
         417 => {
+            wire__crate__api__radio_api__uv5r_factory_image_impl(port, ptr, rust_vec_len, data_len)
+        }
+        418 => wire__crate__api__radio_api__uv5r_firmware_impl(port, ptr, rust_vec_len, data_len),
+        419 => {
+            wire__crate__api__radio_api__uv5r_ident_magics_impl(port, ptr, rust_vec_len, data_len)
+        }
+        420 => wire__crate__api__radio_api__uv5r_ident_reply_complete_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        421 => {
             wire__crate__api__radio_api__uv5r_ident_request_impl(port, ptr, rust_vec_len, data_len)
         }
-        418 => wire__crate__api__radio_api__uv5r_image_len_impl(port, ptr, rust_vec_len, data_len),
-        419 => {
+        422 => wire__crate__api__radio_api__uv5r_image_len_impl(port, ptr, rust_vec_len, data_len),
+        423 => {
             wire__crate__api__radio_api__uv5r_parse_ident_impl(port, ptr, rust_vec_len, data_len)
         }
-        420 => {
+        424 => {
             wire__crate__api__radio_api__uv5r_parse_probe_impl(port, ptr, rust_vec_len, data_len)
         }
-        421 => wire__crate__api__radio_api__uv5r_parse_read_reply_impl(
+        425 => wire__crate__api__radio_api__uv5r_parse_read_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        422 => {
+        426 => {
             wire__crate__api__radio_api__uv5r_probe_reads_impl(port, ptr, rust_vec_len, data_len)
         }
-        423 => wire__crate__api__radio_api__uv5r_read_band_limits_impl(
+        427 => wire__crate__api__radio_api__uv5r_read_band_limits_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        424 => {
+        428 => {
             wire__crate__api__radio_api__uv5r_read_command_impl(port, ptr, rust_vec_len, data_len)
         }
-        425 => wire__crate__api__radio_api__uv5r_read_plan_impl(port, ptr, rust_vec_len, data_len),
-        426 => {
+        429 => wire__crate__api__radio_api__uv5r_read_plan_impl(port, ptr, rust_vec_len, data_len),
+        430 => {
             wire__crate__api__radio_api__uv5r_restore_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        427 => {
+        431 => {
             wire__crate__api__radio_api__uv5r_verify_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        428 => {
+        432 => {
             wire__crate__api__radio_api__uv5r_write_command_impl(port, ptr, rust_vec_len, data_len)
         }
-        429 => wire__crate__api__uv_print_api__uv_artwork_impl(port, ptr, rust_vec_len, data_len),
-        431 => {
+        433 => wire__crate__api__uv_print_api__uv_artwork_impl(port, ptr, rust_vec_len, data_len),
+        435 => {
             wire__crate__api__device_api__websocket_surface_impl(port, ptr, rust_vec_len, data_len)
         }
-        432 => wire__crate__api__device_api__wemo_network_status_impl(
+        436 => wire__crate__api__device_api__wemo_network_status_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        433 => {
+        437 => {
             wire__crate__api__enphase_api__xbee_decode_frame_impl(port, ptr, rust_vec_len, data_len)
         }
-        434 => {
+        438 => {
             wire__crate__api__enphase_api__xbee_encode_frame_impl(port, ptr, rust_vec_len, data_len)
         }
-        435 => wire__crate__api__device_api__yeelight_decode_reply_impl(
+        439 => wire__crate__api__device_api__yeelight_decode_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        436 => wire__crate__api__device_api__yeelight_encode_line_impl(
+        440 => wire__crate__api__device_api__yeelight_encode_line_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        437 => wire__crate__api__readonly_api__yummly_decode_frame_impl(
+        441 => wire__crate__api__readonly_api__yummly_decode_frame_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        438 => wire__crate__api__readonly_api__yummly_encode_challenge_reply_impl(
+        442 => wire__crate__api__readonly_api__yummly_encode_challenge_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        439 => wire__crate__api__readonly_api__yummly_encode_read_impl(
+        443 => wire__crate__api__readonly_api__yummly_encode_read_impl(
             port,
             ptr,
             rust_vec_len,
@@ -27117,33 +27267,48 @@ fn pde_ffi_dispatcher_sync_impl(
         395 => {
             wire__crate__api__lan_crypto_api__tradfri_list_request_impl(ptr, rust_vec_len, data_len)
         }
-        396 => {
+        396 => wire__crate__api__lan_crypto_api__tradfri_list_scenes_request_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        397 => {
             wire__crate__api__lan_crypto_api__tradfri_new_identity_impl(ptr, rust_vec_len, data_len)
         }
-        397 => wire__crate__api__lan_crypto_api__tradfri_read_enrolment_impl(
+        398 => wire__crate__api__lan_crypto_api__tradfri_read_enrolment_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        398 => wire__crate__api__lan_crypto_api__tradfri_read_ids_impl(ptr, rust_vec_len, data_len),
-        399 => {
+        399 => wire__crate__api__lan_crypto_api__tradfri_read_ids_impl(ptr, rust_vec_len, data_len),
+        400 => {
             wire__crate__api__lan_crypto_api__tradfri_read_item_impl(ptr, rust_vec_len, data_len)
         }
-        400 => {
+        401 => {
             wire__crate__api__lan_crypto_api__tradfri_read_request_impl(ptr, rust_vec_len, data_len)
         }
-        402 => wire__crate__api__lan_crypto_api__tradfri_security_code_length_impl(
+        402 => wire__crate__api__lan_crypto_api__tradfri_read_scene_name_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        403 => {
+        403 => wire__crate__api__lan_crypto_api__tradfri_read_scene_request_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        406 => wire__crate__api__lan_crypto_api__tradfri_security_code_length_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        407 => {
             wire__crate__api__lan_crypto_api__tuya_control_port_impl(ptr, rust_vec_len, data_len)
         }
-        404 => {
+        408 => {
             wire__crate__api__lan_crypto_api__tuya_local_key_name_impl(ptr, rust_vec_len, data_len)
         }
-        430 => wire__crate__api__uv_print_api__uv_layout_impl(ptr, rust_vec_len, data_len),
+        434 => wire__crate__api__uv_print_api__uv_layout_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -32978,6 +33143,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::lan_crypto_api::TradfriItemDt
             self.mireds.into_into_dart().into_dart(),
             self.percent_open.into_into_dart().into_dart(),
             self.battery_percent.into_into_dart().into_dart(),
+            self.current_scene.into_into_dart().into_dart(),
             self.model.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -38840,6 +39006,7 @@ impl SseEncode for crate::api::lan_crypto_api::TradfriItemDto {
         <Option<u32>>::sse_encode(self.mireds, serializer);
         <Option<u32>>::sse_encode(self.percent_open, serializer);
         <Option<u32>>::sse_encode(self.battery_percent, serializer);
+        <Option<u32>>::sse_encode(self.current_scene, serializer);
         <String>::sse_encode(self.model, serializer);
     }
 }

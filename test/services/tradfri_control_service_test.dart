@@ -38,7 +38,10 @@ String? _objects(_Ask ask) => switch (ask.path) {
     '{"9001":"Blind","9019":1,"5750":7,"3":{"9":87},'
         '"15015":[{"5536":25.0}]}',
   '15004' => '[131073]',
-  '15004/131073' => '{"9001":"Living room","5850":1,"5851":254}',
+  '15004/131073' => '{"9001":"Living room","5850":1,"5851":254,"9039":7}',
+  '15005/131073' => '[7,8,9]',
+  '15005/131073/7' => '{"9001":"Relax"}',
+  '15005/131073/9' => '{"9003":9}',
   _ => null,
 };
 
@@ -181,6 +184,28 @@ Future<void> main() async {
         ('Living room', TradfriItemKind.group),
       ]);
       expect(items[1].percentOpen, 75);
+      expect(items.last.currentScene, 7);
+    });
+
+    test('lists a group\'s scenes, named or not', () async {
+      final gateway = await _Gateway.start(_issued, _objects);
+      final client = clientFor(gateway.port);
+      // 8 was removed between the list and the read.
+      expect(await client.scenes('127.0.0.1', _held, 131073), [
+        (id: 7, name: 'Relax'),
+        (id: 9, name: null),
+      ]);
+      expect(await client.scenes('127.0.0.1', _held, 5), isEmpty);
+      await client.send(
+        '127.0.0.1',
+        _held,
+        specYaml: specYaml,
+        commandName: 'group_activate_scene',
+        id: 131073,
+        values: const {'scene_id': '7'},
+      );
+      expect(gateway.asked.last.path, '15004/131073');
+      expect(jsonDecode(gateway.asked.last.body), {'5850': 1, '9039': 7});
     });
 
     test('sends the spec\'s write, and says a refusal', () async {
