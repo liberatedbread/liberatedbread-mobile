@@ -301,6 +301,15 @@ pub struct ImageWriteDto {
     pub bytes: Vec<u8>,
 }
 
+impl From<crate::protocol::EncodedWrite> for ImageWriteDto {
+    fn from(write: crate::protocol::EncodedWrite) -> Self {
+        Self {
+            characteristic_uuid: write.characteristic_uuid,
+            bytes: write.bytes,
+        }
+    }
+}
+
 /// The BLE writes that persist one image on the device, in send order, plus the
 /// optional command that plays it immediately after.
 #[derive(Debug, Clone)]
@@ -358,6 +367,17 @@ pub struct StoredPlayDto {
     pub service_uuid: String,
     /// The framed play command, ready to write.
     pub write: ImageWriteDto,
+}
+
+/// The `(service, write)` pair every single-write stored-item encoder in
+/// `stored_upload` returns, as the DTO the bridge carries.
+fn stored_play_dto(
+    (service_uuid, write): (String, crate::protocol::EncodedWrite),
+) -> StoredPlayDto {
+    StoredPlayDto {
+        service_uuid,
+        write: write.into(),
+    }
 }
 
 /// The framed writes that set a looping playlist of stored effects — the
@@ -7037,14 +7057,7 @@ fn image_plan_in(
         finished_reply: frame.finished_reply,
         inter_write_delay_ms: frame.inter_write_delay_ms,
         next_frame_index: frame_index.wrapping_add(frame.packets),
-        writes: frame
-            .writes
-            .into_iter()
-            .map(|w| ImageWriteDto {
-                characteristic_uuid: w.characteristic_uuid,
-                bytes: w.bytes,
-            })
-            .collect(),
+        writes: frame.writes.into_iter().map(Into::into).collect(),
         reply_waits: frame
             .reply_waits
             .into_iter()
@@ -7060,10 +7073,7 @@ fn image_plan_in(
             .collect(),
         completion_poll: frame.completion_poll.map(|p| CompletionPollDto {
             before_write: p.before_write as u32,
-            request: ImageWriteDto {
-                characteristic_uuid: p.request.characteristic_uuid,
-                bytes: p.request.bytes,
-            },
+            request: p.request.into(),
             characteristic_uuid: p.characteristic_uuid,
             reply_prefix: p.reply_prefix,
             done_offset: p.done_offset as u32,
@@ -7076,10 +7086,7 @@ fn image_plan_in(
             characteristic_uuid: s.characteristic_uuid,
             bytes: s.bytes,
             chunk: s.chunk as u32,
-            window_query: ImageWriteDto {
-                characteristic_uuid: s.window_query.characteristic_uuid,
-                bytes: s.window_query.bytes,
-            },
+            window_query: s.window_query.into(),
             window_reply_prefix: s.window_reply_prefix,
             window_offset: s.window_offset as u32,
             resume_prefix: s.resume_prefix,
@@ -7629,15 +7636,9 @@ pub fn encode_stored_play(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_stored_play(&spec, cid, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_stored_play(&spec, cid, sequence as u16)?,
+    ))
 }
 
 /// Encode the global play-speed command (M_SET_PLAY_SPEED, `{i1: speed}`) —
@@ -7649,15 +7650,9 @@ pub fn encode_play_speed(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_play_speed(&spec, speed, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_play_speed(&spec, speed, sequence as u16)?,
+    ))
 }
 
 /// Encode the play/loop-mode command (M_SET_AUTORUN_MODE). `mode` is
@@ -7669,15 +7664,9 @@ pub fn encode_autorun_mode(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_autorun_mode(&spec, mode, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_autorun_mode(&spec, mode, sequence as u16)?,
+    ))
 }
 
 /// Encode M_BOOKMARK_ENABLE — activate bookmark/playlist `list_id` so the device
@@ -7688,15 +7677,9 @@ pub fn encode_bookmark_enable(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_bookmark_enable(&spec, list_id, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_bookmark_enable(&spec, list_id, sequence as u16)?,
+    ))
 }
 
 /// Encode M_BOOKMARK_CLEAR — empty bookmark/playlist `list_id` before a re-save.
@@ -7706,15 +7689,9 @@ pub fn encode_bookmark_clear(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_bookmark_clear(&spec, list_id, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_bookmark_clear(&spec, list_id, sequence as u16)?,
+    ))
 }
 
 /// Encode the delete-one-stored-design command (M_REMOVE_APP) by cid.
@@ -7724,29 +7701,17 @@ pub fn encode_remove_app(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_remove_app(&spec, cid, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_remove_app(&spec, cid, sequence as u16)?,
+    ))
 }
 
 /// Encode the clear-all-stored-designs command (M_REMOVE_ALL_APPS).
 pub fn encode_remove_all_apps(spec_yaml: String, sequence: u32) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_remove_all_apps(&spec, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_remove_all_apps(&spec, sequence as u16)?,
+    ))
 }
 
 /// Decode one M_EFFECT_LIST notification into its `{cid, slot}` entries.
@@ -7800,13 +7765,7 @@ pub fn encode_set_playlist(
     let (service_uuid, writes) = encode_set_playlist(&spec, &items, sequence as u16)?;
     Ok(PlaylistWritesDto {
         service_uuid,
-        writes: writes
-            .into_iter()
-            .map(|w| ImageWriteDto {
-                characteristic_uuid: w.characteristic_uuid,
-                bytes: w.bytes,
-            })
-            .collect(),
+        writes: writes.into_iter().map(Into::into).collect(),
     })
 }
 
@@ -7826,14 +7785,10 @@ fn scroll_from_str(scroll: &str) -> crate::protocol::daniao_store::Scroll {
 fn stored_plan_to_dto(
     plan: crate::protocol::stored_upload::StoredUploadPlan,
 ) -> StoredUploadPlanDto {
-    let to_dto = |w: crate::protocol::EncodedWrite| ImageWriteDto {
-        characteristic_uuid: w.characteristic_uuid,
-        bytes: w.bytes,
-    };
     StoredUploadPlanDto {
         service_uuid: plan.service_uuid,
-        upload_writes: plan.upload_writes.into_iter().map(to_dto).collect(),
-        play_write: plan.play_write.map(to_dto),
+        upload_writes: plan.upload_writes.into_iter().map(Into::into).collect(),
+        play_write: plan.play_write.map(Into::into),
         response_characteristic_uuid: plan.response_characteristic_uuid,
         cid: plan.cid,
     }
