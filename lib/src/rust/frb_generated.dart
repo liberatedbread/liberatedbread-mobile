@@ -18212,8 +18212,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AskFirstDto dco_decode_ask_first_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return AskFirstDto(
       message: dco_decode_String(arr[0]),
       confirmLabel: dco_decode_String(arr[1]),
@@ -18224,6 +18224,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       requireField: dco_decode_opt_String(arr[6]),
       requireValue: dco_decode_opt_String(arr[7]),
       refusal: dco_decode_opt_String(arr[8]),
+      stopWhen: dco_decode_opt_Map_String_f_64_None(arr[9]),
     );
   }
 
@@ -19272,8 +19273,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ClassicPlanDto dco_decode_classic_plan_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return ClassicPlanDto(
       endpoints: dco_decode_list_classic_endpoint_dto(arr[0]),
       connectTimeoutMs: dco_decode_u_32(arr[1]),
@@ -19286,6 +19287,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       alarmOnce: dco_decode_bool(arr[8]),
       alarmWeekdays: dco_decode_bool(arr[9]),
       alarmCommands: dco_decode_list_String(arr[10]),
+      clockFirst: dco_decode_list_String(arr[11]),
     );
   }
 
@@ -21587,6 +21589,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Map<String, String>? dco_decode_opt_Map_String_String_None(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_Map_String_String_None(raw);
+  }
+
+  @protected
+  Map<String, double>? dco_decode_opt_Map_String_f_64_None(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_Map_String_f_64_None(raw);
   }
 
   @protected
@@ -24483,6 +24491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_requireField = sse_decode_opt_String(deserializer);
     var var_requireValue = sse_decode_opt_String(deserializer);
     var var_refusal = sse_decode_opt_String(deserializer);
+    var var_stopWhen = sse_decode_opt_Map_String_f_64_None(deserializer);
     return AskFirstDto(
       message: var_message,
       confirmLabel: var_confirmLabel,
@@ -24493,6 +24502,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       requireField: var_requireField,
       requireValue: var_requireValue,
       refusal: var_refusal,
+      stopWhen: var_stopWhen,
     );
   }
 
@@ -25727,6 +25737,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_alarmOnce = sse_decode_bool(deserializer);
     var var_alarmWeekdays = sse_decode_bool(deserializer);
     var var_alarmCommands = sse_decode_list_String(deserializer);
+    var var_clockFirst = sse_decode_list_String(deserializer);
     return ClassicPlanDto(
       endpoints: var_endpoints,
       connectTimeoutMs: var_connectTimeoutMs,
@@ -25739,6 +25750,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       alarmOnce: var_alarmOnce,
       alarmWeekdays: var_alarmWeekdays,
       alarmCommands: var_alarmCommands,
+      clockFirst: var_clockFirst,
     );
   }
 
@@ -29067,6 +29079,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_Map_String_String_None(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Map<String, double>? sse_decode_opt_Map_String_f_64_None(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_Map_String_f_64_None(deserializer));
     } else {
       return null;
     }
@@ -32563,6 +32588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.requireField, serializer);
     sse_encode_opt_String(self.requireValue, serializer);
     sse_encode_opt_String(self.refusal, serializer);
+    sse_encode_opt_Map_String_f_64_None(self.stopWhen, serializer);
   }
 
   @protected
@@ -33706,6 +33732,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.alarmOnce, serializer);
     sse_encode_bool(self.alarmWeekdays, serializer);
     sse_encode_list_String(self.alarmCommands, serializer);
+    sse_encode_list_String(self.clockFirst, serializer);
   }
 
   @protected
@@ -36430,6 +36457,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_Map_String_String_None(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_Map_String_f_64_None(
+    Map<String, double>? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_Map_String_f_64_None(self, serializer);
     }
   }
 

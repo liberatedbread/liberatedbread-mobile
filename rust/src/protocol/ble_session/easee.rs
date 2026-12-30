@@ -68,6 +68,10 @@ const MOST_AMPS: u8 = 40;
 const STARTS: &str = "A car that is plugged in can start to charge at once, with nobody at the \
                       charger. Check that the cable, the car and the wiring can take it.";
 
+/// The asked commands that a 0 in the named parameter makes a stop (see
+/// [`Order::is_stop`]), which is sent without the question.
+const STOPS: [(&str, &str); 1] = [("set_dynamic_charger_current", "amperes")];
+
 /// What each of the spec's commands is called, what it must say, and the body
 /// that stands for it. One the spec words differently is left alone.
 const COMMANDS: [(&str, &str, &str, bool); 6] = [
@@ -159,7 +163,16 @@ pub(super) fn bind(spec: &mut DeviceSpec) -> Option<()> {
         }
         let mut command: Command = serde_yaml::from_str(body).ok()?;
         command.description = declared.description.clone().unwrap_or_default();
-        command.ask_first = asks.then(|| AskFirst::starts(STARTS));
+        command.advanced = declared.advanced;
+        command.advanced_reason = declared.advanced_reason.clone();
+        command.ask_first = asks.then(|| AskFirst {
+            stop_when: STOPS
+                .iter()
+                .filter(|(command, _)| *command == name)
+                .map(|(_, param)| (param.to_string(), 0.0))
+                .collect(),
+            ..AskFirst::starts(STARTS)
+        });
         commands.insert(name.to_string(), command);
     }
     if commands.is_empty() {
@@ -792,6 +805,44 @@ mod tests {
             )
             .ok()?;
         Some(plain)
+    }
+
+    /// The charger's commands as the session binds them.
+    fn bound() -> IndexMap<String, Command> {
+        let mut spec = spec(FILE);
+        characteristic_mut(&mut spec, COMMAND)
+            .and_then(|c| c.commands.take())
+            .unwrap()
+    }
+
+    #[test]
+    fn zero_amps_is_the_one_stop_sent_without_the_question() {
+        let commands = bound();
+        let current = commands["set_dynamic_charger_current"].ask_first.clone();
+        assert_eq!(current.unwrap().stop_when, [("amperes".to_string(), 0.0)]);
+        let enable = commands["set_charger_enabled"].ask_first.clone();
+        assert!(enable.unwrap().stop_when.is_empty());
+    }
+
+    #[test]
+    fn a_command_the_spec_marks_advanced_stays_advanced() {
+        let path = format!(
+            "{}/../vendor/protocol-specs/device-specs/devices/{FILE}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let yaml = std::fs::read_to_string(path).unwrap().replacen(
+            "  set_led_brightness:\n",
+            "  set_led_brightness:\n    advanced: true\n    advanced_reason: \"Why.\"\n",
+            1,
+        );
+        let mut spec = crate::spec::parser::parse_device_spec(&yaml).unwrap();
+        let commands = characteristic_mut(&mut spec, COMMAND)
+            .and_then(|c| c.commands.take())
+            .unwrap();
+        let led = &commands["set_led_brightness"];
+        assert!(led.advanced);
+        assert_eq!(led.advanced_reason.as_deref(), Some("Why."));
+        assert!(!commands["set_bt_always"].advanced);
     }
 
     #[test]

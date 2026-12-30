@@ -271,6 +271,23 @@ fn what_the_engine_would_get_wrong_is_refused() {
     assert!(refused(PLAIN, &format!("protocol_handler: own\n{commands}")).contains("handler"));
 }
 
+#[test]
+fn what_the_spec_wants_confirmed_is_never_sent_unasked() {
+    // A handshake goes out on connecting, with nobody asked.
+    let wiping = COMMANDS.replace("{ command: serial,", "{ command: wipe,");
+    assert!(read(&device(PLAIN, &wiping), "BOX1")
+        .unwrap_err()
+        .contains("handshake"));
+    // A refresh asks every entity's state command, with nobody asked.
+    let asking = COMMANDS.replace("    state_command: ring\n", "    state_command: wipe\n");
+    let spec = read(&device(PLAIN, &asking), "BOX1").unwrap();
+    let tone = spec.entities.iter().find(|e| e.name == "Tone").unwrap();
+    assert_eq!(tone.state_command, None);
+    assert_eq!(tone.field.as_deref(), Some("tone"));
+    let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
+    assert_eq!(plain.entities[0].state_command.as_deref(), Some("ring"));
+}
+
 fn vendored(name: &str) -> String {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -419,8 +436,8 @@ fn alarms_ring_on_chosen_days_where_the_model_takes_them() {
         [0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
     );
 
-    // An A1310 rings every day or not at all, and so might an unknown one.
-    for (name, takes) in [("A170", true), ("A1310", false), ("", false)] {
+    // An A1310 rings every day or not at all.
+    for (name, takes) in [("A170", true), ("A1310", false)] {
         let spec = pill_box(name);
         let alarms = spec.alarms.as_ref().unwrap();
         assert_eq!((alarms.one_off, alarms.weekdays.is_some()), (takes, takes));
@@ -437,16 +454,38 @@ fn hex_bytes(text: &str) -> Vec<u8> {
 #[test]
 fn the_model_says_how_many_alarms_there_are() {
     let slots = |name| pill_box(name).alarms.unwrap().slots;
-    assert_eq!((slots("A170"), slots("A1310"), slots("")), (7, 6, 6));
+    assert_eq!((slots("A170"), slots("A1310")), (7, 6));
+    // Not knowing which, there is no list to keep: six would leave an A170's
+    // seventh ringing, and seven would write a slot an A1310 lacks.
+    assert_eq!(pill_box("").alarms, None);
     // Its list of alarms stands in for a button to clear each.
     let spec = pill_box("A170");
     assert!(spec
         .entities
         .iter()
         .all(|e| !e.name.starts_with("Clear Alarm")));
+    // The editor's send_first, but for the clock, which wants the time.
+    assert_eq!(spec.alarms.unwrap().clock_first, ["set_time_format"]);
     let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
     assert_eq!(plain.alarms, None);
     assert!(plain.alarm_writes(&[]).is_err());
+}
+
+#[test]
+fn a_repeat_no_listed_model_takes_is_not_offered() {
+    // A third model with slots of its own, which the editor's repeat choices
+    // do not list.
+    let yaml = vendored("quin-pillcalendar")
+        .replace(
+            "    - model: \"A1310\"\n",
+            "    - model: \"B200\"\n      identification:\n        local_name_prefix: \"B200\"\n    - model: \"A1310\"\n",
+        )
+        .replace("    slots:\n      A170: 7\n", "    slots:\n      A170: 7\n      B200: 7\n");
+    let alarms = read(&yaml, "B200").unwrap().alarms.unwrap();
+    assert_eq!(alarms.slots, 7);
+    assert!(!alarms.one_off);
+    assert_eq!(alarms.weekdays, None);
+    assert!(read(&yaml, "A170").unwrap().alarms.unwrap().one_off);
 }
 
 #[test]

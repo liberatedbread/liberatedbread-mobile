@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/frequency.dart';
 import '../core/log.dart';
 import '../models/channel_plan.dart';
 import '../models/radio_band_limits.dart';
@@ -588,6 +589,9 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       return;
     }
     if (await _refusesWrite(profile) || !mounted) return;
+    if (!await _confirmTransmitOutsideFactory(profile, plan) || !mounted) {
+      return;
+    }
     final confirmed = await confirmAction(
       context,
       title: 'Write to ${_target.displayName}?',
@@ -626,6 +630,45 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
             'What was on it before is saved as ${backup.displayName}.',
         ].join(' ');
       },
+    );
+  }
+
+  /// Whether [plan] may be written as it is: true when every channel
+  /// transmits inside [profile]'s factory ranges, or the owner has said
+  /// yes to those that do not, named. No is the default: a tap outside, a
+  /// back gesture or "No" writes nothing.
+  Future<bool> _confirmTransmitOutsideFactory(
+    RadioProfile profile,
+    ChannelPlan plan,
+  ) async {
+    final outside = channelsTransmittingOutsideFactoryRange(
+      profile,
+      plan.channels,
+    );
+    if (outside.isEmpty) return true;
+    const shown = 10;
+    final names = [
+      for (final (number, channel) in outside.take(shown))
+        '$number. ${channel.name.isEmpty ? '(no name)' : channel.name}: '
+            'transmits on ${formatHzAsMegahertz(channel.txFreqHz)} MHz',
+      if (outside.length > shown) '…and ${outside.length - shown} more',
+    ].join('\n');
+    final one = outside.length == 1;
+    return confirmAction(
+      context,
+      title: 'Transmit outside the factory range?',
+      message:
+          '${one ? 'This channel transmits' : 'These ${outside.length} '
+                    'channels transmit'} outside what a '
+          '${profile.displayName} transmits on as it left the factory '
+          '(${profile.factoryTxRanges.join(', ')}):\n\n$names\n\n'
+          'Transmitting there may not be lawful for you, and a radio '
+          'whose limits were opened will do it. Make '
+          '${one ? 'it' : 'them'} receive-only in the plan, or write anyway.',
+      confirmLabel: 'Write anyway',
+      cancelLabel: 'No',
+      warning: Theme.of(context).colorScheme.error,
+      dangerous: true,
     );
   }
 

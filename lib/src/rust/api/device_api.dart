@@ -1890,6 +1890,11 @@ class AskFirstDto {
   final String? requireValue;
   final String? refusal;
 
+  /// The chosen values that make this send a stop, which goes without the
+  /// question: every one named, at the value given. `None` when the
+  /// command is never one.
+  final Map<String, double>? stopWhen;
+
   const AskFirstDto({
     required this.message,
     required this.confirmLabel,
@@ -1900,6 +1905,7 @@ class AskFirstDto {
     this.requireField,
     this.requireValue,
     this.refusal,
+    this.stopWhen,
   });
 
   @override
@@ -1912,7 +1918,8 @@ class AskFirstDto {
       unitField.hashCode ^
       requireField.hashCode ^
       requireValue.hashCode ^
-      refusal.hashCode;
+      refusal.hashCode ^
+      stopWhen.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1927,7 +1934,8 @@ class AskFirstDto {
           unitField == other.unitField &&
           requireField == other.requireField &&
           requireValue == other.requireValue &&
-          refusal == other.refusal;
+          refusal == other.refusal &&
+          stopWhen == other.stopWhen;
 }
 
 /// A notification the device expects an answer to, and the answer.

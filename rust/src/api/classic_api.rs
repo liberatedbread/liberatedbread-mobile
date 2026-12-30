@@ -138,6 +138,9 @@ pub struct ClassicPlanDto {
     /// The commands that write one alarm slot. Whoever keeps the list of alarms
     /// sends these, and would not know it if anyone else did.
     pub alarm_commands: Vec<String>,
+    /// What to send, in order, right before the clock: the spec's own
+    /// preamble to setting it.
+    pub clock_first: Vec<String>,
 }
 
 /// One piece of what the device sent.
@@ -218,6 +221,10 @@ impl ClassicSession {
                 .alarms
                 .as_ref()
                 .map_or_else(Vec::new, |a| a.commands.clone()),
+            clock_first: spec
+                .alarms
+                .as_ref()
+                .map_or_else(Vec::new, |a| a.clock_first.clone()),
         }
     }
 

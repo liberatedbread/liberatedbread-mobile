@@ -69,13 +69,37 @@ void main() {
     connect(async, client);
     expect(links.connects.single.single.serviceUuid, sppServiceUuid);
     expect(links.connects.single.single.secure, isFalse);
-    expect(links.written.map((w) => w[2]), [0x06, 0x04]);
+    expect(links.written.map((w) => w[2]).take(2), [0x06, 0x04]);
 
     client.refresh();
     async.elapse(const Duration(seconds: 2));
     final battery = client.plan.entities.firstWhere((e) => e.name == 'Battery');
     expect(readingText(client.reading(battery)!, unit: battery.unit), '90 %');
   });
+
+  withBox('a box that rings by its clock has it set on connecting', (
+    async,
+    client,
+  ) {
+    final before = DateTime.now();
+    connect(async, client);
+    // The handshake, then the spec's send_first: set_time_format 00, and
+    // the clock in local time.
+    expect(links.written, hasLength(4));
+    expect(links.written[2], [0x23, 0x53, 0x02, 0x00]);
+    final clock = links.written[3];
+    expect(clock.sublist(0, 3), [0x23, 0x53, 0x01]);
+    expect(clock, hasLength(9));
+    expect(clock[3], isIn([before.year - 2000, DateTime.now().year - 2000]));
+    expect(clock[4], isIn([before.month, DateTime.now().month]));
+  });
+
+  withBox('a box whose model is not known keeps no alarms, so its clock is '
+      'not set unasked', (async, client) {
+    expect(client.plan.alarmSlots, 0);
+    connect(async, client);
+    expect(links.written.map((w) => w[2]), [0x06, 0x04]);
+  }, name: 'Pill box');
 
   withBox('a setting that shares a frame is sent back as the box has it', (
     async,

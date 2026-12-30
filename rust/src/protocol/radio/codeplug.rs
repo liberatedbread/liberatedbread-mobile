@@ -3,7 +3,8 @@
 //
 //! ChannelRecord records: the 32 bytes a memory occupies, in both directions.
 
-use super::models::{RadioModel, CHANNEL_RECORD_LEN, NAME_LEN};
+use super::models::{RadioModel, RadioProtocol, CHANNEL_RECORD_LEN, NAME_LEN};
+use super::rt950;
 use crate::error::ProtocolError;
 
 /// The DCS codes this family indexes, in the order it indexes them.
@@ -418,12 +419,13 @@ pub fn decode_channel(
 }
 
 /// Write one 32-byte record in place, preserving the bits this codec does not
-/// model.
+/// model when the record already holds this channel.
 ///
 /// Preserving them matters: a record carries settings no screen in this app
 /// shows -- DTMF codes, busy-channel lockout, scramble -- and a write that
 /// zeroed them would quietly undo whatever the owner had set with other
-/// software.
+/// software. They are that channel's, though: any other channel written to
+/// the slot gets a fresh record, not its predecessor's scramble.
 ///
 /// Alone, with no image around it, a record keeps an unlisted power index
 /// only when it already holds this same channel with that index (see
@@ -436,7 +438,19 @@ pub fn encode_channel(
 ) -> Result<(), ProtocolError> {
     let held = decode_channel(record, name_len, power_levels);
     let held = unlisted_power_records(held.as_ref(), power_levels);
-    encode_channel_onto(record, channel, name_len, power_levels, &held)
+    encode_channel_onto(record, channel, name_len, power_levels, &held, None)
+}
+
+/// Whether `record` holds `channel` already, every modelled setting but its
+/// name the same: the one case its unmodelled bits are this channel's own.
+fn holds_same_channel(
+    record: &[u8],
+    channel: &ChannelRecord,
+    name_len: usize,
+    power_levels: &[Power],
+) -> bool {
+    decode_channel(record, name_len, power_levels)
+        .is_some_and(|held| same_channel_but_name(&held, channel))
 }
 
 /// [`encode_channel`], for a record of an image whose records with an
@@ -447,6 +461,7 @@ fn encode_channel_onto(
     name_len: usize,
     power_levels: &[Power],
     held: &[ChannelRecord],
+    am_only: Option<&std::ops::RangeInclusive<u32>>,
 ) -> Result<(), ProtocolError> {
     if record.len() < CHANNEL_RECORD_LEN as usize {
         return Err(ProtocolError::BufferTooShort {
@@ -455,12 +470,17 @@ fn encode_channel_onto(
         });
     }
 
-    // A slot that was empty has no settings worth keeping, and its 0xFF fill
-    // would otherwise survive into the flag bytes. The second half stays
-    // 0xFF: that is CHIRP's fresh record (`UV17Pro.set_memory`,
-    // `b"\x00"*16 + b"\xff"*16`), and zeroing it sent the unidentified
-    // bytes 16..19 a value the reference driver never has.
-    if is_empty_record(record) {
+    // The unmodelled bits -- signalling (12), PTT ID (13), scramble (top of
+    // 14), AM, encryption and FHSS (15), the FHSS code (16..19) -- belong to
+    // the channel the slot held. Kept only when that is this channel: a new
+    // or moved channel landing on the slot took its predecessor's scramble
+    // and encryption, obscured transmission nobody chose, and on amateur
+    // bands not lawful. Anything else starts from a fresh record, as does
+    // an empty slot, whose 0xFF fill would otherwise survive into the flag
+    // bytes. The second half stays 0xFF: that is CHIRP's fresh record
+    // (`UV17Pro.set_memory`, `b"\x00"*16 + b"\xff"*16`), and zeroing it sent
+    // the unidentified bytes 16..19 a value the reference driver never has.
+    if !holds_same_channel(record, channel, name_len, power_levels) {
         record[..16].fill(0x00);
         record[16..CHANNEL_RECORD_LEN as usize].fill(0xFF);
     }
@@ -491,6 +511,14 @@ fn encode_channel_onto(
     }
     if !channel.skip {
         flags |= 0x04;
+    }
+    // A radio whose band rules fix the modulation: AM inside the range, FM
+    // outside it, whatever the slot held.
+    if let Some(range) = am_only {
+        flags &= !0x01;
+        if range.contains(&channel.rx_freq_hz) {
+            flags |= 0x01;
+        }
     }
     record[15] = flags;
 
@@ -571,6 +599,7 @@ pub fn encode_channels(
         decode_channels(image, model)?.iter().flatten(),
         model.power_levels,
     );
+    let am_only = (model.protocol == RadioProtocol::Rt950Pro).then_some(&rt950::AM_ONLY_HZ);
     let mut out = image.to_vec();
     let slots = plan_slots(model);
     for index in slots.clone() {
@@ -584,6 +613,7 @@ pub fn encode_channels(
                 NAME_LEN,
                 model.power_levels,
                 &held,
+                am_only,
             )?,
             None => clear_channel(&mut out[start..end])?,
         }
@@ -1252,20 +1282,114 @@ mod tests {
     fn writing_a_channel_preserves_the_bits_this_codec_does_not_model() {
         // A record carries settings no screen in this app shows. Zeroing them
         // would quietly undo whatever the owner set with other software.
-        let mut record = [0x00u8; 32];
+        let mut record = [0xFFu8; 32];
+        encode_channel(&mut record, &channel("KEEP"), 12, TWO_POWER_LEVELS).unwrap();
         record[12] = 0x03; // scode
         record[13] = 0x02; // pttid
-        record[14] = 0x30; // scramble bits
-        record[15] = 0x08; // bcl
+        record[14] |= 0x30; // scramble bits
+        record[15] |= 0x08; // bcl
         record[16..20].copy_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD]);
 
-        encode_channel(&mut record, &channel("KEEP"), 12, TWO_POWER_LEVELS).unwrap();
+        // The same channel, read back and renamed.
+        let mut same = decode_channel(&record, 12, TWO_POWER_LEVELS).unwrap();
+        same.name = "RENAMED".into();
+        encode_channel(&mut record, &same, 12, TWO_POWER_LEVELS).unwrap();
 
         assert_eq!(record[12], 0x03);
         assert_eq!(record[13], 0x02);
         assert_eq!(record[14] & 0xF0, 0x30);
         assert_eq!(record[15] & 0x08, 0x08);
         assert_eq!(&record[16..20], &[0xAA, 0xBB, 0xCC, 0xDD]);
+    }
+
+    /// A record holding `held`, with scramble, encryption, AM, FHSS, a
+    /// signalling code and a PTT ID set by other software.
+    fn obscured_record(held: &ChannelRecord) -> [u8; 32] {
+        let mut record = [0xFFu8; 32];
+        encode_channel(&mut record, held, 12, TWO_POWER_LEVELS).unwrap();
+        record[12] = 0x03;
+        record[13] = 0x02;
+        record[14] |= 0x50;
+        record[15] |= 0x80 | 0x30 | 0x01;
+        record[16..20].copy_from_slice(&[0x12, 0x34, 0x56, 0xA0]);
+        record
+    }
+
+    #[test]
+    fn another_channel_does_not_inherit_the_slots_scramble_or_encryption() {
+        let mut record = obscured_record(&channel("OLD"));
+        let mut other = channel("NEW");
+        other.rx_freq_hz = 446_006_250;
+        other.tx_freq_hz = other.rx_freq_hz;
+        encode_channel(&mut record, &other, 12, TWO_POWER_LEVELS).unwrap();
+        assert_eq!(&record[12..14], &[0x00, 0x00]);
+        assert_eq!(record[14] & 0xF0, 0x00, "scramble");
+        assert_eq!(record[15] & (0x80 | 0x30 | 0x08 | 0x01), 0x00);
+        assert_eq!(&record[16..20], &[0xFF; 4], "FHSS code");
+        let decoded = decode_channel(&record, 12, TWO_POWER_LEVELS).unwrap();
+        assert_eq!(decoded.rx_freq_hz, other.rx_freq_hz);
+
+        // An edit to the slot's own channel is another channel too.
+        let mut record = obscured_record(&channel("OLD"));
+        let mut edited = decode_channel(&record, 12, TWO_POWER_LEVELS).unwrap();
+        edited.tx_tone = Tone::Ctcss(1230);
+        encode_channel(&mut record, &edited, 12, TWO_POWER_LEVELS).unwrap();
+        assert_eq!(record[15] & 0x30, 0x00);
+    }
+
+    #[test]
+    fn a_moved_channel_does_not_take_its_new_slots_encryption() {
+        let mut image = blank_image(&UV5R_MINI);
+        let (start, end) = UV5R_MINI.channel_range(0).unwrap();
+        image[start..end].copy_from_slice(&obscured_record(&channel("FIRST")));
+        let mut second = channel("SECOND");
+        second.rx_freq_hz = 145_500_000;
+        second.tx_freq_hz = 145_500_000;
+        // FIRST deleted: SECOND moves up into its slot.
+        let out = encode_channels(&image, &[second], &UV5R_MINI).unwrap();
+        assert_eq!(out[start + 15] & 0x30, 0x00);
+        assert_eq!(out[start + 14] & 0xF0, 0x00);
+    }
+
+    #[test]
+    fn the_rt950_pro_writes_airband_am_and_everything_else_fm() {
+        use crate::protocol::radio::models::RT950_PRO;
+        let mut image = blank_image(&RT950_PRO);
+        // The slot held an AM channel, set by other software.
+        let (start, end) = RT950_PRO.channel_range(1).unwrap();
+        image[start..end].copy_from_slice(&obscured_record(&channel("OLD")));
+        let mut air = channel("TOWER");
+        air.rx_freq_hz = 118_100_000;
+        air.tx_freq_hz = 118_100_000;
+        air.rx_only = true;
+        let mut two_m = channel("2M");
+        two_m.rx_freq_hz = 145_500_000;
+        two_m.tx_freq_hz = 145_500_000;
+        let out = encode_channels(&image, &[air, two_m.clone()], &RT950_PRO).unwrap();
+        let flags = |slot| out[RT950_PRO.channel_range(slot).unwrap().0 + 15];
+        assert_eq!(flags(0) & 0x01, 0x01, "airband is AM");
+        assert_eq!(flags(1) & 0x01, 0x00, "2 m is FM");
+
+        // Even on its own slot, an unchanged 2 m channel marked AM is FM.
+        let mut own = blank_image(&RT950_PRO);
+        own[start..end].copy_from_slice(&obscured_record(&two_m));
+        let held = decode_channels(&own, &RT950_PRO).unwrap()[1]
+            .clone()
+            .unwrap();
+        let out = encode_channels(&own, &[channel("X"), held], &RT950_PRO).unwrap();
+        assert_eq!(out[start + 15] & 0x01, 0x00);
+        // Its other bits are its own and stay.
+        assert_eq!(out[start + 15] & 0x30, 0x30);
+
+        // Other families are left as they were.
+        let mut uv = blank_image(&UV5R_MINI);
+        let (s0, e0) = UV5R_MINI.channel_range(0).unwrap();
+        uv[s0..e0].copy_from_slice(&obscured_record(&two_m));
+        let held = decode_channels(&uv, &UV5R_MINI).unwrap()[0]
+            .clone()
+            .unwrap();
+        let out = encode_channels(&uv, &[held], &UV5R_MINI).unwrap();
+        assert_eq!(out[s0 + 15] & 0x01, 0x01);
     }
 
     #[test]

@@ -32,6 +32,9 @@ class EmulatedRadio {
   /// happened in the right sequence.
   final List<List<int>> commands = [];
 
+  /// When each of [commands] arrived, in the same order.
+  final List<DateTime> commandTimes = [];
+
   /// Refuse the write at this address with a NAK, to model a radio that
   /// stops accepting mid-upload.
   int? failWriteAt;
@@ -203,6 +206,7 @@ class EmulatedRadio {
   void _onWrite(EmulatedPeripheral peripheral, List<int> value) {
     if (!_unlocked) return;
     commands.add(value);
+    commandTimes.add(DateTime.now());
 
     // The magic re-enters programming mode from wherever the radio was. A
     // real one forgets its session when the link drops, and the driver opens

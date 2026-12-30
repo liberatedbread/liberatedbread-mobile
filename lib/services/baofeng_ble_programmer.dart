@@ -221,7 +221,7 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
     // be written blank.
     if (base.hasNoSettings) throw BlankCodeplugException.fromRadio(base);
     final image = await encoder.encode(base, profile, channels);
-    yield* restoreCodeplug(
+    yield* _writeImage(
       deviceId: deviceId,
       profile: profile,
       codeplug: RadioCodeplug(
@@ -229,6 +229,7 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
         image: Uint8List.fromList(image),
         readAt: base.readAt,
       ),
+      base: base.image,
     );
   }
 
@@ -259,10 +260,21 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
     required String deviceId,
     required RadioProfile profile,
     required RadioCodeplug codeplug,
+  }) => _writeImage(deviceId: deviceId, profile: profile, codeplug: codeplug);
+
+  /// Write [codeplug] to the radio. Given the [base] it was made from, the
+  /// RT-950 Pro's APRS block is left out when it is the same there: a
+  /// channel write never changes it, and it is the block the radio takes
+  /// longest to store. A restore, with no base, writes it.
+  Stream<RadioProgressEvent> _writeImage({
+    required String deviceId,
+    required RadioProfile profile,
+    required RadioCodeplug codeplug,
+    List<int>? base,
   }) async* {
     // Before the size check and the session: a model this cannot write is
     // refused without a connect.
-    final plan = await _writePlan(profile);
+    final allBlocks = await _writePlan(profile);
     if (codeplug.hasNoSettings) throw const BlankCodeplugException.saved();
     if (!await rust.radioImageIsComplete(
       imageLen: codeplug.length,
@@ -273,6 +285,20 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
         'written.',
       );
     }
+
+    bool unchanged(rust.CodeplugBlockDto block) {
+      final end = block.imageOffset + block.len;
+      if (base == null || base.length < end) return false;
+      for (var i = block.imageOffset; i < end; i++) {
+        if (base[i] != codeplug.image[i]) return false;
+      }
+      return true;
+    }
+
+    final plan = [
+      for (final block in allBlocks)
+        if (block.addr != rt950AprsAddr || !unchanged(block)) block,
+    ];
 
     yield* _session(deviceId, profile, (session) async* {
       yield const RadioProgressEvent(
@@ -391,6 +417,14 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
     }
   }
 }
+
+/// The address the RT-950 Pro's write plan gives its APRS block, which has
+/// an address space of its own (`rt950::APRS_ADDR` in Rust).
+const int rt950AprsAddr = 0xFFFF;
+
+/// How long the RT-950 Pro is left after its APRS block is written, before
+/// anything else is sent: what CHIRP's driver waits.
+const Duration rt950AprsSettle = Duration(milliseconds: 600);
 
 /// One connected conversation with a radio.
 class _RadioSession {
@@ -605,8 +639,12 @@ class _RadioSession {
         'using it.',
       );
     }
-    // Everything past the channels is committed to flash as it is written.
-    if (slowFlash && addr >= 0x8000) {
+    // Everything past the channels is committed to flash as it is written,
+    // the APRS block slowest of all (CHIRP's RT-950 Pro driver waits 0.6 s
+    // after it, 50 ms after the others).
+    if (slowFlash && addr == rt950AprsAddr) {
+      await _pause(rt950AprsSettle);
+    } else if (slowFlash && addr >= 0x8000) {
       await _pause(const Duration(milliseconds: 50));
     }
   }

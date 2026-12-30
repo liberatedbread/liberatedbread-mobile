@@ -74,14 +74,37 @@ const Set<String> genericSsdpTargets = {
 bool _isGenericSsdpTarget(String target) =>
     genericSsdpTargets.contains(target) || target.startsWith('uuid:');
 
-/// A run that numbers one unit: six or more digits, or eight or more hex
-/// digits with a digit among them.
-final RegExp _unitId = RegExp(
-  r'(?<![0-9a-z])(?:\d{6,}|(?=[a-f]*\d)[0-9a-f]{8,})(?![0-9a-z])',
+/// A MAC, with any separator (Cisco's dotted form too), and a UUID: masked
+/// whole before the target is cut into tokens, which would leave most of
+/// either behind.
+final RegExp _mac = RegExp(
+  r'(?<![0-9a-f])(?:(?:[0-9a-f]{2}[:\-_.]){5}[0-9a-f]{2}|'
+  r'[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})(?![0-9a-f])',
+  caseSensitive: false,
 );
+final RegExp _uuid = RegExp(
+  r'(?<![0-9a-f])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![0-9a-f])',
+  caseSensitive: false,
+);
+final RegExp _ipv4 = RegExp(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])');
+
+/// What sits between the tokens of a target.
+final RegExp _tokenBreak = RegExp(r'[-_:.\s]+');
+
+/// Whether [token] (lowercase) numbers one unit, judged as
+/// `SvcReportResponse.redactKey` judges a reply key's tokens: six or more
+/// hex digits with a digit among them (a MAC's tail, a long number); or a
+/// serial, eight or more letters and digits with at least three digits.
+/// A model number ("h5075", "energy2") is neither.
+bool _isUnitToken(String token) {
+  final digits = RegExp(r'\d').allMatches(token).length;
+  if (digits == 0) return false;
+  if (RegExp(r'^[0-9a-f]{6,}$').hasMatch(token)) return true;
+  return digits >= 3 && RegExp(r'^[0-9a-z]{8,}$').hasMatch(token);
+}
 
 /// An SSDP target in comparison form: trimmed, lowercase, and with any
-/// per-unit number replaced by `<id>`.
+/// per-unit number (a serial, MAC, UUID or address) replaced by `<id>`.
 ///
 /// A Roku answers `roku:rtvaccel-1234567890`, and the number is different on
 /// every TV. Left in, it identifies the TV in a report that promises not to,
@@ -89,7 +112,15 @@ final RegExp _unitId = RegExp(
 String normalizeSsdpTarget(String target) {
   final t = target.trim().toLowerCase();
   // Dropped whole by every caller, so not worth reshaping.
-  return t.startsWith('uuid:') ? t : t.replaceAll(_unitId, '<id>');
+  if (t.startsWith('uuid:')) return t;
+  return t
+      .replaceAll(_mac, '<id>')
+      .replaceAll(_uuid, '<id>')
+      .replaceAll(_ipv4, '<id>')
+      .splitMapJoin(
+        _tokenBreak,
+        onNonMatch: (token) => _isUnitToken(token) ? '<id>' : token,
+      );
 }
 
 /// An mDNS type in comparison form: lowercase, no trailing dot, no `.local`

@@ -794,3 +794,21 @@ String? channelRangeProblem(
   if (txFreqHz % _channelStepHz != 0) return tooFine('Transmit', txFreqHz);
   return null;
 }
+
+/// The channels of [channels] that transmit where [profile]'s transmitter
+/// does not reach as it left the factory, each with its 1-based place in
+/// the list.
+///
+/// [channelRangeProblem] holds transmit only to the memory ranges, on
+/// purpose (see there), so this is what a write asks about: a channel that
+/// transmits on airband or 6 m from an RT-950 Pro, or on a band whose limits
+/// were opened, is written only once the owner has said yes to it by name.
+List<(int, RadioChannel)> channelsTransmittingOutsideFactoryRange(
+  RadioProfile profile,
+  List<RadioChannel> channels,
+) => [
+  for (final (index, channel) in channels.indexed)
+    if (!channel.rxOnly &&
+        !rangesContain(profile.factoryTxRanges, channel.txFreqHz))
+      (index + 1, channel),
+];

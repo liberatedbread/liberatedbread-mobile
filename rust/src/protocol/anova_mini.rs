@@ -141,6 +141,7 @@ fn bound_command(name: &str, described: &Command) -> Option<Command> {
         read: Some(STATE.to_string()),
         unit_field: Some("temperature_unit".to_string()),
         require: None,
+        stop_when: Vec::new(),
     };
     let (text, parameters, ask_first) = match name {
         "set_target_temperature" => (

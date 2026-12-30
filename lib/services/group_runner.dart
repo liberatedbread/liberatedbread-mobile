@@ -13,6 +13,7 @@ import '../core/pride_flags.dart';
 import '../core/stop_signal.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/network_device.dart';
+import '../widgets/led_image_widget.dart' show maxInitialFixedCanvas;
 import 'ble_connect_within.dart';
 import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
@@ -685,11 +686,13 @@ class GroupRunner {
     final upload = spec.imageUpload;
     final maxWidth = upload?.maxWidth;
     final maxHeight = upload?.maxHeight;
+    // Where the spec states no maximum there is still one, as in the editor:
+    // a reply of 65535x65535 is 12 GB of canvas.
     bool fits(({int width, int height}) size) =>
         size.width >= 1 &&
         size.height >= 1 &&
-        (maxWidth == null || size.width <= maxWidth) &&
-        (maxHeight == null || size.height <= maxHeight);
+        size.width <= (maxWidth ?? maxInitialFixedCanvas) &&
+        size.height <= (maxHeight ?? maxInitialFixedCanvas);
     if (upload?.resolutionDeviceReported ?? false) {
       final asked = await queryPanelSize(
         _ble,

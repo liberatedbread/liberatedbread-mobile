@@ -3084,6 +3084,11 @@ pub struct AskFirst {
     pub unit_field: Option<String>,
     /// What [`Self::read`] must say for the command to be sent at all.
     pub require: Option<AskRequirement>,
+    /// The values that make this command a stop, which is sent without the
+    /// question: every one named, at the value given. Empty when it never
+    /// is. Stated by the handler that knows; a value of 0 is not a stop by
+    /// itself (a cooker's timer of 0 still starts it).
+    pub stop_when: Vec<(String, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

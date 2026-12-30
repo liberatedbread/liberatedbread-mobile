@@ -738,7 +738,7 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('a value that starts something asks, and zero never does', (
+  testWidgets('a value that starts something asks, and its stop never does', (
     tester,
   ) async {
     const current = EntityDto(
@@ -761,6 +761,8 @@ void main() {
             message: 'The car can start to charge.',
             confirmLabel: 'Start',
             params: [],
+            // As the charger's handler declares: 0 A is a stop.
+            stopWhen: {'amps': 0},
           ),
         ),
       ],

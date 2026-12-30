@@ -383,17 +383,24 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       );
       if (!confirmed || !mounted) return;
     }
-    // Every time, unlike an advanced one: each send starts something.
+    // Every time, unlike an advanced one: each send starts something. What
+    // is sent is what the question was answered with, which may set a
+    // parameter this card left folded away.
+    final Map<String, double> answered;
     try {
-      final answered = await askFirst(
+      final reply = await askFirst(
         context,
         title: humanizeName(widget.command.name),
         deviceId: widget.deviceId,
         specYaml: widget.specYaml,
         ask: widget.command.askFirst,
-        chosen: _values,
+        chosen: {
+          for (final e in _values.entries)
+            if (_isSendable(e.key)) e.key: e.value,
+        },
       );
-      if (answered == null || !mounted) return;
+      if (reply == null || !mounted) return;
+      answered = reply;
     } catch (e) {
       if (!mounted) return;
       final text = friendlyErrorText(
@@ -419,11 +426,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         for (final p in widget.command.parameters) p.name: p.valueType,
       };
       final params = {
-        for (final e in _values.entries)
-          if (_isSendable(e.key))
-            e.key: types[e.key] == 'float32'
-                ? e.value
-                : e.value.roundToDouble(),
+        for (final e in answered.entries)
+          e.key: types[e.key] == 'float32' ? e.value : e.value.roundToDouble(),
         for (final p in widget.command.parameters)
           if (p.source == phoneClockSource)
             p.name: wallClockSeconds(clock.now()).toDouble(),

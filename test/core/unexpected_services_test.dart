@@ -110,6 +110,32 @@ void main() {
       expect(normalizeSsdpTarget('acme:hub-00a1b2c3d4e5'), 'acme:hub-<id>');
     });
 
+    test('a serial, MAC or UUID in a target is masked whole', () {
+      for (final (target, masked) in [
+        ('urn:acme:device:sn12345678:1', 'urn:acme:device:<id>:1'),
+        ('urn:acme:device:SN12AB3456:1', 'urn:acme:device:<id>:1'),
+        ('aa:bb:cc:dd:ee:ff', '<id>'),
+        ('acme:hub:AA-BB-CC-DD-EE-FF', 'acme:hub:<id>'),
+        ('acme:hub_aabb.ccdd.eeff', 'acme:hub_<id>'),
+        ('acme:plug-a1b2c3', 'acme:plug-<id>'),
+        (
+          'urn:acme:device:12345678-1234-1234-1234-123456789abc:1',
+          'urn:acme:device:<id>:1',
+        ),
+        ('urn:acme:device:192.168.1.10:1', 'urn:acme:device:<id>:1'),
+      ]) {
+        expect(normalizeSsdpTarget(target), masked, reason: target);
+      }
+      // A model number is not a serial.
+      for (final target in [
+        'urn:acme:device:h5075:1',
+        'urn:acme:device:energy2:1',
+        'urn:schemas-upnp-org:device:wlandevice:1',
+      ]) {
+        expect(normalizeSsdpTarget(target), target);
+      }
+    });
+
     test(
       'a Roku TV with Netflix, Spotify and HomeKit has nothing to report',
       () {

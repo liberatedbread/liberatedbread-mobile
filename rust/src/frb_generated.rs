@@ -18014,6 +18014,8 @@ impl SseDecode for crate::api::device_api::AskFirstDto {
         let mut var_requireField = <Option<String>>::sse_decode(deserializer);
         let mut var_requireValue = <Option<String>>::sse_decode(deserializer);
         let mut var_refusal = <Option<String>>::sse_decode(deserializer);
+        let mut var_stopWhen =
+            <Option<std::collections::HashMap<String, f64>>>::sse_decode(deserializer);
         return crate::api::device_api::AskFirstDto {
             message: var_message,
             confirm_label: var_confirmLabel,
@@ -18024,6 +18026,7 @@ impl SseDecode for crate::api::device_api::AskFirstDto {
             require_field: var_requireField,
             require_value: var_requireValue,
             refusal: var_refusal,
+            stop_when: var_stopWhen,
         };
     }
 }
@@ -18823,6 +18826,7 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
         let mut var_alarmOnce = <bool>::sse_decode(deserializer);
         let mut var_alarmWeekdays = <bool>::sse_decode(deserializer);
         let mut var_alarmCommands = <Vec<String>>::sse_decode(deserializer);
+        let mut var_clockFirst = <Vec<String>>::sse_decode(deserializer);
         return crate::api::classic_api::ClassicPlanDto {
             endpoints: var_endpoints,
             connect_timeout_ms: var_connectTimeoutMs,
@@ -18835,6 +18839,7 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
             alarm_once: var_alarmOnce,
             alarm_weekdays: var_alarmWeekdays,
             alarm_commands: var_alarmCommands,
+            clock_first: var_clockFirst,
         };
     }
 }
@@ -22335,6 +22340,19 @@ impl SseDecode for Option<std::collections::HashMap<String, String>> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<std::collections::HashMap<String, String>>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<std::collections::HashMap<String, f64>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<std::collections::HashMap<String, f64>>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -27699,6 +27717,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::AskFirstDto {
             self.require_field.into_into_dart().into_dart(),
             self.require_value.into_into_dart().into_dart(),
             self.refusal.into_into_dart().into_dart(),
+            self.stop_when.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -28785,6 +28804,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::classic_api::ClassicPlanDto {
             self.alarm_once.into_into_dart().into_dart(),
             self.alarm_weekdays.into_into_dart().into_dart(),
             self.alarm_commands.into_into_dart().into_dart(),
+            self.clock_first.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -34220,6 +34240,7 @@ impl SseEncode for crate::api::device_api::AskFirstDto {
         <Option<String>>::sse_encode(self.require_field, serializer);
         <Option<String>>::sse_encode(self.require_value, serializer);
         <Option<String>>::sse_encode(self.refusal, serializer);
+        <Option<std::collections::HashMap<String, f64>>>::sse_encode(self.stop_when, serializer);
     }
 }
 
@@ -34756,6 +34777,7 @@ impl SseEncode for crate::api::classic_api::ClassicPlanDto {
         <bool>::sse_encode(self.alarm_once, serializer);
         <bool>::sse_encode(self.alarm_weekdays, serializer);
         <Vec<String>>::sse_encode(self.alarm_commands, serializer);
+        <Vec<String>>::sse_encode(self.clock_first, serializer);
     }
 }
 
@@ -37228,6 +37250,16 @@ impl SseEncode for Option<std::collections::HashMap<String, String>> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <std::collections::HashMap<String, String>>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<std::collections::HashMap<String, f64>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <std::collections::HashMap<String, f64>>::sse_encode(value, serializer);
         }
     }
 }
