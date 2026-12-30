@@ -97,7 +97,7 @@ class CodeplugBackupStore {
       final backups = <CodeplugBackup>[];
       await for (final entry in dir.list()) {
         if (entry is! File || !entry.path.endsWith('.bin')) continue;
-        final parsed = _parseName(entry.uri.pathSegments.last);
+        final parsed = parseBackupName(entry.uri.pathSegments.last);
         if (parsed == null) continue;
         backups.add(
           CodeplugBackup(
@@ -125,23 +125,6 @@ class CodeplugBackupStore {
     );
   }
 
-  /// Read the model and the read-time back out of a filename.
-  ///
-  /// Returns null for anything this store did not write, so a stray file in
-  /// the directory is skipped rather than listed as a backup of nothing.
-  static ({String modelId, DateTime takenAt})? _parseName(String name) {
-    if (!name.endsWith('.bin')) return null;
-    final stem = name.substring(0, name.length - 4);
-    final split = stem.lastIndexOf('_');
-    if (split <= 0) return null;
-    final millis = int.tryParse(stem.substring(split + 1));
-    if (millis == null) return null;
-    return (
-      modelId: stem.substring(0, split),
-      takenAt: DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true),
-    );
-  }
-
   Future<CodeplugBackup?> _newest(String modelPrefix) async {
     for (final backup in await list()) {
       if (backup.modelId == modelPrefix) return backup;
@@ -162,4 +145,23 @@ class CodeplugBackupStore {
       return false;
     }
   }
+}
+
+/// Read the model and the read-time back out of a filename.
+///
+/// Returns null for anything this store did not write, so a stray file in
+/// the directory is skipped rather than listed as a backup of nothing. A
+/// backup shared out of the app keeps its name, and is known by it when it
+/// comes back.
+({String modelId, DateTime takenAt})? parseBackupName(String name) {
+  if (!name.endsWith('.bin')) return null;
+  final stem = name.substring(0, name.length - 4);
+  final split = stem.lastIndexOf('_');
+  if (split <= 0) return null;
+  final millis = int.tryParse(stem.substring(split + 1));
+  if (millis == null) return null;
+  return (
+    modelId: stem.substring(0, split),
+    takenAt: DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true),
+  );
 }

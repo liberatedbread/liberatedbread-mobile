@@ -7,10 +7,12 @@ import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/temperature_display.dart';
 import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../core/decimal_input.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../core/entity_icon.dart';
 import '../services/ble_service.dart';
 import '../services/spec_codec.dart';
@@ -317,8 +319,39 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   /// catalogue's `C` is a comparison key, not something to print.
   String? get _unit => displayUnit(widget.entity.unit);
 
+  /// Whether the device's own setting decides what [_unit] is, as its last
+  /// reading said.
+  bool _unitIsDeviceSetting = false;
+
+  /// The unit the user reads temperatures in.
+  TemperatureUnit _show = TemperatureUnit.asReported;
+
+  /// [value] in the unit the user reads, or null when that is this one.
+  ({String text, String unit})? _converted(double value) => _unitIsDeviceSetting
+      ? null
+      : convertedTemperature(
+          value,
+          _unit,
+          _show,
+          decimals: _decimals,
+          name: widget.entity.name,
+          deviceClass: widget.entity.deviceClass,
+        );
+
+  /// [value] in the user's unit, to go after the device's own. The control
+  /// itself stays in the device's: half a degree Celsius is no whole step in
+  /// Fahrenheit, and what is chosen is what is sent.
+  String _also(double value) => switch (_converted(value)) {
+    (:final text, :final unit) => ' ($text $unit)',
+    null => '',
+  };
+
+  String _withUnit(double value) =>
+      '${_fmt(value)}${_unit == null ? '' : ' $_unit'}${_also(value)}';
+
   @override
   Widget build(BuildContext context) {
+    _show = ref.watch(temperatureUnitProvider);
     final stateService = widget.stateServiceUuid;
     if (stateService == null) {
       return _buildTile(context, null);
@@ -338,6 +371,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
 
     // The device's own reading seeds the control until the user takes over,
     // so the slider opens where the device actually is.
+    if (value != null) _unitIsDeviceSetting = value.unitIsDeviceSetting;
     final reading = _readingOf(value);
     if (!_touched && reading != null) _pending = reading;
 
@@ -443,7 +477,9 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     if (value == null || value.status == EntityValueStatus.unavailable) {
       // Write-only setpoint: honest about not knowing where the device is.
       return Text(
-        _sent == null ? 'Current value unknown' : 'Set to ${_fmt(_sent!)}',
+        _sent == null
+            ? 'Current value unknown'
+            : 'Set to ${_fmt(_sent!)}${_also(_sent!)}',
         style: style,
       );
     }
@@ -469,13 +505,14 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
         style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
       );
     }
-    final unit = value.unit;
+    final converted = _converted(reading);
+    final unit = converted?.unit ?? value.unit;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          _fmt(reading),
+          converted?.text ?? _fmt(reading),
           style: text.headlineSmall?.copyWith(
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -545,7 +582,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
                 child: TextButton.icon(
                   onPressed: _sending ? null : () => _enter(target),
                   icon: const Icon(Icons.edit, size: 16),
-                  label: Text('Set to ${_fmt(target)}'),
+                  label: Text('Set to ${_fmt(target)}${_also(target)}'),
                 ),
               ),
             ),
@@ -587,11 +624,12 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
           children: [
             Text('Set to', style: text.bodySmall),
             const SizedBox(width: 6),
-            Text(
-              '${_fmt(clamped)}${_unit == null ? '' : ' $_unit'}',
-              style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            Expanded(
+              child: Text(
+                _withUnit(clamped),
+                style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
             ),
-            const Spacer(),
             if (_sending)
               Text(
                 'Sending...',
@@ -603,9 +641,8 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
           // With the unit: "Thermostat 21.5" leaves a listener to guess
           // whether that is Celsius, Fahrenheit or a percentage.
           semanticFormatterCallback: (v) =>
-              '${widget.entity.name} ${_fmt(v)}'
-              '${_unit == null ? '' : ' $_unit'}',
-          label: '${_fmt(clamped)}${_unit == null ? '' : ' $_unit'}',
+              '${widget.entity.name} ${_withUnit(v)}',
+          label: _withUnit(clamped),
           min: min,
           max: max,
           divisions: divisions,

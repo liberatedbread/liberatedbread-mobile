@@ -214,10 +214,9 @@ class RadioChannel {
   final PowerLevel power;
   final String comment;
 
-  /// Skipped when the radio scans. Read off the radio and written back as
-  /// is: nothing in the app sets it, but a radio's owner may have, and a
-  /// write that silently put every skipped memory back into the scan list
-  /// would undo that without saying so.
+  /// Skipped when the radio scans. Read off the radio, changed in the channel
+  /// editor, and written back: a write that silently put every skipped memory
+  /// back into the scan list would undo its owner's choice.
   final bool skip;
 
   /// The power index the radio itself had for this channel, when it was read

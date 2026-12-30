@@ -8,7 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/entity_icon.dart';
 import '../core/gatt_read_policy.dart';
 import '../core/sensor_reading_level.dart';
+import '../core/temperature_display.dart';
+import '../core/value_format.dart';
 import '../providers/entity_poll_provider.dart';
+import '../providers/temperature_unit_provider.dart';
+import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart';
 import 'entity_cards/entity_card_chrome.dart';
 import 'entity_cards/sensor_level_chip.dart';
@@ -50,6 +54,9 @@ class EntitySensorCard extends ConsumerWidget {
   /// abreast. The default is the full-width row.
   final bool compact;
 
+  /// What keeps this reading, for one that is kept.
+  final ReadingRecorder? recorder;
+
   const EntitySensorCard({
     super.key,
     required this.deviceId,
@@ -57,6 +64,7 @@ class EntitySensorCard extends ConsumerWidget {
     required this.entity,
     required this.specYaml,
     this.compact = false,
+    this.recorder,
   });
 
   /// The spec's `icon` when it names one this build can draw, else what the
@@ -84,6 +92,7 @@ class EntitySensorCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final show = ref.watch(temperatureUnitProvider);
     final poll = entity.poll;
     // The reply lands on the characteristic the builder below is already
     // subscribed to, so asking is all a refresh has to do. A request that
@@ -113,9 +122,10 @@ class EntitySensorCard extends ConsumerWidget {
       serviceUuid: serviceUuid,
       entity: entity,
       specYaml: specYaml,
+      recorder: recorder,
       builder: (context, value) => compact
-          ? _tile(context, value, refresh)
-          : _row(context, value, refresh),
+          ? _tile(context, value, refresh, show)
+          : _row(context, value, refresh, show),
     );
   }
 
@@ -146,6 +156,7 @@ class EntitySensorCard extends ConsumerWidget {
     BuildContext context,
     EntityLiveValue value,
     VoidCallback? refresh,
+    TemperatureUnit show,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -186,7 +197,7 @@ class EntitySensorCard extends ConsumerWidget {
                     value.primaryError == null)
                   Row(
                     children: [
-                      Expanded(child: _reading(value, scheme, text)),
+                      Expanded(child: _reading(value, scheme, text, show)),
                       if (level != null) ...[
                         const SizedBox(width: 8),
                         SensorLevelChip(level: level),
@@ -208,6 +219,7 @@ class EntitySensorCard extends ConsumerWidget {
     BuildContext context,
     EntityLiveValue value,
     VoidCallback? refresh,
+    TemperatureUnit show,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -248,7 +260,7 @@ class EntitySensorCard extends ConsumerWidget {
               const SizedBox(height: 2),
               if (value.status == EntityValueStatus.live &&
                   value.primaryError == null)
-                _reading(value, scheme, text)
+                _reading(value, scheme, text, show)
               else
                 _statusContent(value, scheme, text),
             ],
@@ -285,16 +297,33 @@ class EntitySensorCard extends ConsumerWidget {
   );
 
   /// The decoded value with its unit, for a live reading.
-  Widget _reading(EntityLiveValue value, ColorScheme scheme, TextTheme text) {
+  Widget _reading(
+    EntityLiveValue value,
+    ColorScheme scheme,
+    TextTheme text,
+    TemperatureUnit show,
+  ) {
+    final display = value.display;
+    final converted = display == null || value.unitIsDeviceSetting
+        ? null
+        : convertedTemperature(
+            value.decodedNumber,
+            value.unit,
+            show,
+            decimals: decimalsIn(display),
+            name: entity.name,
+            deviceClass: entity.deviceClass,
+          );
+    final unit = converted?.unit ?? value.unit;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
         Flexible(
           child: Text(
-            value.display ?? '--',
+            converted?.text ?? display ?? '--',
             // Two hyphens are read out as "minus minus".
-            semanticsLabel: value.display == null ? 'No reading' : null,
+            semanticsLabel: display == null ? 'No reading' : null,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: text.headlineSmall?.copyWith(
@@ -305,10 +334,10 @@ class EntitySensorCard extends ConsumerWidget {
             ),
           ),
         ),
-        if (value.unit != null) ...[
+        if (unit != null) ...[
           const SizedBox(width: 4),
           Text(
-            value.unit!,
+            unit,
             style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],

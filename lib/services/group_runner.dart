@@ -34,7 +34,12 @@ import 'wake_on_lan_service.dart';
 /// path needs no spec at all.
 class GroupMember {
   final String id;
+
+  /// The device's own name, which its spec is matched by.
   final String name;
+
+  /// What it is called on screen.
+  final String title;
 
   /// The kind recorded for it, which can be known when [spec] is not.
   final String? category;
@@ -52,10 +57,12 @@ class GroupMember {
   GroupMember({
     required this.id,
     required this.name,
+    String? title,
     this.category,
     this.spec,
     this.specYaml,
-  }) : specOps = spec == null ? const {} : supportedGroupOps(spec);
+  }) : title = title ?? name,
+       specOps = spec == null ? const {} : supportedGroupOps(spec);
 
   /// What a group's [op] would switch here that needs a yes first
   /// ([switchesToConfirm]).
@@ -96,6 +103,9 @@ class NetworkGroupMember {
   /// is keyed in [DeviceGroup.deviceIds] and in [GroupRunEvent.deviceId].
   final String memberId;
   final String name;
+
+  /// What it is called on screen.
+  final String title;
   final String? category;
   final SavedNetworkDevice record;
   final String? specYaml;
@@ -127,6 +137,7 @@ class NetworkGroupMember {
   NetworkGroupMember({
     required this.memberId,
     required this.name,
+    String? title,
     required this.record,
     this.category,
     this.specYaml,
@@ -134,7 +145,8 @@ class NetworkGroupMember {
     this.entities = const [],
     this.stateProbes = const [],
     this.hub,
-  }) : ops = DeviceCategory.parse(category) == DeviceCategory.lock
+  }) : title = title ?? name,
+       ops = DeviceCategory.parse(category) == DeviceCategory.lock
            ? const <GroupOp>{}
            : {
                ...supportedNetworkGroupOps(

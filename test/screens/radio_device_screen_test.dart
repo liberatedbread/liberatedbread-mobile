@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/models/radio_target.dart';
 import 'package:liberated_bread_mobile/providers/channel_plan_provider.dart';
 import 'package:liberated_bread_mobile/providers/radio_profile_provider.dart';
+import 'package:liberated_bread_mobile/providers/radio_backup_provider.dart';
 import 'package:liberated_bread_mobile/providers/radio_programmer_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_radio_provider.dart';
@@ -388,7 +389,7 @@ void main() {
       expect(saved.target, _ble);
       expect(saved.radioProfileId, uv5rMiniProfile.id);
       // Saved radios get a way to be forgotten.
-      expect(find.byTooltip('Forget this radio'), findsOneWidget);
+      expect(find.byTooltip('Device menu'), findsOneWidget);
     });
 
     testWidgets('a radio that does not answer is not saved', (tester) async {
@@ -1679,7 +1680,9 @@ void main() {
         .touch(target: _ble, seenAt: DateTime(2026, 9, 1));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Forget this radio'));
+    await tester.tap(find.byTooltip('Device menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     // Asked first, as every other forget in the app is.
     expect(find.text('Forget Base radio?'), findsOneWidget);
@@ -1700,7 +1703,9 @@ void main() {
         .touch(target: _ble, seenAt: DateTime(2026, 9, 1));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Forget this radio'));
+    await tester.tap(find.byTooltip('Device menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();

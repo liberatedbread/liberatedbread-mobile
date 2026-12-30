@@ -869,8 +869,8 @@ Items marked *confirm* were not read on Google's own pages for the audit of
       health features (Google's help answer 14738291, read 2026-12-30), and this app has them: it
       reads blood pressure cuffs, pulse oximeters, glucose meters,
       thermometers, scales and heart-rate straps over the standard Bluetooth
-      profiles, keeps blood-pressure and oximeter history on the phone, and
-      shows reference ranges. Answer:
+      profiles, keeps blood-pressure, oximeter, weight, body-temperature and
+      breath-alcohol history on the phone, and shows reference ranges. Answer:
   - *Medical ▸ Diseases and Conditions Management*: **ticked**, for reading
     and logging the user's own readings on the phone.
   - *Health and fitness ▸ Activity and Fitness*: **ticked**, for the
@@ -924,7 +924,7 @@ Items marked *confirm* were not read on Google's own pages for the audit of
   in the data safety form.
 - **Health readings**: not in the form either. They are kept on the phone
   (and in its backups if those are on), are never part of a device report,
-  and are not sent to us.
+  and are not sent to us. The user can share them as a file.
 - **Declare Approximate location**, collected and shared
   with third parties (RepeaterBook, myGMRS), optional, processed ephemerally,
   purpose *App functionality*; then the two report entries below, and
@@ -1144,9 +1144,10 @@ The privacy page should say what the code does:
   on their label printer or show on their LED panel. It goes to that device
   and nowhere else. The app adds a picture to the photo library only when
   the user picks "Save Image" for a print file they exported;
-- health readings (blood pressure, pulse oximetry and the like) that a
-  device hands over are kept on the phone, and in its backups if those are
-  on. They are never part of a report and are not sent to us;
+- health readings (blood pressure, pulse oximetry, weight, body temperature,
+  breath alcohol and the like) that a device hands over are kept on the phone, and in its backups if those are
+  on. They are never part of a report and are not sent to us. The user can
+  share them as a file, to an app of their choosing;
 - the banner is an affiliate link.
 
 `ios/Runner/PrivacyInfo.xcprivacy` and Step 7 of

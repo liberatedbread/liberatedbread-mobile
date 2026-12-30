@@ -32,7 +32,8 @@ bool sameSession(PulseOxSessionDto a, PulseOxSessionDto b) =>
 ///
 /// PRIVACY: this is health data. It is written to the app's own preferences
 /// (SharedPreferences: NSUserDefaults on iOS, shared_prefs on Android). The
-/// app itself never sends, syncs or puts it in a device report, and [clear]
+/// app itself never sends or syncs it, or puts it in a device report, unless the
+/// user shares it as a file (`ShareReadingsButton`), and [clear]
 /// removes it. The operating system's backups do copy those preferences:
 /// Android Auto Backup (the manifest sets no allowBackup or
 /// dataExtractionRules, so it is on) and iCloud / computer backups on iOS.

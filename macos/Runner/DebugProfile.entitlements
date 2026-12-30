@@ -10,6 +10,10 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- Opening a file the user picks (a CHIRP CSV, a picture to print):
+	     without this the sandbox shows no open panel. -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
 	<!-- Lights that follow the music in the room. -->
 	<key>com.apple.security.device.audio-input</key>
 	<true/>

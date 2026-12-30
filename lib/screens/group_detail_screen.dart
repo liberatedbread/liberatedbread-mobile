@@ -150,8 +150,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Future<void> _askAndRun(GroupMembers members, GroupOp op) async {
     final toConfirm = {
       for (final m in members.ble)
-        m.id: (m.name, m.toConfirm(op, groupKind: widget.category)),
-      for (final m in members.network) m.memberId: (m.name, m.toConfirm(op)),
+        m.id: (m.title, m.toConfirm(op, groupKind: widget.category)),
+      for (final m in members.network) m.memberId: (m.title, m.toConfirm(op)),
     }..removeWhere((_, member) => member.$2.isEmpty);
     if (toConfirm.isNotEmpty) {
       final agreed = await confirmAction(
@@ -555,7 +555,7 @@ class _MemberRow extends StatelessWidget {
 
     return GroupTile(
       icon: category?.icon ?? unknownDeviceIcon,
-      title: _displayName(member.name),
+      title: _displayName(member.title),
       subtitle: subtitle,
       onTap: null,
       trailing: _StatusGlyph(status: status),
@@ -608,7 +608,7 @@ class _NetworkMemberRow extends StatelessWidget {
 
     return GroupTile(
       icon: category?.icon ?? Icons.router_outlined,
-      title: _displayName(member.name),
+      title: _displayName(member.title),
       subtitle: subtitle,
       onTap: null,
       trailing: _StatusGlyph(status: status),

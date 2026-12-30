@@ -1444,6 +1444,53 @@ void main() {
     expect(saved.specKey, 'Example Smart Bulb|Acme Corp');
   });
 
+  testWidgets('a device forgotten while it connects is not saved again when it '
+      'answers', (tester) async {
+    final fake = _GatedBleService();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(fake),
+          sharedPreferencesProvider.overrideWithValue(_prefs),
+          settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+          numberRegistryProvider.overrideWith((ref) async => _registry),
+        ],
+        child: MaterialApp(home: DeviceScreen(device: _device)),
+      ),
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DeviceScreen)),
+      listen: false,
+    );
+    await container
+        .read(savedDevicesProvider.notifier)
+        .touch(id: _device.id, name: 'Bulb', seenAt: DateTime(2026, 9, 1));
+    // Pumped by hand: the connecting screen's clock never settles.
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await settle();
+    expect(fake.gates, isNotEmpty);
+
+    await tester.tap(find.byTooltip('Device menu'));
+    await settle();
+    await tester.tap(find.text('Forget'));
+    await settle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+    await settle();
+    expect(container.read(savedDevicesProvider), isEmpty);
+
+    for (final gate in fake.gates) {
+      gate.complete();
+    }
+    await settle();
+    expect(container.read(savedDevicesProvider), isEmpty);
+    expect(fake.disconnectedIds, contains(_device.id));
+  });
+
   testWidgets(
     'a matched spec with a safety advisory wraps the controls in the gate',
     (tester) async {

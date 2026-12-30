@@ -149,6 +149,10 @@ int decimalsForStep(double step) {
   return decimals;
 }
 
+/// How many fraction digits [number] is written with: 2 for "21.40".
+int decimalsIn(String number) =>
+    number.contains('.') ? number.length - number.indexOf('.') - 1 : 0;
+
 /// Beyond this a reading is showing float noise, not resolution.
 const int maxDecimalPlaces = 6;
 
@@ -249,6 +253,12 @@ String isoDate(DateTime when) =>
 String clockTime(DateTime when, {bool seconds = true}) =>
     '${twoDigits(when.hour)}:${twoDigits(when.minute)}'
     '${seconds ? ':${twoDigits(when.second)}' : ''}';
+
+/// [when] as `2026-08-01 14:05`, on this device's clock.
+String localDateAndTime(DateTime when) {
+  final local = when.toLocal();
+  return '${isoDate(local)} ${clockTime(local, seconds: false)}';
+}
 
 /// [mm] to a hundredth, without zeros that say nothing: 3, 2.5, 0.25.
 String formatMm(double mm) =>

@@ -3,6 +3,8 @@
 //
 // The Radio tab: pick a radio, keep channel plans, go find channels.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -16,8 +18,11 @@ import '../providers/radio_profile_provider.dart';
 import '../providers/serial_port_provider.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/name_prompt_dialog.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import 'channel_plan_screen.dart';
+import 'chirp_import.dart';
+import 'radio_backups_screen.dart';
 import 'radio_source_settings_screen.dart';
 import 'radio_suggestion_screen.dart';
 
@@ -69,6 +74,17 @@ class RadioScreen extends ConsumerWidget {
             if (!cablesHere) const _NoCablesNote(),
             const Divider(height: 24),
             _SuggestTile(profile: profile),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('Radio backups'),
+              subtitle: const Text('Open what was read off a radio as a plan.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const RadioBackupsScreen(),
+                ),
+              ),
+            ),
             const Divider(height: 24),
             _PlansHeader(profile: profile),
             if (plans.isEmpty)
@@ -271,12 +287,28 @@ class _PlansHeader extends ConsumerWidget {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
           ),
+          IconButton(
+            onPressed: () => unawaited(_import(context, ref)),
+            icon: const Icon(Icons.file_open_outlined),
+            tooltip: 'Import CHIRP CSV',
+          ),
           TextButton.icon(
             onPressed: () => _newPlan(context, ref),
             icon: const Icon(Icons.add),
             label: const Text('New'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _import(BuildContext context, WidgetRef ref) async {
+    final navigator = Navigator.of(context);
+    final plan = await importChirpCsv(context, ref, profile: profile);
+    if (plan == null) return;
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChannelPlanScreen(planId: plan.id),
       ),
     );
   }
@@ -356,61 +388,10 @@ Future<String?> _promptForName(
   BuildContext context, {
   required String initial,
 }) async {
-  final name = await showDialog<String>(
-    context: context,
-    builder: (context) => _NamePromptDialog(initial: initial),
+  final name = await promptForName(
+    context,
+    title: 'Plan name',
+    initial: initial,
   );
   return (name == null || name.isEmpty) ? null : name;
-}
-
-/// The dialog owns its controller.
-///
-/// Disposing one at the call site the moment `showDialog` returns looks tidy
-/// and is a use-after-dispose: the route's exit animation is still running,
-/// and the TextField it left behind rebuilds against a controller that has
-/// already gone.
-class _NamePromptDialog extends StatefulWidget {
-  final String initial;
-
-  const _NamePromptDialog({required this.initial});
-
-  @override
-  State<_NamePromptDialog> createState() => _NamePromptDialogState();
-}
-
-class _NamePromptDialogState extends State<_NamePromptDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initial);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Plan name'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      decoration: const InputDecoration(border: OutlineInputBorder()),
-      onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-        child: const Text('Save'),
-      ),
-    ],
-  );
 }

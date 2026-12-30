@@ -36,6 +36,14 @@ class SavedDevicesNotifier extends StateNotifier<List<SavedDevice>> {
     state = await _store.remove(id);
   }
 
+  /// Call the device saved as [id] what the user calls it. A null or blank
+  /// [label] goes back to its own name.
+  Future<void> rename(String id, String? label) async {
+    final existing = byId(id);
+    if (existing == null) return;
+    state = await _store.replace(existing.withLabel(label));
+  }
+
   /// Records a successful connection, refreshing the name and last-seen stamp
   /// so the History list orders by genuine recency. Merges into any existing
   /// record rather than replacing it — a plain replace would silently drop

@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,8 +12,10 @@ import 'package:liberated_bread_mobile/providers/eufy_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/uv_printer_provider.dart';
 import 'package:liberated_bread_mobile/screens/eufy_account_screen.dart';
+import 'package:liberated_bread_mobile/screens/uv_printer_screen.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
+import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
 import '../fakes/in_memory_settings_store.dart';
@@ -260,6 +263,105 @@ void main() {
     expect(logins.last.headers['X-Auth-Token'], 'temporary');
     expect(find.text('Saved 1 printer to this device'), findsOneWidget);
     expect(field, findsNothing);
+  });
+
+  group('with a sign-in stored', () {
+    const pin = 'eufymake:broker.example';
+
+    Future<ProviderContainer> open(WidgetTester tester) async {
+      tall(tester);
+      await EufyCredentialStore(settings).save(
+        const EufyAccount(
+          userId: '42',
+          email: 'someone@example.com',
+          broker: 'broker.example',
+          devices: [
+            EufyDevice(
+              stationSn: 'ST-001',
+              secretKey: '00',
+              name: 'Garage E1',
+              model: 'V8260',
+            ),
+            EufyDevice(
+              stationSn: 'ST-002',
+              secretKey: '00',
+              name: 'Shed E1',
+              model: 'V8260',
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(EufyAccountScreen)),
+      );
+      await CertificatePinStore(settings).save(pin, 'aa');
+      return container;
+    }
+
+    testWidgets('signing out leaves nothing of it', (tester) async {
+      final container = await open(tester);
+      expect(find.text('someone@example.com'), findsOneWidget);
+      expect(find.text('Garage E1, Shed E1'), findsOneWidget);
+      expect(container.read(e1PrintersProvider), hasLength(2));
+
+      await tester.tap(find.text('Sign out and remove keys'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+      await tester.pumpAndSettle();
+
+      expect(settings.values.keys.where((k) => k.startsWith('eufy.')), isEmpty);
+      expect(await CertificatePinStore(settings).pin(pin), null);
+      expect(container.read(e1PrintersProvider), isEmpty);
+      expect(find.text('Sign out and remove keys'), findsNothing);
+      expect(find.text('Sign in and get my printers'), findsOneWidget);
+    });
+
+    testWidgets('changing your mind changes nothing', (tester) async {
+      final container = await open(tester);
+      final before = {...settings.values};
+      await tester.tap(find.text('Sign out and remove keys'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(settings.values, before);
+      expect(container.read(e1PrintersProvider), hasLength(2));
+    });
+
+    testWidgets('one printer can be forgotten without the other', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final printer = container.read(e1PrintersProvider).first;
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => UvPrinterScreen(printer: printer),
+          ),
+        ),
+      );
+      // Not until it settles: a printer it cannot reach is asked for ever.
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
+      await settle();
+      await tester.tap(find.byTooltip('Device menu'));
+      await settle();
+      await tester.tap(find.text('Forget this printer'));
+      await settle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await settle();
+
+      expect(find.byType(UvPrinterScreen), findsNothing);
+      expect(await EufyCredentialStore(settings).stationSerials(), ['ST-002']);
+      expect(container.read(e1PrintersProvider).map((p) => p.id), ['ST-002']);
+      await tester.pump(const Duration(minutes: 2));
+    });
   });
 }
 

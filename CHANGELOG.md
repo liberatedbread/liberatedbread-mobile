@@ -39,6 +39,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or one that changed on the device, can be entered again. When the device
   refuses the saved code the app now says so and asks for it. Not yet tried on
   real hardware.
+- **Temperatures in °C or °F.** Choose one under More, Temperature units, and
+  every reading is shown in it. You still set a device in its own unit, with
+  yours beside it. Not yet tried on real hardware.
+- **Share saved readings as a spreadsheet file.** Blood pressure, oximeter
+  sessions and any other saved readings, as CSV, only when you ask. Not yet
+  tried on real hardware.
+- **A history for more than rangefinders.** Scales, thermometers, breathalysers,
+  probes and air monitors now keep their readings on the phone, with a chart.
+  Not yet tried on real hardware.
+- **Open a radio backup as a plan.** The Radio tab lists the copies read off
+  your radios and opens one, or a backup file, as a new channel plan without
+  the radio. Not yet tried on real hardware.
+- **Import a CHIRP CSV.** Bring a channel list saved by CHIRP in as a new plan,
+  or into one you have. Rows the app cannot hold are left out, each with the
+  reason.
+- **Tones and scan skip in the channel editor.** Set a channel's transmit and
+  receive tone (CTCSS or DCS, inverted too), and leave a channel out of
+  scanning. Not yet tried on real hardware.
+- **Sign out of eufyMake.** The eufyMake sign-in screen shows which account is
+  signed in and can remove it with its printers' keys. One printer can be
+  forgotten from its own screen. Not yet tried on real hardware.
+- **A menu on every device's screen.** Rename the device, put it in a group or
+  forget it without going back to Saved devices. Forgetting a radio from its own
+  screen can now be undone. Not yet tried on real hardware.
+- **Name your devices.** Give any saved Bluetooth or Wi-Fi device or radio a
+  name of your own, from Saved devices. It shows in groups, in the printer list
+  and at the top of the device's screen. Not yet tried on real hardware.
 - **Devices from 95 more specs are recognised.** What the app can do with each
   one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,

@@ -22,6 +22,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/hub_pairing_sheet.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 
 /// Controls for a hub — a device that fronts a population of children the
@@ -467,7 +468,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
         actions: [
           // Offered in every settled state, not only when paired: a load that
           // failed on the probe (a transient TLS or transport error) had no
@@ -477,19 +481,17 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
             onPressed: _loading ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
-          PopupMenuButton<String>(
-            onSelected: (choice) {
-              if (choice == 'forget') unawaited(_forget());
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'forget',
-                // Greyed rather than a silent no-op when nothing is known
-                // to forget under.
-                enabled: _forgetTarget != null,
-                child: const Text('Forget this bridge'),
-              ),
-            ],
+          DeviceMenuButton(
+            savedNetwork(widget.device),
+            // Greyed rather than a silent no-op when nothing is known to
+            // forget under.
+            extra: (
+              label: 'Forget this bridge',
+              run: _forgetTarget == null ? null : () => unawaited(_forget()),
+            ),
+            // The bridge's pairing has its own item, so this one must not
+            // read as the same thing.
+            forgetLabel: 'Remove from saved',
           ),
         ],
       ),

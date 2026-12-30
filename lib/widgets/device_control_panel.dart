@@ -24,7 +24,8 @@ import '../screens/device_type_picker_screen.dart' show chooseDeviceType;
 import '../services/ble_credentials.dart';
 import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
-import '../services/reading_recorder.dart' show recordedEntity;
+import '../services/reading_recorder.dart'
+    show ReadingRecorder, recordedEntities;
 import '../services/spec_codec.dart';
 import 'binary_sensor_card.dart';
 import 'ble_credentials_section.dart';
@@ -83,6 +84,10 @@ class DeviceControlPanel extends ConsumerWidget {
   /// that are not this list, so Find and Disconnect stay reachable there too.
   final Widget? header;
 
+  /// What keeps the readings of the device type in use, or null for one whose
+  /// readings are not kept.
+  final ReadingRecorder? Function(MatchedSpec chosen)? recorderFor;
+
   const DeviceControlPanel({
     super.key,
     required this.deviceId,
@@ -90,6 +95,7 @@ class DeviceControlPanel extends ConsumerWidget {
     required this.services,
     this.manufacturerData = const {},
     this.header,
+    this.recorderFor,
   });
 
   /// [body] under the header, for the paths that do not build the list.
@@ -818,6 +824,8 @@ class DeviceControlPanel extends ConsumerWidget {
           deviceId: deviceId,
           readings: readings,
           specYaml: match!.yaml,
+          // The health panel keeps what it shows itself.
+          recorder: healthPlan == null ? recorderFor?.call(match) : null,
         ),
       if (groupAdvanced && more.isNotEmpty)
         Card(
@@ -847,7 +855,9 @@ class DeviceControlPanel extends ConsumerWidget {
             ],
           ),
         ),
-      if (match != null && recordedEntity(match.spec) != null)
+      if (match != null &&
+          healthPlan == null &&
+          recordedEntities(match.spec).isNotEmpty)
         ReadingHistoryCard(
           key: const ValueKey('reading-history'),
           deviceId: deviceId,
@@ -1362,12 +1372,14 @@ class _ReadingsSection extends StatelessWidget {
   final String deviceId;
   final List<({EntityDto entity, String serviceUuid})> readings;
   final String specYaml;
+  final ReadingRecorder? recorder;
 
   const _ReadingsSection({
     super.key,
     required this.deviceId,
     required this.readings,
     required this.specYaml,
+    this.recorder,
   });
 
   /// Tiles narrower than this stop fitting a reading and its unit.
@@ -1405,6 +1417,7 @@ class _ReadingsSection extends StatelessWidget {
                 serviceUuid: numeric.single.serviceUuid,
                 entity: numeric.single.entity,
                 specYaml: specYaml,
+                recorder: recorder,
               ),
             )
           else if (numeric.length > 1)
@@ -1456,6 +1469,7 @@ class _ReadingsSection extends StatelessWidget {
                               serviceUuid: numeric[i].serviceUuid,
                               entity: numeric[i].entity,
                               specYaml: specYaml,
+                              recorder: recorder,
                               compact: columns > 1,
                             )
                           // Keeps a short last row's tiles the same width as

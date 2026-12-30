@@ -14,8 +14,10 @@ import '../../providers/health_history_provider.dart';
 import '../../providers/health_measurement_codec_provider.dart';
 import '../../services/health_measurement_codec.dart';
 import '../../services/health_measurement_session.dart';
+import '../../services/readings_export_service.dart';
 import '../../services/spec_codec.dart';
 import '../confirm_dialog.dart';
+import '../share_readings_button.dart';
 import 'measurement_trend_chart.dart';
 import 'reference_guidance.dart';
 
@@ -196,8 +198,10 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
               _bloodPressure(context, state, beurer),
             const SizedBox(height: 12),
             Text(
-              'No cloud upload is triggered here. Measurements in this view are '
-              'cleared when you leave the device screen.',
+              _session.hasSavedHistory
+                  ? 'No cloud upload is triggered here.'
+                  : 'No cloud upload is triggered here. Measurements in this '
+                        'view are cleared when you leave the device screen.',
               style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
@@ -326,7 +330,7 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
           for (final session in sessions) _SessionCard(session: session),
         ],
       ),
-      _savedFooter(context),
+      _savedFooter(context, state),
     ];
   }
 
@@ -422,31 +426,44 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
-        _savedFooter(context),
+        _savedFooter(context, state),
       ],
     );
   }
 
   /// Says where the readings above live, and lets the user remove them.
-  Widget _savedFooter(BuildContext context) {
+  Widget _savedFooter(BuildContext context, HealthMeasurementState state) {
     if (!_session.hasSavedHistory) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              'Saved on this phone, and in its backups if those are on. '
-              'Never sent by the app.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
+          Text(
+            'Saved on this phone, and in its backups if those are on. '
+            'Never sent by the app unless you share it.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
-          TextButton(
-            onPressed: () => unawaited(_confirmClear(context)),
-            child: const Text('Clear saved'),
+          Wrap(
+            children: [
+              if (widget.plan.kind == HealthMeasurementKind.pulseOximeter)
+                ShareReadingsButton(
+                  name: 'pulse-oximetry',
+                  table: () => oximeterTable(state.sessions),
+                )
+              else
+                ShareReadingsButton(
+                  name: 'blood-pressure',
+                  table: () => bloodPressureTable(state.bloodPressureReadings),
+                ),
+              TextButton(
+                onPressed: () => unawaited(_confirmClear(context)),
+                child: const Text('Clear saved'),
+              ),
+            ],
           ),
         ],
       ),
@@ -558,7 +575,7 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
             ],
           ),
         ],
-        _savedFooter(context),
+        _savedFooter(context, state),
       ],
     );
   }

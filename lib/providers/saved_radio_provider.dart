@@ -35,9 +35,23 @@ class SavedRadiosNotifier extends StateNotifier<List<SavedRadio>> {
             ? target.name
             : (existing?.name ?? target.name),
         lastSeen: seenAt,
+        label: existing?.label,
         radioProfileId: radioProfileId ?? existing?.radioProfileId,
       ),
     );
+  }
+
+  /// Put a forgotten radio's record back as it was.
+  Future<void> save(SavedRadio radio) async {
+    state = await _store.save(radio);
+  }
+
+  /// Call [target] what the user calls it. A null or blank [label] goes back
+  /// to its own name.
+  Future<void> rename(RadioTarget target, String? label) async {
+    final existing = savedRadioFor(target);
+    if (existing == null) return;
+    state = await _store.replace(existing.withLabel(label));
   }
 
   Future<void> remove(RadioTarget target) async {

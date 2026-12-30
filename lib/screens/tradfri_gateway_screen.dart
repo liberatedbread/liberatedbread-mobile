@@ -22,6 +22,7 @@ import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/light_swatches.dart';
 import '../widgets/hub_scene_chips.dart';
+import '../widgets/saved_record_actions.dart';
 
 /// The lights, outlets, blinds and groups behind an IKEA TRÅDFRI gateway.
 ///
@@ -400,7 +401,10 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
@@ -422,6 +426,7 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
                 ),
               ],
             ),
+          DeviceMenuButton(savedNetwork(widget.device)),
         ],
       ),
       body: SafeArea(

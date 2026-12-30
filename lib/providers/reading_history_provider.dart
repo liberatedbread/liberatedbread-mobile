@@ -30,7 +30,7 @@ class ReadingHistoryNotifier
       ref.watch(readingHistoryStoreProvider)?.load(arg) ?? const [];
 
   void add(SavedReading reading) {
-    state = [reading, ...state].take(ReadingHistoryStore.maxReadings).toList();
+    state = ReadingHistoryStore.capped([reading, ...state]);
     unawaited(ref.read(readingHistoryStoreProvider)?.save(arg, state));
   }
 

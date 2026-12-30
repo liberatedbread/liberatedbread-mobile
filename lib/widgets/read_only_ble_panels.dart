@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/log.dart';
+import '../core/temperature_display.dart';
 import '../models/iot_device.dart';
 import '../providers/read_only_ble_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../services/acinfinity_ble_client.dart';
 import '../services/inmotion_ble_client.dart';
 import '../services/pax_ble_client.dart';
@@ -45,6 +47,15 @@ class ReadOnlyBlePanel extends ConsumerWidget {
 /// that only starts when the user asks for it.
 abstract class _WatchState<W extends ConsumerStatefulWidget, R>
     extends ConsumerState<W> {
+  /// [text] with its unit, converted if it is a temperature the user reads in
+  /// another. Any other unit is left as it is.
+  String _degrees(String text, String? unit, {String? name}) => temperatureText(
+    text,
+    unit,
+    ref.watch(temperatureUnitProvider),
+    name: name,
+  );
+
   IoTDevice get device;
   ReadOnlyBleProfile get profile;
 
@@ -255,7 +266,7 @@ class _YummlyPanelState extends _WatchState<_YummlyPanel, YummlyReading> {
 
   String _temperature(double? value, int digits, bool atLimit) {
     if (value == null) return 'Waiting';
-    final shown = '${value.toStringAsFixed(digits)} °F';
+    final shown = _degrees(value.toStringAsFixed(digits), '°F');
     return atLimit ? '$shown (at its limit, may be hiding a fault)' : shown;
   }
 }
@@ -375,14 +386,15 @@ class _AcInfinityPanelState
       ('Saved on setting (as reported)', '${stored!.onLevelRaw}'),
   ];
 
-  String _hundredths(int? value, String unit) =>
-      value == null ? 'No probe' : '${(value / 100).toStringAsFixed(2)} $unit';
+  String _hundredths(int? value, String unit) => value == null
+      ? 'No probe'
+      : _degrees((value / 100).toStringAsFixed(2), unit);
 
   String _sensorValue(AcInfinitySensorDto sensor) {
     final value = sensor.valueHundredths;
     if (value == null) return 'No reading';
     final shown = (value / 100).toStringAsFixed(sensor.decimals);
-    return sensor.unit == null ? shown : '$shown ${sensor.unit}';
+    return _degrees(shown, sensor.unit, name: sensor.name);
   }
 }
 
@@ -430,7 +442,7 @@ class _PaxPanelState extends _WatchState<_PaxPanel, PaxReading> {
               'Temperature',
               now.temperatureC == null
                   ? 'Waiting'
-                  : '${now.temperatureC!.toStringAsFixed(1)} °C',
+                  : _degrees(now.temperatureC!.toStringAsFixed(1), '°C'),
             ),
             (
               'Battery',
@@ -495,7 +507,8 @@ class _InMotionPanelState extends _WatchState<_InMotionPanel, InMotionReading> {
     String fixed(double? value, int digits, String unit) => value == null
         ? 'Not reported'
         : '${value.toStringAsFixed(digits)} $unit';
-    String celsius(int? value) => value == null ? 'No sensor' : '$value °C';
+    String celsius(int? value) =>
+        value == null ? 'No sensor' : _degrees('$value', '°C');
     return frame(context, [
       if (now != null)
         ReadingRowsCard(

@@ -44,6 +44,9 @@ class E1Printer extends UvPrinterController {
   /// Whether the printer is on this very network, asked without the cloud.
   final Future<bool> Function() _isNearby;
 
+  @override
+  final Future<void> Function()? forget;
+
   Future<E1Link>? _link;
 
   /// The way the open link goes, for as long as one is open.
@@ -63,6 +66,7 @@ class E1Printer extends UvPrinterController {
     required super.name,
     required this._connect,
     required this._isNearby,
+    this.forget,
   }) : super(
          profile: const UvPrinterProfile(
            beds: [

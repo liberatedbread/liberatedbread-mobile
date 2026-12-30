@@ -3,6 +3,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/ble_advertisement.dart';
+import '../models/saved_record.dart';
 import 'prefs_json_list.dart';
 
 /// A device the user has paired with and wants to keep.
@@ -10,9 +11,12 @@ import 'prefs_json_list.dart';
 /// Deliberately a snapshot rather than a live [IoTDevice]: the point of a saved
 /// device is that it survives the scan that discovered it, so it stores only
 /// what's still meaningful when the device is out of range.
-class SavedDevice {
+class SavedDevice with SavedRecord {
   final String id;
+  @override
   final String name;
+  @override
+  final String? label;
   final DateTime lastSeen;
 
   /// The matched spec's `device.category` wire string ("light", "sensor", …),
@@ -42,6 +46,7 @@ class SavedDevice {
     required this.id,
     required this.name,
     required this.lastSeen,
+    this.label,
     this.category,
     this.specKey,
     this.advertised,
@@ -60,6 +65,7 @@ class SavedDevice {
     id: id,
     name: name ?? this.name,
     lastSeen: lastSeen ?? this.lastSeen,
+    label: label,
     category: category,
     specKey: specKey,
     advertised: advertised?.over(this.advertised) ?? this.advertised,
@@ -74,6 +80,18 @@ class SavedDevice {
     id: id,
     name: name,
     lastSeen: lastSeen,
+    label: label,
+    category: category,
+    specKey: specKey,
+    advertised: advertised,
+  );
+
+  /// This record as the user calls it, or under its own name when null.
+  SavedDevice withLabel(String? label) => SavedDevice(
+    id: id,
+    name: name,
+    lastSeen: lastSeen,
+    label: deviceLabel(label),
     category: category,
     specKey: specKey,
     advertised: advertised,
@@ -83,6 +101,7 @@ class SavedDevice {
     'id': id,
     'name': name,
     'lastSeen': lastSeen.toIso8601String(),
+    if (label != null) 'label': label,
     if (category != null) 'category': category,
     if (specKey != null) 'specKey': specKey,
     if (advertised case final heard?) 'advertised': heard.toJson(),
@@ -100,6 +119,7 @@ class SavedDevice {
       lastSeen:
           jsonDateTime(json['lastSeen']) ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      label: deviceLabel(json['label']),
       category: jsonNonEmptyString(json['category']),
       specKey: jsonNonEmptyString(json['specKey']),
       advertised: BleAdvertisement.fromJson(json['advertised']),
@@ -136,6 +156,13 @@ class SavedDeviceStore {
   Future<List<SavedDevice>> save(SavedDevice device) async {
     final devices = load().where((d) => d.id != device.id).toList()
       ..insert(0, device);
+    await _write(devices);
+    return devices;
+  }
+
+  /// Update [device] where it stands in the list.
+  Future<List<SavedDevice>> replace(SavedDevice device) async {
+    final devices = [for (final d in load()) d.id == device.id ? device : d];
     await _write(devices);
     return devices;
   }

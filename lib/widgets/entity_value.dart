@@ -13,6 +13,7 @@ import '../providers/entity_poll_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
 import '../services/ble_service.dart' show BleReadyNotificationStream;
+import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart'
     show ServiceWrites, serviceWriteKey, serviceWritesProvider;
@@ -63,6 +64,9 @@ class EntityValueBuilder extends ConsumerStatefulWidget {
   final String specYaml;
   final Widget Function(BuildContext context, EntityLiveValue value) builder;
 
+  /// What keeps this reading, for one that is kept.
+  final ReadingRecorder? recorder;
+
   const EntityValueBuilder({
     super.key,
     required this.deviceId,
@@ -70,6 +74,7 @@ class EntityValueBuilder extends ConsumerStatefulWidget {
     required this.entity,
     required this.specYaml,
     required this.builder,
+    this.recorder,
   });
 
   @override
@@ -320,7 +325,13 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
           .read(bleServiceProvider)
           .readCharacteristic(widget.deviceId, widget.serviceUuid, stateChar);
       if (!mounted || generation != _generation) return;
-      await _decodeAndSet(stateChar, bytes, generation, ++_arrivalSeq);
+      await _decodeAndSet(
+        stateChar,
+        bytes,
+        generation,
+        ++_arrivalSeq,
+        pushed: false,
+      );
     } catch (e) {
       if (!mounted || generation != _generation) return;
       // A late failure must not mark a newer live reading as an error.
@@ -362,6 +373,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
           bytes,
           generation,
           ++_arrivalSeq,
+          pushed: true,
         ).catchError((Object _) {}),
       ),
       onError: (Object error) {
@@ -400,8 +412,9 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     String stateChar,
     List<int> bytes,
     int generation,
-    int seq,
-  ) async {
+    int seq, {
+    required bool pushed,
+  }) async {
     final List<DecodedValueDto> decoded;
     try {
       decoded = await ref
@@ -455,6 +468,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
         decoded: decoded,
       );
     });
+    widget.recorder?.take(_value, pushed: pushed);
   }
 
   @override

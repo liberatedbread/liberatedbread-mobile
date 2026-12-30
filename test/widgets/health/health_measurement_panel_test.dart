@@ -9,13 +9,18 @@ import 'package:liberated_bread_mobile/core/health_reference.dart';
 import 'package:liberated_bread_mobile/core/web_link.dart';
 import 'package:liberated_bread_mobile/models/health_measurement_plan.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
+import 'package:liberated_bread_mobile/providers/file_share_provider.dart';
 import 'package:liberated_bread_mobile/providers/health_measurement_codec_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/services/health_measurement_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/health/health_measurement_panel.dart';
 import 'package:liberated_bread_mobile/widgets/health/measurement_trend_chart.dart';
+import 'package:liberated_bread_mobile/widgets/share_readings_button.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/fake_ble_service.dart';
+import '../../fakes/fake_readings_export_service.dart';
 import '../../fakes/fake_health_measurement_codec.dart';
 import '../../helpers/surface.dart';
 import '../../helpers/spec_dtos.dart';
@@ -49,8 +54,10 @@ Widget _wrap({
   DeviceSpecDto? spec,
   DateTime Function()? now,
   LinkLauncher? launcher,
+  List<Override> overrides = const [],
 }) => ProviderScope(
   overrides: [
+    ...overrides,
     bleServiceProvider.overrideWithValue(ble),
     healthMeasurementCodecProvider.overrideWithValue(codec),
   ],
@@ -250,6 +257,54 @@ void main() {
     );
     expect(find.text('Monitor reports insufficient rest'), findsOneWidget);
     expect(find.byType(MeasurementTrendChart), findsNothing);
+  });
+
+  testWidgets('saved readings can be shared, and are not said to be cleared', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final notify = StreamController<List<int>>.broadcast();
+    addTearDown(notify.close);
+    final exporter = FakeReadingsExportService();
+    final shared = <Object>[];
+    await tester.pumpWidget(
+      _wrap(
+        mode: HealthMeasurementMode.savedRecords,
+        ble: FakeBleService(notifyStream: notify.stream),
+        codec: FakeHealthMeasurementCodec(
+          sample: const HealthSampleDto(
+            bloodPressure: BloodPressureReadingDto(
+              systolicMmhg: 135,
+              diastolicMmhg: 85,
+              convertedFromKpa: false,
+            ),
+          ),
+        ),
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          readingsExportServiceProvider.overrideWithValue(exporter),
+          hasShareSheetProvider.overrideWithValue(true),
+          fileShareProvider.overrideWithValue(
+            (files, {origin}) async => shared.addAll(files),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Share'), findsNothing);
+    expect(find.textContaining('are cleared when you leave'), findsOneWidget);
+
+    notify.add([1]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('are cleared when you leave'), findsNothing);
+    await tester.ensureVisible(find.text('Share'));
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(shared, hasLength(1));
+    expect(exporter.exports.single.name, 'blood-pressure');
+    expect(exporter.exports.single.table.rows, hasLength(1));
   });
 
   testWidgets('two timestamped blood-pressure records make one paired trend', (

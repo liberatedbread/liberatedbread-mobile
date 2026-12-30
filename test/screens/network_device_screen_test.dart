@@ -24,6 +24,8 @@ import 'package:liberated_bread_mobile/providers/roomba_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/core/temperature_display.dart';
+import 'package:liberated_bread_mobile/providers/temperature_unit_provider.dart';
 import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
 import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
@@ -5312,6 +5314,65 @@ void main() {
         expect(call.values['value'], sent);
       });
     }
+
+    testWidgets('Fahrenheit changes what is read, not what is sent', (
+      tester,
+    ) async {
+      NetworkEntityDto entity(String name, String platform) => NetworkEntityDto(
+        isInstanced: false,
+        name: name,
+        platform: platform,
+        deviceClass: 'temperature',
+        unit: 'C',
+        stateCommand: 'GetCrockpotState',
+        valueField: 'time',
+        setpointMin: platform == 'sensor' ? null : 5,
+        setpointMax: platform == 'sensor' ? null : 30,
+        setpointStep: platform == 'sensor' ? null : 0.5,
+        options: const [],
+        actions: [
+          if (platform != 'sensor')
+            const NetworkActionDto(
+              credentials: [],
+              instanceParams: [],
+              role: 'set_value',
+              transport: 'soap',
+              commandName: 'set_point',
+              userParams: ['value'],
+              readBack: [],
+            ),
+        ],
+      );
+      await pumpUtility(
+        tester,
+        entities: [entity('Room', 'sensor'), entity('Target', 'number')],
+        reading: (_, _) => const NetworkReadingDto(
+          kind: NetworkReadingKind.number,
+          number: 21.5,
+          raw: '21.5',
+        ),
+      );
+      expect(find.text('21.5 °C'), findsNWidgets(2));
+
+      ProviderScope.containerOf(
+            tester.element(find.byType(NetworkDeviceScreen)),
+          )
+          .read(temperatureUnitProvider.notifier)
+          .choose(TemperatureUnit.fahrenheit);
+      await tester.pumpAndSettle();
+      expect(find.text('70.7 °F'), findsOneWidget);
+      expect(find.text('21.5 °C (70.7 °F)'), findsOneWidget);
+
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect((slider.min, slider.max), (5, 30));
+      slider.onChanged!(20);
+      slider.onChangeEnd!(20);
+      await tester.pumpAndSettle();
+      final call = codec.renderNetworkCommandCalls.lastWhere(
+        (c) => c.commandName == 'set_point',
+      );
+      expect(call.values['value'], '20.0');
+    });
 
     // The fan and cover sliders sent the same noisy doubles: the fan through
     // the one-decimal trim, the cover through toString(), so a cover at 50
