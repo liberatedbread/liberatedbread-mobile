@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Warm to cool white, in kelvin**, on Philips Hue, Casambi and GE Cync
   Bluetooth lights. It was an unlabelled slider of the device's own numbers. Not
   yet tried on real hardware.
+- **Type a number that has no upper limit**, such as an Anova cooker's timer,
+  which moved one minute per tap. Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

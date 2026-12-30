@@ -673,6 +673,52 @@ void main() {
     expect(ble.writes, hasLength(1));
   });
 
+  testWidgets('a number with no upper limit can be typed', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Timer',
+      platform: 'number',
+      unit: 'min',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [_setValue(command: 'set_timer')],
+      setpointMin: 0,
+      setpointStep: 1,
+      variants: const [],
+    );
+    final codec = _codecReading(0);
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: codec,
+        ble: FakeBleService(),
+        stateServiceUuid: null,
+      ),
+    );
+    await tester.tap(find.text('Set to 0'));
+    await tester.pumpAndSettle();
+    for (final (typed, problem) in [
+      ('-1', 'At least 0.'),
+      ('1.5', 'In steps of 1.'),
+      ('two hours', 'Enter a number.'),
+    ]) {
+      await tester.enterText(find.byType(TextField), typed);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text(problem), findsOneWidget, reason: typed);
+    }
+    await tester.enterText(find.byType(TextField), '120');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set to 120'), findsOneWidget);
+    expect(codec.encodeEntityValueCalls, isEmpty);
+
+    await tester.tap(find.text('Set'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeEntityValueCalls.single.value, 120);
+  });
+
   testWidgets('the slider says its unit aloud, and the title is a heading', (
     tester,
   ) async {
