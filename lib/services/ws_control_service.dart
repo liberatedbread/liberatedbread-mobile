@@ -9,6 +9,7 @@ import '../core/constants.dart';
 import '../core/error_text.dart';
 import '../core/local_network.dart';
 import '../core/log.dart';
+import 'json_fields.dart';
 import 'spec_codec.dart';
 import 'ws_connect_deadline.dart';
 
@@ -656,13 +657,8 @@ class WsSession {
     final watching = _frames.stream.listen(
       (text) {
         if (reply.isCompleted) return;
-        final Object? decoded;
-        try {
-          decoded = jsonDecode(text);
-        } on FormatException {
-          return;
-        }
-        if (decoded is! Map || '${decoded['id']}' != '$id') return;
+        final decoded = tryJsonObject(text);
+        if (decoded == null || '${decoded['id']}' != '$id') return;
         final payload = decoded['payload'];
         final failed =
             decoded['type'] == 'error' ||

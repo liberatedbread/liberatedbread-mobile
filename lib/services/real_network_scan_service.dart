@@ -17,6 +17,8 @@ import '../core/log.dart';
 import '../core/stop_signal.dart';
 import '../models/network_device.dart';
 import 'datagram_bind.dart';
+import 'json_fields.dart';
+import 'kasa_control_service.dart' show kasaSysinfo;
 import 'multicast_lock.dart';
 import 'network_interfaces.dart';
 import 'network_name_cache.dart';
@@ -825,6 +827,16 @@ String mikrotikPictogram({String? board, String? identity}) {
   return 'router';
 }
 
+/// A datagram's JSON object, or null when it is not one. Strict UTF-8: a
+/// datagram with bad bytes in it is not a reply from any of these devices.
+Map<String, dynamic>? _jsonObjectFrom(List<int> data) {
+  try {
+    return tryJsonObject(utf8.decode(data));
+  } on FormatException {
+    return null;
+  }
+}
+
 /// Parse a Wiz reply (UDP 38899). A Wiz bulb answers a JSON `getSystemConfig`
 /// with `{"method":"getSystemConfig","result":{"mac":...,"moduleName":...,
 /// "fwVersion":...}}`; a `getPilot` reply carries state but no mac. Returns the
@@ -833,13 +845,8 @@ String mikrotikPictogram({String? board, String? identity}) {
 ({String? mac, String? moduleName, String? fwVersion})? parseWizReply(
   List<int> data,
 ) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(utf8.decode(data));
-  } catch (_) {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = _jsonObjectFrom(data);
+  if (decoded == null) return null;
   final method = decoded['method'];
   if (method != 'getSystemConfig' && method != 'getPilot') return null;
   final result = decoded['result'];
@@ -882,13 +889,8 @@ parseYeelight(String payload) {
 /// `{"msg":{"cmd":"scan","data":{"ip":...,"device":<mac>,"sku":<model>}}}`.
 /// Null for anything that is not that shape.
 ({String? device, String? sku, String? ip})? parseGoveeReply(List<int> data) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(utf8.decode(data));
-  } catch (_) {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = _jsonObjectFrom(data);
+  if (decoded == null) return null;
   final msg = decoded['msg'];
   if (msg is! Map || msg['cmd'] != 'scan') return null;
   final d = msg['data'];
@@ -909,13 +911,8 @@ parseYeelight(String payload) {
 /// the guard that keeps the two protocols sharing :5678 apart.
 ({String? hostname, String? robotname, String? blid, String? sku, String? mac})?
 parseIrobotReply(List<int> data) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(utf8.decode(data));
-  } catch (_) {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = _jsonObjectFrom(data);
+  if (decoded == null) return null;
   final hostname = decoded['hostname'];
   if (hostname is! String ||
       !(hostname.startsWith('Roomba-') || hostname.startsWith('iRobot-'))) {
@@ -3453,16 +3450,8 @@ class RealNetworkScanService implements NetworkScanService {
     } catch (_) {
       return null;
     }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(json);
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map) return null;
-    final system = decoded['system'];
-    final sysinfo = system is Map ? system['get_sysinfo'] : null;
-    if (sysinfo is! Map) return null;
+    final sysinfo = kasaSysinfo(json);
+    if (sysinfo == null) return null;
 
     String? str(String key) {
       final value = sysinfo[key];

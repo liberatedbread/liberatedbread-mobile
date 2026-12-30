@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/error_text.dart';
 import '../core/log.dart';
+import 'json_fields.dart';
 import 'roomba_credential_store.dart';
 
 /// Reads a robot's BLID and local password out of iRobot's own API, using the
@@ -381,12 +382,8 @@ class IRobotCloudService {
   }
 
   static String? _errorDetailIn(String body) {
-    try {
-      final decoded = jsonDecode(body);
-      return decoded is Map ? _errorDetail(decoded) : null;
-    } on FormatException {
-      return null;
-    }
+    final decoded = tryJsonObject(body);
+    return decoded == null ? null : _errorDetail(decoded);
   }
 
   /// Read a string from a nested path, tolerating either a nested object or a

@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -167,37 +166,17 @@ Future<Uint8List> readKasaReply(
 /// on/off ack, say) yields an empty map, which reads as "no state here" — the
 /// screen re-polls for state separately.
 Map<String, String> kasaSysinfoFields(String replyJson) {
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(replyJson);
-  } on FormatException {
-    return const {};
-  }
-  if (decoded is! Map) return const {};
-  final system = decoded['system'];
+  final sysinfo = kasaSysinfo(replyJson);
+  return sysinfo == null ? const {} : flattenJsonObject(sysinfo);
+}
+
+/// The `system.get_sysinfo` object of a Kasa reply, or null when the reply
+/// is not a sysinfo answer. The control poll and the discovery scan both
+/// read a device from it.
+Map<dynamic, dynamic>? kasaSysinfo(String replyJson) {
+  final system = tryJsonObject(replyJson)?['system'];
   final sysinfo = system is Map ? system['get_sysinfo'] : null;
-  if (sysinfo is! Map) return const {};
-
-  final out = <String, String>{};
-  // Depth-capped like the HTTP flattener next to it (R-043): the document is
-  // device-supplied, and recursion a device sizes is a stack overflow that
-  // takes the whole poll down.
-  void flatten(Map<dynamic, dynamic> node, String prefix, int depth) {
-    if (depth > 32) return;
-    node.forEach((key, value) {
-      final path = '$prefix$key';
-      if (value is String || value is num || value is bool) {
-        out[path] = value.toString();
-      } else if (value is Map) {
-        flatten(value, '$path.', depth + 1);
-      } else if (value is List) {
-        out[path] = jsonEncode(value);
-      }
-    });
-  }
-
-  flatten(sysinfo, '', 0);
-  return out;
+  return sysinfo is Map ? sysinfo : null;
 }
 
 /// Flatten whatever a Kasa state poll answered — the dispatch wrapper every
@@ -229,13 +208,8 @@ Map<String, String> kasaStateFields(String replyJson) {
 /// is no code at all — firmware leaves it out of some answers — so only a
 /// stated refusal counts as one.
 String? kasaRefusal(String replyJson) {
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(replyJson);
-  } on FormatException {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = tryJsonObject(replyJson);
+  if (decoded == null) return null;
   for (final module in decoded.values.whereType<Map<dynamic, dynamic>>()) {
     for (final answer in [
       module,
