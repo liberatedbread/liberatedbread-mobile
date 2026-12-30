@@ -596,20 +596,10 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 8),
-                LightSwatchGrid(
-                  selected: switch (_colors[item.id]) {
-                    final Color color => nearestLightSwatch(color),
-                    null => null,
-                  },
-                  enabled: !busy,
-                  onPick: (color) => unawaited(_paint(item, color)),
-                ),
-                CustomColorButton(
+                LightColorPicker(
                   current: _colors[item.id],
                   enabled: !busy,
-                  onPick: (color) {
-                    if (mounted) unawaited(_paint(item, color));
-                  },
+                  onPick: (color) => unawaited(_paint(item, color)),
                 ),
               ],
             ),

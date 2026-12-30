@@ -281,7 +281,7 @@ class _ValuedActionState extends State<_ValuedAction> {
     final label = UnclaimedActions.labelFor(action.role);
     final enabled = widget.onSend != null;
     final text = Theme.of(context).textTheme;
-    if (action.choices.length > FilterMenu.longList) {
+    if (action.choices.isNotEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
         child: FilterMenu(
@@ -290,28 +290,6 @@ class _ValuedActionState extends State<_ValuedAction> {
           choices: action.choices,
           onPick: enabled ? (value) => unawaited(_pick(value)) : null,
         ),
-      );
-    }
-    if (action.choices.isNotEmpty) {
-      final value = _picked ?? action.current;
-      return Row(
-        children: [
-          Expanded(child: Text(label, style: text.bodyMedium)),
-          DropdownButton<double>(
-            hint: const Text('Choose'),
-            value: action.choices.any((c) => c.value == value) ? value : null,
-            items: [
-              for (final choice in action.choices)
-                DropdownMenuItem(
-                  value: choice.value,
-                  child: Text(choice.label),
-                ),
-            ],
-            onChanged: enabled
-                ? (value) => value == null ? null : unawaited(_pick(value))
-                : null,
-          ),
-        ],
       );
     }
     final (min, max) = (action.min!, action.max!);

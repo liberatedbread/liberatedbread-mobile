@@ -872,36 +872,18 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
             ],
             if (_carriesColor(_setColor) || _zonesReachable) ...[
               const SizedBox(height: 10),
-              // The grid the BLE light card draws: even rows, the current
-              // colour marked by nearness rather than exact RGB.
-              LightSwatchGrid(
+              LightColorPicker(
                 swatches: _swatches,
-                selected: _colorKnown
-                    ? nearestLightSwatch(_color, swatches: _swatches)
-                    : null,
+                current: _colorKnown ? _color : null,
                 enabled: !_sending,
-                onPick: (swatch) {
+                onPick: (picked) {
                   setState(() {
-                    _color = swatch;
+                    _color = picked;
                     _colorKnown = true;
                   });
                   unawaited(_applyColor());
                 },
               ),
-              // A light with a palette of its own takes nothing else.
-              if (identical(_swatches, lightSwatches))
-                CustomColorButton(
-                  current: _colorKnown ? _color : null,
-                  enabled: !_sending,
-                  onPick: (picked) {
-                    if (!mounted) return;
-                    setState(() {
-                      _color = picked;
-                      _colorKnown = true;
-                    });
-                    unawaited(_applyColor());
-                  },
-                ),
             ],
             if (hasUnclaimed) ...[
               const SizedBox(height: 10),

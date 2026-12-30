@@ -18,6 +18,7 @@ import 'announce.dart';
 import 'decoded_value_widget.dart';
 import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
+import 'filter_menu.dart';
 import 'light_swatches.dart';
 import 'unclaimed_actions.dart';
 import '../core/entity_action_params.dart';
@@ -98,8 +99,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// picker opens on its hint rather than on a first entry nobody chose.
   double? _effectValue;
 
-  /// Positions of the effect command's other knobs (a speed, say), by
-  /// parameter name, once moved; see [_extraValue].
+  /// Positions of the effect command's other knobs (a speed, say) and what
+  /// was picked of its modes, by parameter name; see [_extraValue].
   final Map<String, double> _effectExtras = {};
 
   /// Where one of those knobs stands, shown beside it: at its minimum until
@@ -228,8 +229,9 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
 
   /// The `set_effect` action as something that can be drawn: which
   /// parameter picks the effect, the choices it offers, and the command's
-  /// other knobs. Null when there is no such action or no honest picker for
-  /// it — every remaining parameter must be bounded, since a control
+  /// other knobs: a [modes] entry is one more thing to pick, which nothing
+  /// may be sent without. Null when there is no such action or no honest
+  /// picker for it — every remaining parameter must be bounded, since a control
   /// invented without knowing the value's shape is a dead control.
   ///
   /// The choices are the spec's own `allowed` values under its `labels`
@@ -238,6 +240,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     EntityActionDto action,
     String param,
     List<({double value, String label})> choices,
+    List<({String param, List<({double value, String label})> choices})> modes,
     List<ParameterDto> extras,
   })?
   get _effect {
@@ -261,26 +264,37 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         open.where((p) => p.name.startsWith('effect')).firstOrNull ??
         open.where((p) => _effectParamNames.contains(p.name)).firstOrNull ??
         open.first;
-    final choices = _effectChoices(picker);
+    final choices = _effectChoices(picker, 'Effect');
     if (choices == null) return null;
-    final extras = [
-      for (final p in open)
-        if (!identical(p, picker)) p,
-    ];
-    for (final p in extras) {
+    final modes =
+        <({String param, List<({double value, String label})> choices})>[];
+    final extras = <ParameterDto>[];
+    for (final p in open) {
+      if (identical(p, picker)) continue;
+      if (_effectParamNames.contains(p.name)) {
+        if (_effectChoices(p, humanizeName(p.name)) case final choices?) {
+          modes.add((param: p.name, choices: choices));
+          continue;
+        }
+      }
       final (min, max) = (p.min, p.max);
       if (min == null || max == null || max <= min) return null;
       if (p.scale != null || p.valueOffset != null) return null;
+      extras.add(p);
     }
     return (
       action: action,
       param: picker.name,
       choices: choices,
+      modes: modes,
       extras: extras,
     );
   }
 
-  static List<({double value, String label})>? _effectChoices(ParameterDto p) {
+  static List<({double value, String label})>? _effectChoices(
+    ParameterDto p,
+    String noun,
+  ) {
     // The picker sends the raw value; a scaled parameter's choices would be
     // numbers the wire never sees.
     if (p.scale != null || p.valueOffset != null) return null;
@@ -293,7 +307,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             value: allowed[i].toDouble(),
             label: labels != null && i < labels.length
                 ? humanizeName(labels[i])
-                : 'Effect ${allowed[i]}',
+                : '$noun ${allowed[i]}',
           ),
       ];
     }
@@ -304,7 +318,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     if (max - min >= _maxNumberedEffects) return null;
     return [
       for (var v = min.round(); v <= max.round(); v++)
-        (value: v.toDouble(), label: 'Effect $v'),
+        (value: v.toDouble(), label: '$noun $v'),
     ];
   }
 
@@ -337,13 +351,35 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     )?.where((p) => p.name == 'value' && (p.max ?? 0) > 0).firstOrNull;
   }
 
+  /// The brightness a colour command carries, where that is the only one.
+  ParameterDto? get _colorBrightness {
+    final action = _setColor;
+    if (_setBrightness != null || action == null) return null;
+    return _parametersOf(
+      action,
+    )?.where((p) => p.name == 'brightness' || p.name == 'level').firstOrNull;
+  }
+
+  /// The slider's position as [action] takes it in [name]: the same share of
+  /// its own range, for a range need not be the slider's.
+  double _brightnessFor(EntityActionDto action, String name) {
+    final value = _effectiveBrightness;
+    if (identical(action, _setBrightness)) return value.roundToDouble();
+    final p = _parametersOf(action)?.where((p) => p.name == name).firstOrNull;
+    final max = p?.max;
+    if (max == null) return value.roundToDouble();
+    return (value / _brightnessMax * max)
+        .clamp(p?.min ?? 0, max)
+        .roundToDouble();
+  }
+
   double get _brightnessMin =>
       _setBrightness?.min ??
-      (_colorValue == null ? null : 0) ??
+      (_colorValue == null ? _colorBrightness?.min : 0) ??
       kUndeclaredBrightnessMin;
   double get _brightnessMax =>
       _setBrightness?.max ??
-      (_colorValue == null ? null : 100) ??
+      (_colorValue == null ? _colorBrightness?.max : 100) ??
       kUndeclaredBrightnessMax;
 
   /// The unit the spec declares on the parameter the slider sends, spelled
@@ -379,17 +415,6 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     return unit == '%' ? '${v.round()}%' : '${v.round()} $unit';
   }
 
-  /// The swatch to mark as current: the colour the device reported or the
-  /// user last picked, matched to the nearest preset. A strip rarely reports
-  /// exactly a preset's RGB, and with exact equality the row showed no
-  /// selection at all for a light that was plainly red. Null when no colour
-  /// is known, or when none of the presets is close enough to be called it.
-  Color? get _selectedSwatch {
-    final color = _color;
-    if (color == null) return null;
-    return nearestLightSwatch(color);
-  }
-
   double get _effectiveBrightness =>
       (_brightness ?? _brightnessMax).clamp(_brightnessMin, _brightnessMax);
 
@@ -418,7 +443,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
       // The effect picker supplies its own; see [_sendEffect].
       if (action.role == 'set_effect' && !_cardParams.contains(p)) continue;
       final value = switch (p) {
-        'brightness' || 'level' => _effectiveBrightness.roundToDouble(),
+        'brightness' || 'level' => _brightnessFor(action, p),
         'red' => color.r * 255.0,
         'green' => color.g * 255.0,
         'blue' => color.b * 255.0,
@@ -437,16 +462,22 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   }
 
   /// Send the effect command with the picked effect and the positions of
-  /// its other knobs. Nothing goes out before an effect has been picked: a
-  /// speed slider moved first has no effect to apply to.
+  /// its other knobs. Nothing goes out before an effect has been picked, and
+  /// a mode where it asks for one: a speed slider moved first has no effect to
+  /// apply to, and which effect a number is can depend on the mode.
   void _sendEffect() {
     final effect = _effect;
     final value = _effectValue;
-    if (effect == null || value == null) return;
+    if (effect == null ||
+        value == null ||
+        effect.modes.any((m) => _effectExtras[m.param] == null)) {
+      return;
+    }
     _send(
       effect.action,
       extra: {
         effect.param: value,
+        for (final m in effect.modes) m.param: _effectExtras[m.param]!,
         for (final p in effect.extras) p.name: _extraValue(p),
       },
     );
@@ -766,22 +797,10 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
           ],
           if (_setColor != null) ...[
             const SizedBox(height: 8),
-            LightSwatchGrid(
-              selected: _selectedSwatch,
-              enabled: !_sending,
-              onPick: (swatch) {
-                setState(() {
-                  _touchedColor = true;
-                  _color = swatch;
-                });
-                _send(_setColor!);
-              },
-            ),
-            CustomColorButton(
+            LightColorPicker(
               current: _color,
               enabled: !_sending,
               onPick: (picked) {
-                if (!mounted) return;
                 setState(() {
                   _touchedColor = true;
                   _color = picked;
@@ -792,43 +811,33 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
           ],
           if (_effect case final effect?) ...[
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome_outlined,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButton<double>(
-                    key: const ValueKey('light-effect-picker'),
-                    isExpanded: true,
-                    hint: const Text('Choose an effect'),
-                    value: effect.choices.any((c) => c.value == _effectValue)
-                        ? _effectValue
-                        : null,
-                    items: [
-                      for (final choice in effect.choices)
-                        DropdownMenuItem(
-                          value: choice.value,
-                          child: Text(
-                            choice.label,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: _sending
-                        ? null
-                        : (picked) {
-                            if (picked == null) return;
-                            setState(() => _effectValue = picked);
-                            _sendEffect();
-                          },
-                  ),
-                ),
-              ],
+            FilterMenu(
+              key: const ValueKey('light-effect-picker'),
+              label: 'Effect',
+              value: _effectValue,
+              choices: effect.choices,
+              onPick: _sending
+                  ? null
+                  : (picked) {
+                      setState(() => _effectValue = picked);
+                      _sendEffect();
+                    },
             ),
+            for (final (:param, :choices) in effect.modes) ...[
+              const SizedBox(height: 12),
+              FilterMenu(
+                key: ValueKey('light-effect-param:$param'),
+                label: humanizeName(param),
+                value: _effectExtras[param],
+                choices: choices,
+                onPick: _sending
+                    ? null
+                    : (picked) {
+                        setState(() => _effectExtras[param] = picked);
+                        _sendEffect();
+                      },
+              ),
+            ],
             for (final p in effect.extras)
               Row(
                 children: [

@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 import 'package:liberated_bread_mobile/widgets/network_light_card.dart';
 import 'package:liberated_bread_mobile/widgets/unclaimed_actions.dart';
+import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/announcements.dart';
@@ -633,7 +634,7 @@ void main() {
       tester,
     ) async {
       final sent = await pump(tester, ['Solid', 'RSVD', '-', 'Fire 2012']);
-      await tester.tap(find.byType(DropdownButton<double>));
+      await tester.tap(find.byType(FilterMenu));
       await tester.pumpAndSettle();
       expect(find.text('RSVD'), findsNothing);
       await tester.tap(find.text('Fire 2012').last);
@@ -658,7 +659,7 @@ void main() {
 
     testWidgets('are said to be missing when it lists none', (tester) async {
       await pump(tester, const []);
-      expect(find.byType(DropdownButton<double>), findsNothing);
+      expect(find.byType(FilterMenu), findsNothing);
       expect(find.textContaining('has no control here yet'), findsOneWidget);
     });
   });

@@ -290,7 +290,6 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
       case LightModeShape.color:
         final color = _colors[mode.key];
         void pick(Color picked) {
-          if (!mounted) return;
           setState(() => _colors[mode.key] = picked);
           unawaited(_send(mode, colorModeParams(mode.command, picked)));
         }
@@ -301,12 +300,7 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
             // A heading, or a screen reader has only a second "Red" to go by.
             Semantics(header: true, child: Text(mode.label)),
             const SizedBox(height: 8),
-            LightSwatchGrid(
-              selected: color == null ? null : nearestLightSwatch(color),
-              enabled: !_sending,
-              onPick: pick,
-            ),
-            CustomColorButton(current: color, enabled: !_sending, onPick: pick),
+            LightColorPicker(current: color, enabled: !_sending, onPick: pick),
           ],
         );
       case LightModeShape.clock:

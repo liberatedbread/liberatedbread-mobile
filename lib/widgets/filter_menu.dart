@@ -13,7 +13,7 @@ class FilterMenu extends StatelessWidget {
   final ValueChanged<double>? onPick;
 
   /// More choices than this and the list can be typed into.
-  static const longList = 20;
+  static const _longList = 20;
 
   const FilterMenu({
     super.key,
@@ -25,13 +25,16 @@ class FilterMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DropdownMenu<double>(
+    // Back to nothing picked, as after a refusal, the menu would go on
+    // showing what was.
+    key: ValueKey(value == null),
     label: Text(label),
     initialSelection: value,
     enabled: onPick != null,
     expandedInsets: EdgeInsets.zero,
     menuHeight: 320,
-    enableFilter: choices.length > longList,
-    requestFocusOnTap: choices.length > longList,
+    enableFilter: choices.length > _longList,
+    requestFocusOnTap: choices.length > _longList,
     dropdownMenuEntries: [
       for (final c in choices)
         DropdownMenuEntry(value: c.value, label: c.label),

@@ -28,6 +28,7 @@ import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/yeelight_control_service.dart';
 import 'package:liberated_bread_mobile/widgets/led_image_widget.dart';
+import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
@@ -395,7 +396,7 @@ void main() {
     await _open(tester, codec, [unit], plain: plain);
 
     Future<void> pick(String label) async {
-      await tester.tap(find.byType(DropdownButton<double>));
+      await tester.tap(find.byType(FilterMenu));
       await tester.pumpAndSettle();
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();

@@ -228,21 +228,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
         // like to be and the grid fits itself to what it gets.
         content: SizedBox(
           width: double.maxFinite,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LightSwatchGrid(
-                selected: null,
-                enabled: true,
-                onPick: (color) => Navigator.pop(context, color),
-              ),
-              CustomColorButton(
-                current: null,
-                enabled: true,
-                onPick: (color) => Navigator.pop(context, color),
-              ),
-            ],
+          child: LightColorPicker(
+            current: null,
+            enabled: true,
+            onPick: (color) => Navigator.pop(context, color),
           ),
         ),
         actions: [
