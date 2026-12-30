@@ -32,6 +32,7 @@ import 'package:liberated_bread_mobile/widgets/led_designs.dart';
 import 'package:liberated_bread_mobile/widgets/led_image_widget.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 
 /// The JY25CUT curtain's panel, which reports its resolution at runtime; the
@@ -62,9 +63,7 @@ void main() {
       // with nothing behind it.
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 

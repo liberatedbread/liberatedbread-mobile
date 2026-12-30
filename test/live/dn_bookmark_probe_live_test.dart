@@ -28,7 +28,6 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,23 +36,12 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-List<int> _solid(int r, int g, int b) {
-  final f = Uint8List(_w * _h * 3);
-  for (var i = 0; i < f.length; i += 3) {
-    f[i] = r;
-    f[i + 1] = g;
-    f[i + 2] = b;
-  }
-  return f;
-}
 
 // A handful of distinct solid colours to fill N frames.
 const _palette = [
@@ -70,19 +58,14 @@ void main() {
   test(
     'set_playlist(save) + play_next scopes a stored-stills loop (probe)',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       final frameCount =
           int.tryParse(Platform.environment['LB_PROBE_FRAMES'] ?? '3') ?? 3;
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -95,17 +78,13 @@ void main() {
       }
       await ble.connect(deviceId);
 
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       // ONE subscription to the notify char for the whole run — every upload
       // verdict AND the effect-list reply demux off this single stream, so we
       // never pay the per-frame subscribe/unsubscribe churn.
       final notify = ble
-          .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+          .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
           .asBroadcastStream();
       final notifySub = notify.listen((_) {});
 
@@ -135,11 +114,11 @@ void main() {
         });
         final elClear = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'effect_list',
           params: {'sn': nextSeq().toDouble()},
         );
-        await write('effect_list(clear)', _ddpService, _ddpWrite, elClear);
+        await write('effect_list(clear)', ddpService, ddpWrite, elClear);
         await Future<void>.delayed(const Duration(seconds: 3));
         await invSub.cancel();
         final diyCids = [
@@ -172,7 +151,7 @@ void main() {
             specYaml: specYaml,
             width: _w,
             height: _h,
-            rgb: _solid(colour[0], colour[1], colour[2]),
+            rgb: solidFrame(_w, _h, colour[0], colour[1], colour[2]),
             name: 'probe $i',
             cid: cid,
             timeSecs: 1,
@@ -220,11 +199,11 @@ void main() {
         });
         final el = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'effect_list',
           params: {'sn': nextSeq().toDouble()},
         );
-        await write('effect_list', _ddpService, _ddpWrite, el);
+        await write('effect_list', ddpService, ddpWrite, el);
         await Future<void>.delayed(const Duration(seconds: 4));
         await elDone.cancel();
         final slots = [for (final c in cids) slotByCid[c] ?? 0];
@@ -265,11 +244,11 @@ void main() {
 
         final pn = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'play_next',
           params: {'sn': nextSeq().toDouble()},
         );
-        await write('play_next', _ddpService, _ddpWrite, pn);
+        await write('play_next', ddpService, ddpWrite, pn);
 
         // ignore: avoid_print
         print(

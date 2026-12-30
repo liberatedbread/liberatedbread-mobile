@@ -11,7 +11,6 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,39 +20,23 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-List<int> _solid(int r, int g, int b) {
-  final f = Uint8List(_w * _h * 3);
-  for (var i = 0; i < f.length; i += 3) {
-    f[i] = r;
-    f[i + 1] = g;
-    f[i + 2] = b;
-  }
-  return f;
-}
 
 void main() {
   test(
     'multi-frame animation plays as a looping playlist of stored frames',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -69,11 +52,7 @@ void main() {
       }
       await ble.connect(deviceId);
 
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       // Store one solid-colour frame as a type-3 AMX microapp and wait for the
       // device to commit it. Returns the cid.
@@ -128,15 +107,23 @@ void main() {
 
       try {
         final base = 910000 + (DateTime.now().millisecondsSinceEpoch % 8000);
-        final r = await storeFrame('R', _solid(255, 0, 0), base);
-        final g = await storeFrame('G', _solid(0, 255, 0), base + 1);
-        final b = await storeFrame('B', _solid(0, 0, 255), base + 2);
+        final r = await storeFrame('R', solidFrame(_w, _h, 255, 0, 0), base);
+        final g = await storeFrame(
+          'G',
+          solidFrame(_w, _h, 0, 255, 0),
+          base + 1,
+        );
+        final b = await storeFrame(
+          'B',
+          solidFrame(_w, _h, 0, 0, 255),
+          base + 2,
+        );
 
         // Fetch the effect list to learn each frame's device-assigned SLOT —
         // the playlist resolves items by slot, and slot 0 did not cycle.
         final slotByCid = <int, int>{};
         final elSub = ble
-            .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+            .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
             .listen((bytes) async {
               for (final e in await codec.decodeEffectList(
                 specYaml: specYaml,
@@ -147,11 +134,11 @@ void main() {
             });
         final elCmd = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'effect_list',
           params: {'sn': nextSeq().toDouble()},
         );
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, elCmd);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, elCmd);
         await Future<void>.delayed(const Duration(seconds: 5));
         await elSub.cancel();
         // ignore: avoid_print
@@ -191,11 +178,11 @@ void main() {
         );
         final pn = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'play_next',
           params: {'sn': nextSeq().toDouble()},
         );
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, pn);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, pn);
         // ignore: avoid_print
         print(
           'PLAYLIST_SET+PLAY_NEXT at ${DateTime.now().millisecondsSinceEpoch} '

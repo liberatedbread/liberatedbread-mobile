@@ -18,7 +18,6 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,23 +27,12 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-List<int> _solid(int r, int g, int b) {
-  final f = Uint8List(_w * _h * 3);
-  for (var i = 0; i < f.length; i += 3) {
-    f[i] = r;
-    f[i + 1] = g;
-    f[i + 2] = b;
-  }
-  return f;
-}
 
 const _palette = [
   [255, 0, 0],
@@ -60,19 +48,14 @@ void main() {
   test(
     'clearing diy effects tightens autorun to only our frames (probe)',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       final frameCount =
           int.tryParse(Platform.environment['LB_PROBE_FRAMES'] ?? '3') ?? 3;
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -85,21 +68,17 @@ void main() {
       }
       await ble.connect(deviceId);
 
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       final notify = ble
-          .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+          .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
           .asBroadcastStream();
       final notifySub = notify.listen((_) {});
 
       Future<void> write(String label, List<int> b) async {
         // ignore: avoid_print
         print('>> $label -> ${bytesToHex(b)}');
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, b);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, b);
       }
 
       // Request the effect list and accumulate every entry the device streams
@@ -118,7 +97,7 @@ void main() {
         });
         final el = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'effect_list',
           params: {'sn': nextSeq().toDouble()},
         );
@@ -164,7 +143,7 @@ void main() {
             specYaml: specYaml,
             width: _w,
             height: _h,
-            rgb: _solid(colour[0], colour[1], colour[2]),
+            rgb: solidFrame(_w, _h, colour[0], colour[1], colour[2]),
             name: 'clr $i',
             cid: cid,
             timeSecs: 1,

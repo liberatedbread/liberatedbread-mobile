@@ -13,35 +13,26 @@
 @Tags(['live_ble'])
 library;
 
-import 'dart:io';
-
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
-
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
 
 void main() {
   test(
     'both resolution sources report the panel size (probe)',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -70,16 +61,16 @@ void main() {
       await ble.connect(deviceId);
       final collected = <List<int>>[];
       final sub = ble
-          .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+          .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
           .listen(collected.add);
       try {
         final cmd = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'get_running_status',
           params: {'sn': 1.0},
         );
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, cmd);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, cmd);
         await Future<void>.delayed(const Duration(seconds: 3));
       } finally {
         await sub.cancel();

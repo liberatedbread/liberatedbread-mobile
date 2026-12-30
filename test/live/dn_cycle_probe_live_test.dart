@@ -12,7 +12,6 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,23 +21,12 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-List<int> _solid(int r, int g, int b) {
-  final f = Uint8List(_w * _h * 3);
-  for (var i = 0; i < f.length; i += 3) {
-    f[i] = r;
-    f[i + 1] = g;
-    f[i + 2] = b;
-  }
-  return f;
-}
 
 const _palette = [
   [255, 0, 0],
@@ -50,11 +38,8 @@ void main() {
   test(
     'app-driven play_effect cycles the panel while connected (probe)',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       final frameMs =
           int.tryParse(Platform.environment['LB_CYCLE_MS'] ?? '700') ?? 700;
       final holdSecs =
@@ -62,9 +47,7 @@ void main() {
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -77,14 +60,10 @@ void main() {
       }
       await ble.connect(deviceId);
 
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       final notify = ble
-          .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+          .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
           .asBroadcastStream();
       final notifySub = notify.listen((_) {});
 
@@ -99,7 +78,7 @@ void main() {
             specYaml: specYaml,
             width: _w,
             height: _h,
-            rgb: _solid(c[0], c[1], c[2]),
+            rgb: solidFrame(_w, _h, c[0], c[1], c[2]),
             name: 'cyc $i',
             cid: cid,
             timeSecs: 1,
@@ -145,11 +124,11 @@ void main() {
         });
         final el = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'effect_list',
           params: {'sn': nextSeq().toDouble()},
         );
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, el);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, el);
         await Future<void>.delayed(const Duration(seconds: 3));
         await elSub.cancel();
         final slots = [for (final c in cids) slotByCid[c] ?? 0];
@@ -171,7 +150,7 @@ void main() {
           final slot = slots[i % slots.length];
           final cmd = await codec.encodeCommand(
             specYaml: specYaml,
-            charUuid: _ddpWrite,
+            charUuid: ddpWrite,
             commandName: 'play_effect',
             params: {
               'effect_id': cid.toDouble(),
@@ -184,7 +163,7 @@ void main() {
             print('>> play_effect cid=$cid slot=$slot -> ${bytesToHex(cmd)}');
             logged++;
           }
-          await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, cmd);
+          await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, cmd);
           await Future<void>.delayed(Duration(milliseconds: frameMs));
           i++;
         }
