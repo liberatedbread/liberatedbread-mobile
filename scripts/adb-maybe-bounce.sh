@@ -15,6 +15,9 @@
 #
 #   Exit 0: adb lists at least one device (in any state), before or after a
 #   bounce. Exit 1: it still lists none. Exit 2: bad usage, or no adb.
+
+# (--help prints the header down to the blank line above: the rest is for
+# scripts, not for someone running this.)
 #
 # Or source it. The Android scripts that need a device (run-android.sh,
 # run-android-device-tests.sh, run.sh) do, and call adb_maybe_bounce when
