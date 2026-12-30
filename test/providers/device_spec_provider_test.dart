@@ -1,12 +1,14 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 
 import '../helpers/container.dart';
+import '../helpers/vendored_spec.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,25 +27,33 @@ void main() {
     );
   });
 
-  test(
-    'loads a spec that the committed index.json omits, via the temp index',
-    () async {
-      // The IPP printer spec was added after the branch's index.json was last
-      // rebuilt, so a build that read index.json alone never loaded it (its
-      // pictogram silently missing). The gitignored index-temp.json, rebuilt from
-      // the vendored specs by the run/vendor scripts, restores it.
-      final container = testContainer();
+  test('every vendored device spec on disk is loaded', () async {
+    // A spec can be in the tree and bundled yet never loaded, when the index
+    // the loader reads was last rebuilt before the spec arrived: that is how
+    // a printer spec once shipped with its pictogram silently missing, and
+    // what the gitignored index-temp.json exists to prevent. So the property
+    // is stated over the directory, naming no file.
+    final files = [
+      for (final file in Directory(vendoredDevicesDir).listSync())
+        if (file is File && file.path.endsWith('.yaml'))
+          file.uri.pathSegments.last,
+    ];
+    expect(files, isNotEmpty);
 
-      final specs = await container.read(deviceSpecsProvider.future);
-      expect(
-        specs,
-        contains(
-          'vendor/protocol-specs/device-specs/devices/ipp-network-printer.yaml',
-        ),
-        reason: 'the temp index must surface specs absent from index.json',
-      );
-    },
-  );
+    final container = testContainer();
+    final specs = await container.read(deviceSpecsProvider.future);
+    final missing = [
+      for (final name in files)
+        if (!specs.containsKey('$vendoredDevicesDir/$name')) name,
+    ]..sort();
+    expect(
+      missing,
+      isEmpty,
+      reason:
+          'shipped but never loaded: index.json or index-temp.json is out '
+          'of step with the vendored specs',
+    );
+  });
 
   testWidgets('the catalogue never probes an absent asset, even when the load '
       'outlives the test body', (tester) async {

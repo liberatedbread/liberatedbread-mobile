@@ -23,6 +23,7 @@ import 'package:liberated_bread_mobile/services/wifi_network_scanner.dart';
 
 import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 /// A scanner that reports a fixed set of SSIDs, standing in for the OS, and
 /// counts how often it was asked.
@@ -163,20 +164,21 @@ void main() {
   test('a softap_udp spec that is not LIFX is not adoptable', () async {
     if (skipUnlessRust()) return;
     final codec = RealSpecCodec();
-    final others = <({DeviceSpecDto spec, String yaml})>[];
-    for (final file in const [
-      'aqara-hub.yaml',
-      'rabbit-air-purifier.yaml',
-      'sengled-wifi-bulb.yaml',
-      'led-shop-sp108e.yaml',
-      'led-space.yaml',
-    ]) {
-      final yaml = await rootBundle.loadString(
-        'vendor/protocol-specs/device-specs/devices/$file',
-      );
-      expect(yaml, contains('softap_udp'), reason: '$file is the fixture');
-      others.add((yaml: yaml, spec: await codec.loadDeviceSpec(yaml)));
-    }
+    // Every other spec that mentions the transport, found rather than
+    // listed: which specs those are is upstream's to change. The two in
+    // `parsed` are already in the catalogue below.
+    final others = [
+      for (final entry in (await bundledSpecs()).entries)
+        if (entry.value.contains('softap_udp') &&
+            !entry.key.endsWith('/lifx-z.yaml') &&
+            !entry.key.endsWith('/wemo-devices.yaml'))
+          (yaml: entry.value, spec: await codec.loadDeviceSpec(entry.value)),
+    ];
+    expect(
+      others,
+      isNotEmpty,
+      reason: 'with no softap_udp spec but LIFX this proves nothing',
+    );
     final container = testContainer([
       specCodecProvider.overrideWithValue(codec),
       specCatalogueProvider.overrideWith(
@@ -189,14 +191,22 @@ void main() {
     ]);
 
     final devices = await container.read(adoptableDevicesProvider.future);
-    expect(
-      [for (final d in devices) d.family],
-      unorderedEquals([AdoptFamily.wemo, AdoptFamily.lifx]),
-      reason: 'only Wemo and LIFX have a conversation the app can drive',
-    );
     expect([
-      for (final d in devices) d.profile.ssidPrefix,
-    ], unorderedEquals(['Wemo.', 'LIFX']));
+      for (final d in devices) d.family,
+    ], containsAll([AdoptFamily.wemo, AdoptFamily.lifx]));
+    // The rule itself: the LIFX conversation only for a spec that names the
+    // LIFX handler, however many specs share its transport.
+    for (final device in devices) {
+      if (device.family != AdoptFamily.lifx) continue;
+      final spec = await codec.loadDeviceSpec(device.specYaml);
+      expect(
+        spec.protocolHandler,
+        AdoptFamily.lifxProtocolHandler,
+        reason:
+            '${spec.deviceName} declares softap_udp and would be sent LIFX '
+            'access-point packets',
+      );
+    }
   });
 
   test('the method type alone never selects the LIFX conversation', () {
