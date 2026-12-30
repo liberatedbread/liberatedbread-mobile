@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/error_text.dart';
 import '../core/frequency.dart';
 import '../core/log.dart';
+import '../core/value_format.dart';
 import '../models/channel_plan.dart';
 import '../models/radio_band_limits.dart';
 import '../models/radio_profile.dart';
@@ -1541,9 +1542,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
 
   static String _when(DateTime at) {
     final local = at.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${local.year}-${two(local.month)}-${two(local.day)} '
-        '${two(local.hour)}:${two(local.minute)}';
+    return '${isoDate(local)} ${clockTime(local, seconds: false)}';
   }
 }
 

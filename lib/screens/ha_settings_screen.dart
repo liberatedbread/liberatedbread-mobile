@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants.dart';
 import '../core/ha_url.dart';
 import '../core/local_network.dart';
+import '../core/value_format.dart';
 import '../models/ha_config.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/ha_provider.dart';
@@ -402,7 +403,5 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
 @visibleForTesting
 String lastUpdateSentText(DateTime at) {
   final t = at.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  return 'Last update sent: ${t.year}-${two(t.month)}-${two(t.day)} '
-      '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+  return 'Last update sent: ${isoDate(t)} ${clockTime(t)}';
 }

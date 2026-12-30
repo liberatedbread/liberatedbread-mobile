@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
+import '../core/value_format.dart';
 import '../core/web_link.dart';
 import '../models/network_device.dart';
 import '../providers/ha_provider.dart' show urlOpenerProvider;
@@ -289,9 +290,7 @@ String mediaLabel(String pwg) {
   final size = parts.sublist(2).join('_');
   final pretty = parts[0] == 'iso' || parts[0] == 'jis'
       ? name.toUpperCase()
-      : name.isEmpty
-      ? name
-      : name[0].toUpperCase() + name.substring(1);
+      : capitalizeFirst(name);
   final dims = RegExp(r'^([\d.]+x[\d.]+)(mm|in)$').firstMatch(size);
   return dims == null ? pretty : '$pretty (${dims[1]} ${dims[2]})';
 }
@@ -301,7 +300,7 @@ String mediaLabel(String pwg) {
 String reasonLabel(String keyword) {
   final bare = keyword.replaceAll(RegExp(r'-(report|warning|error)$'), '');
   final words = bare.replaceAll('-', ' ');
-  return words.isEmpty ? keyword : words[0].toUpperCase() + words.substring(1);
+  return words.isEmpty ? keyword : capitalizeFirst(words);
 }
 
 class _Card extends StatelessWidget {

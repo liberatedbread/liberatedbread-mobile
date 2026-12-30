@@ -12,7 +12,7 @@ import '../core/constants.dart';
 import '../core/device_category.dart';
 import '../core/error_text.dart';
 import '../core/find_device.dart' show signalLabel;
-import '../core/value_format.dart' show shortAge;
+import '../core/value_format.dart' show capitalizeFirst, shortAge;
 import '../models/iot_device.dart';
 import '../models/radio_target.dart';
 import '../providers/app_settings_provider.dart';
@@ -158,7 +158,7 @@ String? unhedgedBadge(String? label) {
     rest = rest.substring(supported.length + 1);
   }
   if (rest.isEmpty) return null;
-  return rest[0].toUpperCase() + rest.substring(1);
+  return capitalizeFirst(rest);
 }
 
 /// The most the "Tap a device to connect" hint grows once a list is showing.

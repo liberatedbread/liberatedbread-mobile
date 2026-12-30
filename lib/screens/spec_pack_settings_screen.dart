@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants.dart';
+import '../core/value_format.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_pack_provider.dart';
 import '../services/spec_pack_service.dart';
@@ -585,11 +586,7 @@ class _SpecPackSettingsScreenState
     };
   }
 
-  static String _formatDate(DateTime dt) {
-    final local = dt.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${local.year}-${two(local.month)}-${two(local.day)}';
-  }
+  static String _formatDate(DateTime dt) => isoDate(dt.toLocal());
 }
 
 /// What the last action did, for the card under the buttons.

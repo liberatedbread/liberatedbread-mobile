@@ -3698,7 +3698,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     if (step == null || !step.isFinite || step <= 0) return unstepped(value);
     final snapped = snapToStep(value, min, max, step);
     final stepDecimals = decimalsForStep(step);
-    final originDecimals = decimalsForStep(min.abs());
+    final originDecimals = decimalsForStep(min);
     final decimals = stepDecimals > originDecimals
         ? stepDecimals
         : originDecimals;

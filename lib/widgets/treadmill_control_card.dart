@@ -727,7 +727,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
   }
 
   int _speedDecimals(_ResolvedSpeed speed) {
-    final scaleDecimals = decimalsForStep(speedScaleOf(speed.parameter).abs());
+    final scaleDecimals = decimalsForStep(speedScaleOf(speed.parameter));
     final stepDecimals = decimalsForStep(_speedStep);
     return scaleDecimals > stepDecimals ? scaleDecimals : stepDecimals;
   }

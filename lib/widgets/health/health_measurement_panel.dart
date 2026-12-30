@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/health_reference.dart';
+import '../../core/value_format.dart';
 import '../../core/web_link.dart';
 import '../../models/health_measurement_plan.dart';
 import '../../providers/ble_provider.dart';
@@ -264,7 +265,7 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
         if (state.lastSampleAt != null) ...[
           const SizedBox(height: 6),
           Text(
-            'Last sample ${_clockTime(state.lastSampleAt!)}',
+            'Last sample ${clockTime(state.lastSampleAt!)}',
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
@@ -858,21 +859,16 @@ String _dateTime(String value) {
 
 String _dateTimeValue(DateTime value) =>
     '${_monthNames[value.month - 1]} ${value.day}, ${value.year} · '
-    '${_clockTime(value)}';
+    '${clockTime(value)}';
 
 String _clockTimeString(String value) {
   final parsed = DateTime.tryParse(value);
-  return parsed == null ? value : _clockTime(parsed);
+  return parsed == null ? value : clockTime(parsed);
 }
-
-String _clockTime(DateTime value) =>
-    '${value.hour.toString().padLeft(2, '0')}:'
-    '${value.minute.toString().padLeft(2, '0')}:'
-    '${value.second.toString().padLeft(2, '0')}';
 
 String _duration(int seconds) => seconds < 90
     ? '${seconds}s'
-    : '${seconds ~/ 60}m ${(seconds % 60).toString().padLeft(2, '0')}s';
+    : '${seconds ~/ 60}m ${twoDigits(seconds % 60)}s';
 
 const _monthNames = [
   'Jan',
