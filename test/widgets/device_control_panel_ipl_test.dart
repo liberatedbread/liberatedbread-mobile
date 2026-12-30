@@ -141,6 +141,15 @@ Future<FakeSpecCodec> _pumpPanel(
   return specCodec;
 }
 
+/// Open what holds the plain commands and what holds the raw services.
+Future<void> _open(WidgetTester tester, List<String> rows) async {
+  for (final row in rows) {
+    await tester.ensureVisible(find.text(row));
+    await tester.tap(find.text(row));
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -182,6 +191,7 @@ void main() {
       ],
     );
 
+    await _open(tester, const ['More commands', 'Advanced']);
     final visibleText = find
         .byType(Text)
         .evaluate()
@@ -239,6 +249,8 @@ void main() {
     );
 
     expect(find.byType(IplSetupPanel), findsOneWidget);
+    expect(find.text('More commands'), findsNothing);
+    await _open(tester, const ['Advanced']);
     expect(find.text('IPL setup commands'), findsOneWidget);
     expect(find.text('Measure skin tone'), findsOneWidget);
     expect(find.text('Start patch test'), findsOneWidget);

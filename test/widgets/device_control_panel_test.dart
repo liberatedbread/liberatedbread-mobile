@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/widgets/device_control_panel.dart';
 import 'package:liberated_bread_mobile/widgets/entity_sensor_card.dart';
 import 'package:liberated_bread_mobile/widgets/raw_characteristic_widget.dart';
 import 'package:liberated_bread_mobile/widgets/switch_control_card.dart';
+import 'package:liberated_bread_mobile/widgets/typed_command_widget.dart';
 import 'package:liberated_bread_mobile/widgets/typed_characteristic_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1246,10 +1247,11 @@ void main() {
       expect(find.text('Command service'), findsNothing);
     });
 
-    testWidgets('a command no card sends keeps its service on the main '
-        'surface', (tester) async {
+    testWidgets('a command no card sends is lifted out of its service', (
+      tester,
+    ) async {
       // Only turn_on is bound, so `unlock` has no card: folding the service
-      // away would hide the one place it can be sent from.
+      // away alone would hide the one place it can be sent from.
       final half = _switchEntity('Power');
       await _pumpCategorySpec(
         tester,
@@ -1271,13 +1273,21 @@ void main() {
       );
 
       expect(find.byType(SwitchControlCard), findsOneWidget);
-      expect(find.byKey(_advancedRow), findsNothing);
+      expect(find.text('Command service'), findsNothing);
+      await tester.tap(find.text('More commands'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TypedCommandWidget, 'unlock'), findsOneWidget);
+      expect(find.widgetWithText(TypedCommandWidget, 'lock'), findsNothing);
+
+      // Not a second time in the service it came from.
+      await _toggleAdvanced(tester);
       expect(find.text('Command service'), findsOneWidget);
-      expect(find.byType(TypedCharacteristicWidget), findsOneWidget);
+      expect(find.widgetWithText(TypedCommandWidget, 'unlock'), findsOneWidget);
     });
 
     testWidgets('opening and closing Advanced never tears a subscription '
         'down', (tester) async {
+      useSurface(tester, const Size(800, 1200));
       // The cards under the row are hidden, not unbuilt: a characteristic
       // widget's dispose turns notifications off on the peripheral for
       // every listener, the cards above included.
@@ -1625,7 +1635,9 @@ void main() {
       String category, {
       required List<CommandDto> commands,
       required List<EntityDto> entities,
+      ImageUploadDto? imageUpload,
     }) => testDeviceSpec(
+      imageUpload: imageUpload,
       deviceName: 'Example Thing',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'active',
@@ -1675,8 +1687,38 @@ void main() {
           commands: [command('power_on'), command('set_celsius')],
         ),
       );
-      expect(find.text('Set celsius'), findsWidgets);
-      expect(find.byKey(more), findsNothing);
+      expect(find.text('Control Service'), findsNothing);
+      await tester.tap(find.text('More commands'));
+      await tester.pumpAndSettle();
+      Finder inCard(String text) =>
+          find.descendant(of: find.byKey(more), matching: find.text(text));
+      expect(inCard('About set_celsius'), findsOneWidget);
+      expect(inCard('About power_on'), findsNothing);
+    });
+
+    testWidgets("a printer's job steps are not offered as commands", (
+      tester,
+    ) async {
+      // Tall enough that the list builds what is under the image editor.
+      useSurface(tester, const Size(800, 3000));
+      for (final (category, shown) in [('printer', false), ('display', true)]) {
+        await pumpLight(
+          tester,
+          spec: oneService(
+            category,
+            entities: const [temperature],
+            commands: [command('print_start'), command('page_end')],
+            imageUpload: _paper,
+          ),
+        );
+        expect(
+          find.byKey(more),
+          shown ? findsOneWidget : findsNothing,
+          reason: category,
+        );
+        expect(find.text('Control Service'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('a sensor offers its settings, folded, and only those', (

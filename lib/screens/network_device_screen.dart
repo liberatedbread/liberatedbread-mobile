@@ -19,7 +19,6 @@ import '../core/group_actions.dart' show isPopledPanel;
 import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/tv_app_ids.dart';
-import '../core/decimal_input.dart';
 import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../models/svc_report.dart';
@@ -66,6 +65,7 @@ import '../widgets/device_failure.dart';
 import '../widgets/led_image_widget.dart';
 import '../widgets/entity_cards/sensor_level_chip.dart';
 import '../widgets/network_light_card.dart';
+import '../widgets/number_dialog.dart';
 import '../widgets/network_pin_pairing_card.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/rabbit_air_controls_panel.dart';
@@ -4255,56 +4255,33 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   ) async {
     final min = entity.setpointMin;
     final max = entity.setpointMax;
-    final entered = await showDialog<String>(
-      context: context,
-      builder: (context) => _NumberEntryDialog(
-        title: 'Set ${entity.name}',
-        initial: switch (_readings[entity.name]?.number) {
-          // Finite only: an "Infinity" pre-fill is a value the dialog would
-          // then refuse, so offer an empty field instead.
-          final double n when n.isFinite => _exactNumber(n),
-          _ => '',
-        },
-        unit: displayUnit(entity.unit),
-        // Unrounded too: a 0.5-1.5 range read "Between 1 and 2", and the 2
-        // it invited was then refused.
-        helperText: switch ((min, max)) {
-          (final double lo, final double hi) =>
-            'Between ${_exactNumber(lo)} and ${_exactNumber(hi)}',
-          (final double lo, null) => 'At least ${_exactNumber(lo)}',
-          _ => null,
-        },
-      ),
-    );
-    if (entered == null || entered.isEmpty || !mounted) return;
-    // A decimal comma read as the point: on an iOS decimal pad in many
-    // locales it is the only separator there is.
-    final value = double.tryParse(normalizeDecimalInput(entered));
-    // Not finite is refused too: "Infinity" and "NaN" parse, NaN slips past
-    // every bound comparison, and neither is a value any device accepts.
-    if (value == null ||
-        !value.isFinite ||
-        (min != null && value < min) ||
-        (max != null && value > max)) {
-      final unit = displayUnit(entity.unit);
-      final suffix = unit == null ? '' : ' $unit';
-      // The range, not just a refusal: the helper text that named it went
-      // away with the dialog.
-      final allowed = switch ((min, max)) {
-        (final double lo, final double hi) =>
-          ' Enter a number between ${_exactNumber(lo)} and '
-              '${_exactNumber(hi)}$suffix.',
-        (final double lo, null) =>
-          ' Enter a number of at least ${_exactNumber(lo)}$suffix.',
-        (null, final double hi) =>
-          ' Enter a number of at most ${_exactNumber(hi)}$suffix.',
+    // Unrounded: a 0.5-1.5 range read "Between 1 and 2", and the 2 it invited
+    // was then refused.
+    final limits = switch ((min, max)) {
+      (final double lo, final double hi) =>
+        'Between ${_exactNumber(lo)} and ${_exactNumber(hi)}',
+      (final double lo, null) => 'At least ${_exactNumber(lo)}',
+      (null, final double hi) => 'At most ${_exactNumber(hi)}',
+      _ => null,
+    };
+    final value = await promptForNumber(
+      context,
+      title: 'Set ${entity.name}',
+      initial: switch (_readings[entity.name]?.number) {
+        // Finite only: an "Infinity" pre-fill is a value the dialog would
+        // then refuse, so offer an empty field instead.
+        final double n when n.isFinite => _exactNumber(n),
         _ => '',
-      };
-      setState(
-        () => _error = 'That is not a value the device accepts.$allowed',
-      );
-      return;
-    }
+      },
+      unit: displayUnit(entity.unit),
+      helperText: limits,
+      problem: (value) =>
+          (min != null && value < min) || (max != null && value > max)
+          ? '$limits.'
+          : null,
+      confirmLabel: 'Send',
+    );
+    if (value == null || !mounted) return;
     // What was typed, unrounded: 21.5 stays 21.5, not '22', and 21.25 stays
     // 21.25 rather than the slider's one-decimal '21.3'.
     await _send(entity, action, value: _exactNumber(value));
@@ -4802,78 +4779,6 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               ],
             ),
           ),
-      ],
-    );
-  }
-}
-
-/// The free-text entry for a number entity without a range.
-///
-/// Owns its [TextEditingController]. It used to be created by the caller
-/// and disposed the moment `showDialog` returned — while the dialog's exit
-/// animation was still running, so the TextField still in the tree rebuilt
-/// against a disposed controller ("A TextEditingController was used after
-/// being disposed"). Tying the controller to this State means it outlives
-/// the route's teardown, which is the one lifetime that is always right.
-class _NumberEntryDialog extends StatefulWidget {
-  final String title;
-  final String initial;
-  final String? unit;
-  final String? helperText;
-
-  const _NumberEntryDialog({
-    required this.title,
-    required this.initial,
-    required this.unit,
-    required this.helperText,
-  });
-
-  @override
-  State<_NumberEntryDialog> createState() => _NumberEntryDialogState();
-}
-
-class _NumberEntryDialogState extends State<_NumberEntryDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initial,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        // Signed and decimal: this dialog is the only path for a number
-        // entity without a range, and its own helper text promises "at
-        // least -5". iOS maps a plain TextInputType.number to the digits-
-        // only number pad, which has neither a minus nor a decimal key.
-        keyboardType: const TextInputType.numberWithOptions(
-          signed: true,
-          decimal: true,
-        ),
-        textInputAction: TextInputAction.done,
-        autofocus: true,
-        decoration: InputDecoration(
-          suffixText: widget.unit,
-          helperText: widget.helperText,
-        ),
-        onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('Send'),
-        ),
       ],
     );
   }

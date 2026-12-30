@@ -6,18 +6,21 @@
 import '../services/spec_codec.dart';
 import 'find_device.dart' show commandTokens, dangerTokens;
 import 'phone_clock_params.dart';
+import 'value_format.dart';
 
 /// First words of a command that asks, answers or keeps a session going.
 const _talkFirst = {
-  'get', 'read', 'request', 'query', 'report', 'count', 'check', 'poll', //
-  'sync', 'auth', 'init', 'handshake', 'keepalive', 'subscribe', 'ack', 'send',
+  'report', 'count', 'check', 'sync', 'auth', 'handshake', //
+  'subscribe', 'send', 'connect',
 };
 
 /// Words of plumbing, or of something not to be undone, wherever they stand.
 const _never = {
-  'delete', 'reboot', 'pair', 'bond', 'test', 'history', 'log', 'file', //
-  'notify', 'notification', 'session', 'register', 'deregister', 'realtime',
-  'query', 'keepalive', 'reply', 'transfer', 'download', 'init',
+  'delete', 'reboot', 'pair', 'bond', 'test', 'debug', 'history', 'log', //
+  'file', 'notify', 'notification', 'session', 'register', 'deregister',
+  'realtime', 'get', 'read', 'request', 'query', 'poll', 'ping', 'keepalive',
+  'alive', 'heartbeat', 'ack', 'reply', 'transfer', 'stream', 'upload',
+  'download', 'update', 'init', 'security', 'provisioning',
 };
 
 /// Whether [command] belongs where anybody will see it. Not one that has a
@@ -31,5 +34,15 @@ bool isPlainCommand(CommandDto command, DateTime now) {
   return tokens.isNotEmpty &&
       !_talkFirst.contains(tokens.first) &&
       !tokens.any(_never.contains) &&
-      !tokens.any(dangerTokens.contains);
+      !tokens.any(dangerTokens.contains) &&
+      command.parameters.every(_isSettable);
 }
+
+/// Whether whatever [p] leaves to the user is a choice or a stated range. A
+/// number without either is a byte only the protocol explains.
+bool _isSettable(ParameterDto p) =>
+    !p.userSettable ||
+    p.default_ != null ||
+    p.valueType == 'bool' ||
+    isNumericValueType(p.valueType) &&
+        ((p.allowed?.isNotEmpty ?? false) || p.min != null && p.max != null);

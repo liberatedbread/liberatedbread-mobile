@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
 import 'package:liberated_bread_mobile/widgets/unclaimed_actions.dart';
 
 NetworkActionDto _network(
@@ -99,7 +100,7 @@ void main() {
       ),
     ]);
     expect(find.byType(Slider), findsNothing);
-    await tester.tap(find.text('Choose'));
+    await tester.tap(find.byType(FilterMenu));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rainbow').last);
     await tester.pumpAndSettle();
@@ -122,7 +123,7 @@ void main() {
       ),
     ]);
     expect(find.byType(Slider), findsNothing);
-    await tester.tap(find.text('Choose'));
+    await tester.tap(find.byType(FilterMenu));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Romance').last);
     await tester.pumpAndSettle();

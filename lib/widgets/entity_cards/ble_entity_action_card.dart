@@ -20,6 +20,11 @@ import '../unclaimed_actions.dart';
 import '../../core/entity_action_params.dart';
 import 'entity_card_chrome.dart';
 
+final _countsClosed = RegExp(
+  r'(percent|%)[ _]closed|position_closed',
+  caseSensitive: false,
+);
+
 /// The BLE control card for the platforms the unified role table added:
 /// `button`, `select`, `fan` and `cover`.
 ///
@@ -512,6 +517,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
     final max = position?.max ?? 100;
     final liveSlider = position != null && positionValue != null && max > min;
     // Half the makers count how far open a blind is and half how far closed.
+    // Only the words that say so: "0 = closed" is the other way round.
     final countsClosed =
         position != null &&
         [
@@ -520,7 +526,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
               in parametersOfAction(widget.spec, position) ??
                   const <ParameterDto>[])
             if (position.userParams.contains(p.name)) p.description,
-        ].any((said) => said?.toLowerCase().contains('closed') ?? false);
+        ].any((said) => _countsClosed.hasMatch(said ?? ''));
 
     Widget motion(
       EntityActionDto? action,

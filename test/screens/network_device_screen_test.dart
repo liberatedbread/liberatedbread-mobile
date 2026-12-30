@@ -4516,10 +4516,7 @@ void main() {
           ),
           isEmpty,
         );
-        expect(
-          find.text('That is not a value the device accepts.'),
-          findsOneWidget,
-        );
+        expect(find.text('Enter a number.'), findsOneWidget);
       });
     }
 
@@ -5066,11 +5063,10 @@ void main() {
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
 
-      // Old code: "That is not a value the device accepts." and no more.
-      const message =
-          'That is not a value the device accepts. Enter a number of at '
-          'least 0.5 km/h.';
+      // Beside what was typed, which is still there to be put right.
+      const message = 'At least 0.5.';
       expect(find.text(message), findsOneWidget);
+      expect(find.widgetWithText(TextField, '0.2'), findsOneWidget);
       expect(said, [message]);
       expect(
         codec.renderNetworkCommandCalls.where(

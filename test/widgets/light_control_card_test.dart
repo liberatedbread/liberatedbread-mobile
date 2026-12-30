@@ -10,6 +10,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
+import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
 import 'package:liberated_bread_mobile/widgets/light_control_card.dart';
 import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 
@@ -118,7 +119,11 @@ DeviceSpecDto _specWithBrightnessUnit(
 );
 
 /// A spec with one command, bound where [_action] points.
-DeviceSpecDto _specWithCommand(String name, List<ParameterDto> parameters) {
+DeviceSpecDto _specWithCommand(String name, List<ParameterDto> parameters) =>
+    _specWithCommands({name: parameters});
+
+/// A spec with these commands and their parameters.
+DeviceSpecDto _specWithCommands(Map<String, List<ParameterDto>> commands) {
   final base = _specWithBrightnessUnit(null);
   final service = base.services.single;
   final char = service.characteristics.single;
@@ -140,15 +145,17 @@ DeviceSpecDto _specWithCommand(String name, List<ParameterDto> parameters) {
             canWrite: true,
             canNotify: false,
             commands: [
-              CommandDto(
-                name: name,
-                description: name,
-                isFixed: false,
-                isEncodable: true,
-                unsupportedEncoding: null,
-                advanced: false,
-                parameters: parameters,
-              ),
+              for (final MapEntry(key: name, value: parameters)
+                  in commands.entries)
+                CommandDto(
+                  name: name,
+                  description: name,
+                  isFixed: false,
+                  isEncodable: true,
+                  unsupportedEncoding: null,
+                  advanced: false,
+                  parameters: parameters,
+                ),
             ],
             formatFields: const [],
           ),
@@ -1147,7 +1154,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Choose an effect'), findsOneWidget);
+      expect(find.widgetWithText(FilterMenu, 'Effect'), findsOneWidget);
       expect(find.byKey(const ValueKey('unclaimed-valued-note')), findsNothing);
       // Nothing is sent, and nothing is claimed about the light, until the
       // user picks.
@@ -1162,7 +1169,7 @@ void main() {
 
       expect(codec.encodeCalls.single.commandName, 'set_mode');
       expect(codec.encodeCalls.single.params, {'mode': 32.0});
-      expect(find.text('Music'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Music'), findsOneWidget);
     });
 
     testWidgets('numbers a bounded range, and carries the other knobs', (
@@ -1208,7 +1215,7 @@ void main() {
     });
 
     testWidgets(
-      'beside a mode, picks the effect, and either one resends both',
+      'beside a mode, waits for that too, and either one resends both',
       (tester) async {
         final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
         const range = ParameterDto(
@@ -1239,17 +1246,88 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Effect 3').last);
         await tester.pumpAndSettle();
-        await tester.drag(
-          find.byKey(const ValueKey('light-effect-param:mode')),
-          const Offset(900, 0),
-        );
-        await tester.pumpAndSettle();
+        // Which mode is the light's to know or the user's to say: a first one
+        // made up here was "static colour" on a BanlanX.
+        expect(codec.encodeCalls, isEmpty);
+        for (final mode in ['Mode 5', 'Mode 4']) {
+          await tester.tap(
+            find.byKey(const ValueKey('light-effect-param:mode')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(mode).last);
+          await tester.pumpAndSettle();
+        }
         expect(codec.encodeCalls.map((c) => c.params), [
-          {'mode': 1.0, 'effect': 3.0},
-          {'mode': 7.0, 'effect': 3.0},
+          {'mode': 5.0, 'effect': 3.0},
+          {'mode': 4.0, 'effect': 3.0},
         ]);
       },
     );
+
+    testWidgets('brightness goes out in the range of the command taking it', (
+      tester,
+    ) async {
+      final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+      ParameterDto p(String name, double min, double max) => ParameterDto(
+        name: name,
+        valueType: 'uint8',
+        min: min,
+        max: max,
+        userSettable: true,
+      );
+      await tester.pumpWidget(
+        _wrap(
+          EntityDto(
+            name: 'Garment',
+            platform: 'light',
+            canNotify: false,
+            hasFormat: false,
+            onWhenNonzero: false,
+            options: const [],
+            variants: const [],
+            actions: [
+              _action(
+                'set_color',
+                'set_hsv',
+                userParams: const ['hue', 'saturation', 'brightness'],
+              ),
+              _action(
+                'set_effect',
+                'set_effect',
+                userParams: const ['effect', 'brightness'],
+              ),
+            ],
+          ),
+          codec: codec,
+          ble: FakeBleService(),
+          spec: _specWithCommands({
+            'set_hsv': [
+              p('hue', 0, 120),
+              p('saturation', 0, 100),
+              p('brightness', 0, 100),
+            ],
+            'set_effect': [p('effect', 1, 3), p('brightness', 1, 100)],
+          }),
+        ),
+      );
+      Future<double?> pick(String effect) async {
+        await tester.tap(find.byKey(const ValueKey('light-effect-picker')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(effect).last);
+        await tester.pumpAndSettle();
+        return codec.encodeCalls.last.params['brightness'];
+      }
+
+      expect(await pick('Effect 2'), 100);
+      await tester.tap(find.bySemanticsLabel('Red'));
+      await tester.pumpAndSettle();
+      expect(codec.encodeCalls.last.commandName, 'set_hsv');
+      expect(codec.encodeCalls.last.params['brightness'], 100);
+      await tester.drag(find.byType(Slider), const Offset(-900, 0));
+      await tester.pumpAndSettle();
+      expect(codec.encodeCalls.last.params['brightness'], 0);
+      expect(await pick('Effect 3'), 1);
+    });
 
     testWidgets('an effect value with no declared shape stays a named note', (
       tester,

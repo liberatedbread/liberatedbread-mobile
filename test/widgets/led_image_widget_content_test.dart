@@ -390,6 +390,14 @@ void main() {
       expect(rgb, hasLength(call.width * call.height * 3));
       expect(rgb, contains(255));
 
+      // A slip undone leaves the message whole, and so does the redo of it.
+      await paint(tester, 0, 0);
+      await tap(tester, find.byTooltip('Undo'));
+      expect(await sent(tester), rgb);
+      await tap(tester, find.byTooltip('Undo'));
+      await tap(tester, find.byTooltip('Redo'));
+      expect(await sent(tester), rgb);
+
       // What is drawn next is what goes.
       await tap(tester, find.byTooltip('Change the whole picture'));
       await tester.tap(find.text('Clear'));

@@ -414,11 +414,6 @@ class DeviceControlPanel extends ConsumerWidget {
     // Matched by the characteristics the light binds, against what was
     // discovered — the same test that let the entity through above — so the
     // spec's service spelling never has to agree with the peripheral's.
-    //
-    // Only where light is what the thing is for. A mug or a toy has a light
-    // too, beside its settings, and those are judged command by command below.
-    final lightsFirst =
-        category == DeviceCategory.light || category == DeviceCategory.display;
     final lightChars = <String>{
       for (final control in listedControls)
         if (control.entity.platform == 'light') ...[
@@ -428,17 +423,14 @@ class DeviceControlPanel extends ConsumerWidget {
             normalizeUuid(state),
         ],
     };
-    bool drawnByLightCard(BleDiscoveredService service) =>
-        lightsFirst &&
-        service.characteristics.any(
-          (c) => lightChars.contains(normalizeUuid(c.uuid)),
-        );
+    bool drawnByLightCard(BleDiscoveredService service) => service
+        .characteristics
+        .any((c) => lightChars.contains(normalizeUuid(c.uuid)));
 
     // And for any device, a service that is nothing but readings already on
     // screen: a light's Battery Service drew "Battery 85 %" a second time,
-    // expanded, under the Readings card's own. EVERY characteristic, not any:
-    // a service that also carries something no card draws stays open, since
-    // folding it would bury that one thing.
+    // under the Readings card's own. EVERY characteristic, not any: a service
+    // that also carries something no card draws opens with that in sight.
     final readingChars = <String>{
       for (final r in readings)
         if (r.entity.stateCharacteristic case final state?)
@@ -451,14 +443,7 @@ class DeviceControlPanel extends ConsumerWidget {
           (c) => readingChars.contains(normalizeUuid(c.uuid)),
         );
 
-    // The same double-drawing for every other control card: a switch card
-    // over a service whose only commands are the Power on / Power off that
-    // switch already sends. Narrower than the light's rule on purpose. A
-    // light card is the whole of its control service; a switch often shares
-    // a characteristic with commands no card draws (a timer, an effect), and
-    // sweeping those out of sight with it would hide the only way to send
-    // them. So: EVERY command the spec gives the service must be one a card
-    // on screen sends, and every characteristic must be accounted for.
+    // What the cards on screen send themselves.
     final cardCommands = <String>{
       for (final control in controls)
         for (final action in control.entity.actions)
@@ -475,12 +460,6 @@ class DeviceControlPanel extends ConsumerWidget {
         ))
           '${normalizeUuid(characteristicUuid)}|$name',
     };
-    final cardStateChars = <String>{
-      ...readingChars,
-      for (final control in controls)
-        if (control.entity.stateCharacteristic case final state?)
-          normalizeUuid(state),
-    };
     CharacteristicDto? specCharFor(
       BleDiscoveredService service,
       BleDiscoveredCharacteristic char,
@@ -493,95 +472,100 @@ class DeviceControlPanel extends ConsumerWidget {
           findCharacteristicSpec(match.spec, char.uuid)?.characteristic;
     }
 
-    bool drawnByControlCards(BleDiscoveredService service) {
-      var commands = 0;
-      for (final char in service.characteristics) {
-        final uuid = normalizeUuid(char.uuid);
-        final specChar = specCharFor(service, char);
-        final names = [...?specChar?.commands.map((c) => c.name)];
-        if (names.isEmpty) {
-          if (!cardStateChars.contains(uuid)) return false;
-          continue;
-        }
-        if (!names.every((name) => cardCommands.contains('$uuid|$name'))) {
-          return false;
-        }
-        commands += names.length;
-      }
-      return commands > 0;
-    }
-
     // Raw hex is for the device nothing else is known about. Once a device
     // definition matched and put real controls on screen, the GATT tree under
     // them is plumbing at best and a loaded gun at worst — a UUID-titled
     // card with a "Write hex" field, open by default, on a device whose
     // owner came to change a light's colour. So a matched device's services
-    // move under one closed "Advanced" row when either
-    //   - nothing in the spec describes them (pure raw hex), or
-    //   - the cards above already draw everything they hold (the folds
-    //     above: readings, a light's service, a switch's commands).
-    // A service whose typed commands no card draws stays where it was: on a
-    // device like that those commands ARE the controls.
+    // move under one closed "Advanced" row, and the plain settings among
+    // their commands are lifted out of it below.
+    //
+    // Unless there is nothing else: a matched spec whose entities resolved
+    // nothing on this unit has only its GATT tree to show, and hiding it
+    // would leave a header and one closed row. There, what the spec describes
+    // stays on screen.
     bool describedBySpec(BleDiscoveredService service) =>
         service.characteristics.any((c) => specCharFor(service, c) != null);
     bool foldedService(BleDiscoveredService service) =>
         foldRawServices ||
         drawnByLightCard(service) ||
-        drawnByReadings(service) ||
-        drawnByControlCards(service);
-    final advancedPositions = <int>{
-      if (match != null)
-        for (var i = 0; i < services.length; i++)
-          if (foldedService(services[i]) || !describedBySpec(services[i])) i,
-    };
-    // What went under Advanced with them that somebody would look for: a
-    // thermometer's units, a cuff's clock. A light's are named one by one in
-    // [lightModesOf], which leaves the rest out on purpose; a lock's stay
-    // where it takes a decision to reach them.
-    final more =
-        <({String serviceUuid, CharacteristicDto char, Set<String> names})>[];
-    if (match != null &&
-        !sessionClosed &&
-        !lightsFirst &&
-        category != DeviceCategory.lock) {
-      final seenCommands = <String>{};
-      final now = clock.now();
-      for (final i in advancedPositions) {
-        for (final char in services[i].characteristics) {
-          final uuid = normalizeUuid(char.uuid);
-          if (healthPlan?.handledCharacteristicUuids.contains(uuid) ?? false) {
-            continue;
-          }
-          final specChar = specCharFor(services[i], char);
-          final names = {
-            for (final command in specChar?.commands ?? const <CommandDto>[])
-              if (isPlainCommand(command, now) &&
-                  !cardCommands.contains('$uuid|${command.name}') &&
-                  seenCommands.add('$uuid|${command.name}'))
-                command.name,
-          };
-          if (names.isEmpty) continue;
-          more.add((
-            serviceUuid: services[i].uuid,
-            char: specChar!,
-            names: names,
-          ));
-        }
-      }
-    }
-    // ...but only when that leaves something on screen. A matched spec whose
-    // entities resolved nothing on this unit has only its GATT tree to show,
-    // and hiding it would leave a header and one closed row.
-    final hasTypedSurface =
+        drawnByReadings(service);
+    final hasCards =
         match != null &&
-        (listedControls.isNotEmpty ||
+        (sessionClosed ||
+            listedControls.isNotEmpty ||
             readings.isNotEmpty ||
             healthPlan != null ||
             match.spec.imageUpload != null ||
             drawnByTreadmillCard.isNotEmpty ||
-            (match.spec.protocolHandler?.startsWith('ipl_') ?? false) ||
-            advancedPositions.length < services.length);
-    final groupAdvanced = hasTypedSurface && advancedPositions.isNotEmpty;
+            (match.spec.protocolHandler?.startsWith('ipl_') ?? false));
+    final advancedPositions = <int>{
+      if (match != null)
+        for (var i = 0; i < services.length; i++)
+          if (hasCards || !describedBySpec(services[i])) i,
+    };
+    final discovered = {
+      for (final service in services)
+        for (final char in service.characteristics) normalizeUuid(char.uuid),
+    };
+    // Only where light is what the thing is for: a mug has a coloured light
+    // too, and a thermostat has a clock.
+    final lightsFirst =
+        category == DeviceCategory.light || category == DeviceCategory.display;
+    final lightModes = match != null && lightsFirst
+        ? lightModesOf(
+            match.spec,
+            match.spec.entities.where(forThisDevice),
+            discovered: discovered,
+          )
+        : const <LightMode>[];
+    // What went under Advanced that somebody would look for: a thermometer's
+    // units, a cuff's clock, a mug's volume. A light's own service is left
+    // out on purpose, as [lightModesOf] names what is worth having there; a
+    // lock's stay where it takes a decision to reach them; a treadmill's card
+    // has the belt to itself; and a printer the app prints to has only the
+    // steps of a job, which the app sends itself.
+    final more =
+        <({String serviceUuid, CharacteristicDto char, Set<String> names})>[];
+    final lifted = <String>{};
+    if (match != null &&
+        hasCards &&
+        !sessionClosed &&
+        category != DeviceCategory.lock &&
+        category != DeviceCategory.treadmill &&
+        (category != DeviceCategory.printer ||
+            match.spec.imageUpload == null)) {
+      final drawn = {
+        ...cardCommands,
+        for (final mode in lightModes)
+          '${normalizeUuid(mode.charUuid)}|${mode.command.name}',
+      };
+      final setupOwned = _setupOwnedCommands(match.spec);
+      final now = clock.now();
+      for (final service in services) {
+        if (lightsFirst && drawnByLightCard(service)) continue;
+        for (final char in service.characteristics) {
+          final uuid = normalizeUuid(char.uuid);
+          if (healthPlan?.handledCharacteristicUuids.contains(uuid) ?? false) {
+            continue;
+          }
+          final specChar = specCharFor(service, char);
+          final names = {
+            for (final command in specChar?.commands ?? const <CommandDto>[])
+              if (isPlainCommand(command, now) &&
+                  !setupOwned.contains(command.name) &&
+                  !drawn.contains('$uuid|${command.name}') &&
+                  lifted.add('$uuid|${command.name}'))
+                command.name,
+          };
+          if (names.isEmpty) continue;
+          more.add((serviceUuid: service.uuid, char: specChar!, names: names));
+        }
+      }
+    }
+    final groupAdvanced =
+        advancedPositions.isNotEmpty &&
+        (hasCards || advancedPositions.length < services.length);
     final advancedOpen =
         groupAdvanced && ref.watch(_advancedOpenProvider(deviceId));
     // List order: the services still on the main surface, then the Advanced
@@ -631,10 +615,6 @@ class DeviceControlPanel extends ConsumerWidget {
         current: match == null ? null : specKeyFor(match.spec),
       ),
     );
-    final discovered = {
-      for (final service in services)
-        for (final char in service.characteristics) normalizeUuid(char.uuid),
-    };
     final leading = <Widget>[
       if (header != null)
         KeyedSubtree(key: const ValueKey('connected-header'), child: header),
@@ -791,20 +771,13 @@ class DeviceControlPanel extends ConsumerWidget {
           discovered: discovered,
           category: category,
         ),
-      // Only where light is what the thing is for: a mug has a coloured light
-      // too, and a thermostat has a clock.
       if (match != null && lightsFirst) ...[
-        if (lightModesOf(
-              match.spec,
-              match.spec.entities.where(forThisDevice),
-              discovered: discovered,
-            )
-            case final modes when modes.isNotEmpty)
+        if (lightModes.isNotEmpty)
           LightModesCard(
             key: const ValueKey('light-modes-card'),
             deviceId: deviceId,
             specYaml: match.yaml,
-            modes: modes,
+            modes: lightModes,
           ),
         if (phoneMusicTarget(
               match.spec,
@@ -827,7 +800,7 @@ class DeviceControlPanel extends ConsumerWidget {
           // The health panel keeps what it shows itself.
           recorder: healthPlan == null ? recorderFor?.call(match) : null,
         ),
-      if (groupAdvanced && more.isNotEmpty)
+      if (match != null && more.isNotEmpty)
         Card(
           key: const ValueKey('more-commands'),
           margin: _listCardMargin,
@@ -946,6 +919,7 @@ class DeviceControlPanel extends ConsumerWidget {
           registry: registry,
           handledCharacteristics:
               healthPlan?.handledCharacteristicUuids ?? const {},
+          lifted: lifted,
           foldedForReadings: foldedService(service),
           hidden:
               groupAdvanced &&
@@ -973,6 +947,14 @@ bool _repeats(
         held(other).intersection(held(service)).isNotEmpty,
   );
 }
+
+/// The commands [IplSetupPanel] sends, with what it asks first.
+Set<String> _setupOwnedCommands(DeviceSpecDto spec) =>
+    switch (spec.protocolHandler) {
+      'ipl_braun' => const {'measure_skin_tone', 'start_patch_test'},
+      'ipl_foreo' => foreoProModeCommands,
+      _ => const {},
+    };
 
 const _advancedRowKey = ValueKey('advanced-services');
 
@@ -1626,6 +1608,9 @@ class _ServiceCard extends StatefulWidget {
   final AsyncValue<NumberRegistry> registry;
   final Set<String> handledCharacteristics;
 
+  /// The commands drawn above this card instead, as `characteristic|name`.
+  final Set<String> lifted;
+
   /// Whether this card should sit folded because spec-declared cards above
   /// already present it: readings own the screen (a matched sensor device),
   /// or a light card draws the service's commands. See the panel's
@@ -1649,6 +1634,7 @@ class _ServiceCard extends StatefulWidget {
     this.repeated = false,
     required this.registry,
     required this.handledCharacteristics,
+    this.lifted = const {},
     required this.foldedForReadings,
     this.hidden = false,
   });
@@ -1817,18 +1803,21 @@ class _ServiceCardState extends State<_ServiceCard> {
         );
       }
       if (matched != null && specChar != null) {
-        final setupOwnedCommands = switch (matched.spec.protocolHandler) {
-          'ipl_braun' => const {'measure_skin_tone', 'start_patch_test'},
-          'ipl_foreo' => foreoProModeCommands,
-          _ => const <String>{},
-        };
+        final setupOwnedCommands = _setupOwnedCommands(matched.spec);
         final typed = TypedCharacteristicWidget(
           deviceId: widget.deviceId,
           serviceUuid: service.uuid,
           specYaml: matched.yaml,
           specChar: specChar,
           discovered: char,
-          excludedCommands: setupOwnedCommands,
+          excludedCommands: {
+            ...setupOwnedCommands,
+            for (final command in specChar.commands)
+              if (widget.lifted.contains(
+                '${normalizeUuid(char.uuid)}|${command.name}',
+              ))
+                command.name,
+          },
         );
         final hasSetupOwnedCommands = specChar.commands.any(
           (command) => setupOwnedCommands.contains(command.name),
