@@ -20,6 +20,15 @@ Future<String> vendoredSpec(String file) =>
 String vendoredSpecSync(String file) =>
     File('$vendoredDevicesDir/$file').readAsStringSync();
 
+/// A spec pinned under `test/fixtures/specs/`, by file name.
+///
+/// For a suite whose subject is the app (a card, a codec chain) and which
+/// only needs *a* real spec of a given shape. A pinned copy keeps saying what
+/// it said when the test was written, so an upstream refresh that reflags a
+/// command or moves a bound cannot turn the suite red.
+Future<String> fixtureSpec(String file) =>
+    File('test/fixtures/specs/$file').readAsString();
+
 /// Every bundled device spec, read straight out of the asset manifest rather
 /// than through the index or off disk.
 ///

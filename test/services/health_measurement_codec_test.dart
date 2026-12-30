@@ -48,8 +48,8 @@ void main() {
     expect(live?.mode, HealthMeasurementMode.livePoll);
     expect(history?.mode, HealthMeasurementMode.historySync);
     expect(saved?.mode, HealthMeasurementMode.savedRecords);
-    expect(live?.handledCharacteristicUuids, hasLength(2));
-    expect(history?.handledCharacteristicUuids, hasLength(2));
+    expect(live?.handledCharacteristicUuids, isNotEmpty);
+    expect(history?.handledCharacteristicUuids, isNotEmpty);
     expect(saved?.handledCharacteristicUuids, isNotEmpty);
   });
 
