@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/reading_history_provider.dart';
 import '../services/reading_history_store.dart';
+import '../services/readings_export_service.dart';
 import 'confirm_dialog.dart';
 import 'entity_cards/entity_card_chrome.dart';
 import 'health/measurement_trend_chart.dart';
+import 'share_readings_button.dart';
 
 /// The readings the app has kept for one device, newest first, from this
 /// connection and earlier ones. Draws nothing until there is one.
@@ -63,20 +65,27 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // Wraps: a title and two buttons do not fit one line in large text.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    'Saved readings',
-                    style: text.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Saved readings',
+                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
-              TextButton(onPressed: _clear, child: const Text('Clear')),
+              Wrap(
+                children: [
+                  ShareReadingsButton(
+                    name: 'saved-readings',
+                    table: () => savedReadingsTable(all),
+                  ),
+                  TextButton(onPressed: _clear, child: const Text('Clear')),
+                ],
+              ),
             ],
           ),
           if (entities.length > 1)
@@ -113,7 +122,7 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
             padding: const EdgeInsets.only(right: 8, bottom: 8),
             child: Text(
               'Saved on this phone, and in its backups if those are on. '
-              'This list is never sent by the app.',
+              'This list is never sent by the app unless you share it.',
               style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
@@ -157,18 +166,19 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
     return MergeSemantics(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(0, 6, 8, 6),
-        child: Row(
+        // Large text puts the time under the value.
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
           children: [
-            Expanded(
-              child: Text(
-                unit == null ? reading.text : '${reading.text} $unit',
-                style: text.bodyLarge?.copyWith(
-                  fontWeight: latest ? FontWeight.w700 : null,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+            Text(
+              unit == null ? reading.text : '${reading.text} $unit',
+              style: text.bodyLarge?.copyWith(
+                fontWeight: latest ? FontWeight.w700 : null,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(width: 12),
             Text(
               _when(context, reading.at),
               style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),

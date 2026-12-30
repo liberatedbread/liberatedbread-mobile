@@ -81,11 +81,11 @@ String chirpFrequency(int hz) {
 String encodeChirpCsv(List<RadioChannel> channels, {RadioProfile? profile}) {
   final first = profile?.firstPlanSlot ?? 1;
   final buffer = StringBuffer()
-    ..write(_csvRow(chirpCsvHeader))
+    ..write(csvRow(chirpCsvHeader))
     ..write(_lineEnding);
   for (var i = 0; i < channels.length; i++) {
     buffer
-      ..write(_csvRow(chirpRow(channels[i], location: first + i)))
+      ..write(csvRow(chirpRow(channels[i], location: first + i)))
       ..write(_lineEnding);
   }
   return buffer.toString();
@@ -234,7 +234,7 @@ String _formatTone(int tenthHz) =>
 /// RFC 4180 quoting, which is also what Python's csv writer emits: quote only
 /// when the cell contains a separator, a quote or a line break, and double an
 /// embedded quote.
-String _csvRow(List<String> cells) =>
+String csvRow(List<String> cells) =>
     [for (final cell in cells) _csvCell(cell)].join(',');
 
 String _csvCell(String value) {

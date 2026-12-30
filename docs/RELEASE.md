@@ -924,7 +924,7 @@ Items marked *confirm* were not read on Google's own pages for the audit of
   in the data safety form.
 - **Health readings**: not in the form either. They are kept on the phone
   (and in its backups if those are on), are never part of a device report,
-  and are not sent to us.
+  and are not sent to us. The user can share them as a file.
 - **Declare Approximate location**, collected and shared
   with third parties (RepeaterBook, myGMRS), optional, processed ephemerally,
   purpose *App functionality*; then the two report entries below, and
@@ -1146,7 +1146,8 @@ The privacy page should say what the code does:
   the user picks "Save Image" for a print file they exported;
 - health readings (blood pressure, pulse oximetry, weight, body temperature,
   breath alcohol and the like) that a device hands over are kept on the phone, and in its backups if those are
-  on. They are never part of a report and are not sent to us;
+  on. They are never part of a report and are not sent to us. The user can
+  share them as a file, to an app of their choosing;
 - the banner is an affiliate link.
 
 `ios/Runner/PrivacyInfo.xcprivacy` and Step 7 of

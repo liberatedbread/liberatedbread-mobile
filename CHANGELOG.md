@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Share saved readings as a spreadsheet file.** Blood pressure, oximeter
+  sessions and any other saved readings, as CSV, only when you ask. Not yet
+  tried on real hardware.
 - **A history for more than rangefinders.** Scales, thermometers, breathalysers,
   probes and air monitors now keep their readings on the phone, with a chart.
   Not yet tried on real hardware.
