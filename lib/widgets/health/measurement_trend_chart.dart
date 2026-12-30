@@ -21,12 +21,34 @@ class MeasurementTrendChart extends StatelessWidget {
   final String unit;
   final List<MeasurementTrendSeries> series;
 
+  /// Places to show of a value that is not whole.
+  final int decimals;
+
   const MeasurementTrendChart({
     super.key,
     required this.title,
     required this.unit,
     required this.series,
+    this.decimals = 1,
   });
+
+  /// Past this many points a dot on each is a smear, and a list of them read
+  /// aloud is no summary.
+  static const _manyPoints = 40;
+
+  String _number(double value) =>
+      value.toStringAsFixed(value == value.roundToDouble() ? 0 : decimals);
+
+  String _spoken(MeasurementTrendSeries item) {
+    final values = item.values;
+    if (values.length <= _manyPoints) {
+      return '${item.label}: ${values.map(_number).join(', ')} $unit';
+    }
+    return '${item.label}: ${values.length} values from '
+        '${_number(values.first)} to ${_number(values.last)} $unit, lowest '
+        '${_number(values.reduce(math.min))}, highest '
+        '${_number(values.reduce(math.max))}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,12 +57,7 @@ class MeasurementTrendChart extends StatelessWidget {
     final values = series.expand((item) => item.values).toList();
     final minimum = values.reduce(math.min);
     final maximum = values.reduce(math.max);
-    final semantic = series
-        .map(
-          (item) =>
-              '${item.label}: ${item.values.map(_number).join(', ')} $unit',
-        )
-        .join('. ');
+    final semantic = series.map(_spoken).join('. ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -150,6 +167,7 @@ class _TrendPainter extends CustomPainter {
         }
       }
       canvas.drawPath(path, paint);
+      if (item.values.length > MeasurementTrendChart._manyPoints) continue;
       for (var index = 0; index < item.values.length; index++) {
         canvas.drawCircle(
           point(item.values[index], index, item.values.length),
@@ -167,7 +185,3 @@ class _TrendPainter extends CustomPainter {
       oldDelegate.maximum != maximum ||
       oldDelegate.grid != grid;
 }
-
-String _number(double value) => value == value.roundToDouble()
-    ? value.toStringAsFixed(0)
-    : value.toStringAsFixed(1);

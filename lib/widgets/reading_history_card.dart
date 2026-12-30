@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,8 +9,9 @@ import '../providers/reading_history_provider.dart';
 import '../services/reading_history_store.dart';
 import 'confirm_dialog.dart';
 import 'entity_cards/entity_card_chrome.dart';
+import 'health/measurement_trend_chart.dart';
 
-/// The measurements the app has kept for one device, newest first, from this
+/// The readings the app has kept for one device, newest first, from this
 /// connection and earlier ones. Draws nothing until there is one.
 class ReadingHistoryCard extends ConsumerStatefulWidget {
   final String deviceId;
@@ -22,6 +25,9 @@ class ReadingHistoryCard extends ConsumerStatefulWidget {
 class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
   static const _folded = 5;
   bool _showAll = false;
+
+  /// The entity whose readings are shown, once one was picked.
+  String? _entity;
 
   Future<void> _clear() async {
     final confirmed = await confirmAction(
@@ -38,8 +44,15 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
 
   @override
   Widget build(BuildContext context) {
-    final readings = ref.watch(readingHistoryProvider(widget.deviceId));
-    if (readings.isEmpty) return const SizedBox.shrink();
+    final all = ref.watch(readingHistoryProvider(widget.deviceId));
+    if (all.isEmpty) return const SizedBox.shrink();
+    final entities = {for (final reading in all) reading.entity}.toList()
+      ..sort();
+    final entity = entities.contains(_entity) ? _entity! : entities.first;
+    final readings = [
+      for (final reading in all)
+        if (reading.entity == entity) reading,
+    ];
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final shown = _showAll ? readings : readings.take(_folded);
@@ -66,6 +79,22 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
               TextButton(onPressed: _clear, child: const Text('Clear')),
             ],
           ),
+          if (entities.length > 1)
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final name in entities)
+                  ChoiceChip(
+                    label: Text(name),
+                    selected: name == entity,
+                    onSelected: (_) => setState(() {
+                      _entity = name;
+                      _showAll = false;
+                    }),
+                  ),
+              ],
+            ),
+          ?_chart(entity, readings),
           for (final reading in shown)
             _row(context, reading, latest: identical(reading, readings.first)),
           if (readings.length > _folded)
@@ -80,10 +109,42 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
             )
           else
             const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 8, bottom: 8),
+            child: Text(
+              'Saved on this phone, and in its backups if those are on. '
+              'This list is never sent by the app.',
+              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
         ],
       ),
     );
   }
+
+  /// The values over time, or null while there are too few to show a trend.
+  Widget? _chart(String entity, List<SavedReading> readings) {
+    final unit = readings.first.unit;
+    final values = [
+      for (final reading in readings.reversed)
+        // A meter switched from metres to feet has not measured a jump.
+        if (reading.unit == unit) ?reading.value,
+    ];
+    if (values.length < 3) return null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+      child: MeasurementTrendChart(
+        title: entity,
+        unit: unit ?? '',
+        // As finely as the list below says them.
+        decimals: readings.map((r) => _places(r.text)).reduce(math.max),
+        series: [MeasurementTrendSeries(label: entity, values: values)],
+      ),
+    );
+  }
+
+  static int _places(String number) =>
+      number.contains('.') ? number.length - number.indexOf('.') - 1 : 0;
 
   Widget _row(
     BuildContext context,

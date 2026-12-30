@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A history for more than rangefinders.** Scales, thermometers, breathalysers,
+  probes and air monitors now keep their readings on the phone, with a chart.
+  Not yet tried on real hardware.
 - **Open a radio backup as a plan.** The Radio tab lists the copies read off
   your radios and opens one, or a backup file, as a new channel plan without
   the radio. Not yet tried on real hardware.

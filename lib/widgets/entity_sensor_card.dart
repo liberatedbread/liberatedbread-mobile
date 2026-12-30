@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/entity_icon.dart';
 import '../core/sensor_reading_level.dart';
 import '../providers/entity_poll_provider.dart';
+import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart';
 import 'entity_cards/entity_card_chrome.dart';
 import 'entity_cards/sensor_level_chip.dart';
@@ -48,6 +49,9 @@ class EntitySensorCard extends ConsumerWidget {
   /// abreast. The default is the full-width row.
   final bool compact;
 
+  /// What keeps this reading, for one that is kept.
+  final ReadingRecorder? recorder;
+
   const EntitySensorCard({
     super.key,
     required this.deviceId,
@@ -55,6 +59,7 @@ class EntitySensorCard extends ConsumerWidget {
     required this.entity,
     required this.specYaml,
     this.compact = false,
+    this.recorder,
   });
 
   /// The spec's `icon` when it names one this build can draw, else what the
@@ -99,6 +104,7 @@ class EntitySensorCard extends ConsumerWidget {
       serviceUuid: serviceUuid,
       entity: entity,
       specYaml: specYaml,
+      recorder: recorder,
       builder: (context, value) => compact
           ? _tile(context, value, refresh)
           : _row(context, value, refresh),

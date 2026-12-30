@@ -1199,7 +1199,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       if (_superseded(generation) || !mounted || !_connected) return;
       if (handshake.steps.isNotEmpty) onStart?.call();
       final abort = _handshakeAbort = Completer<void>();
-      final recorder = _recorderFor(chosen);
+      final recorder = _recorderFor(chosen)
+        ?..restart(ref.read(bleSpecCodecProvider(widget.device.id)));
       final List<StreamSubscription<List<int>>> subs;
       try {
         subs = await runBleHandshake(
@@ -1263,23 +1264,32 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// What keeps the readings [chosen] sends, or null for a device whose
   /// readings are not kept.
   ReadingRecorder? _recorderFor(MatchedSpec chosen) {
-    final entity = recordedEntity(chosen.spec);
-    if (entity == null) return null;
+    if (_recorder?.specYaml == chosen.yaml) return _recorder;
+    _recorder?.dispose();
+    _recorder = null;
+    final entities = recordedEntities(chosen.spec);
+    if (entities.isEmpty) return null;
     // The container, not `ref`: a reading still being decoded when the screen
     // is left is worth keeping, and `ref` is gone by then.
     final container = ProviderScope.containerOf(context, listen: false);
     final deviceId = widget.device.id;
-    return ReadingRecorder(
-      deviceId: deviceId,
+    return _recorder = ReadingRecorder(
       deviceName: widget.device.displayName,
       specYaml: chosen.yaml,
-      entity: entity,
+      entities: entities,
       codec: ref.read(bleSpecCodecProvider(deviceId)),
       onReading: (reading) => container
           .read(readingHistoryProvider(deviceId).notifier)
           .add(reading),
+      latest: (entity) => container
+          .read(readingHistoryProvider(deviceId))
+          .where((reading) => reading.entity == entity)
+          .firstOrNull,
     );
   }
+
+  /// The one [_recorderFor] made, shared by the handshake and the cards.
+  ReadingRecorder? _recorder;
 
   /// Record what spec this device matched on its saved record.
   Future<void> _recordMatch(String specKey, {required String? category}) async {
@@ -1407,6 +1417,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     _releaseMatchWait();
     _abortHandshake();
     _endHandshakeSubs();
+    _recorder?.dispose();
     // unawaited() does not swallow errors, so each gets a catchError to keep
     // a throw during teardown from surfacing as an unhandled async error.
     if (_connected) {
@@ -1841,6 +1852,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           deviceName: widget.device.displayName,
           services: _services,
           manufacturerData: widget.device.manufacturerData,
+          recorderFor: _recorderFor,
           header: scrollsWithPanel
               ? Column(
                   mainAxisSize: MainAxisSize.min,

@@ -13,12 +13,30 @@ class SavedReading {
   /// When it reached the app. The devices kept here send no time of their own.
   final DateTime at;
 
-  const SavedReading({required this.text, required this.at, this.unit});
+  /// The spec's name for what was read: a device can have several.
+  final String entity;
+
+  /// [text] as a number in [unit], to draw and compare. Null for a reading
+  /// that is not one.
+  final double? value;
+
+  /// What a reading saved before [entity] was: only distance meters had any.
+  static const _unnamed = 'Distance';
+
+  const SavedReading({
+    required this.text,
+    required this.at,
+    this.unit,
+    this.entity = _unnamed,
+    this.value,
+  });
 
   Map<String, dynamic> toJson() => {
     'text': text,
     if (unit != null) 'unit': unit,
     'at': at.toIso8601String(),
+    'entity': entity,
+    if (value != null) 'value': value,
   };
 
   /// Null for a record that cannot be read, so it costs only itself.
@@ -31,20 +49,40 @@ class SavedReading {
       text: text,
       unit: unit is String ? unit : null,
       at: parsed,
+      entity: json['entity'] is String ? json['entity'] as String : _unnamed,
+      value: switch (json['value']) {
+        final num value => value.toDouble(),
+        _ => double.tryParse(text),
+      },
     );
   }
 }
 
-/// Measurements a measuring tool sent, newest first, kept per device in the
-/// app's own preferences so they are still here on the next connection.
+/// Readings a device sent, newest first, kept per device in the app's own
+/// preferences so they are still here on the next connection.
+///
+/// PRIVACY: a scale's or a thermometer's readings are health data, and are
+/// kept on the same terms as `HealthHistoryStore`'s: never sent by the app,
+/// copied by the system's own backups, removed by [clear].
 class ReadingHistoryStore {
   final SharedPreferences _prefs;
 
   ReadingHistoryStore(this._prefs);
 
-  /// A meter in continuous mode sends a reading every moment or so; past this
-  /// the oldest go.
+  /// Kept of each entity. A meter in continuous mode sends a reading every
+  /// moment or so; past this the oldest go.
   static const maxReadings = 200;
+
+  /// [readings], newest first, without what is past [maxReadings].
+  static List<SavedReading> capped(Iterable<SavedReading> readings) {
+    final kept = <String, int>{};
+    return [
+      for (final reading in readings)
+        if (kept.update(reading.entity, (n) => n + 1, ifAbsent: () => 1) <=
+            maxReadings)
+          reading,
+    ];
+  }
 
   static String _key(String deviceId) => 'reading_history_v1:$deviceId';
 
@@ -55,7 +93,7 @@ class ReadingHistoryStore {
       savePrefsJsonList(
         _prefs,
         _key(deviceId),
-        readings.take(maxReadings).toList(),
+        capped(readings),
         (reading) => reading.toJson(),
       );
 

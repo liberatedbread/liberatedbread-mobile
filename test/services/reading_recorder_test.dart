@@ -33,8 +33,9 @@ void main() {
     final yaml = await rootBundle.loadString(
       '$_specs/jlx-laser-distance-meter.yaml',
     );
-    final entity = recordedEntity(await codec.loadDeviceSpec(yaml))!;
-    expect(entity.name, 'Distance');
+    final entities = recordedEntities(await codec.loadDeviceSpec(yaml));
+    expect(entities.single.entity.name, 'Distance');
+    expect(entities.single.policy, RecordPolicy.everyReading);
 
     final lines = <String>[];
     final sink = Log.sink;
@@ -42,10 +43,9 @@ void main() {
     addTearDown(() => Log.sink = sink);
     final kept = <SavedReading>[];
     final recorder = ReadingRecorder(
-      deviceId: 'd',
       deviceName: 'Meter',
       specYaml: yaml,
-      entity: entity,
+      entities: entities,
       codec: codec,
       onReading: kept.add,
     );
@@ -68,7 +68,7 @@ void main() {
   test('a scooter\'s distance counter is not kept', () async {
     if (skipUnlessRust()) return;
     final yaml = await rootBundle.loadString('$_specs/exway-eskate.yaml');
-    expect(recordedEntity(await codec.loadDeviceSpec(yaml)), isNull);
+    expect(recordedEntities(await codec.loadDeviceSpec(yaml)), isEmpty);
   });
 
   test('frames are logged as text only when they are text', () {
@@ -83,7 +83,8 @@ void main() {
       'reading_history_v1:bad': '[{"text":"1"},{"text":"2","at":"2026-12-24"}]',
     });
     final store = ReadingHistoryStore(await SharedPreferences.getInstance());
-    expect(store.load('bad').map((r) => r.text), ['2']);
+    final old = store.load('bad').single;
+    expect((old.text, old.entity, old.value), ('2', 'Distance', 2));
 
     await store.save('d', [
       for (var i = 0; i < ReadingHistoryStore.maxReadings + 5; i++)
@@ -91,6 +92,16 @@ void main() {
     ]);
     final loaded = store.load('d');
     expect(loaded, hasLength(ReadingHistoryStore.maxReadings));
+    // Another entity's readings are not crowded out by them.
+    final weight = SavedReading(
+      text: '1.5',
+      at: DateTime(2025),
+      entity: 'Weight',
+      value: 1.5,
+    );
+    await store.save('two', [...loaded, weight]);
+    final last = store.load('two').last;
+    expect((last.entity, last.value), ('Weight', 1.5));
     expect((loaded.first.text, loaded.first.unit), ('0', 'm'));
     expect(loaded.first.at, DateTime(2026));
 

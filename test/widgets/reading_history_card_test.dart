@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/reading_history_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/services/reading_history_store.dart';
+import 'package:liberated_bread_mobile/widgets/health/measurement_trend_chart.dart';
 import 'package:liberated_bread_mobile/widgets/reading_history_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -71,6 +72,49 @@ void main() {
     await tester.pump();
     expect(find.text('1.000 m'), findsOneWidget);
     expect(find.text('Show fewer'), findsOneWidget);
+  });
+
+  testWidgets('charts three numbers or more, one entity at a time', (
+    tester,
+  ) async {
+    SavedReading reading(String entity, double value, int day) => SavedReading(
+      text: value.toStringAsFixed(2),
+      unit: entity == 'Humidity' ? '%' : 'hPa',
+      entity: entity,
+      value: value,
+      at: DateTime(2025, 3, day),
+    );
+    await store.save('d', [
+      for (var i = 3; i > 0; i--) reading('Humidity', 40.25 + i, i),
+      reading('Pressure', 1000, 2),
+      reading('Pressure', 1001, 1),
+    ]);
+    await pump(tester);
+
+    final chart = tester.widget<MeasurementTrendChart>(
+      find.byType(MeasurementTrendChart),
+    );
+    expect(chart.series.single.values, [41.25, 42.25, 43.25]);
+    expect(find.text('Humidity: 41.25 → 43.25 %'), findsOneWidget);
+    expect(find.text('43.25 %'), findsOneWidget);
+    expect(find.text('1001.00 hPa'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Pressure'));
+    await tester.pump();
+    expect(find.text('1001.00 hPa'), findsOneWidget);
+    expect(find.byType(MeasurementTrendChart), findsNothing);
+  });
+
+  testWidgets('a long chart is summed up for a screen reader', (tester) async {
+    await store.save('d', [
+      for (var i = 0; i < 100; i++)
+        SavedReading(text: '$i', value: i.toDouble(), at: DateTime(2025)),
+    ]);
+    await pump(tester);
+    expect(
+      find.bySemanticsLabel(RegExp('100 values from 99 to 0.*lowest 0')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Clear asks first', (tester) async {
