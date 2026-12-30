@@ -9,13 +9,15 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import 'spec_dtos.dart';
 
-DeviceSpecDto iplSpec(String handler) => testDeviceSpec(
-  deviceName: 'Test IPL',
-  manufacturer: 'Test manufacturer',
-  manufacturerStatus: 'active',
-  category: 'personal_care',
-  protocolHandler: handler,
-);
+DeviceSpecDto iplSpec(String handler, {List<ServiceDto> services = const []}) =>
+    testDeviceSpec(
+      deviceName: 'Test IPL',
+      manufacturer: 'Test manufacturer',
+      manufacturerStatus: 'active',
+      category: 'personal_care',
+      services: services,
+      protocolHandler: handler,
+    );
 
 List<BleDiscoveredService> iplDiscovered(Iterable<String> charUuids) => [
   BleDiscoveredService(
@@ -107,54 +109,33 @@ class FakeForeoBle extends FakeBleService {
 }
 
 /// [iplSpec] carrying the spec's FFF1 Pro command and its warning.
-DeviceSpecDto foreoSpec({String? proWarning}) {
-  final base = iplSpec('ipl_foreo');
-  return testDeviceSpec(
-    deviceName: base.deviceName,
-    manufacturer: base.manufacturer,
-    manufacturerStatus: base.manufacturerStatus,
-    protocol: base.protocol,
-    category: base.category,
-    localNamePrefixes: base.localNamePrefixes,
-    localNames: base.localNames,
-    serviceUuids: base.serviceUuids,
-    companyIds: base.companyIds,
-    macPrefixes: base.macPrefixes,
-    mdnsServiceTypes: base.mdnsServiceTypes,
-    ssdpSearchTargets: base.ssdpSearchTargets,
-    lanProtocols: base.lanProtocols,
-    nameMatchers: base.nameMatchers,
-    txtMatchGroups: base.txtMatchGroups,
-    platformFallbackTypes: base.platformFallbackTypes,
-    services: [
-      ServiceDto(
-        uuid: '0000fff0-0000-1000-8000-00805f9b34fb',
-        name: 'Command',
-        characteristics: [
-          CharacteristicDto(
-            uuid: foreoCommandChar,
-            name: 'Command channel',
-            canRead: true,
-            canWrite: true,
-            canNotify: false,
-            commands: [
-              CommandDto(
-                name: 'set_removal_mode_pro',
-                description: 'Pro',
-                parameters: const [],
-                isFixed: true,
-                isEncodable: true,
-                advanced: true,
-                advancedReason: proWarning,
-              ),
-            ],
-            formatFields: const [],
-          ),
-        ],
-      ),
-    ],
-    protocolHandler: 'ipl_foreo',
-    entities: base.entities,
-    hiddenEntityNames: base.hiddenEntityNames,
-  );
-}
+DeviceSpecDto foreoSpec({String? proWarning}) => iplSpec(
+  'ipl_foreo',
+  services: [
+    ServiceDto(
+      uuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+      name: 'Command',
+      characteristics: [
+        CharacteristicDto(
+          uuid: foreoCommandChar,
+          name: 'Command channel',
+          canRead: true,
+          canWrite: true,
+          canNotify: false,
+          commands: [
+            CommandDto(
+              name: 'set_removal_mode_pro',
+              description: 'Pro',
+              parameters: const [],
+              isFixed: true,
+              isEncodable: true,
+              advanced: true,
+              advancedReason: proWarning,
+            ),
+          ],
+          formatFields: const [],
+        ),
+      ],
+    ),
+  ],
+);
