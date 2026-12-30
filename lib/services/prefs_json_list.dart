@@ -40,6 +40,26 @@ List<T> loadPrefsJsonList<T>(
   return items;
 }
 
+/// [value] when it is a string with something in it, else null: how a stored
+/// record reads an optional text field. Whitespace counts as something; the
+/// stores have never trimmed.
+String? jsonNonEmptyString(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+/// [value] parsed as the ISO 8601 timestamp the stores write, or null when it
+/// is missing or unreadable.
+DateTime? jsonDateTime(Object? value) =>
+    value is String ? DateTime.tryParse(value) : null;
+
+/// The non-empty strings in a decoded JSON list, or nothing at all when the
+/// value is not a list.
+List<String> jsonStringList(Object? value) => value is List
+    ? [
+        for (final entry in value)
+          if (entry is String && entry.isNotEmpty) entry,
+      ]
+    : const [];
+
 /// Write [items] back as the JSON array [loadPrefsJsonList] reads.
 Future<void> savePrefsJsonList<T>(
   SharedPreferences prefs,

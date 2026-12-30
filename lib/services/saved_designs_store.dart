@@ -106,8 +106,6 @@ class SavedDesign {
     if (name is! String || cid is! int || kind is! String || hash is! String) {
       return null;
     }
-    final savedAt = json['savedAt'];
-    final parsed = savedAt is String ? DateTime.tryParse(savedAt) : null;
     final rawFrames = json['frameCids'];
     final frameCids = rawFrames is List
         ? rawFrames.whereType<int>().toList(growable: false)
@@ -141,7 +139,9 @@ class SavedDesign {
       cid: cid,
       kind: kind,
       contentHash: hash,
-      savedAt: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
+      savedAt:
+          jsonDateTime(json['savedAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
       frameCids: frameCids,
       frameSlots: frameSlots,
       frames: frames,

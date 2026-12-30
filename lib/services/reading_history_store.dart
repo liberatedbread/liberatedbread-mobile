@@ -25,8 +25,7 @@ class SavedReading {
   static SavedReading? fromJson(Map<String, dynamic> json) {
     final text = json['text'];
     final unit = json['unit'];
-    final at = json['at'];
-    final parsed = at is String ? DateTime.tryParse(at) : null;
+    final parsed = jsonDateTime(json['at']);
     if (text is! String || text.isEmpty || parsed == null) return null;
     return SavedReading(
       text: text,

@@ -93,17 +93,15 @@ class SavedDevice {
   static SavedDevice? fromJson(Map<String, dynamic> json) {
     final id = json['id'];
     final name = json['name'];
-    final lastSeen = json['lastSeen'];
-    final category = json['category'];
-    final specKey = json['specKey'];
     if (id is! String || id.isEmpty || name is! String) return null;
-    final parsed = lastSeen is String ? DateTime.tryParse(lastSeen) : null;
     return SavedDevice(
       id: id,
       name: name,
-      lastSeen: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
-      category: category is String && category.isNotEmpty ? category : null,
-      specKey: specKey is String && specKey.isNotEmpty ? specKey : null,
+      lastSeen:
+          jsonDateTime(json['lastSeen']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      category: jsonNonEmptyString(json['category']),
+      specKey: jsonNonEmptyString(json['specKey']),
       advertised: BleAdvertisement.fromJson(json['advertised']),
     );
   }
