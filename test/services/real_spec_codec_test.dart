@@ -502,4 +502,37 @@ entities:
       );
     },
   );
+
+  test('what was chosen for a picture reaches the encoder', () async {
+    if (skipUnlessRust()) return;
+    final badge = await rootBundle.loadString(
+      'vendor/protocol-specs/device-specs/devices/'
+      'bluetooth-led-name-badge.yaml',
+    );
+    final spec = await codec.loadDeviceSpec(badge);
+    final options = spec.imageUpload!.uploadOptions;
+    expect(options, isNotEmpty);
+    Future<List<int>> encode(Map<String, int> chosen) async {
+      final plan = await codec.encodeImageFrame(
+        specYaml: badge,
+        width: 16,
+        height: 11,
+        rgb: List<int>.filled(16 * 11 * 3, 0xFF),
+        frameIndex: 0,
+        maxPayloadPerWrite: 509,
+        options: chosen,
+      );
+      return [for (final write in plan.writes) ...write.bytes];
+    }
+
+    final plain = await encode(const {});
+    expect(
+      await encode({for (final o in options) o.name: o.defaultValue}),
+      plain,
+    );
+    for (final option in options) {
+      final other = option.allowed.firstWhere((v) => v != option.defaultValue);
+      expect(await encode({option.name: other}), isNot(plain));
+    }
+  });
 }

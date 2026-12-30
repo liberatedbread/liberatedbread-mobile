@@ -19,7 +19,7 @@
 //!   [5]     brightness (0x00=100%, 0x10=75%, 0x20=50%, 0x40=25%)
 //!   [6]     flash bits (bit N = slot N blinks)
 //!   [7]     marquee bits (bit N = slot N gets the animated border)
-//!   [8-15]  mode+speed per slot: upper nibble = speed-1, lower = mode-1
+//!   [8-15]  mode+speed per slot: upper nibble = speed (0 slowest), lower = mode
 //!   [16-31] per-slot message length, uint16 BIG-endian, in 8-column stripes
 //!   [32-37] reserved zeros
 //!   [38-43] date (year, month, day, hour, minute, second)
@@ -28,9 +28,10 @@
 //!
 //! Bitmap data is STRIPE-major: the image is cut into 8-column-wide stripes
 //! of `height` bytes each, one byte per row, MSB = leftmost pixel, bit 1 =
-//! LED lit. The badge holds 8 message slots; this upload writes slot 0 as a
-//! fixed (non-scrolling) image and leaves the rest empty — a whole transfer
-//! replaces everything the badge stores, so empty slots are genuinely empty.
+//! LED lit. The badge holds 8 message slots; this upload writes slot 0 and
+//! leaves the rest empty — a whole transfer replaces everything the badge
+//! stores, so empty slots are genuinely empty. Unless [`OPTIONS`] say
+//! otherwise, slot 0 is a fixed (non-scrolling) image at full brightness.
 //!
 //! 1-BIT POLARITY: a pixel at or above 50% luma is a LIT LED. The spec's
 //! feature comment ("white pixel -> bit 0, any other color -> bit 1")
@@ -43,10 +44,13 @@
 //! Pacing (300 ms before the first data chunk, 25 ms between chunks, 3 s
 //! ack timeout) is the transport's job; this encoder only orders the writes.
 
+use std::collections::HashMap;
+
 use super::image_upload::{
-    brightness_mask, check_payload, declared_max_chunk_size, is_writable, validate_rgb_canvas,
+    brightness_mask, check_payload, declared_max_chunk_size, image_feature, is_writable,
+    validate_rgb_canvas,
 };
-use super::{chunked_writes, EncodedFrame, EncodedWrite};
+use super::{chunked_writes, EncodedFrame, EncodedWrite, UploadOption, UploadOptions};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, DeviceSpec, TemplateElement};
 
@@ -70,23 +74,96 @@ const SLOT_BYTES_AT: usize = 8;
 /// written before the key existed (the vendored spec declares it).
 const DEFAULT_CHUNK: usize = 16;
 
-/// Slot 0's mode+speed byte: speed 1 (upper nibble 0), mode "fixed/static"
-/// (low nibble 0x04 per the vendored protocol doc's mode table,
-/// `docs/devices/bluetooth-led-name-badge.md` — scroll modes are 0x00-0x03,
-/// fixed is 0x04).
-// SPEC-GAP: the spec YAML gives the nibble packing ("upper nibble =
-// speed-1, lower nibble = mode-1") but not the mode enumeration; the mode
-// table lives only in the vendored doc and should become a declared
-// vocabulary on the `write_badge_data` command (e.g. `modes:`) so a static
-// image upload can name "fixed" from data.
-const SLOT0_FIXED_MODE_SPEED1: u8 = 0x04;
+/// Slot 0's mode when nobody picks one: "fixed", as the spec's own default.
+const FIXED_MODE: i64 = 4;
 
-/// Total bitmap payload ceiling, from the vendored protocol doc ("max 8192
-/// bytes total payload", `docs/devices/bluetooth-led-name-badge.md`).
-// SPEC-GAP: the spec YAML bounds only `max_height`; the 8192-byte flash
-// ceiling should become a declared field (e.g. `max_payload_bytes`) on the
-// image_upload feature.
-const MAX_BITMAP_BYTES: usize = 8192;
+/// The fastest speed, in the upper nibble of the mode byte; 0 is the slowest.
+const MAX_SPEED: i64 = 7;
+
+/// The most a transfer may hold, header included, where the spec does not say
+/// (`image_upload.max_payload_bytes`). Writing more damages the display.
+const DEFAULT_MAX_PAYLOAD: usize = 8192;
+
+/// What a person may set about the message, for
+/// [`super::ImageUploadHandler::options`].
+pub const OPTIONS: UploadOptions = UploadOptions {
+    list: upload_options,
+    encode: encode_with_options,
+    max_bitmap_bytes,
+};
+
+fn max_payload(spec: &DeviceSpec) -> usize {
+    image_feature(spec)
+        .and_then(|f| f.extensions.get("max_payload_bytes"))
+        .and_then(|v| v.as_u64())
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(DEFAULT_MAX_PAYLOAD)
+}
+
+fn max_bitmap_bytes(spec: &DeviceSpec) -> usize {
+    max_payload(spec).saturating_sub(HEADER_LEN)
+}
+
+/// The header's settings, from the parameters `write_badge_data` declares. One
+/// the spec does not label is left out: there would be nothing to call its
+/// values.
+fn upload_options(spec: &DeviceSpec) -> Vec<UploadOption> {
+    let Ok((badge_char, _)) = resolve_badge_channel(spec) else {
+        return Vec::new();
+    };
+    let command = &badge_char.commands.as_ref().unwrap()[ANCHOR_COMMAND];
+    let parameter = |name: &str| command.parameters.as_ref()?.params.get(name);
+    let labelled = |name: &'static str, label: &'static str, fallback: i64| {
+        let p = parameter(name)?;
+        let labels = p.labels.clone()?;
+        let allowed: Vec<i64> = match &p.allowed {
+            Some(allowed) => allowed.clone(),
+            None => (p.min?..=p.max?).take(256).collect(),
+        };
+        (labels.len() == allowed.len()).then(|| UploadOption {
+            name,
+            label,
+            default: p.default.map_or(fallback, |d| d as i64),
+            allowed,
+            labels,
+            wide: Vec::new(),
+        })
+    };
+    let mut out = Vec::new();
+    if let Some(mut mode) = labelled("mode", "Movement", FIXED_MODE) {
+        // Only sideways does a picture wider than the badge come into view.
+        mode.wide = mode
+            .allowed
+            .iter()
+            .zip(&mode.labels)
+            .filter(|(_, label)| matches!(label.as_str(), "scroll left" | "scroll right"))
+            .map(|(value, _)| *value)
+            .collect();
+        out.push(mode);
+        out.push(UploadOption {
+            name: "speed",
+            label: "Speed",
+            default: 0,
+            allowed: (0..=MAX_SPEED).collect(),
+            labels: (1..=MAX_SPEED + 1).map(|n| n.to_string()).collect(),
+            wide: Vec::new(),
+        });
+    }
+    out.extend(labelled("brightness", "Brightness", 0));
+    for (name, label) in [("flash", "Blink"), ("marquee", "Border")] {
+        if parameter(name).is_some() {
+            out.push(UploadOption {
+                name,
+                label,
+                default: 0,
+                allowed: vec![0, 1],
+                labels: vec!["off".to_string(), "on".to_string()],
+                wide: Vec::new(),
+            });
+        }
+    }
+    out
+}
 
 /// Encode one RGB888 frame as the complete badge transfer that stores it in
 /// slot 0: 4 header chunks then the stripe-major bitmap, all on the Badge
@@ -99,6 +176,26 @@ pub fn encode_badge_bitmap(
     height: u32,
     _frame_index: u32,
     max_payload_per_write: usize,
+) -> Result<EncodedFrame, ProtocolError> {
+    encode_with_options(
+        spec,
+        rgb,
+        width,
+        height,
+        max_payload_per_write,
+        &HashMap::new(),
+    )
+}
+
+/// [`encode_badge_bitmap`] with some of [`upload_options`] chosen; the rest
+/// stay at a still picture, slowest, full brightness, no blink, no border.
+fn encode_with_options(
+    spec: &DeviceSpec,
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    max_payload_per_write: usize,
+    chosen: &HashMap<String, i64>,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
     check_payload(max_payload_per_write)?;
@@ -119,11 +216,13 @@ pub fn encode_badge_bitmap(
     // 00 07 for a 7-character = 7-stripe message).
     let stripes = (width as usize).div_ceil(8);
     let bitmap_len = stripes * height as usize;
-    if bitmap_len > MAX_BITMAP_BYTES {
+    // As sent, padding and all.
+    let total = (HEADER_LEN + bitmap_len).next_multiple_of(chunk);
+    let limit = max_payload(spec);
+    if total > limit {
         return Err(ProtocolError::ImageDimensionsInvalid {
             reason: format!(
-                "{width}x{height} needs {bitmap_len} bitmap bytes; the badge stores at most \
-                 {MAX_BITMAP_BYTES}"
+                "{width}x{height} needs {total} bytes; the badge stores at most {limit}"
             ),
         });
     }
@@ -135,15 +234,27 @@ pub fn encode_badge_bitmap(
 
     // ── 64-byte header ──────────────────────────────────────────────────
     let mut payload = Vec::with_capacity(HEADER_LEN + bitmap_len);
-    // [0-3] magic "wang"; [4] reserved; [5] brightness 100%; [6] no flash;
-    // [7] no marquee.
     // The spec's fixed leading bytes — the magic, and on a template-form spec
     // the reserved byte after it — then zeros up to the per-slot bytes:
     // reserved, brightness 100% (0x00), no flash, no marquee.
     payload.extend_from_slice(&magic);
     payload.resize(SLOT_BYTES_AT, 0x00);
-    // [8-15] mode+speed per slot: slot 0 fixed at speed 1, the rest empty.
-    payload.push(SLOT0_FIXED_MODE_SPEED1);
+    // [8-15] mode+speed per slot: slot 0, the rest empty.
+    let mut mode = FIXED_MODE;
+    let mut speed = 0;
+    for (name, value) in chosen {
+        // [5]-[7], where bit 0 of the last two is slot 0.
+        match name.as_str() {
+            "mode" => mode = *value,
+            "speed" => speed = *value,
+            "brightness" => payload[5] = header_byte(name, *value, 0xFF)?,
+            "flash" => payload[6] = header_byte(name, *value, 1)?,
+            "marquee" => payload[7] = header_byte(name, *value, 1)?,
+            // The caller checks names against `upload_options`.
+            _ => {}
+        }
+    }
+    payload.push(header_byte("speed", speed, MAX_SPEED)? << 4 | header_byte("mode", mode, 0x0F)?);
     payload.extend_from_slice(&[0u8; SLOTS - 1]);
     // [16-31] per-slot length in stripes, u16 big-endian: slot 0 only.
     payload.extend_from_slice(&(stripes as u16).to_be_bytes());
@@ -188,6 +299,17 @@ pub fn encode_badge_bitmap(
         writes,
         packets,
         ..Default::default()
+    })
+}
+
+fn header_byte(name: &str, value: i64, max: i64) -> Result<u8, ProtocolError> {
+    if (0..=max).contains(&value) {
+        return Ok(value as u8);
+    }
+    Err(ProtocolError::ParameterValueInvalid {
+        name: name.to_string(),
+        value: value.to_string(),
+        reason: format!("must be 0 to {max}"),
     })
 }
 
@@ -495,5 +617,81 @@ services:
     fn wrong_buffer_length_is_rejected() {
         let err = encode_badge_bitmap(&spec(), &[0; 5], 8, 11, 0, 509).unwrap_err();
         assert!(matches!(err, ProtocolError::ImageDimensionsInvalid { .. }));
+    }
+
+    /// [`SPEC_YAML`] with the header's settings declared, as the catalogue's
+    /// badge has them.
+    fn spec_with_options() -> DeviceSpec {
+        let yaml = SPEC_YAML.replace(
+            "value: [0x77, 0x61, 0x6E, 0x67]",
+            r#"template: [0x77, 0x61, 0x6E, 0x67, 0x00, "{brightness}", "{flash}", "{marquee}", "{mode}"]
+            parameters:
+              brightness: { type: uint8, allowed: [0, 16, 64], labels: ["100%", "75%", "25%"], default: 0 }
+              flash: { type: uint8, min: 0, max: 255, default: 0 }
+              marquee: { type: uint8, min: 0, max: 255, default: 0 }
+              mode: { type: uint8, min: 0, max: 4, labels: ["scroll left", "scroll right", "scroll up", "scroll down", "fixed"], default: 4 }"#,
+        );
+        parse_device_spec(&yaml).unwrap()
+    }
+
+    #[test]
+    fn each_setting_has_its_own_header_byte() {
+        let first_chunk = |chosen: &[(&str, i64)]| {
+            let chosen = chosen.iter().map(|(n, v)| (n.to_string(), *v)).collect();
+            encode_with_options(&spec_with_options(), &diagonal_8x11(), 8, 11, 509, &chosen)
+                .map(|frame| frame.writes[0].bytes[5..9].to_vec())
+        };
+        assert_eq!(first_chunk(&[]).unwrap(), [0, 0, 0, 0x04]);
+        assert_eq!(first_chunk(&[("brightness", 64)]).unwrap(), [64, 0, 0, 4]);
+        assert_eq!(first_chunk(&[("flash", 1)]).unwrap(), [0, 1, 0, 4]);
+        assert_eq!(first_chunk(&[("marquee", 1)]).unwrap(), [0, 0, 1, 4]);
+        for mode in 0..=4 {
+            assert_eq!(
+                first_chunk(&[("mode", mode)]).unwrap(),
+                [0, 0, 0, mode as u8]
+            );
+        }
+        // The one byte anybody has captured: fastest, to the right.
+        assert_eq!(
+            first_chunk(&[("mode", 1), ("speed", 7)]).unwrap(),
+            [0, 0, 0, 0x71]
+        );
+        // Neither spills into the other's half of the byte.
+        for bad in [("speed", 8), ("mode", 16), ("flash", 2), ("speed", -1)] {
+            assert!(first_chunk(&[bad]).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_settings_are_the_ones_the_spec_labels() {
+        let options = upload_options(&spec_with_options());
+        let names: Vec<_> = options.iter().map(|o| o.name).collect();
+        assert_eq!(names, ["mode", "speed", "brightness", "flash", "marquee"]);
+        assert_eq!(options[0].wide, [0, 1], "only sideways");
+        assert_eq!(options[0].default, 4);
+        assert_eq!(options[2].allowed, [0, 16, 64]);
+        // A spec that only names the magic declares none.
+        assert!(upload_options(&spec()).is_empty());
+    }
+
+    /// The limit covers the header: 508 stripes of 16 rows fill the badge to
+    /// the byte, and one more would write past the end of it.
+    #[test]
+    fn the_size_limit_counts_the_header() {
+        let encode = |spec: &DeviceSpec, stripes: u32| {
+            let rgb = vec![0u8; (stripes * 8 * 16 * 3) as usize];
+            encode_badge_bitmap(spec, &rgb, stripes * 8, 16, 0, 509)
+        };
+        let full = encode(&spec(), 508).unwrap();
+        assert_eq!(full.writes.len() * 16, 8192);
+        assert!(encode(&spec(), 509).is_err());
+        let small = parse_device_spec(&SPEC_YAML.replace(
+            "max_height: 16",
+            "max_height: 16\n    max_payload_bytes: 128",
+        ))
+        .unwrap();
+        assert!(encode(&small, 4).is_ok());
+        assert!(encode(&small, 5).is_err());
+        assert_eq!(max_bitmap_bytes(&small), 64);
     }
 }

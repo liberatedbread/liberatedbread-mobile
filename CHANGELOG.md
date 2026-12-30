@@ -64,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. The app had no control for them. Not yet tried on real hardware.
 - **A colour for IKEA TRADFRI colour bulbs**, which turns the bulb on if it is
   off. Not yet tried on real hardware.
+- **Movement, speed, brightness, blink and border on LED name badges.** A
+  message longer than the badge scrolls whole, and the badge's rows can be set.
+  Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

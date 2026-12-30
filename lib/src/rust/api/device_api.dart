@@ -1244,6 +1244,25 @@ Future<ImageWritePlanDto> encodeImageFrame({
   maxPayloadPerWrite: maxPayloadPerWrite,
 );
 
+/// [`encode_image_frame`] for one picture with settings of its own: `options`
+/// holds values for any of [`ImageUploadDto::upload_options`], and the rest
+/// keep their defaults.
+Future<ImageWritePlanDto> encodeImageFrameWithOptions({
+  required String specYaml,
+  required int width,
+  required int height,
+  required List<int> rgb,
+  required int maxPayloadPerWrite,
+  required Map<String, int> options,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeImageFrameWithOptions(
+  specYaml: specYaml,
+  width: width,
+  height: height,
+  rgb: rgb,
+  maxPayloadPerWrite: maxPayloadPerWrite,
+  options: options,
+);
+
 /// Encode a looping animation as ONE upload the device then plays by itself,
 /// for a handler whose device holds whole animations
 /// ([`ImageUploadDto::animated_upload`]). `frames` are row-major RGB888 of
@@ -3603,6 +3622,14 @@ class ImageUploadDto {
   final int? minFrameIntervalMs;
   final int? defaultFrameIntervalMs;
 
+  /// What [`encode_image_frame_with_options`] can be told about a picture,
+  /// for a device whose pictures carry settings. Empty for the rest.
+  final List<UploadOptionDto> uploadOptions;
+
+  /// The most one-bit pixel data a picture may take, where there are
+  /// `upload_options`: how long a scrolling message can be.
+  final int? maxBitmapBytes;
+
   const ImageUploadDto({
     this.handler,
     required this.encodable,
@@ -3615,6 +3642,8 @@ class ImageUploadDto {
     this.maxFrames,
     this.minFrameIntervalMs,
     this.defaultFrameIntervalMs,
+    this.uploadOptions = const [],
+    this.maxBitmapBytes,
   });
 
   @override
@@ -3629,7 +3658,9 @@ class ImageUploadDto {
       animatedUpload.hashCode ^
       maxFrames.hashCode ^
       minFrameIntervalMs.hashCode ^
-      defaultFrameIntervalMs.hashCode;
+      defaultFrameIntervalMs.hashCode ^
+      uploadOptions.hashCode ^
+      maxBitmapBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3646,7 +3677,9 @@ class ImageUploadDto {
           animatedUpload == other.animatedUpload &&
           maxFrames == other.maxFrames &&
           minFrameIntervalMs == other.minFrameIntervalMs &&
-          defaultFrameIntervalMs == other.defaultFrameIntervalMs;
+          defaultFrameIntervalMs == other.defaultFrameIntervalMs &&
+          uploadOptions == other.uploadOptions &&
+          maxBitmapBytes == other.maxBitmapBytes;
 }
 
 /// One BLE write of an image frame: the bytes and the characteristic they go
@@ -7163,6 +7196,53 @@ class UnpairDto {
           clears == other.clears &&
           procedures == other.procedures &&
           notes == other.notes;
+}
+
+/// One setting that travels with a picture, such as how a badge moves it.
+class UploadOptionDto {
+  final String name;
+
+  /// What to call it on screen.
+  final String label;
+  final Int32List allowed;
+
+  /// One for each of `allowed`.
+  final List<String> labels;
+  final int defaultValue;
+
+  /// The values under which a picture wider than the panel scrolls through
+  /// it instead of being cut off.
+  final Int32List wide;
+
+  const UploadOptionDto({
+    required this.name,
+    required this.label,
+    required this.allowed,
+    required this.labels,
+    required this.defaultValue,
+    required this.wide,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      label.hashCode ^
+      allowed.hashCode ^
+      labels.hashCode ^
+      defaultValue.hashCode ^
+      wide.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UploadOptionDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          label == other.label &&
+          allowed == other.allowed &&
+          labels == other.labels &&
+          defaultValue == other.defaultValue &&
+          wide == other.wide;
 }
 
 /// One frame shape, and — for a socket the device hands out at runtime —

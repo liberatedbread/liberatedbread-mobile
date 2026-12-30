@@ -548,6 +548,41 @@ pub struct PanelQuery {
     pub notify_characteristic_uuid: String,
 }
 
+/// One thing a person may set about an upload, where the setting travels with
+/// the picture and not as a command of its own.
+#[derive(Debug, Clone)]
+pub struct UploadOption {
+    pub name: &'static str,
+    /// What to call it on screen.
+    pub label: &'static str,
+    pub allowed: Vec<i64>,
+    /// One for each of `allowed`.
+    pub labels: Vec<String>,
+    pub default: i64,
+    /// The values under which a picture wider than the panel is scrolled
+    /// through, and not cut off.
+    pub wide: Vec<i64>,
+}
+
+/// How a handler takes [`UploadOption`]s. `encode` is
+/// `(spec, rgb, width, height, max_payload_per_write, chosen)`.
+#[derive(Clone, Copy)]
+pub struct UploadOptions {
+    pub list: fn(&DeviceSpec) -> Vec<UploadOption>,
+    pub encode: OptionsEncoder,
+    /// The most pixel data the device holds.
+    pub max_bitmap_bytes: fn(&DeviceSpec) -> usize,
+}
+
+pub type OptionsEncoder = fn(
+    &DeviceSpec,
+    &[u8],
+    u32,
+    u32,
+    usize,
+    &std::collections::HashMap<String, i64>,
+) -> Result<EncodedFrame, ProtocolError>;
+
 /// A named image-upload encoder — the registry entry a spec's
 /// `protocol_handler` resolves to. Each write names its own characteristic
 /// (from the spec), and the GATT service those characteristics belong to is
@@ -566,6 +601,8 @@ pub struct ImageUploadHandler {
     /// Set where a setting travels as a transfer of its own (see
     /// `codec::types::exchange_framing_scheme`).
     pub exchange: Option<ExchangeEncoder>,
+    /// Set where a picture carries settings.
+    pub options: Option<UploadOptions>,
 }
 
 impl ImageUploadHandler {
@@ -578,6 +615,7 @@ impl ImageUploadHandler {
             panel: None,
             advertised: None,
             exchange: None,
+            options: None,
         }
     }
 }
@@ -602,10 +640,13 @@ const IMAGE_UPLOAD_HANDLERS: &[ImageUploadHandler] = &[
         advertised: Some(coolledx::advertised_size),
         ..ImageUploadHandler::still(coolledx::HANDLER_NAME, coolledx::encode_image)
     },
-    ImageUploadHandler::still(
-        ledbadge_bitmap::HANDLER_NAME,
-        ledbadge_bitmap::encode_badge_bitmap,
-    ),
+    ImageUploadHandler {
+        options: Some(ledbadge_bitmap::OPTIONS),
+        ..ImageUploadHandler::still(
+            ledbadge_bitmap::HANDLER_NAME,
+            ledbadge_bitmap::encode_badge_bitmap,
+        )
+    },
     ImageUploadHandler::still(cat_printer::HANDLER_NAME, cat_printer::encode_print_job),
     ImageUploadHandler::still(
         cat_printer_mxw01::HANDLER_NAME,

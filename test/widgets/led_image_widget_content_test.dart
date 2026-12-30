@@ -300,4 +300,126 @@ void main() {
       expect(at(face(LiveFaceKind.stopwatch, fine: false), 19), '0:10');
     });
   });
+
+  group('a badge', () {
+    UploadOptionDto option(
+      String name,
+      String label,
+      List<String> labels, {
+      int value = 0,
+      List<int> wide = const [],
+    }) => UploadOptionDto(
+      name: name,
+      label: label,
+      allowed: Int32List.fromList([for (var i = 0; i < labels.length; i++) i]),
+      labels: labels,
+      defaultValue: value,
+      wide: Int32List.fromList(wide),
+    );
+
+    ImageUploadDto badge({int maxBitmapBytes = 8128}) => ImageUploadDto(
+      handler: 'some_badge',
+      encodable: true,
+      format: '1bit-bitmap',
+      maxHeight: 16,
+      resolutionDeviceReported: false,
+      animation: false,
+      animatedUpload: false,
+      maxBitmapBytes: maxBitmapBytes,
+      uploadOptions: [
+        option(
+          'mode',
+          'Movement',
+          ['scroll left', 'still'],
+          value: 1,
+          wide: [0],
+        ),
+        option('speed', 'Speed', ['1', '2', '3']),
+        option('flash', 'Blink', ['off', 'on']),
+      ],
+    );
+
+    Future<void> choose(WidgetTester tester, String label, String value) async {
+      final menu = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(DropdownMenu<double>),
+      );
+      await tap(tester, menu.first);
+      await tester.tap(find.text(value).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> write(WidgetTester tester, String text) async {
+      await tap(tester, find.byKey(const Key('led-add-text')));
+      // One colour of LED has no colours to choose.
+      expect(find.text('Letters'), findsNothing);
+      await tester.enterText(find.byKey(const Key('led-text-field')), text);
+      await tester.pump();
+      await tester.tap(find.text('Add'));
+      await tester.pump();
+      await draw(tester);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('is sent what was chosen, and nothing by default', (
+      tester,
+    ) async {
+      await pump(tester, badge());
+      await sent(tester);
+      expect(codec.encodeImageOptions, isEmpty);
+      await choose(tester, 'Movement', 'Scroll left');
+      await choose(tester, 'Speed', '3');
+      await tap(tester, find.text('Blink'));
+      await sent(tester);
+      expect(codec.encodeImageOptions, {'mode': 0, 'speed': 2, 'flash': 1});
+    });
+
+    testWidgets('scrolls a message whole, and holds one still to fit', (
+      tester,
+    ) async {
+      await pump(tester, badge());
+      await write(tester, 'Hello everyone');
+      await sent(tester);
+      final canvas = codec.encodeImageCalls.last.width;
+
+      await choose(tester, 'Movement', 'Scroll left');
+      final rgb = await sent(tester);
+      final call = codec.encodeImageCalls.last;
+      expect(call.width, greaterThan(canvas * 2));
+      expect(call.width % 8, 0);
+      expect(rgb, hasLength(call.width * call.height * 3));
+      expect(rgb, contains(255));
+
+      // What is drawn next is what goes.
+      await tap(tester, find.byTooltip('Change the whole picture'));
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      await sent(tester);
+      expect(codec.encodeImageCalls.last.width, canvas);
+    });
+
+    testWidgets('says when a message is too long to scroll', (tester) async {
+      await pump(tester, badge(maxBitmapBytes: 64));
+      await write(tester, 'Hello everyone');
+      expect(find.textContaining('too long to scroll'), findsOneWidget);
+      // Let it go: it lies over the Send button.
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      await choose(tester, 'Movement', 'Scroll left');
+      await sent(tester);
+      expect(codec.encodeImageCalls.last.width, lessThanOrEqualTo(32));
+    });
+
+    testWidgets('can be told how many rows it has', (tester) async {
+      await pump(tester, badge());
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Height (1-16)'),
+        '11',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await sent(tester);
+      expect(codec.encodeImageCalls.last.height, 11);
+    });
+  });
 }

@@ -23,10 +23,14 @@ class LedTextDialog extends StatefulWidget {
   final bool canScroll;
   final Color color;
 
+  /// Whether the panel is lit or not, and nothing between.
+  final bool oneColour;
+
   const LedTextDialog({
     super.key,
     required this.canScroll,
     required this.color,
+    this.oneColour = false,
   });
 
   @override
@@ -75,8 +79,10 @@ class _LedTextDialogState extends State<LedTextDialog> {
             ),
             onChanged: (_) => setState(() {}),
           ),
-          _colorRow('Letters', _color, (c) => _color = c),
-          _colorRow('Background', _background, (c) => _background = c),
+          if (!widget.oneColour) ...[
+            _colorRow('Letters', _color, (c) => _color = c),
+            _colorRow('Background', _background, (c) => _background = c),
+          ],
           if (widget.canScroll)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

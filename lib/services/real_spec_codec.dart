@@ -527,14 +527,24 @@ class RealSpecCodec implements SpecCodec {
     required List<int> rgb,
     required int frameIndex,
     required int maxPayloadPerWrite,
-  }) => rust.encodeImageFrame(
-    specYaml: specYaml,
-    width: width,
-    height: height,
-    rgb: rgb,
-    frameIndex: frameIndex,
-    maxPayloadPerWrite: maxPayloadPerWrite,
-  );
+    Map<String, int> options = const {},
+  }) => options.isEmpty
+      ? rust.encodeImageFrame(
+          specYaml: specYaml,
+          width: width,
+          height: height,
+          rgb: rgb,
+          frameIndex: frameIndex,
+          maxPayloadPerWrite: maxPayloadPerWrite,
+        )
+      : rust.encodeImageFrameWithOptions(
+          specYaml: specYaml,
+          width: width,
+          height: height,
+          rgb: rgb,
+          maxPayloadPerWrite: maxPayloadPerWrite,
+          options: options,
+        );
 
   @override
   Future<ImageWritePlanDto> encodeImageAnimation({

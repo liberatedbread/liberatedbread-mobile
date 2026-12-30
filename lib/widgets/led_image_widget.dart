@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +15,7 @@ import '../core/error_text.dart';
 import '../core/hex.dart';
 import '../core/led_pixels.dart';
 import '../core/log.dart';
+import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/command_sequence_provider.dart';
 import '../providers/panel_resolution_cache_provider.dart';
@@ -28,6 +30,7 @@ import '../services/spec_codec.dart';
 import '../services/stored_upload_event_reader.dart';
 import 'color_picker_dialog.dart';
 import 'confirm_dialog.dart';
+import 'filter_menu.dart';
 import 'led_content_dialogs.dart';
 import 'led_designs.dart';
 import 'small_spinner.dart';
@@ -320,7 +323,16 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   int _current = 0;
   bool _animationMode = false;
   late int _intervalMs;
-  Color _brush = _palette[1]; // red: visible on the black default canvas
+  // Red is visible on the black default canvas, and too dark to light a panel
+  // that is only on or off.
+  late Color _brush = _palette[_oneColour ? 0 : 1];
+
+  /// What was chosen of [ImageUploadDto.uploadOptions], by name.
+  final Map<String, int> _options = {};
+
+  /// The last message whole, for a panel that will scroll it: the canvas
+  /// shows it shrunk to fit. Gone once the canvas is something else.
+  ({int width, Uint8List rgb})? _strip;
 
   /// Whether a tap fills an area instead of setting one pixel.
   bool _filling = false;
@@ -403,6 +415,13 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
 
   ImageUploadDto get _spec => widget.imageUpload;
 
+  bool get _oneColour => _spec.format == '1bit-bitmap' && !widget.isPrinter;
+
+  /// Whether what was chosen scrolls a picture wider than the panel.
+  bool get _scrollsWide => _spec.uploadOptions.any(
+    (o) => o.wide.contains(_options[o.name] ?? o.defaultValue),
+  );
+
   /// [frame] in as many colours as this device can be sent. Only the doodle
   /// format carries a palette; every other panel takes any colour per pixel.
   Uint8List _sendable(Uint8List frame, {int? protect}) =>
@@ -419,6 +438,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
 
   /// Keep the canvas as it is now, to come back to with Undo.
   void _remember() {
+    _strip = null;
     _undo.add(_state);
     if (_undo.length > _undoLimit) _undo.removeAt(0);
     _redo.clear();
@@ -429,6 +449,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   void _restore(List<_CanvasState> from, List<_CanvasState> to) {
     if (from.isEmpty) return;
     setState(() {
+      _strip = null;
       to.add(_state);
       final state = from.removeLast();
       _frames
@@ -681,6 +702,8 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       _stopLiveFace();
       _undo.clear();
       _redo.clear();
+      _options.clear();
+      _strip = null;
       // The in-app loop cycle encodes `play_effect` against the spec it was
       // started under; left running it would go on addressing the old
       // device's cids and slots through the new spec's YAML.
@@ -972,7 +995,8 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       context: context,
       builder: (_) => LedTextDialog(
         canScroll: _maxNewFrames > 1,
-        color: _brush == Colors.black ? Colors.white : _brush,
+        color: _brush == Colors.black || _oneColour ? Colors.white : _brush,
+        oneColour: _oneColour,
       ),
     );
     if (options == null || !mounted) return;
@@ -987,8 +1011,28 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
         scroll: options.scroll,
         maxFrames: _maxNewFrames,
       );
+      final scrolls = _spec.uploadOptions.any((o) => o.wide.isNotEmpty);
+      final strip = scrolls
+          ? await textStrip(
+              options.text,
+              height: height,
+              color: options.color,
+              maxWidth: (_spec.maxBitmapBytes ?? 0) ~/ height * 8,
+            )
+          : null;
       if (!mounted || width != _width || height != _height) return;
       _loadFrames(frames.map(_reduced).toList());
+      _strip = strip;
+      if (scrolls && strip == null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'That message is too long to scroll. It was made small enough to '
+              'fit instead.',
+            ),
+          ),
+        );
+      }
     });
   }
 
@@ -1223,8 +1267,10 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     // Snapshot the pixels by COPY: the encode runs later (behind _sendTail and
     // an MTU await) and the paint gesture stays live, so aliasing the frame
     // buffer would let an edit-in-progress leak into the frame being sent.
-    final rgb = Uint8List.fromList(_frames[index]);
-    final width = _width;
+    final strip = _scrollsWide ? _strip : null;
+    final rgb = Uint8List.fromList(strip?.rgb ?? _frames[index]);
+    final width = strip?.width ?? _width;
+    final options = Map.of(_options);
     final height = _height;
     // The spec YAML is part of the same snapshot, and leaving it out undid the
     // rest: `didUpdateWidget` resets the canvas when the spec changes, so a
@@ -1234,7 +1280,14 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     // exists to prevent, arrived at from the other direction.
     final specYaml = widget.specYaml;
     final send = _sendTail.then(
-      (_) => _sendFrame(rgb, width, height, specYaml, payloadPerWrite),
+      (_) => _sendFrame(
+        rgb,
+        width,
+        height,
+        specYaml,
+        payloadPerWrite,
+        options: options,
+      ),
     );
     // Callers observe failures through `send`; the tail itself must swallow
     // them or every later send would rethrow a stale error.
@@ -1247,8 +1300,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     int width,
     int height,
     String specYaml,
-    int payloadPerWrite,
-  ) async {
+    int payloadPerWrite, {
+    required Map<String, int> options,
+  }) async {
     // Pin this frame to the operation that launched it. A stop+restart (or a
     // new single send) bumps _streamEpoch and resets _frameSequence to 0; if a
     // prior in-flight frame lands after that reset, it must NOT write its stale
@@ -1269,6 +1323,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
           rgb: rgb,
           frameIndex: _frameSequence,
           maxPayloadPerWrite: payloadPerWrite,
+          options: options,
         );
     // Each write names its own characteristic: the doodle flow opens the
     // session on the command channel and streams pixels on the bulk one. A
@@ -2648,7 +2703,8 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
               ),
             ],
             const SizedBox(height: 12),
-            if (_spec.resolutionDeviceReported) ...[
+            // A spec whose devices come in several widths names none.
+            if (_spec.resolutionDeviceReported || _spec.maxWidth == null) ...[
               _CanvasSizeRow(
                 width: _width,
                 height: _height,
@@ -2843,6 +2899,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                 },
               ),
             ],
+            for (final option in _spec.uploadOptions) _uploadOption(option),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -2934,6 +2991,36 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// One setting that goes out with the picture: a switch, or a list.
+  Widget _uploadOption(UploadOptionDto option) {
+    final value = _options[option.name] ?? option.defaultValue;
+    void choose(int picked) => setState(() => _options[option.name] = picked);
+    if (listEquals(option.allowed, const [0, 1]) &&
+        listEquals(option.labels, const ['off', 'on'])) {
+      return SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(option.label),
+        value: value == 1,
+        onChanged: _sending ? null : (on) => choose(on ? 1 : 0),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: FilterMenu(
+        label: option.label,
+        value: value.toDouble(),
+        choices: [
+          for (final (i, allowed) in option.allowed.indexed)
+            (
+              value: allowed.toDouble(),
+              label: capitalizeFirst(option.labels[i]),
+            ),
+        ],
+        onPick: _sending ? null : (picked) => choose(picked.round()),
       ),
     );
   }
