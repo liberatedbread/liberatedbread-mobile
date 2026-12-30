@@ -4,27 +4,19 @@ Findings the review chose NOT to fix in its pass, each with the reason it
 waits and what unblocks it. Nothing here is forgotten-by-accident; deleting
 an entry means either doing it or deciding it will never be done, in writing.
 
-## Cross-repo: schema fields the handlers transcribe by hand (SPEC-GAP)
+## BLE printer and panel handlers that still transcribe their spec
 
-The five BLE image-upload/printer handlers carry twelve `SPEC-GAP` comments
-— places where a device fact lives in a spec's prose (or in Rust) because
-the schema has no field for it. Each is an upstream schema ask first and a
-handler simplification second; grep `SPEC-GAP` in `rust/src/protocol/` for
-the exact sites.
+The specs now declare what these handlers' `SPEC-GAP` comments asked for, so
+what is left is on this side: read it from the spec, falling back to the
+constant for an older spec pack, as `ledbadge_bitmap` does.
 
-- `cdbwsoft_ecb` (Magic Display): the `link_flag` vocabulary is undeclared
-  (hardcoded 0 — a daisy-chained display is a rebuild); WRITE2/WRITE3 are
-  structurally identical and distinguished by matching the literal string in
-  `characteristic.name` — wants a declared `channel_tag`. The 12-row panel
-  type is refused by name (column-pair packing order undocumented).
-- `cat_printer`: the whole command set is transcribed from prose (no
-  `commands:` block to resolve); the energy byte order and fixed payload
-  values are unstated in YAML.
-- `fichero_d11`: command set in prose.
-- `idotmatrix`: the 4096-byte chunk payload and the static image's
-  time/delay+speed header bytes are prose-only.
-- `ledbadge_bitmap`: the slot-mode enumeration lives only in the vendored
-  doc; the 8192-byte flash ceiling is not in the YAML.
+- `cdbwsoft_ecb` (Magic Display): `link_flag` has labels and a default, and the
+  bulk channel has `role: "bulk"`; the handler sends a fixed 0 and matches
+  "WRITE2" in the characteristic's name. The 12-row panel type is still
+  refused by name; the spec now gives its packing
+  (`protocol_details.bitmap_layouts`).
+- `cat_printer` and `fichero_d11`: every opcode is now a named command; the
+  handlers keep their own copies.
 
 ## Mobile features waiting on protocol work
 

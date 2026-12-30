@@ -8,7 +8,7 @@ is tracked in the app-side audit notes, which are kept out of this repo.
 Found by the 2026-09-15 review (one reader dedicated to the vendored catalogue against `rust/src/spec` and `rust/src/protocol`,
 plus the finders' incidental spec notes). Verified items were put to an adversarial second reader; the rest are single-reader leads.
 
-**Open from that review: 4 unverified leads** (R-192, R-170, R-219, R-221). The
+**Open from that review: 2 unverified leads** (R-192, R-221). The
 verified items and most of the later asks were delivered upstream, through
 #129 on 2026-12-01; what remains below is still open.
 
@@ -492,82 +492,6 @@ Upstream in liberatedbread-protocol-specs: add `mqtt.transport_security:
 "tls"` to hisense-vidaa.yaml (and make the schema
 require it for every mqtt block); then drop mqttConnectorFor's port heuristic
 here once the catalogue is complete.
-
-### R-170 — Five printer/display specs carry their wire contract in prose, so the encoders hardcode opcodes, payload values and channel names the spec should declare
-
-`rust/src/protocol/cat_printer.rs:48` · **low** · spec-upstream · found by rust-proto-ble · unverified (low; reported by one reader)
-
-**Evidence.**
-
-Each handler flags it: cat_printer.rs:47-55 ("the TX characteristic declares
-no `commands:` block — so every opcode, fixed payload and default below is
-transcribed from device.notes"), 98 (energy byte order unstated), 106-108
-(A3/BE/A9 payload byte values guessed as 0x00); fichero_d11.rs:59-66 and
-108-117 (density/paper-type vocabularies); ledbadge_bitmap.rs:74-78 (mode
-nibble table only in a doc) and 83-85 (8192-byte ceiling);
-cdbwsoft_ecb.rs:105-108 (link_flag vocabulary) and 118-126 (bulk channel
-chosen by the string "WRITE2" in `name`); idotmatrix.rs:79-84
-(`max_chunk_size` declared on the app-proven-unused 0xFEE9 characteristic, not
-on 0xFA02) and 87-91 (header time/speed bytes). cat-printer.yaml:47-53
-confirms the sequence is prose only.
-
-**Scenario.**
-
-An upstream correction (e.g. apply_energy's byte, set_energy endianness, a
-renamed WRITE2) lands in the YAML and the app keeps sending the transcribed
-constants; conversely a sibling device on the same family cannot be added as a
-spec edit — contradicting the project's spec-driven principle. The cat
-printer's guessed A3/BE/A9 payloads and LE energy are also unverified against
-hardware (rbaron's client uses `BE 00` for image mode, consistent, but nothing
-pins it).
-
-**Fix.**
-
-Upstream: add `commands:` blocks (get_device_state, set_energy with
-`endianness`, apply_energy, draw_bitmap, feed_paper;
-set_density/set_paper_type/enable/stop; write_badge_data `modes:`;
-`framing.max_chunk_size` on 0xFA02; `channel_tag`/role on WRITE2;
-`frame_header_defaults`). Here: resolve by name and fall back to the constants
-only for pre-key packs, as daniao.rs already does.
-
-### R-219 — Twelve SPEC-GAP comments: cat-printer, fichero-d11, idotmatrix, led-name-badge and magic-display protocol facts live only in prose or in Rust constants, not in the spec's command templates
-
-`vendor/protocol-specs/device-specs/devices/cat-printer.yaml:1` · **low** · spec-upstream · found by spec-vs-code · unverified (low; reported by one reader)
-
-**Evidence.**
-
-rust/src/protocol/cat_printer.rs:48-57 (whole opcode set
-A1/A2/A3/A4/A6/A9/AF/BD/BE, lattice markers, DPI 50, speed 32, energy 0x3000
-transcribed from device.notes; the 0xAE01 TX characteristic declares no
-`commands:`), :98 (energy byte order unstated), :106 (state/apply/update
-payload byte values unstated); fichero_d11.rs:59-66 (10 FF opcodes, wake-up,
-GS v 0, form feed all prose), :108 (density vocabulary), :116 (paper-type
-vocabulary); idotmatrix.rs:79-84 (4096-byte chunk stated only on the app-
-unused 0xFEE9 char), :87-92 (header time/delay + speed/type bytes unstated);
-cdbwsoft_ecb.rs:105 (DATS link_flag vocabulary), :118 (WRITE2 vs WRITE3
-distinguishable only by name); ledbadge_bitmap.rs:74-79 (mode enumeration only
-in docs), :83-86 (8192-byte payload ceiling only in docs). Also brother_ql.rs
-hardcodes the raster language from `payload_hex` prose. These are the owner's
-own arch principle inverted: bytes that should be spec data are Rust
-constants, so a sibling device (Lujiang-class D11, GB03 variant) is a code
-change.
-
-**Scenario.**
-
-A Lujiang-class label printer or a cat-printer variant with a different energy
-default cannot be supported by a spec edit; a wrong transcription (e.g. the
-unstated energy endianness) prints blank labels with no error.
-
-**Fix.**
-
-Upstream: give each of these characteristics a `commands:` block
-(get_device_state, set_dpi_as_200, set_speed, set_energy, apply_energy,
-update_device, start_lattice, end_lattice, draw_bitmap, feed_paper;
-set_density, set_paper_type, wake_up, enable_printer, form_feed, stop_print),
-state the missing byte orders/values, declare `framing.max_chunk_size` on
-0xFA02, and add `print_density`/`paper_type`/`modes`/`max_payload_bytes`
-fields on the image_upload feature; then delete the Rust constants in favour
-of resolving by name (as idotmatrix already does for enter_diy_mode).
 
 ### R-221 — hotwired-heated-gear, spider-farmer-ggs and gerbing-thermogauge put advertised names under keys the schema and app do not read (advertisement_names, local_name, local_name_contains)
 

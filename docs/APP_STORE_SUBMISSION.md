@@ -623,6 +623,12 @@ the scratch file lives in the cache directory and is swept on the next visit
 and when the screen closes. Nothing is collected by this app — the user is
 moving their own secrets off the device on purpose.
 
+**Saved health readings** change no form answer either. The app keeps the
+readings a health device or scale hands over on the phone, charts them, and
+hands them to the system share sheet as a CSV file only when the user taps
+Share. The file is written to the cache directory, which is not backed up, and
+replaced by the next one. Nothing is sent to us.
+
 **Screenshots** (Apple requires a 6.9" iPhone set, and a 13" iPad set because
 the app runs on iPad). The walkthrough takes them from the app in mock mode:
 ```sh
@@ -684,9 +690,11 @@ another build in the hope that the buttons appear.
    not aim for 4+. The questionnaire's wording was not read for the audit,
    so match these facts to what it asks:
    - **Medical or treatment information: infrequent**, not none. The app
-     displays blood pressure, SpO₂, glucose and similar readings from the
-     user's own Bluetooth devices, with reference ranges, on those devices'
-     screens only.
+     displays blood pressure, SpO₂, glucose, breath alcohol and similar
+     readings from the user's own Bluetooth devices, some with reference
+     ranges and a history, on those devices' screens only.
+   - **Alcohol**: if asked, the app only shows and keeps a breathalyser's
+     readings.
    - **Advertising**: if asked, yes: the app has a promotional banner with
      an affiliate link.
    - No violence, sexual content or gambling.
