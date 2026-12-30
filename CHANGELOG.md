@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A refresh button on readings the device does not send by itself**, such as
   a battery level. They kept their first value until you reconnected. Not yet
   tried on real hardware.
+- **A colour for Philips Hue bulbs over Bluetooth.** They could only be dimmed
+  and warmed. Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

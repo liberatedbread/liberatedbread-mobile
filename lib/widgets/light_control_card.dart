@@ -55,7 +55,7 @@ class LightControlCard extends ConsumerStatefulWidget {
   final DeviceSpecDto? spec;
 
   /// The characteristics this device turned out to have, or null when that is
-  /// not to hand. A lamp of a family may have no white to warm.
+  /// not to hand. A lamp of a family may have no white to warm, or no colour.
   final Set<String>? discovered;
 
   const LightControlCard({
@@ -116,8 +116,15 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   EntityActionDto? get _setBrightness => _action('set_brightness');
   EntityActionDto? get _setColor => _action('set_color');
 
+  /// What this lamp has somewhere to send.
+  Iterable<EntityActionDto> get _actions => widget.entity.actions.where(
+    (a) =>
+        widget.discovered?.contains(normalizeUuid(a.characteristicUuid)) ??
+        true,
+  );
+
   EntityActionDto? _action(String role) =>
-      widget.entity.actions.where((a) => a.role == role).firstOrNull;
+      _actions.where((a) => a.role == role).firstOrNull;
 
   /// The roles above: the ones this card is responsible for presenting,
   /// whether or not a given device resolved them. A light also resolves
@@ -140,26 +147,15 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// white whose warm end the spec does not say goes the same way.
   Set<String> get _drawnRoles => _claimedRoles.difference({
     if (_effect == null) 'set_effect',
-    if (_whites == null && !_whiteAbsent) 'set_color_temperature',
+    if (_whites == null) 'set_color_temperature',
   });
-
-  /// Whether this lamp turned out to have nowhere to send a white to.
-  bool get _whiteAbsent {
-    final action = _action('set_color_temperature');
-    final discovered = widget.discovered;
-    return action != null &&
-        discovered != null &&
-        !discovered.contains(normalizeUuid(action.characteristicUuid));
-  }
 
   /// The range of whites as something to slide along from warm to cool: which
   /// end of the raw numbers is warm, and what one is in kelvin where the spec
   /// says. Null when it leaves either open.
   _Whites? get _whites {
     final action = _action('set_color_temperature');
-    if (action == null || action.userParams.length != 1 || _whiteAbsent) {
-      return null;
-    }
+    if (action == null || action.userParams.length != 1) return null;
     final (min, max) = (action.min?.toDouble(), action.max?.toDouble());
     if (min == null || max == null || min >= max) return null;
     final p = _parametersOf(
@@ -204,6 +200,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     'hue',
     'saturation',
     'value',
+    'x',
+    'y',
   };
 
   /// Names a spec gives the parameter that picks the effect. Only a
@@ -314,13 +312,12 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// takes a user parameter gets named there rather than drawn, since a
   /// control invented without knowing the value's shape is a dead control.
   List<UnclaimedAction> get _resolvedActions =>
-      widget.entity.actions.map(UnclaimedAction.ble).toList(growable: false);
+      _actions.map(UnclaimedAction.ble).toList(growable: false);
 
   /// Gates the spacer as well as the widget: a light whose every resolved
   /// role is claimed must keep the exact layout it had, and a leading
   /// `SizedBox` in front of an empty widget is still 8 pixels.
-  bool get _hasUnclaimed =>
-      widget.entity.actions.any((a) => !_drawnRoles.contains(a.role));
+  bool get _hasUnclaimed => _actions.any((a) => !_drawnRoles.contains(a.role));
 
   /// Whether a brightness slider makes sense: either a dedicated brightness
   /// command resolved, or the color command carries a brightness parameter

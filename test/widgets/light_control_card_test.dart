@@ -1051,6 +1051,64 @@ void main() {
     });
   });
 
+  group('a colour as x and y', () {
+    Future<FakeSpecCodec> pump(
+      WidgetTester tester, {
+      required Set<String> discovered,
+    }) async {
+      final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+      await tester.pumpWidget(
+        _wrap(
+          EntityDto(
+            options: const [],
+            name: 'Bulb',
+            platform: 'light',
+            canNotify: false,
+            hasFormat: false,
+            onWhenNonzero: false,
+            actions: [
+              _action(
+                'set_color',
+                'set_color_xy',
+                userParams: const ['x', 'y'],
+              ),
+            ],
+            variants: const [],
+          ),
+          codec: codec,
+          ble: FakeBleService(),
+          discovered: discovered,
+          spec: _specWithCommand('set_color_xy', [
+            for (final name in const ['x', 'y'])
+              ParameterDto(
+                name: name,
+                valueType: 'uint16',
+                min: 0,
+                max: 65535,
+                userSettable: true,
+              ),
+          ]),
+        ),
+      );
+      return codec;
+    }
+
+    testWidgets('is picked like any other', (tester) async {
+      final codec = await pump(tester, discovered: const {'fff3'});
+      await tester.tap(find.bySemanticsLabel('Red'));
+      await tester.pumpAndSettle();
+      final params = codec.encodeCalls.single.params;
+      expect(params['x']! / 65535, closeTo(0.640, 0.001));
+      expect(params['y']! / 65535, closeTo(0.330, 0.001));
+    });
+
+    testWidgets('is not offered by a bulb that has none', (tester) async {
+      await pump(tester, discovered: const {'fff2'});
+      expect(find.bySemanticsLabel('Red'), findsNothing);
+      expect(find.text('Any colour'), findsNothing);
+    });
+  });
+
   group('the effect picker', () {
     EntityDto entity(List<String> userParams) => EntityDto(
       options: const [],
