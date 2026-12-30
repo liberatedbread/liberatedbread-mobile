@@ -268,15 +268,19 @@ class ReadingRecorder {
 
   void _settle(SavedReading reading) {
     final name = reading.entity;
-    // The one kept just before a reconnect counts: a scale can still be
-    // showing it. Yesterday's does not, however alike the two are.
-    final since = _since(name, reading.at);
-    final shown =
-        _weights[name] ??
-        (since != null && since < _interval ? latest!(name)!.text : null);
+    final shown = _weights[name];
     _weights[name] = reading.text;
     if (reading.text == shown) return;
     _settling.remove(name)?.cancel();
+    // The one kept just before a reconnect counts: a scale can still be
+    // showing it. Yesterday's does not, however alike the two are.
+    final since = _since(name, reading.at);
+    if (shown == null &&
+        since != null &&
+        since < _interval &&
+        latest!(name)!.text == reading.text) {
+      return;
+    }
     // Empty, or a cup taken off after it was tared.
     if (reading.value! <= 0) return;
     _settling[name] = Timer(settleTime, () {

@@ -278,6 +278,14 @@ void main() {
     await tester.pump(ReadingRecorder.settleTime);
     expect(h.values, [71]);
 
+    // The link dropped as it wavered, and it came back to the same weight.
+    h
+      ..show(40)
+      ..recorder.restart(h.codec)
+      ..show(71);
+    await tester.pump(ReadingRecorder.settleTime);
+    expect(h.values, [71]);
+
     // The same weight on another day is another reading.
     h
       ..age(const Duration(days: 1))
