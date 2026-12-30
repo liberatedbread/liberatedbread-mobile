@@ -388,12 +388,12 @@ Future<void> _forgetRadio(
 }
 
 /// A saved device's own screen's menu: what its row in Saved devices can do.
-/// Draws nothing for a device that is not saved, unless there is an [extra].
+/// Draws nothing for a device that is not saved, unless there are [extras].
 class DeviceMenuButton extends ConsumerWidget {
   final SavedLookup lookup;
 
-  /// Something of the screen's own to put first, greyed when it has no `run`.
-  final ({String label, VoidCallback? run})? extra;
+  /// The screen's own items, put first. One with no `run` is greyed.
+  final List<({String label, VoidCallback? run})> extras;
 
   /// What the last item is called.
   final String forgetLabel;
@@ -407,7 +407,7 @@ class DeviceMenuButton extends ConsumerWidget {
   const DeviceMenuButton(
     this.lookup, {
     super.key,
-    this.extra,
+    this.extras = const [],
     this.forgetLabel = 'Forget',
     this.enabled = true,
     this.beforeForget,
@@ -423,25 +423,19 @@ class DeviceMenuButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final record = watchSaved(ref, lookup);
-    final extra = this.extra;
-    if (record == null && extra == null) return const SizedBox.shrink();
+    if (record == null && extras.isEmpty) return const SizedBox.shrink();
     final memberId = record == null ? null : _groupMemberId(record);
     return PopupMenuButton<String>(
       tooltip: 'Device menu',
       enabled: enabled,
       onSelected: (choice) => switch (choice) {
-        'extra' => extra?.run?.call(),
         'rename' => unawaited(renameSaved(context, record!)),
         'group' => unawaited(_showGroups(context, memberId!)),
         _ => unawaited(_forget(context, record!)),
       },
       itemBuilder: (_) => [
-        if (extra != null)
-          PopupMenuItem(
-            value: 'extra',
-            enabled: extra.run != null,
-            child: Text(extra.label),
-          ),
+        for (final (:label, :run) in extras)
+          PopupMenuItem(enabled: run != null, onTap: run, child: Text(label)),
         if (record != null) ...[
           const PopupMenuItem(value: 'rename', child: Text('Rename')),
           if (memberId != null)

@@ -137,6 +137,8 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
     setState(() => _loading = false);
     if (_needsPairing) return;
     unawaited(_readScenes());
+    // A restart's countdown can begin a load while another is under way.
+    _poll?.cancel();
     _poll = Timer.periodic(_pollEvery, (_) {
       // Not over a write, nor over a gateway that just refused the key.
       if (_sending.isEmpty && !_needsPairing) unawaited(_quietly());
@@ -320,7 +322,13 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
     Map<String, String> values = const {},
     bool endsSession = false,
   }) async {
-    setState(() => _error = null);
+    // Said from the start: a gateway that restarts may never answer, and that
+    // takes a while to be sure of.
+    setState(() {
+      _error = null;
+      _waiting = (waitingFor, _wait);
+    });
+    announce(context, waitingFor);
     try {
       await _gateway.gatewayAction(
         widget.device.host,
@@ -331,12 +339,11 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
         endsSession: endsSession,
       );
     } catch (e) {
+      _waiting = null;
       _failed(e, 'The gateway did not take that. Try again.');
       return false;
     }
     if (!mounted) return false;
-    setState(() => _waiting = (waitingFor, _wait));
-    announce(context, waitingFor);
     _countdown?.cancel();
     _countdown = Timer.periodic(const Duration(seconds: 1), (timer) {
       final left = _wait - timer.tick;
@@ -411,22 +418,22 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
             onPressed: _loading || _pairing ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
-          if (_items != null && !_needsPairing)
-            PopupMenuButton<VoidCallback>(
-              enabled: _waiting == null && !_loading,
-              onSelected: (chosen) => chosen(),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: () => unawaited(_addAccessory()),
-                  child: const Text('Add a remote or sensor'),
-                ),
-                PopupMenuItem(
-                  value: () => unawaited(_restart()),
-                  child: const Text('Restart the gateway'),
-                ),
-              ],
-            ),
-          DeviceMenuButton(savedNetwork(widget.device)),
+          DeviceMenuButton(
+            savedNetwork(widget.device),
+            extras: [
+              if (_items != null && !_needsPairing)
+                for (final (label, run) in [
+                  ('Add a remote or sensor', _addAccessory),
+                  ('Restart the gateway', _restart),
+                ])
+                  (
+                    label: label,
+                    run: _waiting == null && !_loading
+                        ? () => unawaited(run())
+                        : null,
+                  ),
+            ],
+          ),
         ],
       ),
       body: SafeArea(
