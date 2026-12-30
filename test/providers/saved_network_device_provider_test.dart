@@ -58,6 +58,24 @@ void main() {
     );
   });
 
+  test('apps opened by name are kept newest first, and only a few', () async {
+    final c = await container();
+    final notifier = c.read(savedNetworkDevicesProvider.notifier);
+    final id = (await notifier.touch(_sighting())).id;
+    for (final app in ['a', 'b', 'c', 'a', 'd', 'e', 'f', 'g']) {
+      await notifier.recordApp(id, app);
+    }
+    await notifier.touch(_sighting());
+    expect(c.read(savedNetworkDeviceStoreProvider).load().single.recentApps, [
+      'g',
+      'f',
+      'e',
+      'd',
+      'a',
+      'c',
+    ]);
+  });
+
   test(
     'touch saves a sighting with its match, and refreshes the cache',
     () async {

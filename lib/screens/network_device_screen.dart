@@ -16,6 +16,7 @@ import '../core/sensor_reading_level.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart' show isPopledPanel;
 import '../core/log.dart';
+import '../core/tv_app_ids.dart';
 import '../core/decimal_input.dart';
 import '../models/network_device.dart';
 import '../models/svc_report.dart';
@@ -45,6 +46,7 @@ import '../services/tls_trust.dart';
 import '../services/wake_on_lan_service.dart';
 import '../services/tuya_control_service.dart';
 import '../widgets/announce.dart';
+import '../widgets/app_launcher_card.dart';
 import '../widgets/small_spinner.dart';
 import '../widgets/snack.dart';
 import 'setup_instructions_screen.dart';
@@ -2254,7 +2256,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         _error = friendlyErrorText(
           e,
           context: 'device control',
-          fallback: 'The device did not accept that. Try again.',
+          fallback: action.role == 'launch_app' && e is HttpNotFoundException
+              ? 'The TV did not find that app. It may not be installed.'
+              : 'The device did not accept that. Try again.',
         );
       });
       return false;
@@ -2625,6 +2629,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               _entityCard(entity),
               const SizedBox(height: 12),
             ],
+          if (widget.controls.appLauncher case final launch?) ...[
+            _appLauncher(launch),
+            const SizedBox(height: 12),
+          ],
           if (widget.controls.extraActions.isNotEmpty) ...[
             _moreCommands(),
             const SizedBox(height: 12),
@@ -2681,6 +2689,35 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// unknown, nowhere when the device says nothing is focused.
   Iterable<NetworkEntityDto> get _textEntities =>
       _drawableEntities.where((entity) => entity.platform == 'text');
+
+  Widget _appLauncher(NetworkActionDto launch) {
+    const name = 'Open an app';
+    final common = commonTvApps[launch.userParams.first] ?? const [];
+    ref.watch(savedNetworkDevicesProvider);
+    final saved = ref.read(savedNetworkDevicesProvider.notifier);
+    return AppLauncherCard(
+      common: common,
+      recent: saved.savedFor(widget.device)?.recentApps ?? const [],
+      busy: _sending.contains(name),
+      onOpen: (app) async {
+        final opened = await _send(
+          NetworkEntityDto(
+            name: name,
+            stateCommand: '',
+            options: const [],
+            isInstanced: false,
+            actions: [launch],
+          ),
+          launch,
+          value: app,
+        );
+        if (opened && mounted && !common.any((known) => known.value == app)) {
+          await saved.recordApp(saved.savedIdOf(widget.device), app);
+        }
+        return opened;
+      },
+    );
+  }
 
   /// What the device takes that none of its controls send, closed until asked
   /// for: a TV's digits, a charger's Pause. Open where it is all there is.
@@ -3731,6 +3768,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             TextButton(
               onPressed: () => unawaited(_refreshQuerySources(asked: true)),
               child: const Text('Get the list'),
+            ),
+          if (entity.optionsSource == null && options.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'This device did not list any choices.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ),
           const SizedBox(height: 8),
           Wrap(

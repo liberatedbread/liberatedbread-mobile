@@ -46,6 +46,16 @@ class SavedNetworkDevicesNotifier
     state = await _store.replace(saved.copyWith(wakeMac: mac));
   }
 
+  /// Keep [app] as the last one opened by name on the device saved as [id].
+  Future<void> recordApp(String? id, String app) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null || saved.recentApps.firstOrNull == app) return;
+    final recent = {app, ...saved.recentApps}.take(maxRecentApps).toList();
+    state = await _store.replace(saved.copyWith(recentApps: recent));
+  }
+
+  static const maxRecentApps = 6;
+
   /// The record [device] is saved as, or null when it is not.
   SavedNetworkDevice? savedFor(NetworkDevice device) => _existingFor(device);
 
@@ -121,6 +131,7 @@ class SavedNetworkDevicesNotifier
           ? existing?.variants ?? const []
           : const [],
       wakeMac: existing?.wakeMac,
+      recentApps: existing?.recentApps ?? const [],
       // The identity the sender and screen key THIS sighting's credentials
       // and pins under, recorded so Remove can clear exactly what was
       // written. Strongest form wins on merge: a `mac:` identity is never

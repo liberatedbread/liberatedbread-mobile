@@ -1,7 +1,8 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// What a TV's screen has beyond its remote: pairing by a PIN.
+// What a TV's screen has beyond its remote: pairing by a PIN, and opening an
+// app.
 
 import 'dart:convert';
 
@@ -13,11 +14,13 @@ import 'package:http/testing.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_network_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
 import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/http_control_service.dart';
+import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -275,6 +278,65 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Pair with this TV again'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('opening an app', () {
+    NetworkControls controls({String? takes}) => NetworkControls(
+      specYaml: 'yaml',
+      entities: [
+        _entity('Mute', 'button', [_action('press', 'mute')]),
+        _entity('Source', 'select', [
+          _action('select_option', 'source', userParams: ['source']),
+        ]),
+      ],
+      appLauncher: takes == null
+          ? null
+          : _action('launch_app', 'launch_app', userParams: [takes]),
+    );
+    Finder field() => find.widgetWithText(TextField, 'Other app link or id');
+
+    testWidgets('one typed is opened, and offered again next time', (
+      tester,
+    ) async {
+      final store = SavedNetworkDeviceStore(prefs);
+      await SavedNetworkDevicesNotifier(store).touch(_tv);
+      final launches = controls(takes: 'app_id');
+      Object? answer(String command, Map<String, dynamic> values) =>
+          values['app_id'] == 'missing' ? 404 : null;
+      await open(tester, codec: _codec(), controls: launches, answer: answer);
+
+      await tester.tap(find.text('Web browser'));
+      await tester.pumpAndSettle();
+      expect(sent.single.command, 'launch_app');
+      expect(sent.single.values, {'app_id': 'org.tizen.browser'});
+
+      await tester.enterText(field(), 'missing');
+      await tester.tap(find.byTooltip('Open app'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('did not find that app'), findsOneWidget);
+      expect(store.load().single.recentApps, isEmpty);
+
+      await tester.enterText(field(), ' 1234 ');
+      await tester.tap(find.byTooltip('Open app'));
+      await tester.pumpAndSettle();
+      expect(sent.last.values, {'app_id': '1234'});
+      expect(store.load().single.recentApps, ['1234']);
+
+      await tester.tap(find.widgetWithText(ActionChip, '1234'));
+      await tester.pumpAndSettle();
+      expect(sent, hasLength(4));
+    });
+
+    testWidgets('a device that cannot has no card, and an empty list says so', (
+      tester,
+    ) async {
+      await open(tester, codec: _codec(), controls: controls());
+      expect(find.text('Open an app'), findsNothing);
+      expect(
+        find.text('This device did not list any choices.'),
+        findsOneWidget,
+      );
     });
   });
 }

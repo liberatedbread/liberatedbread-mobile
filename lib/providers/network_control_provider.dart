@@ -387,6 +387,9 @@ class NetworkControls {
   /// ([NetworkEntitySurfaceDto.extraActions]).
   final List<NetworkActionDto> extraActions;
 
+  /// Opens an app a person names, on a TV with no list of its own.
+  final NetworkActionDto? appLauncher;
+
   /// The spec's declared control-path capabilities (signed session, control
   /// port, URL scheme). Null only in fixtures that never send.
   final NetworkCapabilitiesDto? capabilities;
@@ -438,6 +441,7 @@ class NetworkControls {
     required this.entities,
     this.hiddenNames = const [],
     this.extraActions = const [],
+    this.appLauncher,
     this.capabilities,
     this.rasterPrintHandler,
     this.stateProbes = const [],
@@ -548,6 +552,7 @@ final networkControlsProvider = FutureProvider.autoDispose
           entities: surface.entities,
           hiddenNames: surface.hiddenNames,
           extraActions: surface.extraActions,
+          appLauncher: surface.appLauncher,
           capabilities: await codec.networkCapabilities(specYaml: spec.yaml),
           rasterPrintHandler: rasterPrintHandler,
           stateProbes: surface.stateProbes,

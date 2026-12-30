@@ -52,6 +52,9 @@ class SavedNetworkDevice {
   /// network ([macToWake]).
   final String? wakeMac;
 
+  /// What was typed and opened under "Open an app", newest first.
+  final List<String> recentApps;
+
   /// Last-known address and discovery answers — the cache half. See the
   /// class doc: refreshed on sight, trusted until then.
   final String host;
@@ -120,6 +123,7 @@ class SavedNetworkDevice {
     this.specKey,
     this.variants = const [],
     this.wakeMac,
+    this.recentApps = const [],
     this.credentialIdentity,
     this.credentialIdentities = const {},
   });
@@ -129,30 +133,34 @@ class SavedNetworkDevice {
   String? get macToWake => wakeMac ?? toNetworkDevice().advertisedMac;
 
   /// This record with what is given in place of what it had.
-  SavedNetworkDevice copyWith({List<String>? variants, String? wakeMac}) =>
-      SavedNetworkDevice(
-        id: id,
-        name: name,
-        lastSeen: lastSeen,
-        host: host,
-        hostname: hostname,
-        port: port,
-        ssdpPort: ssdpPort,
-        ssdpDescriptionPath: ssdpDescriptionPath,
-        ssdpTargets: ssdpTargets,
-        serviceTypes: serviceTypes,
-        answeredLanProtocols: answeredLanProtocols,
-        server: server,
-        pictogram: pictogram,
-        sources: sources,
-        txt: txt,
-        category: category,
-        specKey: specKey,
-        variants: variants ?? this.variants,
-        wakeMac: wakeMac ?? this.wakeMac,
-        credentialIdentity: credentialIdentity,
-        credentialIdentities: credentialIdentities,
-      );
+  SavedNetworkDevice copyWith({
+    List<String>? variants,
+    String? wakeMac,
+    List<String>? recentApps,
+  }) => SavedNetworkDevice(
+    id: id,
+    name: name,
+    lastSeen: lastSeen,
+    host: host,
+    hostname: hostname,
+    port: port,
+    ssdpPort: ssdpPort,
+    ssdpDescriptionPath: ssdpDescriptionPath,
+    ssdpTargets: ssdpTargets,
+    serviceTypes: serviceTypes,
+    answeredLanProtocols: answeredLanProtocols,
+    server: server,
+    pictogram: pictogram,
+    sources: sources,
+    txt: txt,
+    category: category,
+    specKey: specKey,
+    variants: variants ?? this.variants,
+    wakeMac: wakeMac ?? this.wakeMac,
+    recentApps: recentApps ?? this.recentApps,
+    credentialIdentity: credentialIdentity,
+    credentialIdentities: credentialIdentities,
+  );
 
   /// The stable identity for [device] — see the class doc for the ladder.
   static String stableIdFor(NetworkDevice device) {
@@ -217,6 +225,7 @@ class SavedNetworkDevice {
     if (specKey != null) 'specKey': specKey,
     if (variants.isNotEmpty) 'variants': variants,
     if (wakeMac != null) 'wakeMac': wakeMac,
+    if (recentApps.isNotEmpty) 'recentApps': recentApps,
     if (credentialIdentity != null) 'credentialIdentity': credentialIdentity,
     if (credentialIdentities.isNotEmpty)
       'credentialIdentities': [...credentialIdentities],
@@ -270,6 +279,7 @@ class SavedNetworkDevice {
       specKey: jsonNonEmptyString(json['specKey']),
       variants: jsonStringList(json['variants']),
       wakeMac: jsonNonEmptyString(json['wakeMac']),
+      recentApps: jsonStringList(json['recentApps']),
       credentialIdentity: jsonNonEmptyString(json['credentialIdentity']),
       credentialIdentities: jsonStringList(
         json['credentialIdentities'],
