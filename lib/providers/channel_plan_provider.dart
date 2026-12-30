@@ -198,20 +198,22 @@ class ChannelPlansNotifier extends StateNotifier<List<ChannelPlan>> {
   }) async {
     final plan = byId(id);
     if (plan == null) return;
-    await _replace(
-      plan.copyWith(
-        channels: [
-          for (final channel in channels.take(profile.channelCapacity))
-            clampChannelName(channel, profile),
-        ],
-      ),
-    );
+    await _replace(plan.copyWith(channels: fitChannels(channels, profile)));
   }
 
   Future<void> _replace(ChannelPlan plan) async {
     state = await _store.save(plan.copyWith(modifiedAt: DateTime.now()));
   }
 }
+
+/// As many of [channels] as [profile] holds, named as it can name them.
+List<RadioChannel> fitChannels(
+  List<RadioChannel> channels,
+  RadioProfile profile,
+) => [
+  for (final channel in channels.take(profile.channelCapacity))
+    clampChannelName(channel, profile),
+];
 
 /// Trim a channel's name to what [profile] can hold.
 ///

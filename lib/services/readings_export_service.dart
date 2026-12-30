@@ -39,7 +39,7 @@ class ReadingsExportService {
 
     final at = now ?? DateTime.now();
     final fileName =
-        '$name-${isoDate(at)}-${twoDigits(at.hour)}${twoDigits(at.minute)}.csv';
+        '$name-${isoDate(at)}-${clockTime(at).replaceAll(':', '')}.csv';
     final file = File('${dir.path}/$fileName');
     await file.writeAsString(encodeTable(table), flush: true);
     return ExportedFile(file: file, displayName: fileName);

@@ -93,7 +93,7 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       title: 'Sign out of eufyMake?',
       message:
           "This phone forgets the account and its printers' keys. Nothing "
-          'changes at eufyMake; sign in again to print.',
+          'changes at eufyMake; sign in again to use the printers here.',
       confirmLabel: 'Sign out',
     );
     if (!confirmed || !mounted) return;

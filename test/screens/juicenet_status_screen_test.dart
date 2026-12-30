@@ -9,10 +9,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/temperature_display.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/providers/temperature_unit_provider.dart';
 import 'package:liberated_bread_mobile/screens/juicenet_status_screen.dart';
 import 'package:liberated_bread_mobile/services/juicenet_listener.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
@@ -59,6 +61,7 @@ JuiceNetFrameDto _frame(JuiceNetFrameKind kind, {String? note}) =>
       currentAmps: kind == JuiceNetFrameKind.status ? 16.1 : null,
       voltage: kind == JuiceNetFrameKind.status ? 240.0 : null,
       powerWatts: kind == JuiceNetFrameKind.status ? 3864.0 : null,
+      temperatureC: kind == JuiceNetFrameKind.status ? 31 : null,
       note: note,
     );
 
@@ -123,6 +126,13 @@ void main() {
     expect(find.text('Charging'), findsOneWidget);
     expect(find.text('Charging current: 16.1 A'), findsOneWidget);
     expect(find.text('Charging power: 3864 W'), findsOneWidget);
+    expect(find.text('Internal temperature: 31 °C'), findsOneWidget);
+
+    ProviderScope.containerOf(
+      tester.element(find.byType(JuiceNetStatusScreen)),
+    ).read(temperatureUnitProvider.notifier).choose(TemperatureUnit.fahrenheit);
+    await tester.pump();
+    expect(find.text('Internal temperature: 88 °F'), findsOneWidget);
   });
 
   testWidgets('an encrypted charger is refused in words', (tester) async {

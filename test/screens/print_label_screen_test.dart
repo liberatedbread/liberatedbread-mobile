@@ -675,6 +675,18 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Replace this label?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // Asked too when the text is behind a photo.
+    await tester.tap(find.text('Photo'));
+    await tester.pump();
+    await openSaved();
+    await tester.tap(find.widgetWithText(ListTile, 'Chilli'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Replace this label?'), findsOneWidget);
     await tester.tap(find.text('Replace'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/temperature_display.dart';
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../services/sunspec_client.dart';
 import '../services/spec_codec.dart';
 import '../widgets/read_only_status_scaffold.dart';
@@ -207,7 +209,16 @@ class _SunSpecStatusScreenState extends ConsumerState<SunSpecStatusScreen> {
       ('AC power', _value(i.acPowerW, 'W', 0)),
       ('Lifetime energy', _value(reading.lifetimeEnergyWh, 'Wh', 0)),
       ('DC power', _value(i.dcPowerW, 'W', 0)),
-      ('Heat sink', _value(i.heatSinkC, '°C', 1)),
+      (
+        'Heat sink',
+        i.heatSinkC == null
+            ? 'Not reported'
+            : temperatureText(
+                i.heatSinkC!.toStringAsFixed(1),
+                '°C',
+                ref.watch(temperatureUnitProvider),
+              ),
+      ),
       ('AC current', _value(i.acCurrentA, 'A', 2)),
       ('AC voltage (L-N)', _value(i.acVoltageAnV, 'V', 1)),
       ('Frequency', _value(i.acFrequencyHz, 'Hz', 2)),

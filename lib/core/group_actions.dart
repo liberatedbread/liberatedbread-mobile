@@ -42,6 +42,7 @@ import 'find_device.dart' show discoveredPairKey, discoveredWritablePairs;
 import 'hex.dart';
 import 'light_color_params.dart';
 import 'pride_flags.dart';
+import 'temperature_display.dart';
 
 /// The Bluetooth SIG Battery Service and its Battery Level characteristic —
 /// the no-spec-needed battery path, mirrored from
@@ -1257,7 +1258,13 @@ String? _owningReadableService(
 /// device screen cannot disagree about what the same characteristic read
 /// means. The SIG path reads the profile's pinned `battery_percent` field
 /// and states the unit the SIG defines for it.
-String? groupReadingDisplay(GroupRead read, List<DecodedValueDto> decoded) {
+///
+/// [show] is the unit the user reads temperatures in.
+String? groupReadingDisplay(
+  GroupRead read,
+  List<DecodedValueDto> decoded, {
+  TemperatureUnit show = TemperatureUnit.asReported,
+}) {
   if (decoded.isEmpty) return null;
   if (!read.specBased) {
     final value =
@@ -1274,6 +1281,11 @@ String? groupReadingDisplay(GroupRead read, List<DecodedValueDto> decoded) {
   );
   final text = live.display;
   if (text == null) return null;
-  final unit = live.unit;
-  return unit == null ? text : '$text $unit';
+  return temperatureText(
+    text,
+    live.unit,
+    live.unitIsDeviceSetting ? TemperatureUnit.asReported : show,
+    name: entity.name,
+    deviceClass: entity.deviceClass,
+  );
 }

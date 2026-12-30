@@ -10,6 +10,7 @@ import '../core/local_network.dart';
 import '../core/log.dart';
 import '../core/pride_flags.dart';
 import '../core/stop_signal.dart';
+import '../core/temperature_display.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/network_device.dart';
 import '../widgets/led_image_widget.dart' show maxInitialFixedCanvas;
@@ -303,6 +304,9 @@ class GroupRunner {
   final Future<List<String>?> Function(String deviceId, DeviceSpecDto spec)?
   _knownVariants;
 
+  /// The unit the user reads temperatures in. Null in a fixture.
+  final TemperatureUnit Function()? _temperatureUnit;
+
   /// How long [queryPanelSize] listens; a test shortens it.
   final Duration panelQueryListen;
 
@@ -312,6 +316,7 @@ class GroupRunner {
     this._resolveSpec,
     this._rememberedSize,
     this._knownVariants,
+    this._temperatureUnit,
     this.connectTimeout = defaultConnectTimeout,
     this.connectRetryPause = const Duration(seconds: 2),
     this.uploadTimeout = prideUploadTimeout,
@@ -837,7 +842,11 @@ class GroupRunner {
           charUuid: read.charUuid,
           bytes: bytes,
         );
-        final display = groupReadingDisplay(read, decoded);
+        final display = groupReadingDisplay(
+          read,
+          decoded,
+          show: _temperatureUnit?.call() ?? TemperatureUnit.asReported,
+        );
         readings.add(
           GroupReading(label: read.label, value: display ?? 'Unavailable'),
         );

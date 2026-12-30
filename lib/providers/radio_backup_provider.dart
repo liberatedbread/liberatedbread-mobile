@@ -106,8 +106,11 @@ Future<({ChannelPlan? plan, String message})> planFromCodeplug({
       ].join(),
     );
   }
-  final plan = await plans.create(name: name, radioProfileId: profile.id);
-  await plans.replaceChannels(plan.id, decoded.channels, profile: profile);
+  final plan = await plans.create(
+    name: name,
+    radioProfileId: profile.id,
+    channels: fitChannels(decoded.channels, profile),
+  );
   final n = decoded.channels.length;
   return (
     plan: plan,

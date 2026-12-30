@@ -271,10 +271,33 @@ void main() {
     await tester.pump(ReadingRecorder.settleTime);
     expect(h.values, [71]);
 
+    // Reconnected while it still shows the weight.
+    h
+      ..recorder.restart(h.codec)
+      ..show(71);
+    await tester.pump(ReadingRecorder.settleTime);
+    expect(h.values, [71]);
+
+    // The same weight on another day is another reading.
+    h
+      ..age(const Duration(days: 1))
+      ..recorder.restart(h.codec)
+      ..show(71);
+    await tester.pump(ReadingRecorder.settleTime);
+    expect(h.values, [71, 71]);
+    // Still showing it long after the reading.
+    h
+      ..recorder.restart(h.codec)
+      ..show(71)
+      ..age(const Duration(hours: 1))
+      ..show(71);
+    await tester.pump(ReadingRecorder.settleTime);
+    expect(h.values, [71, 71]);
+
     // Left mid-climb.
     h.show(30);
     h.recorder.dispose();
     await tester.pump(ReadingRecorder.settleTime);
-    expect(h.values, [71]);
+    expect(h.values, [71, 71]);
   });
 }

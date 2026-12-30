@@ -8,10 +8,15 @@ import 'package:liberated_bread_mobile/models/radio_target.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
+import 'package:liberated_bread_mobile/providers/health_history_provider.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
+import 'package:liberated_bread_mobile/providers/reading_history_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_network_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_radio_provider.dart';
+import 'package:liberated_bread_mobile/services/health_history_store.dart';
+import 'package:liberated_bread_mobile/services/reading_history_store.dart';
+import 'package:liberated_bread_mobile/src/rust/api/health_api.dart';
 import 'package:liberated_bread_mobile/widgets/saved_record_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -154,6 +159,53 @@ void main() {
       expect(saved(), 3);
     });
   }
+
+  testWidgets('forgetting says so when saved readings stay behind', (
+    tester,
+  ) async {
+    const says = 'readings saved from it stay on this phone';
+    final container = await _open(
+      tester,
+      DeviceMenuButton(savedBluetooth(_bleId)),
+    );
+    Future<void> ask() async {
+      await _choose(tester, 'Forget');
+      expect(find.text('Forget LED-1?'), findsOneWidget);
+    }
+
+    Future<void> cancel() async {
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+
+    await ask();
+    expect(find.textContaining(says), findsNothing);
+    await cancel();
+
+    final readings = container.read(readingHistoryStoreProvider)!;
+    await readings.save(_bleId, [SavedReading(text: '70', at: _seen)]);
+    await ask();
+    expect(find.textContaining(says), findsOneWidget);
+    await cancel();
+
+    await readings.clear(_bleId);
+    await container
+        .read(healthHistoryStoreProvider)!
+        .save(
+          _bleId,
+          const HealthHistory(
+            bloodPressureReadings: [
+              BloodPressureReadingDto(
+                systolicMmhg: 120,
+                diastolicMmhg: 80,
+                convertedFromKpa: false,
+              ),
+            ],
+          ),
+        );
+    await ask();
+    expect(find.textContaining(says), findsOneWidget);
+  });
 
   testWidgets('a forgotten Wi-Fi device loses its password with it', (
     tester,

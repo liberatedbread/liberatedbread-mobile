@@ -872,16 +872,19 @@ Items marked *confirm* were not read on Google's own pages for the audit of
       profiles, keeps blood-pressure, oximeter, weight, body-temperature and
       breath-alcohol history on the phone, and shows reference ranges. Answer:
   - *Medical ▸ Diseases and Conditions Management*: **ticked**, for reading
-    and logging the user's own readings on the phone.
+    and logging the user's own readings on the phone: blood pressure,
+    oximetry, body temperature and breath alcohol.
   - *Health and fitness ▸ Activity and Fitness*: **ticked**, for the
     treadmills and walking pads.
+  - *Health and fitness ▸ Nutrition and Weight Management*: **ticked**, for
+    the scale readings the app keeps and charts. *Confirm* the label.
   - "My app doesn't provide any health features": **not ticked**.
   - The medical-device option: **not ticked**. That is for regulated apps,
     and this is not one.
   - Nothing else, unless a label describes something the app does.
 
-  The two labels are the form's as the audit recorded them; the console's
-  wording may differ at the time of filing, so tick the entries that say
+  The first two labels are the form's as the audit recorded them; the
+  console's wording may differ at the time of filing, so tick the entries that say
   the same thing. The declaration brings a listing requirement with it: the
   disclaimer and hardware sentences in the
   [Play listing copy](#play-listing-copy). Write down what was ticked in the
@@ -1215,8 +1218,10 @@ required** unticked, and say in the notes:
 - health readings: the app is not a medical device and is paired with no
   particular one. For a blood pressure cuff, pulse oximeter, glucose meter
   or similar device that implements the standard Bluetooth health profiles,
-  it displays the reading the user's own device already measured. The phone
-  measures nothing and the app suggests no dose. The reference ranges it
+  it displays the reading the user's own device already measured. It keeps
+  readings on the phone, charts them over time, and hands them to the system
+  share sheet as a CSV file only when the user taps Share; nothing is sent to
+  us. The phone measures nothing and the app suggests no dose. The reference ranges it
   shows are general categories from the sources it links, labelled as not
   a diagnosis, with a line telling the user to contact their healthcare
   provider, and the first-launch Terms say a number from the app must never

@@ -4,6 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/decoded_number.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
+import 'package:liberated_bread_mobile/core/temperature_display.dart';
 import 'package:liberated_bread_mobile/core/pride_flags.dart' show Rgb;
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
@@ -1104,11 +1105,15 @@ void main() {
         ),
         label: 'Temperature',
       );
-      final display = groupReadingDisplay(read, [
+      final decoded = [
         _decoded('flags', uintValue: 1),
         _decoded('temperature', uintValue: 235, scale: 0.1),
-      ]);
-      expect(display, '23.5 °C');
+      ];
+      expect(groupReadingDisplay(read, decoded), '23.5 °C');
+      expect(
+        groupReadingDisplay(read, decoded, show: TemperatureUnit.fahrenheit),
+        '74.3 °F',
+      );
     });
 
     test('a code-table label wins over the number', () {

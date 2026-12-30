@@ -35,6 +35,7 @@ import 'saved_network_device_provider.dart';
 import 'scan_match_provider.dart';
 import 'spec_choice_provider.dart';
 import 'spec_codec_provider.dart';
+import 'temperature_unit_provider.dart';
 
 /// Categories that never take part in grouping: `reference` specs document a
 /// protocol rather than a device, `vehicle` covers OBD dongles — serial bridges
@@ -822,6 +823,7 @@ final groupRunnerProvider = Provider<GroupRunner>((ref) {
     },
     rememberedSize: (deviceId) =>
         ref.read(panelResolutionCacheProvider).get(deviceId),
+    temperatureUnit: () => ref.read(temperatureUnitProvider),
     // Only for a device that could have them: a keychain that will not answer
     // must not hold up every other lamp.
     knownVariants: (deviceId, spec) async => mayNeedBleSession(spec)

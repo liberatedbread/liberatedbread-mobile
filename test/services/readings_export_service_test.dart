@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/providers/file_share_provider.dart';
 import 'package:liberated_bread_mobile/services/reading_history_store.dart';
 import 'package:liberated_bread_mobile/services/readings_export_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/health_api.dart';
+import 'package:liberated_bread_mobile/widgets/share_readings_button.dart';
+
+import '../helpers/container.dart';
 
 void main() {
   List<String> lines(CsvTable table) {
@@ -86,18 +91,51 @@ void main() {
     );
   });
 
+  test('a copy for the share sheet goes where no backup looks', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final root = await Directory.systemTemp.createTemp('readings');
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => '${root.path}/${call.method}',
+    );
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(channel, null);
+      await root.delete(recursive: true);
+    });
+
+    for (final (hasSheet, folder) in [
+      (true, 'getTemporaryDirectory'),
+      (false, 'getApplicationDocumentsDirectory'),
+    ]) {
+      final container = testContainer([
+        hasShareSheetProvider.overrideWithValue(hasSheet),
+      ]);
+      final file = await container
+          .read(readingsExportServiceProvider)
+          .exportCsv(
+            'saved-readings',
+            savedReadingsTable(const []),
+            replaceEarlier: hasSheet,
+          );
+      expect(file.file.path, startsWith('${root.path}/$folder/'));
+    }
+  });
+
   test('a shared copy is gone at the next export; a saved one stays', () async {
     final temp = await Directory.systemTemp.createTemp('readings');
     addTearDown(() => temp.delete(recursive: true));
     final service = ReadingsExportService(dirResolver: () async => temp);
-    Future<File> export(int minute, {required bool replaceEarlier}) async {
+    Future<File> export(int second, {required bool replaceEarlier}) async {
       final file = await service.exportCsv(
         'saved-readings',
         savedReadingsTable(const []),
         replaceEarlier: replaceEarlier,
-        now: DateTime(2025, 3, 7, 9, minute),
+        now: DateTime(2025, 3, 7, 9, 0, second),
       );
-      expect(file.displayName, 'saved-readings-2025-03-07-090$minute.csv');
+      expect(file.displayName, 'saved-readings-2025-03-07-09000$second.csv');
       return file.file;
     }
 
