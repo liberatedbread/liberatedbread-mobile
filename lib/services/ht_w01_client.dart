@@ -12,6 +12,7 @@ import '../core/log.dart';
 import '../src/rust/api/ht_w01_api.dart';
 import '../src/rust/protocol/ht_w01.dart';
 import '../src/rust/protocol/readonly.dart';
+import 'tcp_byte_transport.dart';
 
 /// The camera could not be reached or read, in words for the person holding
 /// the phone.
@@ -24,59 +25,7 @@ class HtW01Exception implements UserFacingException {
 }
 
 /// One TCP connection's bytes.
-abstract interface class HtW01Transport {
-  Future<void> open(String host, int port, Duration timeout);
-  Future<void> write(List<int> bytes);
-
-  /// The next bytes to arrive. Throws [TimeoutException] when none do and
-  /// [SocketException] when the camera has closed.
-  Future<List<int>> read(Duration timeout);
-  Future<void> close();
-}
-
-class SocketHtW01Transport implements HtW01Transport {
-  Socket? _socket;
-  StreamIterator<Uint8List>? _incoming;
-  Future<bool>? _pending;
-
-  @override
-  Future<void> open(String host, int port, Duration timeout) async {
-    // ignore: close_sinks — held in _socket and destroyed by close().
-    final socket = await Socket.connect(host, port, timeout: timeout);
-    socket.setOption(SocketOption.tcpNoDelay, true);
-    _socket = socket;
-    _incoming = StreamIterator(socket);
-  }
-
-  @override
-  Future<void> write(List<int> bytes) async {
-    final socket = _socket;
-    if (socket == null) throw StateError('not open');
-    socket.add(bytes);
-    await socket.flush();
-  }
-
-  @override
-  Future<List<int>> read(Duration timeout) async {
-    final incoming = _incoming;
-    if (incoming == null) throw StateError('not open');
-    final pending = _pending ??= incoming.moveNext();
-    final more = await pending.timeout(timeout);
-    _pending = null;
-    if (!more) {
-      throw const SocketException('the camera closed the connection');
-    }
-    return incoming.current;
-  }
-
-  @override
-  Future<void> close() async {
-    _socket?.destroy();
-    _socket = null;
-    _incoming = null;
-    _pending = null;
-  }
-}
+typedef HtW01Transport = TcpByteTransport;
 
 /// What a settings read found. A null is a value the camera did not give in
 /// the `[parameter, value]` shape this app assumes.
@@ -138,7 +87,9 @@ class HtW01CameraClient implements HtW01Client {
     required this.port,
     HtW01Transport Function()? transportFactory,
     this.timeout = const Duration(seconds: 3),
-  }) : transportFactory = transportFactory ?? SocketHtW01Transport.new;
+  }) : transportFactory =
+           transportFactory ??
+           (() => SocketByteTransport('the camera closed the connection'));
 
   static const _getParam = 0x33;
   static const _setParam = 0x34;

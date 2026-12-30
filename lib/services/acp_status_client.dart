@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -12,6 +11,7 @@ import '../core/error_text.dart';
 import '../core/log.dart';
 import '../src/rust/api/readonly_api.dart';
 import '../src/rust/protocol/apple_acp.dart';
+import 'tcp_byte_transport.dart';
 
 /// An AirPort base station could not be read. Never carries the password.
 class AcpException implements UserFacingException {
@@ -23,59 +23,7 @@ class AcpException implements UserFacingException {
 }
 
 /// One TCP connection's bytes.
-abstract interface class AcpTransport {
-  Future<void> open(String host, int port, Duration timeout);
-  Future<void> write(List<int> bytes);
-
-  /// The next bytes to arrive. Throws [TimeoutException] when none do and
-  /// [SocketException] when the far end has closed.
-  Future<List<int>> read(Duration timeout);
-  Future<void> close();
-}
-
-class SocketAcpTransport implements AcpTransport {
-  Socket? _socket;
-  StreamIterator<Uint8List>? _incoming;
-  Future<bool>? _pending;
-
-  @override
-  Future<void> open(String host, int port, Duration timeout) async {
-    // ignore: close_sinks — held in _socket and destroyed by close().
-    final socket = await Socket.connect(host, port, timeout: timeout);
-    socket.setOption(SocketOption.tcpNoDelay, true);
-    _socket = socket;
-    _incoming = StreamIterator(socket);
-  }
-
-  @override
-  Future<void> write(List<int> bytes) async {
-    final socket = _socket;
-    if (socket == null) throw StateError('not open');
-    socket.add(bytes);
-    await socket.flush();
-  }
-
-  @override
-  Future<List<int>> read(Duration timeout) async {
-    final incoming = _incoming;
-    if (incoming == null) throw StateError('not open');
-    final pending = _pending ??= incoming.moveNext();
-    final more = await pending.timeout(timeout);
-    _pending = null;
-    if (!more) {
-      throw const SocketException('the base station closed the socket');
-    }
-    return incoming.current;
-  }
-
-  @override
-  Future<void> close() async {
-    _socket?.destroy();
-    _socket = null;
-    _incoming = null;
-    _pending = null;
-  }
-}
+typedef AcpTransport = TcpByteTransport;
 
 /// Reads an AirPort base station's status over ACP: SRP as `admin` with the
 /// base station password, then one encrypted GET_PROPERTY of name, firmware,
@@ -103,7 +51,9 @@ class AcpStatusClient {
     AcpTransport Function()? transportFactory,
     this.timeout = const Duration(seconds: 8),
     Random? random,
-  }) : transportFactory = transportFactory ?? SocketAcpTransport.new,
+  }) : transportFactory =
+           transportFactory ??
+           (() => SocketByteTransport('the base station closed the socket')),
        _random = random ?? Random.secure();
 
   Uint8List _randomBytes(int n) =>
