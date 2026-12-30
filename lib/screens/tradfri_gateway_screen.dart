@@ -263,6 +263,7 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
             onPressed: _loading || _pairing ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
+          DeviceMenuButton(savedNetwork(widget.device)),
         ],
       ),
       body: SafeArea(

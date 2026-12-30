@@ -2278,6 +2278,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             onPressed: _loading ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
+          DeviceMenuButton(savedNetwork(widget.device)),
         ],
       ),
       body: SafeArea(

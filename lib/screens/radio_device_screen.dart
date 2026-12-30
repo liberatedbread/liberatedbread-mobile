@@ -33,16 +33,9 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/snack.dart';
 import '../widgets/tx_unlock_dialog.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'channel_plan_screen.dart';
-
-/// What forgetting a saved radio costs, asked the same way from this
-/// screen and from Saved devices so the two cannot drift. A radio is saved
-/// again only when a session with it completes, not when it is opened.
-const forgetRadioConsequence =
-    'It comes off this list, and which model it is goes with it. Reach it '
-    'again from Nearby or over its cable and check it answers to bring it '
-    'back. Its backups stay.';
 
 /// Whether a live radio reporting the firmware in [image] may be programmed
 /// as [modelId]: false when the firmware string names another model.
@@ -187,14 +180,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         bottomNavigationBar: _busy ? null : const DeviceAdBannerBar(),
         appBar: AppBar(
           title: Text(_name),
-          actions: [
-            if (saved)
-              IconButton(
-                tooltip: 'Forget this radio',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: _busy ? null : _forget,
-              ),
-          ],
+          actions: [DeviceMenuButton(savedRadio(_target), enabled: !_busy)],
         ),
         body: SafeArea(
           child: ControlsWithNotice(
@@ -1318,24 +1304,6 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       ),
     ),
   );
-
-  Future<void> _forget() async {
-    // A tap on the AppBar's delete icon dropped the record — and the model
-    // choice it carries — with no way back but reconnecting; every other
-    // forget in the app asks first.
-    final confirmed = await confirmAction(
-      context,
-      title: 'Forget $_name?',
-      message: forgetRadioConsequence,
-      confirmLabel: 'Forget',
-    );
-    if (!confirmed || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    await ref.read(savedRadiosProvider.notifier).remove(_target);
-    messenger.say('Removed $_name');
-    navigator.pop();
-  }
 
   void _openReadPlan() {
     final id = _readPlanId;

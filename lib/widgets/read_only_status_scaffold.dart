@@ -69,7 +69,7 @@ class ReadOnlyStatusScaffold extends StatelessWidget {
       ),
       appBar: AppBar(
         title: SavedTitle(savedNetwork(device), fallback: device.displayName),
-        actions: actions,
+        actions: [...?actions, DeviceMenuButton(savedNetwork(device))],
       ),
       body: SafeArea(
         child: ListView(

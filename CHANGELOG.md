@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A menu on every device's screen.** Rename the device, put it in a group or
+  forget it without going back to Saved devices. Forgetting a radio from its own
+  screen can now be undone. Not yet tried on real hardware.
 - **Name your devices.** Give any saved Bluetooth or Wi-Fi device or radio a
   name of your own, from Saved devices. It shows in groups, in the printer list
   and at the top of the device's screen. Not yet tried on real hardware.

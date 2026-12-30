@@ -171,6 +171,7 @@ class _HtW01ScreenState extends ConsumerState<HtW01Screen> {
           savedNetwork(widget.device),
           fallback: widget.device.displayName,
         ),
+        actions: [DeviceMenuButton(savedNetwork(widget.device))],
       ),
       body: SafeArea(
         child: ListView(

@@ -201,6 +201,7 @@ class _IppPrinterScreenState extends ConsumerState<IppPrinterScreen> {
             onPressed: _loading ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
+          DeviceMenuButton(savedNetwork(widget.device)),
         ],
       ),
       body: SafeArea(

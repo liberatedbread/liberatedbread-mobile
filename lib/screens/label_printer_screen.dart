@@ -255,6 +255,7 @@ class _LabelPrinterScreenState extends ConsumerState<LabelPrinterScreen> {
             onPressed: _loading ? null : () => unawaited(_loadStatus()),
             icon: const Icon(Icons.refresh),
           ),
+          DeviceMenuButton(savedNetwork(widget.device)),
         ],
       ),
       body: SafeArea(

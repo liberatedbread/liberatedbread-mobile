@@ -14,26 +14,19 @@ import '../models/radio_target.dart';
 import '../models/saved_record.dart';
 import '../providers/ble_provider.dart';
 import '../providers/device_description_provider.dart';
-import '../providers/device_group_provider.dart';
 import '../providers/device_spec_match_provider.dart' show parseSpecKey;
-import '../providers/hub_control_provider.dart' show hubCredentialStoreProvider;
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
-import '../providers/panel_resolution_cache_provider.dart';
 import '../providers/printer_provider.dart';
-import '../providers/saved_designs_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../providers/saved_radio_provider.dart';
-import '../providers/spec_choice_provider.dart';
 import '../services/number_registry.dart';
 import '../services/saved_device_store.dart';
-import '../services/ble_credentials.dart';
 import '../services/roomba_credential_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/app_settings_menu.dart';
-import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/print/printer_picker_sheet.dart';
@@ -89,129 +82,6 @@ class SavedDevicesScreen extends ConsumerWidget {
     );
   }
 
-  /// Ask before forgetting. The close icon sits on the trailing edge of a
-  /// row whose whole surface is the reconnect tap target, so a thumb aimed
-  /// at the row lands on it easily — and what it does has no undo: a Wi-Fi
-  /// device's stored password, certificate pin and group memberships go with
-  /// the record, and getting them back means the device's own pairing dance
-  /// (a Roomba's Home button, a Hue bridge's link button). Every other
-  /// destructive flow in the app confirms first; this one was the exception.
-  ///
-  /// Returns false when the dialog was dismissed or cancelled.
-  Future<bool> _confirmForget(
-    BuildContext context,
-    String name,
-    String consequence,
-  ) => confirmAction(
-    context,
-    title: 'Forget $name?',
-    message: consequence,
-    confirmLabel: 'Forget',
-  );
-
-  Future<void> _forget(
-    BuildContext context,
-    WidgetRef ref,
-    SavedDevice saved,
-  ) async {
-    final confirmed = await _confirmForget(
-      context,
-      saved.title,
-      'It comes off this list and out of any groups it is in. Connect to it '
-      'again from the Nearby tab to bring it back.',
-    );
-    // The dialog is modal, so the screen is normally still here — but the
-    // dialog resolves null on a route pop too, and a context that is gone
-    // has no messenger to look up.
-    if (!confirmed || !context.mounted) return;
-    // Everything context- or ref-derived is resolved before the next await:
-    // both lookups throw once this screen is disposed, and a forget should
-    // finish even if the user navigates away mid-write.
-    final messenger = ScaffoldMessenger.of(context);
-    final savedDevices = ref.read(savedDevicesProvider.notifier);
-    final groups = ref.read(deviceGroupsProvider.notifier);
-    final rabbitAir = ref.read(rabbitAirKeyStoreProvider);
-    final credentials = ref.read(deviceCredentialStoreProvider);
-    // What Undo puts back, noted before any of it goes. The container rather
-    // than the ref: Undo is pressed seconds later, possibly from another
-    // tab's worth of rebuilds away, and it has to see the groups as they are
-    // then, not as they were.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final specChoices = ref.read(specChoicesProvider.notifier);
-    final savedDesigns = ref.read(savedDesignsStoreProvider);
-    final panelResolutions = ref.read(panelResolutionCacheProvider);
-    final memberships = {
-      for (final group in ref.read(deviceGroupsProvider))
-        if (group.deviceIds.contains(saved.id))
-          group.id: group.deviceIds.indexOf(saved.id),
-    };
-    final specChoice = ref.read(specChoicesProvider)[saved.id];
-    final designs = savedDesigns.load(saved.id);
-    final panel = panelResolutions.get(saved.id);
-    // The one thing a forget takes that Undo will not put back is a secret:
-    // a Rabbit Air driven over BLE keeps its key under this id, a padlock its
-    // password. Re-filing a
-    // key the user has just been told is gone is not this button's call, and
-    // a row that came back without it would look restored and not work — so
-    // such a device gets no Undo, only the dialog it has already answered.
-    String? secret;
-    try {
-      secret =
-          await rabbitAir.userKey('ble-${saved.id}') ??
-          (await credentials.credentials(
-            bleCredentialIdentity(saved.id),
-          )).values.firstOrNull;
-    } on Object {
-      // Unreadable is treated as present: no Undo is the safe side.
-      secret = '';
-    }
-    Future<void> undo() async {
-      await savedDevices.save(saved);
-      for (final group in container.read(deviceGroupsProvider)) {
-        final at = memberships[group.id];
-        if (at == null || group.deviceIds.contains(saved.id)) continue;
-        final ids = [...group.deviceIds];
-        ids.insert(at.clamp(0, ids.length), saved.id);
-        await groups.update(group.copyWith(deviceIds: ids));
-      }
-      if (specChoice != null) await specChoices.choose(saved.id, specChoice);
-      if (designs.isNotEmpty) await savedDesigns.replaceAll(saved.id, designs);
-      if (panel != null) {
-        await panelResolutions.set(saved.id, panel.width, panel.height);
-      }
-    }
-
-    final VoidCallback? restore = secret == null
-        ? () => unawaited(undo())
-        : null;
-    await forgetDevice(
-      savedDevices: savedDevices,
-      groups: groups,
-      deviceId: saved.id,
-      // A Rabbit Air set up over BLE files its key under the BLE scope.
-      rabbitAir: rabbitAir,
-      credentials: credentials,
-      // A device the Linux router handed over stays direct until forgotten.
-      directAtt: ref.read(directAttRouterProvider),
-      // The per-device preferences keyed by this id. A re-saved device gets
-      // the same id back, so without these a removal left the old spec
-      // choice, LED designs and panel size to reappear under it.
-      specChoices: specChoices,
-      savedDesigns: savedDesigns,
-      panelResolutions: panelResolutions,
-    );
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Removed ${saved.title}'),
-        // With an action a snack bar otherwise stays until dismissed.
-        persist: false,
-        action: restore == null
-            ? null
-            : SnackBarAction(label: 'Undo', onPressed: restore),
-      ),
-    );
-  }
-
   /// Open a saved network device's control screen at its cached address.
   ///
   /// The controls re-resolve from the recorded spec identity; the cached
@@ -236,130 +106,6 @@ class SavedDevicesScreen extends ConsumerWidget {
     specKey: saved.specKey,
   );
 
-  Future<void> _forgetNetwork(
-    BuildContext context,
-    WidgetRef ref,
-    SavedNetworkDevice saved,
-  ) async {
-    final confirmed = await _confirmForget(
-      context,
-      saved.title,
-      'This also removes its stored password and certificate from this '
-      'phone and takes it out of any groups it is in. Getting it back means '
-      'pairing with the device again.',
-    );
-    if (!confirmed || !context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final savedDevices = ref.read(savedNetworkDevicesProvider.notifier);
-    final groups = ref.read(deviceGroupsProvider.notifier);
-    // Everything ref-derived is resolved now: the secrets go seconds later
-    // (below), by which time this screen may be gone.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final trust = ref.read(tlsTrustProvider);
-    final credentials = ref.read(deviceCredentialStoreProvider);
-    final roomba = ref.read(roombaCredentialStoreProvider);
-    final rabbitAir = ref.read(rabbitAirKeyStoreProvider);
-    final hub = ref.read(hubCredentialStoreProvider);
-    final memberId = networkMemberId(saved.id);
-    final memberships = {
-      for (final group in ref.read(deviceGroupsProvider))
-        if (group.deviceIds.contains(memberId))
-          group.id: group.deviceIds.indexOf(memberId),
-    };
-    Future<void> wipe() => forgetNetworkDevice(
-      savedDevices: savedDevices,
-      groups: groups,
-      deviceId: saved.id,
-      // Forgetting the device forgets its certificate too. A refused
-      // certificate says "re-pair it if the device was reset", and this is
-      // the only thing that is.
-      trust: trust,
-      // …and whatever its spec said it needed, for the same reason.
-      credentials: credentials,
-      deviceMac: saved.toNetworkDevice().advertisedMac,
-      // The two secrets that are not "spec credentials": a Roomba's local
-      // password is filed under its blid, a Rabbit Air's key under the
-      // hostname it was provisioned as. Neither store had a caller here, so
-      // "forget" left both behind while telling the user it had not.
-      roomba: roomba,
-      rabbitAir: rabbitAir,
-      blid: saved.txt['blid'],
-      hostname: saved.hostname,
-      host: saved.host,
-      // What the record says its pins were actually keyed by at write time.
-      recordedIdentity: saved.credentialIdentity,
-      // …and every identity it was ever keyed under (host changes re-key it),
-      // so a pin/credential left under an old host key is cleared too.
-      recordedIdentities: saved.credentialIdentities,
-      // A Hue bridge's whitelist username, client key, TLS pin and scheme,
-      // filed under the bridgeid it advertised. forgetNetworkDevice took
-      // these but this caller passed neither, so Remove said "Removed" and
-      // a re-added bridge silently reused the stale pairing (or kept
-      // refusing a factory-reset one on its old pin).
-      hub: hub,
-      bridgeId: saved.txt['bridgeid'],
-    );
-
-    // Two steps, so that there can be an Undo at all. The row and its group
-    // memberships go now; the stored password, certificate pin and pairing
-    // go when the "Removed" bar does — unless Undo was pressed first. Those
-    // secrets cannot be put back once deleted (re-filing one means the
-    // device's own pairing dance), and a row restored without them would
-    // look restored and not work, so the only honest Undo is one that
-    // happens before they are gone.
-    //
-    // The delay must not become a way to keep them: leaving the app while
-    // the bar is up finishes the forget at once, since a backgrounded app
-    // may never run again. [wipe] repeats the prune and the removal, which
-    // are no-ops by then.
-    await groups.pruneDevice(memberId);
-    await savedDevices.remove(saved.id);
-    var settled = false;
-    AppLifecycleListener? lifecycle;
-    Future<void> commit() async {
-      if (settled) return;
-      settled = true;
-      lifecycle?.dispose();
-      await wipe();
-    }
-
-    Future<void> undo() async {
-      if (settled) return;
-      settled = true;
-      lifecycle?.dispose();
-      await savedDevices.save(saved);
-      for (final group in container.read(deviceGroupsProvider)) {
-        final at = memberships[group.id];
-        if (at == null || group.deviceIds.contains(memberId)) continue;
-        final ids = [...group.deviceIds];
-        ids.insert(at.clamp(0, ids.length), memberId);
-        await groups.update(group.copyWith(deviceIds: ids));
-      }
-    }
-
-    lifecycle = AppLifecycleListener(
-      onStateChange: (state) {
-        if (state == AppLifecycleState.resumed ||
-            state == AppLifecycleState.inactive) {
-          return;
-        }
-        unawaited(commit());
-      },
-    );
-    final bar = messenger.showSnackBar(
-      SnackBar(
-        content: Text('Removed ${saved.title}'),
-        // With an action a snack bar otherwise stays until dismissed.
-        persist: false,
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => unawaited(undo()),
-        ),
-      ),
-    );
-    unawaited(bar.closed.then((_) => commit()));
-  }
-
   /// Reopen a saved radio's screen.
   ///
   /// A Bluetooth radio stops the scan first, for the same reason
@@ -378,36 +124,6 @@ class SavedDevicesScreen extends ConsumerWidget {
         builder: (_) => RadioDeviceScreen(
           target: radio.target,
           initialProfile: radioProfileById(radio.radioProfileId),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _forgetRadio(
-    BuildContext context,
-    WidgetRef ref,
-    SavedRadio radio,
-  ) async {
-    // The radio row is the same DeviceListTile as the others, trailing close
-    // icon and all, but it was the one forget that went on the first tap.
-    final confirmed = await _confirmForget(
-      context,
-      radio.title,
-      forgetRadioConsequence,
-    );
-    if (!confirmed || !context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final radios = ref.read(savedRadiosProvider.notifier);
-    await radios.remove(radio.target);
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Removed ${radio.title}'),
-        persist: false,
-        // The record is all a forgotten radio loses (its backups stay), so
-        // putting the same record back undoes it exactly.
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => unawaited(radios.save(radio)),
         ),
       ),
     );
@@ -475,7 +191,8 @@ class SavedDevicesScreen extends ConsumerWidget {
                               )
                             : null,
                         onRename: () => unawaited(renameSaved(context, device)),
-                        onForget: () => _forget(context, ref, device),
+                        onForget: () =>
+                            unawaited(confirmForgetSaved(context, device)),
                       ),
                       const SizedBox(height: 10),
                     ],
@@ -500,7 +217,8 @@ class SavedDevicesScreen extends ConsumerWidget {
                             : null,
                         onOpen: (controls) =>
                             _openNetwork(context, ref, device, controls),
-                        onForget: () => _forgetNetwork(context, ref, device),
+                        onForget: () =>
+                            unawaited(confirmForgetSaved(context, device)),
                       ),
                       const SizedBox(height: 10),
                     ],
@@ -521,7 +239,8 @@ class SavedDevicesScreen extends ConsumerWidget {
                         description: '${radio.transport.label} · ${radio.id}',
                         onTap: () => _openRadio(context, ref, radio),
                         onRename: () => unawaited(renameSaved(context, radio)),
-                        onForget: () => _forgetRadio(context, ref, radio),
+                        onForget: () =>
+                            unawaited(confirmForgetSaved(context, radio)),
                       ),
                       const SizedBox(height: 10),
                     ],

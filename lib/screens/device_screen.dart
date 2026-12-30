@@ -600,6 +600,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// The controls follow by themselves, being drawn from the match. This is
   /// for the types with a panel of their own: to open it, or to leave it.
   void _onTypeAnswered() {
+    // Forgetting a device forgets its type too, which is no reason to
+    // connect to it again.
+    if (_forgetting) return;
     final panel = _findOwnPanel();
     if (panel?.specKey == _ownPanel?.specKey) return;
     if (panel != null) return _switchToOwnPanel(panel);
@@ -1043,6 +1046,20 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     }
   }
 
+  /// The device is being forgotten: this screen is only waiting to close.
+  bool _forgetting = false;
+
+  /// Leave the device alone, and its record, before the record goes. A panel
+  /// of its own and the controls save it too, so they are taken down first.
+  Future<void> _letGo() async {
+    if (!mounted) return;
+    _connectGeneration++;
+    setState(() => _forgetting = true);
+    await WidgetsBinding.instance.endOfFrame;
+    await _cleanupConnection();
+    await _saveInFlight;
+  }
+
   void _endKeepAlives() {
     for (final timer in _keepAlives) {
       timer.cancel();
@@ -1271,7 +1288,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     // match resolving faster than the first preferences write would drop
     // the category until the next connect.
     await _saveInFlight;
-    if (!mounted) return;
+    if (!mounted || _forgetting) return;
     // Same shape as the touch() call in _connect(), for the same reason:
     // the first notifier read builds it, which reads the store
     // synchronously — a throw there must not become an unhandled error.
@@ -1483,13 +1500,22 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                 ),
               ),
             ),
+          DeviceMenuButton(
+            savedBluetooth(widget.device.id),
+            beforeForget: _letGo,
+          ),
         ],
       ),
       // Landscape is declared for iPhone, so without this the body's 16-24 pt
       // padding sits under the notch / Dynamic Island on one side and the home
       // indicator below, while the app bar above it is inset correctly. When
       // the ad bar is present it owns the bottom inset itself.
-      body: SafeArea(bottom: !hasBanner, child: _buildBody(match)),
+      body: SafeArea(
+        bottom: !hasBanner,
+        child: _forgetting
+            ? const Center(child: CircularProgressIndicator())
+            : _buildBody(match),
+      ),
     );
   }
 

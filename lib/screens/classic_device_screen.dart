@@ -21,7 +21,10 @@ class ClassicDeviceScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: SavedTitle(savedBluetooth(address), fallback: name)),
+    appBar: AppBar(
+      title: SavedTitle(savedBluetooth(address), fallback: name),
+      actions: [DeviceMenuButton(savedBluetooth(address))],
+    ),
     body: SafeArea(
       child: ClassicDevicePanel(address: address, name: name, profile: profile),
     ),
