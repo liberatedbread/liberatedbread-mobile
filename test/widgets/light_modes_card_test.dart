@@ -147,6 +147,30 @@ void main() {
     expect(codec.encodeCalls.single.params, {'scene_lo': 4, 'scene_hi': 0});
   });
 
+  testWidgets('the colour of the text comes from a swatch', (tester) async {
+    await pump(
+      tester,
+      card([
+        _mode(
+          _command('set_foreground_color', [
+            for (final n in const ['red', 'green', 'blue']) _p(n),
+          ]),
+          LightModeShape.color,
+          label: 'Text colour',
+        ),
+      ]),
+    );
+    expect(find.text('Text colour'), findsOneWidget);
+    expect(find.text('Any colour'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Red'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.params, {
+      'red': 255,
+      'green': 0,
+      'blue': 0,
+    });
+  });
+
   testWidgets('a sensitivity waits for a music mode to go with it', (
     tester,
   ) async {

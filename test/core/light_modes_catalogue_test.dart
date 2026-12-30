@@ -50,6 +50,11 @@ List<Map<String, double>> _sends(LightMode mode) {
         kelvinParams(mode.command, 2700),
         kelvinParams(mode.command, 6500),
       ];
+    case LightModeShape.color:
+      return [
+        for (final color in const [Color(0xFF000000), Color(0xFFFFFFFF)])
+          colorModeParams(mode.command, color),
+      ];
     case LightModeShape.clock:
       return [
         {...sliders(true), ...phoneClockParams(mode.command, now)},
@@ -162,16 +167,17 @@ void main() {
     expect(refused, isEmpty);
   });
 
-  test('a light that takes hue gets one from a swatch', () async {
+  test('a light that takes hue, or x and y, gets them from a swatch', () async {
     if (skipUnlessRust()) return;
     var checked = 0;
     for (final (_, spec) in (await leds()).values) {
       for (final entity in spec.entities) {
         for (final action in entity.actions) {
-          if (action.role != 'set_color' ||
-              !action.userParams.contains('hue')) {
-            continue;
-          }
+          if (action.role != 'set_color') continue;
+          final wanted = action.userParams.contains('hue')
+              ? const ['hue', 'saturation']
+              : const ['x', 'y'];
+          if (!action.userParams.contains(wanted.first)) continue;
           checked++;
           final parameters = [
             for (final s in spec.services)
@@ -187,7 +193,7 @@ void main() {
                   lightColorParams(const Color(0xFF00FF00), parameters),
                 )
                 .keys,
-            containsAll(['hue', 'saturation']),
+            containsAll(wanted),
             reason: spec.deviceName,
           );
         }

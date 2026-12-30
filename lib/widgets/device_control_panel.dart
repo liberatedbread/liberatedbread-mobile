@@ -625,6 +625,10 @@ class DeviceControlPanel extends ConsumerWidget {
         current: match == null ? null : specKeyFor(match.spec),
       ),
     );
+    final discovered = {
+      for (final service in services)
+        for (final char in service.characteristics) normalizeUuid(char.uuid),
+    };
     final leading = <Widget>[
       if (header != null)
         KeyedSubtree(key: const ValueKey('connected-header'), child: header),
@@ -778,17 +782,17 @@ class DeviceControlPanel extends ConsumerWidget {
           controls: listedControls,
           specYaml: match!.yaml,
           spec: match.spec,
-          discovered: {
-            for (final service in services)
-              for (final char in service.characteristics)
-                normalizeUuid(char.uuid),
-          },
+          discovered: discovered,
           category: category,
         ),
       // Only where light is what the thing is for: a mug has a coloured light
       // too, and a thermostat has a clock.
       if (match != null && lightsFirst) ...[
-        if (lightModesOf(match.spec, match.spec.entities.where(forThisDevice))
+        if (lightModesOf(
+              match.spec,
+              match.spec.entities.where(forThisDevice),
+              discovered: discovered,
+            )
             case final modes when modes.isNotEmpty)
           LightModesCard(
             key: const ValueKey('light-modes-card'),

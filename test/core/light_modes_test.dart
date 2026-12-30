@@ -2,17 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Which commands become named controls, and what is left where it was.
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/light_modes.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../helpers/spec_dtos.dart';
 
-CommandDto _command(String name, {ParameterDto? parameter}) => CommandDto(
+CommandDto _command(
+  String name, {
+  ParameterDto? parameter,
+  List<ParameterDto>? parameters,
+}) => CommandDto(
   name: name,
   description: name,
-  parameters: [?parameter],
-  isFixed: parameter == null,
+  parameters: parameters ?? [?parameter],
+  isFixed: parameter == null && parameters == null,
   isEncodable: true,
   advanced: false,
 );
@@ -32,7 +37,12 @@ ParameterDto _byte(
 );
 
 /// The modes of a light whose own card sends [bound].
-List<LightMode> _modes(List<CommandDto> commands, {String bound = 'power'}) {
+List<LightMode> _modes(
+  List<CommandDto> commands, {
+  String bound = 'power',
+  String maker = 'Acme',
+  Set<String>? discovered,
+}) {
   final light = EntityDto(
     name: 'Light',
     entityIndex: 0,
@@ -56,7 +66,7 @@ List<LightMode> _modes(List<CommandDto> commands, {String bound = 'power'}) {
   return lightModesOf(
     testDeviceSpec(
       deviceName: 'Strip',
-      manufacturer: 'Acme',
+      manufacturer: maker,
       manufacturerStatus: 'active',
       entities: [light],
       services: [
@@ -78,6 +88,7 @@ List<LightMode> _modes(List<CommandDto> commands, {String bound = 'power'}) {
       ],
     ),
     [light],
+    discovered: discovered,
   );
 }
 
@@ -161,5 +172,44 @@ void main() {
       _modes([_command('torch_on'), _command('torch_off')]).map((m) => m.label),
       ['Torch on', 'Torch off'],
     );
+  });
+
+  test('a second colour is a colour, not three sliders', () {
+    final rgb = [
+      for (final n in const ['red', 'green', 'blue']) _byte(n),
+    ];
+    final modes = _modes([
+      _command('set_foreground_color', parameters: [_byte('flag'), ...rgb]),
+      _command('direct_set_color_2', parameters: rgb),
+      // One frame of somebody's sound, sent many times a second.
+      _command('set_music_color', parameters: rgb),
+      _command('music_color', parameters: rgb),
+    ], bound: 'direct_power_on');
+    expect(modes.map((m) => (m.label, m.shape)), [
+      ('Second colour', LightModeShape.color),
+      ('Text colour', LightModeShape.color),
+    ]);
+    expect(colorModeParams(modes.last.command, const Color(0xFFFF8000)), {
+      'flag': 1,
+      'red': 255,
+      'green': 128,
+      'blue': 0,
+    });
+  });
+
+  test('a Hue bulb has its effects by name', () {
+    final modes = _modes([
+      _command('set_effect', parameter: _byte('effect', max: 17)),
+    ], maker: 'Signify');
+    final choices = modes.single.choices;
+    expect(choices, hasLength(13));
+    expect(choices.first, (value: 0, label: 'None'));
+    expect(choices[4], (value: 9, label: 'Sunrise'));
+  });
+
+  test('a mode with nowhere to go is not offered', () {
+    final commands = [_command('torch_on')];
+    expect(_modes(commands, discovered: {'chr'}), hasLength(1));
+    expect(_modes(commands, discovered: {'other'}), isEmpty);
   });
 }
