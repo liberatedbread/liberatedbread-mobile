@@ -52,13 +52,8 @@ ONLY_SIMS='[
  {"name":"sdk gphone64 arm64","id":"emulator-5554","targetPlatform":"android-arm64","emulator":true,"sdk":"emu"}
 ]'
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
-
-check_eq() { # label expected actual
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: expected '$2', got '$3'"; fi
-}
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 
 export STUB_DEVICES="$MIXED"
 check_eq "iOS: first phone, never a booted simulator" "00008140-AAAA" "$(pick_ios_device 2>/dev/null)"
@@ -159,5 +154,4 @@ for runner in scripts/run-ios-device-tests.sh scripts/run-android-device-tests.s
   fi
 done
 
-if [[ "$status" -eq 0 ]]; then echo "device-select selftest: all passed"; fi
-exit "$status"
+selftest_finish device-select
