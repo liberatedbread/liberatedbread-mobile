@@ -816,6 +816,119 @@ void main() {
       expect(channel.txFreqHz, channel.rxFreqHz);
       expect(channel.txTone.isNone, isTrue);
     });
+
+    group('tones and scanning', () {
+      Future<_Harness> open(WidgetTester tester, RadioChannel channel) async {
+        useSurface(tester, const Size(800, 2000));
+        final harness = await _pump(tester, prefs: _seed(channels: 1));
+        final plan = harness.container.read(channelPlansProvider).single;
+        await harness.container
+            .read(channelPlansProvider.notifier)
+            .replaceChannels(plan.id, [channel], profile: uv5gMiniProfile);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(channel.name));
+        await tester.pumpAndSettle();
+        return harness;
+      }
+
+      Future<RadioChannel> save(WidgetTester tester, _Harness harness) async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+        return harness.container
+            .read(channelPlansProvider)
+            .single
+            .channels
+            .single;
+      }
+
+      const plain = RadioChannel(
+        name: 'Rpt',
+        rxFreqHz: 146940000,
+        txFreqHz: 146340000,
+      );
+
+      testWidgets('gives a repeater its access tone', (tester) async {
+        final harness = await open(tester, plain);
+        await tester.tap(find.text('CTCSS').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('100.0 Hz'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('103.5 Hz').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('103.5 Hz').last);
+        await tester.pumpAndSettle();
+        expect(
+          await save(tester, harness),
+          plain.copyWith(txTone: const ToneSetting.ctcss(1035)),
+        );
+      });
+
+      testWidgets('sets an inverted DCS squelch, and leaves it out of the '
+          'scan', (tester) async {
+        final harness = await open(tester, plain);
+        await tester.tap(find.text('DCS').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(SwitchListTile, 'Inverted'));
+        await tester.tap(
+          find.widgetWithText(SwitchListTile, 'Include in scan'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          await save(tester, harness),
+          plain.copyWith(
+            rxTone: const ToneSetting.dcs(23, inverted: true),
+            skip: true,
+          ),
+        );
+      });
+
+      testWidgets('takes a tone off', (tester) async {
+        final harness = await open(
+          tester,
+          plain.copyWith(rxTone: const ToneSetting.ctcss(1000)),
+        );
+        await tester.tap(find.text('None').last);
+        await tester.pumpAndSettle();
+        expect(await save(tester, harness), plain);
+      });
+
+      testWidgets('keeps a tone that is not on the list', (tester) async {
+        final odd = plain.copyWith(txTone: const ToneSetting.ctcss(1001));
+        final harness = await open(tester, odd);
+        expect(find.text('100.1 Hz'), findsOneWidget);
+        expect(await save(tester, harness), odd);
+      });
+
+      testWidgets('receive only sends no tone, and still listens for one', (
+        tester,
+      ) async {
+        final harness = await open(
+          tester,
+          plain.copyWith(
+            txTone: const ToneSetting.ctcss(1000),
+            rxTone: const ToneSetting.ctcss(1035),
+          ),
+        );
+        await tester.tap(find.widgetWithText(SwitchListTile, 'Receive only'));
+        await tester.pumpAndSettle();
+        expect(find.text('100.0 Hz'), findsNothing);
+        final saved = await save(tester, harness);
+        expect(saved.txTone, ToneSetting.none);
+        expect(saved.rxTone, const ToneSetting.ctcss(1035));
+      });
+
+      testWidgets('fits a small phone at a large text size', (tester) async {
+        useSurface(tester, const Size(320, 640));
+        await _pump(tester, prefs: _seed(channels: 1), textScale: 2);
+        await tester.tap(find.text('CH0'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('DCS').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('DCS').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    });
   });
 
   group('export', () {

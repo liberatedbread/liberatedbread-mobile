@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Tones and scan skip in the channel editor.** Set a channel's transmit and
+  receive tone (CTCSS or DCS, inverted too), and leave a channel out of
+  scanning. Not yet tried on real hardware.
 - **Sign out of eufyMake.** The eufyMake sign-in screen shows which account is
   signed in and can remove it with its printers' keys. One printer can be
   forgotten from its own screen. Not yet tried on real hardware.

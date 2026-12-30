@@ -525,6 +525,9 @@ class _ChannelEditSheetState extends State<_ChannelEditSheet> {
   late ChannelMode _mode;
   late PowerLevel _power;
   late bool _rxOnly;
+  late ToneSetting _txTone;
+  late ToneSetting _rxTone;
+  late bool _skip;
   String? _error;
 
   @override
@@ -538,6 +541,9 @@ class _ChannelEditSheetState extends State<_ChannelEditSheet> {
     _mode = widget.channel.mode;
     _power = widget.channel.power;
     _rxOnly = widget.channel.rxOnly;
+    _txTone = widget.channel.txTone;
+    _rxTone = widget.channel.rxTone;
+    _skip = widget.channel.skip;
   }
 
   static String _fieldText(int hz) => hz > 0 ? formatHzAsMegahertz(hz) : '';
@@ -558,126 +564,143 @@ class _ChannelEditSheetState extends State<_ChannelEditSheet> {
       top: 16,
       bottom: MediaQuery.of(context).viewInsets.bottom + 16,
     ),
-    child: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+    // Cancel and Save stay in view: the fields are taller than a phone.
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(child: SingleChildScrollView(child: _fields(context))),
+        if (_error case final String error)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: _save, child: const Text('Save')),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _fields(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      TextField(
+        controller: _name,
+        maxLength: widget.profile.nameLength,
+        decoration: InputDecoration(
+          labelText: 'Name',
+          border: const OutlineInputBorder(),
+          helperText:
+              '${widget.profile.displayName} shows '
+              '${widget.profile.nameLength} characters',
+        ),
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _rx,
+        decoration: const InputDecoration(
+          labelText: 'Receive (MHz)',
+          border: OutlineInputBorder(),
+        ),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _tx,
+        enabled: !_rxOnly,
+        decoration: const InputDecoration(
+          labelText: 'Transmit (MHz)',
+          border: OutlineInputBorder(),
+        ),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Receive only'),
+        value: _rxOnly,
+        onChanged: (value) => setState(() => _rxOnly = value),
+      ),
+      Row(
         children: [
-          TextField(
-            controller: _name,
-            maxLength: widget.profile.nameLength,
-            decoration: InputDecoration(
-              labelText: 'Name',
-              border: const OutlineInputBorder(),
-              helperText:
-                  '${widget.profile.displayName} shows '
-                  '${widget.profile.nameLength} characters',
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _rx,
-            decoration: const InputDecoration(
-              labelText: 'Receive (MHz)',
-              border: OutlineInputBorder(),
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _tx,
-            enabled: !_rxOnly,
-            decoration: const InputDecoration(
-              labelText: 'Transmit (MHz)',
-              border: OutlineInputBorder(),
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Receive only'),
-            value: _rxOnly,
-            onChanged: (value) => setState(() => _rxOnly = value),
-          ),
-          Row(
-            children: [
-              const Text('Mode'),
-              const SizedBox(width: 12),
-              SegmentedButton<ChannelMode>(
-                segments: const [
-                  ButtonSegment(value: ChannelMode.fm, label: Text('FM')),
-                  ButtonSegment(value: ChannelMode.nfm, label: Text('NFM')),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (values) =>
-                    setState(() => _mode = values.first),
-              ),
+          const Text('Mode'),
+          const SizedBox(width: 12),
+          SegmentedButton<ChannelMode>(
+            segments: const [
+              ButtonSegment(value: ChannelMode.fm, label: Text('FM')),
+              ButtonSegment(value: ChannelMode.nfm, label: Text('NFM')),
             ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text('Power'),
-              SegmentedButton<PowerLevel>(
-                // The radio's own levels, plus the channel's if the radio
-                // lacks it (a UV-32 plan retargeted at a Mini) so what it
-                // holds is still shown; that one is written as low.
-                segments: [
-                  for (final level in PowerLevel.values)
-                    if (widget.profile.powerLevels.contains(level) ||
-                        level == widget.channel.power)
-                      ButtonSegment(
-                        value: level,
-                        label: Text(switch (level) {
-                          PowerLevel.high => 'High',
-                          PowerLevel.medium => 'Medium',
-                          PowerLevel.low => 'Low',
-                        }),
-                      ),
-                ],
-                selected: {_power},
-                onSelectionChanged: (values) =>
-                    setState(() => _power = values.first),
-              ),
-            ],
-          ),
-          if (!widget.channel.txTone.isNone || !widget.channel.rxTone.isNone)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                'Tones: transmit '
-                '${widget.channel.txTone.isNone ? 'none' : widget.channel.txTone.label}'
-                ', receive '
-                '${widget.channel.rxTone.isNone ? 'none' : widget.channel.rxTone.label}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          if (_error case final String error)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancel'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: _save, child: const Text('Save')),
-            ],
+            selected: {_mode},
+            onSelectionChanged: (values) =>
+                setState(() => _mode = values.first),
           ),
         ],
       ),
-    ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('Power'),
+          SegmentedButton<PowerLevel>(
+            // The radio's own levels, plus the channel's if the radio
+            // lacks it (a UV-32 plan retargeted at a Mini) so what it
+            // holds is still shown; that one is written as low.
+            segments: [
+              for (final level in PowerLevel.values)
+                if (widget.profile.powerLevels.contains(level) ||
+                    level == widget.channel.power)
+                  ButtonSegment(
+                    value: level,
+                    label: Text(switch (level) {
+                      PowerLevel.high => 'High',
+                      PowerLevel.medium => 'Medium',
+                      PowerLevel.low => 'Low',
+                    }),
+                  ),
+            ],
+            selected: {_power},
+            onSelectionChanged: (values) =>
+                setState(() => _power = values.first),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _ToneField(
+        label: 'Transmit tone',
+        // Nothing to send it on.
+        enabled: !_rxOnly,
+        value: _rxOnly ? ToneSetting.none : _txTone,
+        onChanged: (tone) => setState(() => _txTone = tone),
+      ),
+      const SizedBox(height: 12),
+      _ToneField(
+        label: 'Receive tone (squelch)',
+        helper: 'Leave at None to hear everything.',
+        value: _rxTone,
+        onChanged: (tone) => setState(() => _rxTone = tone),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Include in scan'),
+        value: !_skip,
+        onChanged: (scanned) => setState(() => _skip = !scanned),
+      ),
+    ],
   );
 
   void _save() {
@@ -718,8 +741,106 @@ class _ChannelEditSheetState extends State<_ChannelEditSheet> {
         power: _power,
         // A receive-only channel carries no transmit tone: there is nothing to
         // send it on.
-        txTone: _rxOnly ? ToneSetting.none : widget.channel.txTone,
+        txTone: _rxOnly ? ToneSetting.none : _txTone,
+        rxTone: _rxTone,
+        skip: _skip,
       ),
+    );
+  }
+}
+
+/// Picks the tone for one direction of a channel: none, a CTCSS tone or a DCS
+/// code, from the ones every radio here can hold.
+class _ToneField extends StatelessWidget {
+  final String label;
+  final String? helper;
+  final ToneSetting value;
+  final bool enabled;
+  final ValueChanged<ToneSetting> onChanged;
+
+  const _ToneField({
+    required this.label,
+    this.helper,
+    required this.value,
+    this.enabled = true,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (tones, picked) = switch (value.mode) {
+      ToneMode.none => (const <int>[], 0),
+      ToneMode.ctcss => (ctcssTonesTenthHz, value.ctcssTenthHz),
+      ToneMode.dcs => (dcsCodes, value.dcsCode),
+    };
+    ToneSetting tone(int number) => value.mode == ToneMode.ctcss
+        ? ToneSetting.ctcss(number)
+        : ToneSetting.dcs(number, inverted: value.dcsInverted);
+    String text(int number) => value.mode == ToneMode.ctcss
+        ? '${tone(number).label} Hz'
+        : number.toString().padLeft(3, '0');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label),
+        const SizedBox(height: 4),
+        SegmentedButton<ToneMode>(
+          segments: const [
+            ButtonSegment(value: ToneMode.none, label: Text('None')),
+            ButtonSegment(value: ToneMode.ctcss, label: Text('CTCSS')),
+            ButtonSegment(value: ToneMode.dcs, label: Text('DCS')),
+          ],
+          selected: {value.mode},
+          onSelectionChanged: enabled
+              ? (modes) => onChanged(switch (modes.first) {
+                  ToneMode.none => ToneSetting.none,
+                  ToneMode.ctcss => const ToneSetting.ctcss(1000),
+                  ToneMode.dcs => ToneSetting.dcs(dcsCodes.first),
+                })
+              : null,
+        ),
+        if (!value.isNone) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int>(
+            // One per kind: the numbers of the last kind are not in this list.
+            key: ValueKey(value.mode),
+            initialValue: picked,
+            isExpanded: true,
+            menuMaxHeight: 400,
+            decoration: InputDecoration(
+              labelText: value.mode == ToneMode.ctcss
+                  ? '$label: frequency'
+                  : '$label: code',
+              border: const OutlineInputBorder(),
+            ),
+            items: [
+              // Shown as it is, and kept unless another is picked.
+              if (!tones.contains(picked))
+                DropdownMenuItem(value: picked, child: Text(text(picked))),
+              for (final number in tones)
+                DropdownMenuItem(value: number, child: Text(text(number))),
+            ],
+            onChanged: enabled
+                ? (number) => onChanged(tone(number ?? picked))
+                : null,
+          ),
+        ],
+        if (value.mode == ToneMode.dcs)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Inverted'),
+            value: value.dcsInverted,
+            onChanged: enabled
+                ? (inverted) =>
+                      onChanged(ToneSetting.dcs(picked, inverted: inverted))
+                : null,
+          ),
+        if (helper case final helper?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(helper, style: Theme.of(context).textTheme.bodySmall),
+          ),
+      ],
     );
   }
 }
