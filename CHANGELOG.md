@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Print a label from a Bluetooth label printer's own page.** A P-touch Cube
   had only a pairing check there, and a Brother QL could not print over
   Bluetooth at all. Not yet tried on real hardware.
+- **Darkness and label stock for Bluetooth label printers**, remembered for each
+  printer. Every label went out at one darkness, as a gap label, before. Not yet
+  tried on real hardware.
 
 - **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
   the app asks for the key it now offers that beside typing in the one from the

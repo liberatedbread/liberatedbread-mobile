@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
+import '../core/value_format.dart';
+import '../providers/printer_choices_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/print/label_content.dart';
 import '../services/print/label_renderer.dart';
@@ -15,6 +17,7 @@ import '../services/print/os_print_service.dart';
 import '../services/print/pdf_documents.dart';
 import '../services/print/photo_source.dart';
 import '../services/print/print_target.dart';
+import '../services/print/printer_choices_store.dart';
 import '../services/spec_codec.dart';
 import '../widgets/small_spinner.dart';
 
@@ -71,6 +74,9 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   bool _withDate = false;
   int _copies = 1;
 
+  /// How this printer is set; kept for the next label.
+  late PrinterChoices _choices;
+
   _Preview? _preview;
   bool _rendering = false;
   bool _printing = false;
@@ -88,6 +94,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   @override
   void initState() {
     super.initState();
+    _choices = ref.read(printerChoicesStoreProvider).get(widget.target.id);
     final geometry = widget.target.geometry;
     // Narrow heads read along the tape: across 12 mm a line fits a word.
     final narrow = geometry.widthDots * 25.4 / geometry.dpi < 25;
@@ -121,6 +128,13 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   void _update(LabelContent Function(LabelContent) change) {
     setState(() => _content = change(_content));
     _scheduleRender();
+  }
+
+  void _choose(PrinterChoices choices) {
+    setState(() => _choices = choices);
+    unawaited(
+      ref.read(printerChoicesStoreProvider).set(widget.target.id, choices),
+    );
   }
 
   void _syncText() {
@@ -243,6 +257,10 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       preview.width,
       preview.height,
       copies: _copies,
+      options: PrintJobOptions(
+        density: _offered(widget.target.densityChoice, _choices.density),
+        paperType: _offered(widget.target.paperTypeChoice, _choices.paperType),
+      ),
     );
     if (!mounted) return;
     setState(() => _printing = false);
@@ -550,6 +568,20 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
               value: _content.alongTape,
               onChanged: (v) => _update((c) => c.copyWith(alongTape: v)),
             ),
+            if (widget.target.densityChoice case final choice?)
+              _ChoiceField(
+                label: 'Darkness',
+                choice: choice,
+                value: _choices.density,
+                onChanged: (v) => _choose(_choices.copyWith(density: v)),
+              ),
+            if (widget.target.paperTypeChoice case final choice?)
+              _ChoiceField(
+                label: 'Label stock',
+                choice: choice,
+                value: _choices.paperType,
+                onChanged: (v) => _choose(_choices.copyWith(paperType: v)),
+              ),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -595,6 +627,60 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The values [choice] offers. They cross the FFI as BigInt.
+List<int> _values(PrintChoiceDto? choice) => [
+  for (final value in choice?.allowed ?? const <BigInt>[]) value.toInt(),
+];
+
+/// [value] when [choice] still offers it: a spec can change under a setting
+/// remembered from it.
+int? _offered(PrintChoiceDto? choice, int? value) =>
+    _values(choice).contains(value) ? value : null;
+
+/// One of a printer's settings, by the names its spec gives the values.
+class _ChoiceField extends StatelessWidget {
+  final String label;
+  final PrintChoiceDto choice;
+  final int? value;
+  final ValueChanged<int> onChanged;
+
+  const _ChoiceField({
+    required this.label,
+    required this.choice,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final values = _values(choice);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: DropdownButtonFormField<int>(
+        initialValue:
+            _offered(choice, value) ?? _offered(choice, choice.defaultValue),
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+        items: [
+          for (var i = 0; i < values.length; i++)
+            DropdownMenuItem(
+              value: values[i],
+              child: Text(
+                i < choice.labels.length
+                    ? capitalizeFirst(choice.labels[i])
+                    : '${values[i]}',
+              ),
+            ),
+        ],
+        onChanged: (v) => v == null ? null : onChanged(v),
       ),
     );
   }

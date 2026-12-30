@@ -1386,6 +1386,18 @@ abstract class SpecCodec {
     String? variant,
   });
 
+  /// Encode one RGB888 label for a BLE printer. [density] and [paperType] are
+  /// values from its [RasterPrintDto]; left out, the printer's own defaults.
+  Future<ImageWritePlanDto> encodePrintJob({
+    required String specYaml,
+    required int width,
+    required int height,
+    required List<int> rgb,
+    required int maxPayloadPerWrite,
+    int? density,
+    int? paperType,
+  });
+
   /// Reduce a composed RGBA canvas (straight alpha) to the black-and-white
   /// RGB888 a raster printer takes — what the preview shows is what prints.
   Future<Uint8List> prepareMonoRaster({

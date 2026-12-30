@@ -1592,6 +1592,25 @@ class RealSpecCodec implements SpecCodec {
   }) => print_rust.rasterPrintForSpec(specYaml: specYaml, variant: variant);
 
   @override
+  Future<ImageWritePlanDto> encodePrintJob({
+    required String specYaml,
+    required int width,
+    required int height,
+    required List<int> rgb,
+    required int maxPayloadPerWrite,
+    int? density,
+    int? paperType,
+  }) => print_rust.encodePrintJob(
+    specYaml: specYaml,
+    width: width,
+    height: height,
+    rgb: rgb,
+    maxPayloadPerWrite: maxPayloadPerWrite,
+    density: density,
+    paperType: paperType,
+  );
+
+  @override
   Future<Uint8List> prepareMonoRaster({
     required Uint8List rgba,
     required int width,

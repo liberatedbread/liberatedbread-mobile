@@ -8,11 +8,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/print/os_print_service.dart';
 import 'package:liberated_bread_mobile/services/print/photo_source.dart';
 import 'package:liberated_bread_mobile/services/print/print_target.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_os_print_service.dart';
 import '../fakes/fake_photo_source.dart';
@@ -20,11 +23,26 @@ import '../fakes/fake_spec_codec.dart';
 import '../helpers/surface.dart';
 import '../helpers/test_png.dart';
 
-class _RecordingTarget implements LabelPrintTarget {
+class _RecordingTarget extends LabelPrintTarget {
   final PrintOutcome outcome;
-  _RecordingTarget([this.outcome = const PrintOk()]);
+
+  @override
+  final PrintChoiceDto? densityChoice;
+
+  @override
+  final PrintChoiceDto? paperTypeChoice;
+
+  _RecordingTarget([
+    this.outcome = const PrintOk(),
+    this.densityChoice,
+    this.paperTypeChoice,
+  ]);
 
   final prints = <({int width, int height, int copies, Uint8List rgb})>[];
+  final options = <PrintJobOptions>[];
+
+  @override
+  String get id => 'AA:BB';
 
   @override
   String get name => 'Test printer';
@@ -39,8 +57,10 @@ class _RecordingTarget implements LabelPrintTarget {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     prints.add((width: width, height: height, copies: copies, rgb: rgb));
+    this.options.add(options);
     return outcome;
   }
 }
@@ -59,10 +79,12 @@ Future<void> _pump(
 }) async {
   // Tall enough that the whole composer, Print button included, is built.
   useSurface(tester, const Size(800, 2400));
+  final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         specCodecProvider.overrideWithValue(FakeSpecCodec()),
+        sharedPreferencesProvider.overrideWithValue(prefs),
         if (photos != null) photoSourceProvider.overrideWithValue(photos),
         if (osPrint != null) osPrintServiceProvider.overrideWithValue(osPrint),
       ],
@@ -83,7 +105,33 @@ Future<void> _settleRender(WidgetTester tester) async {
   }
 }
 
+/// Tap Print and let the job come back.
+Future<void> _tapPrint(WidgetTester tester, [String label = 'Print']) async {
+  await tester.ensureVisible(find.text(label));
+  await tester.tap(find.text(label));
+  await tester.pump();
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump();
+}
+
+/// Pick [item] from the dropdown labelled [field].
+Future<void> _pick(WidgetTester tester, String field, String item) async {
+  final dropdown = find.ancestor(
+    of: find.text(field),
+    matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField),
+  );
+  await tester.ensureVisible(dropdown);
+  await tester.tap(dropdown);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  await tester.tap(find.text(item).last);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('printing sends the previewed raster at the head width', (
     tester,
   ) async {
@@ -347,5 +395,53 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(target.prints, isEmpty);
+  });
+
+  testWidgets('darkness and stock are asked for, sent and remembered', (
+    tester,
+  ) async {
+    _RecordingTarget printer() => _RecordingTarget(
+      const PrintOk(),
+      PrintChoiceDto(
+        allowed: Int64List.fromList([1, 2, 3]),
+        labels: const ['light', 'medium', 'dark'],
+        defaultValue: 2,
+      ),
+      PrintChoiceDto(
+        allowed: Int64List.fromList([1, 5]),
+        labels: const ['gap label', 'transparent'],
+        defaultValue: 1,
+      ),
+    );
+    final target = printer();
+    await _pump(tester, target);
+    await tester.enterText(find.byKey(const ValueKey('label-line-0')), 'Oats');
+    await _settleRender(tester);
+    expect(find.text('Medium'), findsNWidgets(2), reason: 'size and darkness');
+    await _tapPrint(tester);
+    expect(target.options.single.density, isNull, reason: 'nothing picked');
+
+    await _pick(tester, 'Darkness', 'Dark');
+    await _pick(tester, 'Label stock', 'Transparent');
+    await _tapPrint(tester);
+    expect(target.options.last.density, 3);
+    expect(target.options.last.paperType, 5);
+
+    // The next time this printer is opened.
+    await tester.pumpWidget(const SizedBox());
+    final again = printer();
+    await _pump(tester, again);
+    await tester.enterText(find.byKey(const ValueKey('label-line-0')), 'Oats');
+    await _settleRender(tester);
+    await _tapPrint(tester);
+    expect(again.options.single.density, 3);
+    expect(again.options.single.paperType, 5);
+  });
+
+  testWidgets('a printer that takes neither is not asked', (tester) async {
+    await _pump(tester, _RecordingTarget());
+    await _settleRender(tester);
+    expect(find.text('Darkness'), findsNothing);
+    expect(find.text('Label stock'), findsNothing);
   });
 }

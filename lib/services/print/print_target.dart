@@ -60,12 +60,36 @@ class PrintFailed extends PrintOutcome {
   const PrintFailed(this.reason);
 }
 
+/// What the user picked for a print, where the printer lets them pick.
+@immutable
+class PrintJobOptions {
+  /// One of [LabelPrintTarget.densityChoice]'s values, or null for the
+  /// printer's own.
+  final int? density;
+
+  /// One of [LabelPrintTarget.paperTypeChoice]'s values, likewise.
+  final int? paperType;
+
+  const PrintJobOptions({this.density, this.paperType});
+}
+
 /// A printer the label composer can print to.
 abstract class LabelPrintTarget {
+  const LabelPrintTarget();
+
+  /// What tells this printer from the others, to remember its settings by.
+  String get id;
+
   /// The printer's name, for the composer's title.
   String get name;
 
   LabelGeometry get geometry;
+
+  /// How dark it can print; null when it takes no such setting.
+  PrintChoiceDto? get densityChoice => null;
+
+  /// The kinds of label stock it can be told of; null when it takes none.
+  PrintChoiceDto? get paperTypeChoice => null;
 
   /// Print [copies] of a black-and-white RGB888 label of [width] x [height]
   /// (the output of [SpecCodec.prepareMonoRaster], at most
@@ -75,12 +99,13 @@ abstract class LabelPrintTarget {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   });
 }
 
 /// A Brother QL: the job is encoded in Rust for the loaded media, and is the
 /// same bytes over the network and over Bluetooth.
-abstract class _BrotherQl implements LabelPrintTarget {
+abstract class _BrotherQl extends LabelPrintTarget {
   final SpecCodec codec;
   final String specYaml;
   final BrotherQlJobParamsDto params;
@@ -138,6 +163,9 @@ class BrotherQlTarget extends _BrotherQl {
   final String host;
   final int port;
 
+  @override
+  String get id => host;
+
   BrotherQlTarget({
     required super.codec,
     required this.transport,
@@ -182,6 +210,7 @@ class BrotherQlTarget extends _BrotherQl {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     // Pages of one job, not a job each: the printer can refuse a second
     // connection while it is still printing the first label, and a run
@@ -204,6 +233,9 @@ class BrotherQlTarget extends _BrotherQl {
 class BrotherQlSppTarget extends _BrotherQl {
   final ClassicSppService spp;
   final String address;
+
+  @override
+  String get id => address;
 
   BrotherQlSppTarget({
     required super.codec,
@@ -255,6 +287,7 @@ class BrotherQlSppTarget extends _BrotherQl {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final job = await _encode(rgb, width, height);
     if (job == null) return _BrotherQl._notEncoded;
@@ -337,10 +370,14 @@ Future<PrintOutcome> _printOverSpp(
 /// Rust for the variant's head and the loaded tape, written to the
 /// printer's RFCOMM socket, and the printer's own status pushes say whether
 /// it printed. Only where [ClassicSppService] has a socket to open.
-class BrotherPtTarget implements LabelPrintTarget {
+class BrotherPtTarget extends LabelPrintTarget {
   final SpecCodec codec;
   final ClassicSppService spp;
   final String address;
+
+  @override
+  String get id => address;
+
   final String specYaml;
   final String? variant;
   final int tapeWidthMm;
@@ -427,6 +464,7 @@ class BrotherPtTarget implements LabelPrintTarget {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final Uint8List job;
     try {
@@ -463,7 +501,7 @@ const _abortCommands = ['cancel_print', 'print_end'];
 /// A BLE raster printer the app is connected to (cat printer, Fichero D11):
 /// the label is encoded by the spec's image-upload handler into a GATT
 /// write plan and written over the live connection.
-class BleRasterTarget implements LabelPrintTarget {
+class BleRasterTarget extends LabelPrintTarget {
   final SpecCodec codec;
   final BleService ble;
   final String deviceId;
@@ -484,6 +522,15 @@ class BleRasterTarget implements LabelPrintTarget {
   @override
   final LabelGeometry geometry;
 
+  @override
+  final PrintChoiceDto? densityChoice;
+
+  @override
+  final PrintChoiceDto? paperTypeChoice;
+
+  @override
+  String get id => deviceId;
+
   BleRasterTarget({
     required this.codec,
     required this.ble,
@@ -500,7 +547,9 @@ class BleRasterTarget implements LabelPrintTarget {
          dpi: raster.dpi,
          hardwareTested: raster.hardwareTested,
          maxLengthDots: raster.maxLengthDots,
-       );
+       ),
+       densityChoice = raster.density,
+       paperTypeChoice = raster.paperType;
 
   @override
   Future<PrintOutcome> printMono(
@@ -508,17 +557,19 @@ class BleRasterTarget implements LabelPrintTarget {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final payload = await writePayloadFor(ble, deviceId);
     final ImageWritePlanDto plan;
     try {
-      plan = await codec.encodeImageFrame(
+      plan = await codec.encodePrintJob(
         specYaml: specYaml,
         width: width,
         height: height,
         rgb: rgb,
-        frameIndex: 0,
         maxPayloadPerWrite: payload,
+        density: options.density,
+        paperType: options.paperType,
       );
     } on Object catch (e) {
       Log.ble.warning('print encode failed for $deviceId', error: e);
@@ -637,7 +688,7 @@ class BleRasterTarget implements LabelPrintTarget {
 /// devices: connect for the print, then let go, the way a group run does. A
 /// scan still running is stopped first; connecting mid-scan is flaky on both
 /// platforms.
-class ConnectingBleTarget implements LabelPrintTarget {
+class ConnectingBleTarget extends LabelPrintTarget {
   final BleRasterTarget inner;
   final Duration connectTimeout;
 
@@ -647,10 +698,19 @@ class ConnectingBleTarget implements LabelPrintTarget {
   });
 
   @override
+  String get id => inner.id;
+
+  @override
   String get name => inner.name;
 
   @override
   LabelGeometry get geometry => inner.geometry;
+
+  @override
+  PrintChoiceDto? get densityChoice => inner.densityChoice;
+
+  @override
+  PrintChoiceDto? get paperTypeChoice => inner.paperTypeChoice;
 
   @override
   Future<PrintOutcome> printMono(
@@ -658,6 +718,7 @@ class ConnectingBleTarget implements LabelPrintTarget {
     int width,
     int height, {
     int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final ble = inner.ble;
     final id = inner.deviceId;
@@ -673,7 +734,13 @@ class ConnectingBleTarget implements LabelPrintTarget {
       return PrintFailed('Could not connect to ${inner.name}. Is it on?');
     }
     try {
-      return await inner.printMono(rgb, width, height, copies: copies);
+      return await inner.printMono(
+        rgb,
+        width,
+        height,
+        copies: copies,
+        options: options,
+      );
     } finally {
       if (connected) await ble.disconnect(id).catchError((Object _) {});
     }

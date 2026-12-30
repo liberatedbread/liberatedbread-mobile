@@ -20,8 +20,7 @@ the exact sites.
 - `cat_printer`: the whole command set is transcribed from prose (no
   `commands:` block to resolve); the energy byte order and fixed payload
   values are unstated in YAML.
-- `fichero_d11`: command set in prose; the density (`nn`) and paper-type
-  vocabularies are not declared fields, and both are user-facing settings.
+- `fichero_d11`: command set in prose.
 - `idotmatrix`: the 4096-byte chunk payload and the static image's
   time/delay+speed header bytes are prose-only.
 - `ledbadge_bitmap`: the slot-mode enumeration lives only in the vendored

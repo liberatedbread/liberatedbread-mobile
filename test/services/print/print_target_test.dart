@@ -127,6 +127,27 @@ void main() {
       },
     );
 
+    test('the darkness and stock picked go into the job', () async {
+      final codec = FakeSpecCodec();
+      final target = ConnectingBleTarget(
+        BleRasterTarget(
+          codec: codec,
+          ble: FakeBleService(),
+          deviceId: 'AA:BB',
+          specYaml: 'd11-yaml',
+          name: 'D11',
+          raster: _cat,
+        ),
+      );
+      await target.printMono(
+        Uint8List(384 * 3),
+        384,
+        1,
+        options: const PrintJobOptions(density: 2, paperType: 1),
+      );
+      expect(codec.printJobOptions, [(density: 2, paperType: 1)]);
+    });
+
     test('a dropped link is a failed print, not an exception', () async {
       final target = BleRasterTarget(
         codec: FakeSpecCodec(),
