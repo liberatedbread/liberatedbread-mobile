@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -50,4 +52,40 @@ class CopyableField extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A shell command in a monospaced box with a copy button beside it.
+///
+/// The copy is silent on purpose: every caller is a bottom sheet, and a
+/// snack bar raised from one is drawn by the page underneath, behind the
+/// sheet.
+class CopyableCommand extends StatelessWidget {
+  final String command;
+
+  const CopyableCommand({super.key, required this.command});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: SelectableText(
+            command,
+            style: Theme.of(context).textTheme.bodySmall?.monospaced,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Copy command',
+          icon: const Icon(Icons.copy),
+          onPressed: () =>
+              unawaited(Clipboard.setData(ClipboardData(text: command))),
+        ),
+      ],
+    ),
+  );
 }

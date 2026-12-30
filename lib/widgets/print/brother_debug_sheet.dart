@@ -3,10 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../../core/mono_text.dart';
 import '../../core/web_link.dart';
+import '../copyable_field.dart';
 
 const _researchUrl =
     'https://inventor7777.github.io/blog/2026/10/22/debug-access-on-brother/';
@@ -63,7 +62,7 @@ class _BrotherDebugSheet extends StatelessWidget {
               style: text.bodyMedium?.copyWith(height: 1.4),
             ),
             const SizedBox(height: 12),
-            _CommandRow(command: 'telnet $host'),
+            CopyableCommand(command: 'telnet $host'),
             const SizedBox(height: 16),
             Text(
               'On the MFC-L8900CDW, the researcher reports that this command '
@@ -71,7 +70,7 @@ class _BrotherDebugSheet extends StatelessWidget {
               style: text.bodyMedium?.copyWith(height: 1.4),
             ),
             const SizedBox(height: 12),
-            const _CommandRow(command: 'SET USER 640184.571119'),
+            const CopyableCommand(command: 'SET USER 640184.571119'),
             const SizedBox(height: 12),
             Text(
               'DEBUG SHOW HEAP was verified there as a read-only diagnostic. '
@@ -101,35 +100,4 @@ class _BrotherDebugSheet extends StatelessWidget {
       ),
     );
   }
-}
-
-class _CommandRow extends StatelessWidget {
-  final String command;
-
-  const _CommandRow({required this.command});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: SelectableText(
-            command,
-            style: Theme.of(context).textTheme.bodySmall?.monospaced,
-          ),
-        ),
-        IconButton(
-          tooltip: 'Copy command',
-          icon: const Icon(Icons.copy),
-          onPressed: () =>
-              unawaited(Clipboard.setData(ClipboardData(text: command))),
-        ),
-      ],
-    ),
-  );
 }
