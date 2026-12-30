@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tried on real hardware.
 - **IKEA gateway scenes.** Each room's scenes are under it, to recall with a
   tap. Not yet tried on real hardware.
+- **Add a remote or sensor to an IKEA gateway, or restart the gateway**, from
+  its menu. Not yet tried on real hardware.
 
 - **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
   the app asks for the key it now offers that beside typing in the one from the

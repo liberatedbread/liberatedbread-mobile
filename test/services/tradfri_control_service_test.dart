@@ -51,7 +51,12 @@ class _Gateway {
   final int port;
   final asked = <_Ask>[];
 
-  _Gateway(this._openssl, this.port, String? Function(_Ask ask) answer) {
+  _Gateway(
+    this._openssl,
+    this.port,
+    String? Function(_Ask ask) answer,
+    String? silentOn,
+  ) {
     unawaited(_openssl.stderr.drain<void>());
     // Confirmable requests come one at a time, so a chunk is a message.
     _openssl.stdout.listen((data) {
@@ -75,6 +80,7 @@ class _Gateway {
         body: at < data.length ? utf8.decode(data.sublist(at + 1)) : '',
       );
       asked.add(ask);
+      if (ask.path == silentOn) return;
       final body = answer(ask);
       _openssl.stdin.add([
         // An acknowledgement carrying the answer, on the same id and token.
@@ -93,8 +99,9 @@ class _Gateway {
 
   static Future<_Gateway> start(
     String key,
-    String? Function(_Ask ask) answer,
-  ) async {
+    String? Function(_Ask ask) answer, {
+    String? silentOn,
+  }) async {
     final probe = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = probe.port;
     probe.close();
@@ -103,7 +110,7 @@ class _Gateway {
       ...['-psk', utf8.encode(key).map(_hex).join()],
       ...['-accept', '127.0.0.1:$port'],
     ]);
-    final gateway = _Gateway(process, port, answer);
+    final gateway = _Gateway(process, port, answer, silentOn);
     addTearDown(process.kill);
     // Nothing says when it listens, and the client sends its hello again.
     await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -241,6 +248,39 @@ Future<void> main() async {
           ),
         ),
       );
+    });
+
+    test('opens for new accessories and restarts, and nothing else', () async {
+      // A gateway that restarts may be gone before it has answered.
+      final gateway = await _Gateway.start(
+        _issued,
+        (_) => '',
+        silentOn: '15011/9030',
+      );
+      final client = TradfriClient(
+        port: gateway.port,
+        timeout: const Duration(seconds: 2),
+      );
+      addTearDown(client.close);
+      Future<void> act(
+        String command, {
+        Map<String, String> values = const {},
+        bool endsSession = false,
+      }) => client.gatewayAction(
+        '127.0.0.1',
+        _held,
+        specYaml: specYaml,
+        commandName: command,
+        values: values,
+        endsSession: endsSession,
+      );
+      await expectLater(
+        act('factory_reset', endsSession: true),
+        throwsA(isA<LanSessionException>()),
+      );
+      expect(gateway.asked, isEmpty);
+      await act('reboot_gateway', endsSession: true);
+      expect(gateway.asked.single.method, 2);
     });
 
     test('a key the gateway does not know says to pair again', () async {

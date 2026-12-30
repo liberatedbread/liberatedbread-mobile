@@ -60,6 +60,20 @@ abstract class TradfriGateway {
     required Map<String, String> values,
   });
 
+  /// Open the gateway for new remotes and sensors, or restart it: the spec's
+  /// own commands, and the codec refuses any other.
+  ///
+  /// [endsSession] is for the one that takes the gateway away with it: no
+  /// answer to that is not a failure.
+  Future<void> gatewayAction(
+    String host,
+    Map<String, String> credentials, {
+    required String specYaml,
+    required String commandName,
+    Map<String, String> values,
+    bool endsSession,
+  });
+
   Future<void> close();
 }
 
@@ -257,31 +271,75 @@ class TradfriClient implements TradfriGateway {
     required int id,
     required Map<String, String> values,
   }) => _inTurn(() async {
-    final TradfriRequestDto request;
-    try {
-      request = await tradfriRenderControl(
+    final request = await _rendered(
+      () => tradfriRenderControl(
         specYaml: specYaml,
         commandName: commandName,
         id: id,
         values: values,
-      );
+      ),
+    );
+    _checkTaken(await (await _open(host, held)).ask(request));
+  });
+
+  @override
+  Future<void> gatewayAction(
+    String host,
+    Map<String, String> held, {
+    required String specYaml,
+    required String commandName,
+    Map<String, String> values = const {},
+    bool endsSession = false,
+  }) => _inTurn(() async {
+    final request = await _rendered(
+      () => tradfriRenderGatewayAction(
+        specYaml: specYaml,
+        commandName: commandName,
+        values: values,
+      ),
+    );
+    // On a new session, or silence could as well be an old one that had died.
+    if (endsSession) _drop();
+    final link = await _open(host, held);
+    if (!endsSession) return _checkTaken(await link.ask(request));
+    final TradfriReplyDto reply;
+    try {
+      reply = await link.ask(request);
+    } on LanSessionException {
+      return;
+    } finally {
+      _drop();
+    }
+    _checkTaken(reply);
+  });
+
+  static Future<TradfriRequestDto> _rendered(
+    Future<TradfriRequestDto> Function() render,
+  ) async {
+    try {
+      return await render();
     } on AnyhowException catch (e) {
       throw LanSessionException('Not sent: ${e.message}');
     }
-    final reply = await (await _open(host, held)).ask(request);
-    if (!reply.success) {
-      throw LanSessionException(
-        'The gateway refused that '
-        '(CoAP ${reply.code.isEmpty ? 'reset' : reply.code}).',
-      );
-    }
-  });
+  }
+
+  static void _checkTaken(TradfriReplyDto reply) {
+    if (reply.success) return;
+    throw LanSessionException(
+      'The gateway refused that '
+      '(CoAP ${reply.code.isEmpty ? 'reset' : reply.code}).',
+    );
+  }
+
+  void _drop() {
+    _link?.close();
+    _link = null;
+  }
 
   @override
   Future<void> close() async {
     _closed = true;
-    _link?.close();
-    _link = null;
+    _drop();
   }
 }
 

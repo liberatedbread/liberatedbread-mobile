@@ -91,6 +91,18 @@ class _FakePairing implements AndroidTvPairingClient, AndroidTvPairingFlow {
 class _FakeGateway implements TradfriGateway {
   final sent = <(String, int, Map<String, String>)>[];
   bool refuse = false;
+  final acted = <(String, Map<String, String>, bool)>[];
+  int reads = 0;
+
+  @override
+  Future<void> gatewayAction(
+    String host,
+    Map<String, String> held, {
+    required String specYaml,
+    required String commandName,
+    Map<String, String> values = const {},
+    bool endsSession = false,
+  }) async => acted.add((commandName, values, endsSession));
 
   /// By group id. Any other cannot be read.
   final scenesOf = <int, List<TradfriScene>>{};
@@ -112,6 +124,7 @@ class _FakeGateway implements TradfriGateway {
 
   @override
   Future<List<TradfriItemDto>> items(String host, Map<String, String> held) {
+    reads++;
     if (refuse) throw const LanSessionKeyException('Pair again.');
     TradfriItemDto item(
       int id,
@@ -423,6 +436,56 @@ Future<void> main() async {
       expect(relax().selected, isTrue);
       await tap(tester, find.text('Scene 2'));
       expect(gateway.sent.last.$3, {'scene_id': '42'});
+      await close(tester);
+    });
+
+    testWidgets('a gateway listens for a remote, and restarts when told to', (
+      tester,
+    ) async {
+      final gateway = _FakeGateway();
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      Future<void> choose(String item, String answer) async {
+        await tap(tester, find.byType(PopupMenuButton<VoidCallback>));
+        await tap(tester, find.text(item));
+        await tap(tester, find.text(answer));
+      }
+
+      await choose('Add a remote or sensor', 'Cancel');
+      await choose('Restart the gateway', 'Cancel');
+      expect(gateway.acted, isEmpty);
+
+      await choose('Add a remote or sensor', 'Start');
+      expect(gateway.acted.single.$1, 'set_commissioning_mode');
+      expect(gateway.acted.single.$2, {'seconds': '60'});
+      final listening = find.textContaining('Listening for a new remote');
+      expect(listening, findsOneWidget);
+      await tester.pump(const Duration(seconds: 61));
+      await settle(tester);
+      expect(listening, findsNothing);
+
+      await choose('Restart the gateway', 'Restart');
+      expect(gateway.acted.last.$1, 'reboot_gateway');
+      expect(gateway.acted.last.$3, isTrue);
+      final before = gateway.reads;
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.textContaining('The gateway is restarting'), findsOneWidget);
+      expect(gateway.reads, before, reason: 'nobody is there to ask');
+      await tester.pump(const Duration(seconds: 11));
+      await settle(tester);
+      expect(gateway.reads, greaterThan(before));
       await close(tester);
     });
 
