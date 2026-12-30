@@ -1786,6 +1786,11 @@ void main() {
 
       expect(find.byType(EntitySensorCard), findsOneWidget);
       await _toggleAdvanced(tester);
+      await tester.scrollUntilVisible(
+        find.text('Battery Service'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Battery Service'), findsOneWidget);
       expect(find.byType(RawCharacteristicWidget), findsNothing);
 

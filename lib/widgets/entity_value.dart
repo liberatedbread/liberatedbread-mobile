@@ -14,12 +14,28 @@ import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
 import '../services/ble_service.dart' show BleReadyNotificationStream;
 import '../services/spec_codec.dart';
-import 'decoded_value_widget.dart' show serviceWritesProvider, serviceWriteKey;
+import 'decoded_value_widget.dart'
+    show ServiceWrites, serviceWriteKey, serviceWritesProvider;
 
 // The model half (EntityLiveValue and its status enum) lives in core so
 // non-widget consumers share the same value-picking rules; re-exported here
 // so this file remains the one import every entity card needs.
 export '../core/entity_live_value.dart' show EntityLiveValue, EntityValueStatus;
+
+/// Counts the times the user asked for one characteristic to be read again, by
+/// [readingRefreshKey]. Every tile that shows a part of it listens, so one tap
+/// never leaves two of them disagreeing. Apart from [serviceWritesProvider],
+/// which would set every other card of the service reading as well.
+final readingRefreshProvider = NotifierProvider.autoDispose
+    .family<ServiceWrites, int, String>(ServiceWrites.new);
+
+String readingRefreshKey(
+  String deviceId,
+  String serviceUuid,
+  String characteristicUuid,
+) =>
+    '${serviceWriteKey(deviceId, serviceUuid)}|'
+    '${normalizeUuid(characteristicUuid)}';
 
 /// Owns the read/notify/decode loop for one entity and hands each snapshot to
 /// [builder].
@@ -85,6 +101,10 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
   /// until [_seed] asks, or when it could not. Gates the after-write
   /// re-read, which a notify-only characteristic would only fail.
   bool? _stateReadable;
+
+  /// Whether a read the user asked for is still out: a second tap then has
+  /// nothing to add.
+  bool _refreshing = false;
 
   /// Ends the wait on a poll nothing answered. Without it a request the
   /// device ignored (asleep, wrong generation, out of range mid-write) left
@@ -262,6 +282,19 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     }
     if (!mounted || generation != _generation) return;
     await _read(stateChar, generation);
+  }
+
+  /// Read again because the user asked. It is tried even where discovery calls
+  /// the characteristic unreadable, as [_seed] did: nothing else would tell
+  /// them.
+  Future<void> _refresh(String stateChar) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      await _read(stateChar, _generation, afterWrite: true);
+    } finally {
+      _refreshing = false;
+    }
   }
 
   @override
@@ -450,6 +483,15 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
         unawaited(_read(stateChar, _generation, afterWrite: true));
       },
     );
+    if (widget.entity.stateCharacteristic case final stateChar?
+        when widget.entity.hasFormat) {
+      ref.listen(
+        readingRefreshProvider(
+          readingRefreshKey(widget.deviceId, widget.serviceUuid, stateChar),
+        ),
+        (_, _) => unawaited(_refresh(stateChar)),
+      );
+    }
     return widget.builder(context, _value);
   }
 }
