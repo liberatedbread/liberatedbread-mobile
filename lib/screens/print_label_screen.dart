@@ -650,16 +650,9 @@ class _PreviewCard extends StatelessWidget {
 
 /// RGB888 to a drawable image.
 Future<ui.Image> _imageFromRgb(Uint8List rgb, int width, int height) {
-  final rgba = Uint8List(width * height * 4);
-  for (var i = 0; i < width * height; i++) {
-    rgba[i * 4] = rgb[i * 3];
-    rgba[i * 4 + 1] = rgb[i * 3 + 1];
-    rgba[i * 4 + 2] = rgb[i * 3 + 2];
-    rgba[i * 4 + 3] = 255;
-  }
   final completer = Completer<ui.Image>();
   ui.decodeImageFromPixels(
-    rgba,
+    rgbToRgba(rgb, width, height),
     width,
     height,
     ui.PixelFormat.rgba8888,
