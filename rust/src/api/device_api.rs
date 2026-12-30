@@ -12298,6 +12298,325 @@ entities:
     command_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
 "#;
 
+    /// A reading that has to be asked for carries its request across the
+    /// FFI beside the entity and never among its actions — and only where
+    /// the answer can be decoded: with no `format:` on the reply
+    /// characteristic (Anova's replies are ASCII nothing here reads), asking
+    /// would be traffic for its own sake.
+    #[test]
+    fn the_poll_crosses_the_ffi_only_where_its_reply_can_be_decoded() {
+        let dto = load_device_spec(
+            r#"
+device:
+  name: "Polled"
+  manufacturer: "Test"
+  manufacturer_status: "abandoned"
+  protocol: "ble"
+services:
+  - uuid: "0000aa00-0000-1000-8000-00805f9b34fb"
+    name: "Dash"
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: "Request"
+        properties: ["write"]
+        commands:
+          read_dash:
+            description: "Ask for the dash data"
+            value: [0x10, 0x01]
+      - uuid: "0000aa02-0000-1000-8000-00805f9b34fb"
+        name: "Reply"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8"}
+      - uuid: "0000aa03-0000-1000-8000-00805f9b34fb"
+        name: "Text Reply"
+        properties: ["notify"]
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+    state_command: "read_dash"
+  - platform: "sensor"
+    name: "Status"
+    state_characteristic: "0000aa03-0000-1000-8000-00805f9b34fb"
+    commands:
+      poll: "read_dash"
+"#
+            .to_string(),
+        )
+        .unwrap();
+        let entity = |name: &str| dto.entities.iter().find(|e| e.name == name).unwrap();
+
+        let battery = entity("Battery");
+        let poll = battery.poll.as_ref().expect("Battery carries its poll");
+        assert_eq!(poll.role, "poll");
+        assert_eq!(poll.command_name.as_deref(), Some("read_dash"));
+        assert!(battery.actions.iter().all(|a| a.role != "poll"));
+
+        assert!(entity("Status").poll.is_none());
+    }
+
+    /// One entity per shape a card reads off the DTO, so that what crosses
+    /// the FFI is held on a spec no catalogue refresh can reword: a
+    /// command-only switch, a switch that is on when its reading is nonzero
+    /// and can only be turned off, a binary sensor with an on-value, a light
+    /// whose colour command carries brightness, a keyed button, two
+    /// direct-write percentages and a scaled setpoint with bounds of its own.
+    const ENTITY_SURFACE_YAML: &str = r#"
+device:
+  name: "Surface"
+  manufacturer: "Test"
+  manufacturer_status: "abandoned"
+  protocol: "ble"
+services:
+  - uuid: "0000aa00-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        commands:
+          outlet_on:
+            description: "Outlet on"
+            value: [0x01, 0x01]
+          outlet_off:
+            description: "Outlet off"
+            value: [0x01, 0x00]
+          start_belt:
+            description: "Start the belt"
+            value: [0x02]
+          set_led:
+            description: "Set the LED colour"
+            template: [0x03, "{red}", "{green}", "{blue}", "{brightness}"]
+            parameters:
+              red: {type: "uint8"}
+              green: {type: "uint8"}
+              blue: {type: "uint8"}
+              brightness: {type: "uint8"}
+      - uuid: "0000aa02-0000-1000-8000-00805f9b34fb"
+        name: "Target"
+        properties: ["read", "write"]
+        commands:
+          set_target:
+            description: "Set the target"
+            template: ["{target_raw}"]
+            parameters:
+              target_raw:
+                type: "uint16"
+                endianness: "little"
+                scale: 0.01
+                min: 4900
+                max: 6300
+          target_off:
+            description: "Stop heating"
+            value: [0x00, 0x00]
+        format:
+          - offset: 0
+            length: 2
+            name: "target_raw"
+            type: "uint16"
+      - uuid: "0000aa03-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "docked", type: "uint8"}
+          - {offset: 1, length: 1, name: "red", type: "uint8"}
+          - {offset: 2, length: 1, name: "green", type: "uint8"}
+          - {offset: 3, length: 1, name: "blue", type: "uint8"}
+          - {offset: 4, length: 1, name: "level", type: "uint8"}
+      - uuid: "0000aa04-0000-1000-8000-00805f9b34fb"
+        name: "Heat Channel 1"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "heat_percent", type: "uint8"}
+      - uuid: "0000aa05-0000-1000-8000-00805f9b34fb"
+        name: "Heat Channel 2"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "heat_percent", type: "uint8"}
+entities:
+  - platform: "switch"
+    name: "Outlet"
+    commands:
+      turn_on: "outlet_on"
+      turn_off: "outlet_off"
+  - platform: "switch"
+    name: "Heater"
+    state_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_raw"
+      on_when: "nonzero"
+    commands:
+      turn_off: "target_off"
+  - platform: "binary_sensor"
+    name: "Dock"
+    state_characteristic: "0000aa03-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "docked"
+      on_value: 1
+  - platform: "light"
+    name: "LED"
+    features: ["color"]
+    state_characteristic: "0000aa03-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      color_rgb: {red: "red", green: "green", blue: "blue"}
+      brightness: "level"
+    commands:
+      set_color: "set_led"
+  - platform: "button"
+    name: "Start"
+    key: "start"
+    commands:
+      press: "start_belt"
+  - platform: "number"
+    name: "Heat Level 1"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_characteristic: "0000aa04-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000aa04-0000-1000-8000-00805f9b34fb"
+  - platform: "number"
+    name: "Heat Level 2"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_characteristic: "0000aa05-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000aa05-0000-1000-8000-00805f9b34fb"
+  - platform: "number"
+    name: "Target Temperature"
+    unit: "C"
+    min: 49
+    max: 63
+    state_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_raw"
+      scale: 0.01
+    commands:
+      set_value: "set_target"
+"#;
+
+    /// What a card keys off reaches the DTO: the roles in their order, the
+    /// parameters a person supplies, and the state mapping's own words for
+    /// which field is which.
+    #[test]
+    fn the_entity_surface_crosses_the_ffi() {
+        let dto = load_device_spec(ENTITY_SURFACE_YAML.to_string()).unwrap();
+        let entity = |name: &str| {
+            dto.entities
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap_or_else(|| panic!("{name} should cross the FFI"))
+        };
+        let roles =
+            |e: &EntityDto| -> Vec<String> { e.actions.iter().map(|a| a.role.clone()).collect() };
+
+        // Command-only: no state characteristic at all, and still a card.
+        let outlet = entity("Outlet");
+        assert_eq!(outlet.state_characteristic, None);
+        assert_eq!(roles(outlet), ["turn_on", "turn_off"]);
+        assert_eq!(outlet.actions[0].command_name.as_deref(), Some("outlet_on"));
+
+        // Off is a command; on would be the client remembering a setpoint,
+        // which no spec declares. The reading still says which it is.
+        let heater = entity("Heater");
+        assert_eq!(roles(heater), ["turn_off"]);
+        assert_eq!(
+            heater.actions[0].command_name.as_deref(),
+            Some("target_off")
+        );
+        assert!(heater.on_when_nonzero);
+        assert!(heater.state_characteristic.is_some());
+
+        assert_eq!(entity("Dock").on_value, Some(1));
+
+        // Brightness rides in the colour command as a parameter of its own.
+        let led = entity("LED");
+        assert_eq!(roles(led), ["set_color"]);
+        assert_eq!(
+            led.actions[0].user_params,
+            ["red", "green", "blue", "brightness"]
+        );
+        assert_eq!(
+            [
+                led.color_red_field.as_deref(),
+                led.color_green_field.as_deref(),
+                led.color_blue_field.as_deref(),
+                led.brightness_field.as_deref(),
+            ],
+            [Some("red"), Some("green"), Some("blue"), Some("level")]
+        );
+
+        // A curated layout places a control by its key, not its name.
+        let start = entity("Start");
+        assert_eq!(start.key.as_deref(), Some("start"));
+        assert_eq!(start.platform.as_deref(), Some("button"));
+        assert_eq!(roles(start), ["press"]);
+        assert_eq!(start.actions[0].command_name.as_deref(), Some("start_belt"));
+    }
+
+    /// A setpoint end to end through the encode path a card calls, in both
+    /// shapes: an entity that nominates a one-field writable characteristic
+    /// (no command at all), and a command whose one parameter is scaled.
+    #[test]
+    fn a_setpoint_encodes_in_decoded_units_and_refuses_what_is_out_of_range() {
+        let yaml = || ENTITY_SURFACE_YAML.to_string();
+        let dto = load_device_spec(yaml()).unwrap();
+        let entity = |name: &str| dto.entities.iter().find(|e| e.name == name).unwrap();
+
+        // Direct write, bounds in decoded units.
+        let heat = entity("Heat Level 1");
+        assert_eq!(
+            heat.actions.len(),
+            1,
+            "the heat channel resolves exactly one setpoint action"
+        );
+        assert_eq!(heat.actions[0].role, "set_value");
+        assert_eq!(
+            heat.actions[0].command_name, None,
+            "no command is bound; this is a direct write"
+        );
+        assert_eq!(
+            (heat.setpoint_min, heat.setpoint_max, heat.setpoint_step),
+            (Some(0.0), Some(100.0), Some(1.0))
+        );
+        let write = encode_entity_value(yaml(), "Heat Level 1".into(), None, 60.0)
+            .expect("60% should encode");
+        assert_eq!(write.bytes, vec![60], "raw byte IS the percentage here");
+        assert_eq!(
+            write.characteristic_uuid,
+            "0000aa04-0000-1000-8000-00805f9b34fb"
+        );
+        // The two channels are distinct characteristics; a card must not send
+        // channel 2's value to channel 1.
+        let write2 = encode_entity_value(yaml(), "Heat Level 2".into(), None, 60.0)
+            .expect("channel 2 should encode");
+        assert_ne!(write.characteristic_uuid, write2.characteristic_uuid);
+        // Out-of-range values fail loudly rather than wrapping to a byte.
+        assert!(
+            encode_entity_value(yaml(), "Heat Level 1".into(), None, 300.0).is_err(),
+            "300% must not silently wrap into a u8"
+        );
+
+        // A centi-degree uint16: the entity's own bounds are what is shown,
+        // and the device takes any value, so they are the app's to hold.
+        let target = entity("Target Temperature");
+        assert_eq!(target.actions.len(), 1);
+        assert_eq!(
+            (target.setpoint_min, target.setpoint_max),
+            (Some(49.0), Some(63.0))
+        );
+        let set = |value| {
+            encode_entity_value(yaml(), "Target Temperature".into(), None, value)
+                .map(|write| write.bytes)
+        };
+        assert_eq!(set(56.5).expect("in range"), [0x12, 0x16]);
+        for refused in [40.0, 70.0] {
+            assert!(set(refused).is_err(), "{refused}");
+        }
+    }
+
     #[test]
     fn a_float32_setpoint_parameter_is_not_rounded_to_a_whole_number() {
         // The entity path used to invert the transform and ROUND, which is
