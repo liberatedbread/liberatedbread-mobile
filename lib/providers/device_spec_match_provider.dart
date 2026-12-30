@@ -1212,3 +1212,21 @@ CharacteristicDto? findCharForUuid(ServiceDto service, String uuid) {
   }
   return null;
 }
+
+/// What [spec] says of the parameters of [action]'s command, or null when
+/// there is no spec to hand or it does not name the command.
+List<ParameterDto>? parametersOfAction(
+  DeviceSpecDto? spec,
+  EntityActionDto action,
+) {
+  final commandName = action.commandName;
+  if (spec == null || commandName == null) return null;
+  final service = findServiceForUuid(spec, action.serviceUuid);
+  final char = service == null
+      ? null
+      : findCharForUuid(service, action.characteristicUuid);
+  return char?.commands
+      .where((c) => c.name == commandName)
+      .firstOrNull
+      ?.parameters;
+}

@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings that were hidden under Advanced.** A thermometer's units or a radon
   meter's alarm now have a card of their own, and the settings of a mug or a toy
   that also has a light are back in sight. Not yet tried on real hardware.
+- **Set a blind part way** on SOMA and AM43 blind motors, which only offered
+  open, stop and close until they had said where they were. Not yet tried on
+  real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

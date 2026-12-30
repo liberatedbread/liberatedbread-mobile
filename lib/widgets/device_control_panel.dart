@@ -1551,6 +1551,7 @@ class _ControlsSectionState extends State<_ControlsSection>
                 // Every momentary action on a lock asks first: BioKey's
                 // Unlock is a `button`, and it opened on one tap.
                 isLock: category == DeviceCategory.lock,
+                spec: spec,
               ),
               _ => SwitchControlCard(
                 deviceId: deviceId,

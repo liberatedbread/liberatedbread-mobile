@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
+import '../../providers/device_spec_match_provider.dart'
+    show parametersOfAction;
 import '../../services/spec_codec.dart';
 import '../announce.dart';
 import '../ask_first.dart';
@@ -44,6 +46,9 @@ class BleEntityActionCard extends ConsumerStatefulWidget {
   /// extra confirm on a harmless button costs one tap.
   final bool isLock;
 
+  /// The parsed spec, read only for which way a cover's position counts.
+  final DeviceSpecDto? spec;
+
   const BleEntityActionCard({
     super.key,
     required this.deviceId,
@@ -51,6 +56,7 @@ class BleEntityActionCard extends ConsumerStatefulWidget {
     required this.entity,
     required this.specYaml,
     this.isLock = false,
+    this.spec,
   });
 
   @override
@@ -504,6 +510,17 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
     final positionValue = value?.decodedNumber;
     final min = position?.min ?? 0;
     final max = position?.max ?? 100;
+    final liveSlider = position != null && positionValue != null && max > min;
+    // Half the makers count how far open a blind is and half how far closed.
+    final countsClosed =
+        position != null &&
+        [
+          widget.entity.valueField,
+          for (final p
+              in parametersOfAction(widget.spec, position) ??
+                  const <ParameterDto>[])
+            if (position.userParams.contains(p.name)) p.description,
+        ].any((said) => said?.toLowerCase().contains('closed') ?? false);
 
     Widget motion(
       EntityActionDto? action,
@@ -535,8 +552,9 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
           ],
         ),
         // The slider claims to show where the cover is, so it is earned only
-        // by a live position; the motions above promise nothing.
-        if (position != null && positionValue != null && max > min)
+        // by a live position; the motions above promise nothing. Without one
+        // the position is still there to set, by a slider that starts empty.
+        if (liveSlider)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
@@ -545,7 +563,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
               style: text.bodyMedium,
             ),
           ),
-        if (position != null && positionValue != null && max > min)
+        if (liveSlider)
           Slider(
             semanticFormatterCallback: (v) =>
                 '${widget.entity.name}, position ${_levelText(v, max)}',
@@ -579,12 +597,19 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
                     );
                   },
           ),
-        _unclaimed(const {
+        _unclaimed({
           'open_cover',
           'close_cover',
           'stop_cover',
-          'set_cover_position',
+          if (liveSlider) 'set_cover_position',
         }),
+        if (countsClosed && min == 0 && max > min)
+          Text(
+            '0 is open, ${max.round()} is closed.',
+            style: text.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
       ],
     );
   }

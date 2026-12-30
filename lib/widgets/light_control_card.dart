@@ -148,21 +148,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// catalogue's widest; past that a list is no longer a choice.
   static const _maxNumberedEffects = 256;
 
-  /// The spec's parameter table for [action]'s command, or null when the
-  /// spec is not to hand or does not name it.
-  List<ParameterDto>? _parametersOf(EntityActionDto action) {
-    final spec = widget.spec;
-    final commandName = action.commandName;
-    if (spec == null || commandName == null) return null;
-    final service = findServiceForUuid(spec, action.serviceUuid);
-    final char = service == null
-        ? null
-        : findCharForUuid(service, action.characteristicUuid);
-    return char?.commands
-        .where((c) => c.name == commandName)
-        .firstOrNull
-        ?.parameters;
-  }
+  List<ParameterDto>? _parametersOf(EntityActionDto action) =>
+      parametersOfAction(widget.spec, action);
 
   /// The `set_effect` action as something that can be drawn: which
   /// parameter picks the effect, the choices it offers, and the command's
