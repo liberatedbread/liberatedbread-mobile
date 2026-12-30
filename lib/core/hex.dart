@@ -94,6 +94,13 @@ String? normalizeMacHex(String raw) {
   return _upperHex.hasMatch(hex) ? hex : null;
 }
 
+/// The [digits] hex digits of an address typed off a label, dots, spaces and
+/// all, or null when [typed] is not one that long.
+String? parseTypedAddress(String typed, int digits) {
+  final hex = normalizeMacHex(typed.replaceAll(RegExp(r'[\s.]'), ''));
+  return hex?.length == digits ? hex : null;
+}
+
 /// Parse a user-entered hex string into bytes, or return null if it isn't
 /// valid hex.
 ///

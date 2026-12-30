@@ -32,45 +32,49 @@ class SavedNetworkDevicesNotifier
     state = await _store.remove(id);
   }
 
-  /// Call the device saved as [id] what the user calls it. A null or blank
-  /// [label] goes back to its own name.
-  Future<void> rename(String id, String? label) async {
-    final existing = state.where((d) => d.id == id).firstOrNull;
-    if (existing == null) return;
-    state = await _store.replace(existing.withLabel(label));
-  }
-
-  /// Keep which models the device saved as [id] proved to be by its replies.
-  /// Null, or an id nothing is saved under, keeps nothing.
-  Future<void> recordVariants(String? id, List<String> variants) async {
-    final saved = state.where((d) => d.id == id).firstOrNull;
-    if (saved == null || listEquals(saved.variants, variants)) return;
-    state = await _store.replace(saved.copyWith(variants: variants));
-  }
-
-  /// Keep the MAC address typed for waking the device saved as [id].
-  Future<void> recordWakeMac(String? id, String mac) async {
+  /// Replace the device saved as [id] with what [change] makes of it. Null, or
+  /// an id nothing is saved under, changes nothing.
+  Future<void> _change(
+    String? id,
+    SavedNetworkDevice Function(SavedNetworkDevice saved) change,
+  ) async {
     final saved = state.where((d) => d.id == id).firstOrNull;
     if (saved == null) return;
-    state = await _store.replace(saved.copyWith(wakeMac: mac));
+    final changed = change(saved);
+    if (!identical(changed, saved)) state = await _store.replace(changed);
   }
 
+  /// Call the device saved as [id] what the user calls it. A null or blank
+  /// [label] goes back to its own name.
+  Future<void> rename(String id, String? label) =>
+      _change(id, (d) => d.withLabel(label));
+
+  /// Keep which models the device saved as [id] proved to be by its replies.
+  Future<void> recordVariants(String? id, List<String> variants) => _change(
+    id,
+    (d) =>
+        listEquals(d.variants, variants) ? d : d.copyWith(variants: variants),
+  );
+
+  /// Keep the MAC address typed for waking the device saved as [id].
+  Future<void> recordWakeMac(String? id, String mac) =>
+      _change(id, (d) => d.copyWith(wakeMac: mac));
+
   /// Keep [app] as the last one opened by name on the device saved as [id].
-  Future<void> recordApp(String? id, String app) async {
-    final saved = state.where((d) => d.id == id).firstOrNull;
-    if (saved == null || saved.recentApps.firstOrNull == app) return;
-    final recent = {app, ...saved.recentApps}.take(maxRecentApps).toList();
-    state = await _store.replace(saved.copyWith(recentApps: recent));
-  }
+  Future<void> recordApp(String? id, String app) => _change(
+    id,
+    (d) => d.recentApps.firstOrNull == app
+        ? d
+        : d.copyWith(
+            recentApps: {app, ...d.recentApps}.take(maxRecentApps).toList(),
+          ),
+  );
 
   static const maxRecentApps = 6;
 
   /// Keep [lights] as what is behind the hub saved as [id].
-  Future<void> recordLinkedLights(String? id, List<LinkedLight> lights) async {
-    final saved = state.where((d) => d.id == id).firstOrNull;
-    if (saved == null) return;
-    state = await _store.replace(saved.copyWith(linkedLights: lights));
-  }
+  Future<void> recordLinkedLights(String? id, List<LinkedLight> lights) =>
+      _change(id, (d) => d.copyWith(linkedLights: lights));
 
   /// The id [device] is saved under, or null when it is not.
   String? savedIdOf(NetworkDevice device) => savedRecordOf(device)?.id;

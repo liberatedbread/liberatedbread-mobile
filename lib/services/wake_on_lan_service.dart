@@ -21,8 +21,8 @@ final _wakeWords = RegExp('wake[- ]on[- ]lan', caseSensitive: false);
 /// The twelve hex digits of a MAC address, however it was typed, or null when
 /// [raw] is not one.
 String? parseWakeMac(String raw) {
-  final hex = normalizeMacHex(raw.replaceAll(RegExp(r'[\s.]'), ''));
-  return hex != null && hex.length == 12 && hex != '000000000000' ? hex : null;
+  final hex = parseTypedAddress(raw, 12);
+  return hex == '000000000000' ? null : hex;
 }
 
 /// The Wake-on-LAN packet for [mac]: six FF bytes, then the address sixteen

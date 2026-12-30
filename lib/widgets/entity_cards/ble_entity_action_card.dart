@@ -8,8 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
-import '../../providers/device_spec_match_provider.dart'
-    show parametersOfAction;
 import '../../services/spec_codec.dart';
 import '../announce.dart';
 import '../ask_first.dart';
@@ -517,7 +515,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
         [
           widget.entity.valueField,
           for (final p
-              in parametersOfAction(widget.spec, position) ??
+              in commandOfAction(widget.spec, position)?.parameters ??
                   const <ParameterDto>[])
             if (position.userParams.contains(p.name)) p.description,
         ].any((said) => said?.toLowerCase().contains('closed') ?? false);
