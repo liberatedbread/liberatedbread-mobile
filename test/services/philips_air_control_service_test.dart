@@ -145,10 +145,16 @@ class _FakePurifier {
     });
   }
 
-  static Future<_FakePurifier> start(_Answer answer) async => _FakePurifier._(
-    await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0),
-    answer,
-  );
+  static Future<_FakePurifier> start(_Answer answer) async {
+    final purifier = _FakePurifier._(
+      await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0),
+      answer,
+    );
+    // Here rather than in a tearDown, which would run for the tests that
+    // start none.
+    addTearDown(purifier.close);
+    return purifier;
+  }
 
   int get port => socket.port;
   void close() => socket.close();
@@ -175,7 +181,6 @@ void main() {
   });
 
   late _FakePurifier purifier;
-  tearDown(() => purifier.close());
 
   test('a status read syncs, reads, decrypts and lets go', () async {
     purifier = await _FakePurifier.start(_healthy);
