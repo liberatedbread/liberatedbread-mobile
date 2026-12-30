@@ -37,6 +37,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 class _RecordingForwarder extends HaSensorForwarder {
   final Map<String, String> noted = {};
@@ -1818,9 +1819,7 @@ void main() {
     );
 
     void surface(WidgetTester tester, Size size) {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, size);
     }
 
     const landscape = Size(667, 375);
@@ -1954,9 +1953,7 @@ void main() {
       tester,
     ) async {
       Future<void> pump(double width, double scale) async {
-        tester.view.physicalSize = Size(width, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        useSurface(tester, Size(width, 800));
         await tester.pumpWidget(
           _wrap(
             FakeBleService(servicesToReturn: const [battery]),

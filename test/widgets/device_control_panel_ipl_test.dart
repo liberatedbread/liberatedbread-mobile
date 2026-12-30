@@ -23,6 +23,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ipl_codec.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
 
 const _specService = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _actualService = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -57,9 +58,7 @@ void main() {
   ) async {
     if (skipUnlessRust()) return;
     expect(spec.protocolHandler, 'ipl_foreo');
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 2000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final ble = FakeBleService(
@@ -183,9 +182,7 @@ void main() {
         ],
       ),
     ];
-    tester.view.physicalSize = const Size(900, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(900, 2400));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final ble = FakeBleService(servicesToReturn: services);

@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
 
 final _device = NetworkDevice(
   host: '10.0.0.15',
@@ -169,9 +170,7 @@ Future<void> main() async {
     Map<String, String> held = const {},
     List<Override> overrides = const [],
   }) async {
-    tester.view.physicalSize = const Size(1200, 6000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 6000));
     final store = DeviceCredentialStore(InMemorySettingsStore());
     // The gas alarm's safety notice, read and accepted.
     SharedPreferences.setMockInitialValues({

@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
 
 class _Fan extends PlainLanControlClient {
   _Fan(super.codec, this.model);
@@ -71,9 +72,7 @@ void main() {
 
   Future<_Fan> open(WidgetTester tester, String model) async {
     // Tall enough that the whole list is built.
-    tester.view.physicalSize = const Size(1000, 12000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1000, 12000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final surface = (await tester.runAsync(

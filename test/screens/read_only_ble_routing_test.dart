@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _name = 'Yummly Smart Thermometer';
 const _maker = 'Yummly';
@@ -71,10 +72,7 @@ class _Codec extends FakeSpecCodec {
 
 void main() {
   Future<FakeBleService> open(WidgetTester tester, String handler) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 1600));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final ble = FakeBleService();

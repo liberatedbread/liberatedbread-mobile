@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/emulated_ble.dart';
 import 'helpers/host_rust_lib.dart';
+import 'helpers/surface.dart';
 
 const _bulbId = 'AA:BB:CC:DD:EE:01';
 const _lockId = 'AA:BB:CC:DD:EE:03';
@@ -159,10 +160,7 @@ void main() {
   /// reads as "the device was never discovered" — which is the one thing it is
   /// not. Assert on a viewport that would actually show the list.
   void useTallSurface(WidgetTester tester) {
-    tester.view.physicalSize = const Size(1000, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(1000, 2400));
   }
 
   Widget app() => ProviderScope(

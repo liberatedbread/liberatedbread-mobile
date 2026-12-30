@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/widgets/print/print_label_entry.dart';
 
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_spec_codec.dart';
+import '../../helpers/surface.dart';
 
 RasterPrintDto _raster({
   String? transport = 'ble_write_plan',
@@ -35,9 +36,7 @@ Future<void> _pump(
   RasterPrintDto? raster, {
   Set<String>? matchedVariants,
 }) async {
-  tester.view.physicalSize = const Size(800, 2400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(800, 2400));
   await tester.pumpWidget(
     ProviderScope(
       overrides: [

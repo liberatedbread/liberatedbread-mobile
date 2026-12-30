@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_serial_ports.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 late SharedPreferences _prefs;
 
@@ -52,9 +53,7 @@ Widget _shell(SerialPortService serial) => ProviderScope(
 );
 
 void _size(WidgetTester tester, Size size) {
-  tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, size);
 }
 
 /// The tab whose screen is showing: the IndexedStack keeps the rest

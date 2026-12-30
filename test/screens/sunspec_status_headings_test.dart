@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/src/rust/protocol/modbus_sunspec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 class _OneReading implements SunSpecClient {
   @override
@@ -43,9 +44,7 @@ class _OneReading implements SunSpecClient {
 
 void main() {
   testWidgets('each section title is a heading', (tester) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 2000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final handle = tester.ensureSemantics();

@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/widgets/health/measurement_trend_chart.da
 
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_health_measurement_codec.dart';
+import '../../helpers/surface.dart';
 
 DeviceSpecDto _spec({String manufacturer = 'Beurer GmbH'}) => DeviceSpecDto(
   deviceName: 'Test health device',
@@ -373,9 +374,7 @@ void main() {
   });
 
   testWidgets('a narrow live panel has no layout overflow', (tester) async {
-    tester.view.physicalSize = const Size(320, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 900));
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
     final codec = FakeHealthMeasurementCodec(

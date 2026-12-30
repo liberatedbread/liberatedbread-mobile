@@ -8,6 +8,7 @@ import 'package:liberated_bread_mobile/providers/ble_pairing_guide_provider.dart
 import 'package:liberated_bread_mobile/screens/ble_pairing_guide_screen.dart';
 import 'package:liberated_bread_mobile/screens/setup_instructions_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import '../helpers/surface.dart';
 
 BlePairingGuideEntry _entry(
   String name,
@@ -43,10 +44,7 @@ Future<void> _pump(
   WidgetTester tester,
   Future<List<BlePairingGuideEntry>> Function() guide,
 ) async {
-  tester.view.physicalSize = const Size(1000, 3000);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
+  useSurface(tester, const Size(1000, 3000));
   await tester.pumpWidget(
     ProviderScope(
       overrides: [blePairingGuideProvider.overrideWith((ref) => guide())],

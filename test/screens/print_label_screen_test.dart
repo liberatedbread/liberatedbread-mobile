@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/services/print/print_target.dart';
 import '../fakes/fake_os_print_service.dart';
 import '../fakes/fake_photo_source.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 import '../helpers/test_png.dart';
 
 class _RecordingTarget implements LabelPrintTarget {
@@ -57,9 +58,7 @@ Future<void> _pump(
   OsPrintService? osPrint,
 }) async {
   // Tall enough that the whole composer, Print button included, is built.
-  tester.view.physicalSize = const Size(800, 2400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(800, 2400));
   await tester.pumpWidget(
     ProviderScope(
       overrides: [

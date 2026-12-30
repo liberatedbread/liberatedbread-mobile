@@ -24,6 +24,7 @@ import '../fakes/fake_codeplug_backup_store.dart';
 import '../fakes/fake_radio_programmer.dart';
 import '../fakes/fake_serial_ports.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 late SharedPreferences _prefs;
 
@@ -173,9 +174,7 @@ void main() {
     tester,
   ) async {
     for (final (width, scale) in [(390.0, 1.0), (320.0, 1.3)]) {
-      tester.view.physicalSize = Size(width, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, Size(width, 844));
       await tester.pumpWidget(
         _wrap(FakeSerialPorts([_pl2303]), textScale: scale),
       );
@@ -254,9 +253,7 @@ void main() {
   });
 
   testWidgets('on iPhone, explains why and what works instead', (tester) async {
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 2400));
     await tester.pumpWidget(
       _wrap(
         const UnsupportedSerialPortService(

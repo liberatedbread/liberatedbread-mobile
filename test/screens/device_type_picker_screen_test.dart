@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/screens/device_type_picker_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 DeviceSpecDto _spec(
   String name,
@@ -168,10 +169,7 @@ void main() {
     bool picked = false,
     Future<SpecCatalogue> Function()? catalogue,
   }) async {
-    tester.view.physicalSize = const Size(900, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(900, 2400));
     answer = null;
     closed = false;
     await tester.pumpWidget(

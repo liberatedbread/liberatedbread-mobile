@@ -32,6 +32,7 @@ import 'package:liberated_bread_mobile/services/settings_store.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 const _blid = '3193C60472324700';
 const _password = ':1:1486937829:gktkDoYpWaDxCfGh';
@@ -305,9 +306,7 @@ void main() {
     // Opening the region disclosure makes the form taller than the default
     // test viewport; a tall surface keeps the submit button on screen so its
     // tap lands rather than falling off the bottom of the list.
-    tester.view.physicalSize = const Size(500, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 2000));
     final countries = <String>[];
     await tester.pumpWidget(
       wrap(
@@ -446,9 +445,7 @@ void main() {
   // under text calling it what every local client will ask for.
   testWidgets('adopting through Home Assistant reveals the entity, not a '
       'blank password', (tester) async {
-    tester.view.physicalSize = const Size(500, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 1800));
     final api = FakeHaApiClient();
     api.entities = {
       'vacuum.dorita': const HaEntityState(

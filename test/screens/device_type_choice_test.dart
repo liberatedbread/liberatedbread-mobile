@@ -35,6 +35,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 const _id = 'AA:BB:CC:DD:EE:FF';
 const _shared = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -241,10 +242,7 @@ void main() {
     bool settle = true,
     Size size = const Size(800, 2000),
   }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, size);
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
     final services = [

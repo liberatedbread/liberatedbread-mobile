@@ -34,6 +34,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../fakes/scripted_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
 import '../helpers/vendored_spec.dart';
 
 const _device = '01:02:03:04:05:06';
@@ -58,9 +59,7 @@ class _Bench {
     String file, {
     Map<String, List<int>> readValues = const {},
   }) async {
-    tester.view.physicalSize = const Size(900, 6000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(900, 6000));
     final (yaml, spec) = (await tester.runAsync(() async {
       final yaml = await vendoredSpec(file);
       return (yaml, await RealSpecCodec().loadDeviceSpec(yaml));

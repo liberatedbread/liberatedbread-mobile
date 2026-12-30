@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/screens/radio_source_settings_screen.dart
 import 'package:liberated_bread_mobile/services/repeaterbook_client.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 /// RepeaterBook's real refusal bodies. See test/fixtures/radio/README.md.
 const _authInvalid =
@@ -67,12 +68,7 @@ class _Harness {
 /// whole token flow -- unbuilt and unfindable, so the tests run on a tall
 /// window instead of scrolling between every assertion.
 void _useTallWindow(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1200, 3200);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(() {
-    tester.view.resetPhysicalSize();
-    tester.view.resetDevicePixelRatio();
-  });
+  useSurface(tester, const Size(1200, 3200));
 }
 
 /// There is no clipboard behind a widget test, and Clipboard.setData throws

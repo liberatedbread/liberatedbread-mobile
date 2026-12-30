@@ -49,6 +49,7 @@ import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../fakes/wrapped_socket_failure.dart';
+import '../helpers/surface.dart';
 
 /// The ECP2 override for tests that assert the PLAIN path: a service that
 /// never opens a session, so a refusal stays a refusal — without opening a
@@ -1036,9 +1037,7 @@ void main() {
     // remote looked like a press that did nothing.
     testWidgets('a failed press says so wherever the remote is scrolled to, '
         'and moves nothing', (tester) async {
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(360, 640));
       final received = <http.Request>[];
       await pumpRemote(
         tester,
@@ -1076,10 +1075,7 @@ void main() {
       // phone by 131px inside the Card's padding chain and clipped the last
       // key into something untappable. Every other test here runs at 800x600,
       // which is why this one names its width.
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      useSurface(tester, const Size(360, 800));
 
       await pumpRemote(
         tester,

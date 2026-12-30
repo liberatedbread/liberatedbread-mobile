@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -171,9 +172,7 @@ void _unmountOnTeardown(WidgetTester tester) {
 /// a taller surface keeps the whole screen built and tappable without scroll
 /// choreography.
 void _useTallSurface(WidgetTester tester) {
-  tester.view.physicalSize = const Size(800, 1600);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(800, 1600));
 }
 
 void main() {
@@ -631,9 +630,7 @@ void main() {
 
   testWidgets('renders without overflow at 2x text scale', (tester) async {
     _unmountOnTeardown(tester);
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(390, 844));
 
     await tester.pumpWidget(
       ProviderScope(

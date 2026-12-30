@@ -28,6 +28,7 @@ import 'package:liberated_bread_mobile/widgets/read_only_ble_panels.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _surface = ReadOnlySurfaceDto(
   handler: 'test',
@@ -152,10 +153,7 @@ void main() {
     );
 
     Future<void> pump(WidgetTester tester, _FakeSunSpec client) async {
-      tester.view.physicalSize = _noPadding;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      useSurface(tester, _noPadding);
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(
@@ -321,10 +319,7 @@ void main() {
       YummlyClient? yummly,
       AcInfinityClient? acInfinity,
     }) async {
-      tester.view.physicalSize = _noPadding;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      useSurface(tester, _noPadding);
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(

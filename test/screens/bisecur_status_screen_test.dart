@@ -19,6 +19,7 @@ import 'package:liberated_bread_mobile/src/rust/protocol/bisecur.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _surface = ReadOnlySurfaceDto(
   handler: 'bisecur_mcp',
@@ -91,10 +92,7 @@ void main() {
     _Fake client, {
     NetworkDevice? gateway,
   }) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 2000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     (String, int, String)? built;

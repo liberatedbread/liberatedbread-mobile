@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/widgets/network_light_card.dart';
 import 'package:liberated_bread_mobile/widgets/unclaimed_actions.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 /// A [LifxControlClient] that records sends and never touches a socket, so the
 /// card can be driven without a strip on the network. Reads return null (a
@@ -1368,9 +1369,7 @@ void main() {
   testWidgets('a long light name wraps instead of being cut at larger text', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 700));
     const name = 'LIFX Z Multizone Strip';
     await tester.pumpWidget(
       _wrap(_lightEntity(), FakeSpecCodec(), _FakeLifxClient(), textScale: 1.3),

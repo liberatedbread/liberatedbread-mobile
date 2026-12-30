@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/screens/radio_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 /// The Radio tab, over [prefs] and [settings]; returns the settings store so
 /// a test can see what was saved.
@@ -108,9 +109,7 @@ void main() {
   ) async {
     // Every row at once: the sheet's list is lazy, and the rows that export
     // to CHIRP are at the bottom.
-    tester.view.physicalSize = const Size(1200, 3200);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 3200));
     await _pump(tester);
     await tester.tap(find.text(defaultRadioProfile.displayName));
     await tester.pumpAndSettle();

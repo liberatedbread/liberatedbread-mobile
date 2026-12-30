@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -42,9 +43,7 @@ void main() {
     tester,
   ) async {
     if (skipUnlessRust()) return;
-    tester.view.physicalSize = const Size(420, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(420, 900));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final notify = StreamController<List<int>>.broadcast();

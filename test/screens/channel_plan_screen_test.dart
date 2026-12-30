@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 /// An exporter that records rather than writing, so no widget test does real
 /// file I/O -- which never completes inside `testWidgets`' fake-async zone.
@@ -740,9 +741,7 @@ void main() {
     testWidgets(
       'all three power levels fit and Low saves at narrow large text',
       (tester) async {
-        tester.view.physicalSize = const Size(320, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        useSurface(tester, const Size(320, 844));
         final harness = await _pump(
           tester,
           prefs: _seed(channels: 1, profileId: uv32Profile.id),
@@ -908,9 +907,7 @@ void main() {
     testWidgets('the Export button\'s own rectangle, on a wide bar', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(1024, 1366);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(1024, 1366));
       final harness = await _pump(
         tester,
         prefs: _seed(name: 'Weekend'),
@@ -940,9 +937,7 @@ void main() {
     testWidgets('the overflow menu\'s rectangle, on a compact bar', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 844));
       final harness = await _pump(
         tester,
         prefs: _seed(name: 'Connecticut weekend'),
@@ -977,9 +972,7 @@ void main() {
       tester,
     ) async {
       for (final (width, scale) in [(390.0, 1.0), (320.0, 1.3)]) {
-        tester.view.physicalSize = Size(width, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        useSurface(tester, Size(width, 844));
         final harness = await _pump(
           tester,
           prefs: _seed(name: 'Connecticut weekend'),

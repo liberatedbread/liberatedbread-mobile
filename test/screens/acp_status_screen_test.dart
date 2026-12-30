@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/src/rust/protocol/apple_acp.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _surface = ReadOnlySurfaceDto(
   handler: 'apple_acp',
@@ -55,10 +56,7 @@ class _Fake extends AcpStatusClient {
 
 void main() {
   Future<(String, int)?> pump(WidgetTester tester, _Fake client) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 2000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     (String, int)? built;

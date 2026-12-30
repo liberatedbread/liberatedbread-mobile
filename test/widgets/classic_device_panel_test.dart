@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
 
 void main() {
   final yaml = File(
@@ -38,9 +39,7 @@ void main() {
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    tester.view.physicalSize = const Size(800, 4000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 4000));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

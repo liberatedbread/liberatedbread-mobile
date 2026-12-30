@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/src/rust/protocol/juicenet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _surface = ReadOnlySurfaceDto(
   handler: 'juicenet_udp',
@@ -66,10 +67,7 @@ void main() {
 
   Future<void> pump(WidgetTester tester, _FakeListener fake) async {
     built = null;
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 2000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(

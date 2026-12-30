@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 /// A stand-in for the vendored Bluetooth SIG registry the panel names
 /// standard services from.
@@ -112,9 +113,7 @@ void main() {
         characteristics: [],
       ),
     ];
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 2400));
     await tester.pumpWidget(
       await _wrap(
         const DeviceControlPanel(

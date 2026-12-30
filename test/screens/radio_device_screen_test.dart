@@ -33,6 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_codeplug_backup_store.dart';
 import '../fakes/fake_radio_programmer.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 import '../helpers/whole_text.dart';
 
 late SharedPreferences _prefs;
@@ -202,9 +203,7 @@ Future<_Harness> _pump(
   BackupFirmwareCheck? firmwareCheck,
 }) async {
   // Tall enough that every action tile is built: the list is lazy.
-  tester.view.physicalSize = const Size(1200, 2400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(1200, 2400));
 
   final prog = programmer ?? FakeRadioProgrammer();
   final store = backups ?? FakeCodeplugBackupStore();

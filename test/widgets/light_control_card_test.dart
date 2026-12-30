@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _cmdChar = '0000fff3-0000-1000-8000-00805f9b34fb';
 const _cmdService = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -488,9 +489,7 @@ void main() {
   testWidgets('swatches keep 48 px targets and send the intended colour', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 800));
     final codec = FakeSpecCodec(encoded: Uint8List.fromList([1, 2, 3]));
     await tester.pumpWidget(
       _wrap(
@@ -801,9 +800,7 @@ void main() {
     testWidgets('fills whole rows on a phone: no swatch alone on a last '
         'row, no gutter down the right', (tester) async {
       // 390 pt wide: the old Wrap gave five, five, five and one.
-      tester.view.physicalSize = const Size(390, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 900));
       await tester.pumpWidget(
         _wrap(_stripEntity(), codec: FakeSpecCodec(), ble: FakeBleService()),
       );
