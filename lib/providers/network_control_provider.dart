@@ -145,25 +145,6 @@ final deviceCredentialStoreProvider = Provider<DeviceCredentialStore>(
   (ref) => DeviceCredentialStore(ref.watch(settingsStoreProvider)),
 );
 
-/// What one device's spec says a client must hold before it can be driven.
-///
-/// Read from the spec, not from the store: this is the QUESTION ("what does
-/// this device need?"), and [deviceCredentialStoreProvider] holds the answers
-/// so far. Keyed by the spec text because that is what determines it.
-final deviceCredentialsProvider = FutureProvider.autoDispose
-    .family<List<NetworkCredentialDto>, String>((ref, specYaml) async {
-      try {
-        return await ref
-            .watch(specCodecProvider)
-            .credentialsForDevice(specYaml);
-      } catch (e) {
-        // A spec this cannot read must not break the screen that asked; it means
-        // "nothing declared", the same as a spec that names no credential.
-        Log.net.debug('credential requirements unreadable: $e');
-        return const [];
-      }
-    });
-
 /// The Rabbit Air encrypted-UDP transport. Depends on the codec because the
 /// envelope rendering and the AES-128-CBC datagram crypto live in Rust; tests
 /// substitute a client with a fake exchange (and a fake codec) instead of a

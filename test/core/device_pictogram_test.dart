@@ -197,17 +197,6 @@ void main() {
       expect(infer('Band Light', 'light'), isNull);
     });
 
-    test('a spec\'s own pictogram outranks the inference', () {
-      expect(
-        DevicePictogram.forSpec(
-          deviceName: 'Some LED Strip',
-          category: 'light',
-          pictogram: 'smart-device',
-        ),
-        'smart-device',
-      );
-    });
-
     test('every token inferred for the vendored catalogue has a glyph', () {
       final name = RegExp(r'^  name:\s*"?([^"\n]+)"?', multiLine: true);
       final category = RegExp(r'^  category:\s*"?(\w+)', multiLine: true);

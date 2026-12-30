@@ -223,7 +223,7 @@ abstract final class DevicePictogram {
   /// like a car. The spec's own name says which it is. Rules are scoped to a
   /// category so a word cannot stray ("band" is a fitness band under fitness
   /// and nothing under light), and the first that fits wins. A spec's own
-  /// token always outranks this — see [forSpec].
+  /// token always outranks this: callers ask [infer] only when it has none.
   static String? infer({required String deviceName, String? category}) {
     final name = deviceName.toLowerCase();
     final cat = DeviceCategory.parse(category);
@@ -232,16 +232,6 @@ abstract final class DevicePictogram {
       if (words.any(name.contains)) return token;
     }
     return null;
-  }
-
-  /// [pictogram] when the spec declares one, else [infer]'s answer.
-  static String? forSpec({
-    required String deviceName,
-    String? category,
-    String? pictogram,
-  }) {
-    final declared = _normalize(pictogram);
-    return declared ?? infer(deviceName: deviceName, category: category);
   }
 
   /// (category, name words, token), tried in order. Lower-case words matched
