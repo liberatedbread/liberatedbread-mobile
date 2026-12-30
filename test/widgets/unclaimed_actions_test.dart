@@ -15,6 +15,7 @@ NetworkActionDto _network(
   double? min,
   double? max,
   String? unit,
+  List<NetworkOptionDto> choices = const [],
 }) => NetworkActionDto(
   role: role,
   commandName: role,
@@ -26,6 +27,7 @@ NetworkActionDto _network(
   min: min,
   max: max,
   unit: unit,
+  choices: choices,
 );
 
 void main() {
@@ -102,6 +104,29 @@ void main() {
     await tester.tap(find.text('Rainbow').last);
     await tester.pumpAndSettle();
     expect(valued, [('set_effect', 9.0)]);
+  });
+
+  testWidgets('an action\'s own names make any role a menu', (tester) async {
+    await pump(tester, [
+      UnclaimedAction.network(
+        _network(
+          'set_scene',
+          params: ['scene'],
+          min: 1,
+          max: 2,
+          choices: const [
+            NetworkOptionDto(raw: '1', label: 'Ocean'),
+            NetworkOptionDto(raw: '2', label: 'Romance'),
+          ],
+        ),
+      ),
+    ]);
+    expect(find.byType(Slider), findsNothing);
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Romance').last);
+    await tester.pumpAndSettle();
+    expect(valued, [('set_scene', 2.0)]);
   });
 
   testWidgets('a value the spec does not describe is named, not guessed', (

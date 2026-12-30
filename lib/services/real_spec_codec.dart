@@ -706,6 +706,10 @@ class RealSpecCodec implements SpecCodec {
       rust.credentialsForDevice(specYaml: specYaml);
 
   @override
+  Future<NetworkPinPairingDto?> networkPinPairing(String specYaml) =>
+      rust.networkPinPairing(specYaml: specYaml);
+
+  @override
   Future<String> deriveCredentialValue({
     required String derivation,
     required String value,

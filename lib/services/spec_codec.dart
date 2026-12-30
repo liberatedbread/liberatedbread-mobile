@@ -80,6 +80,7 @@ export '../src/rust/api/device_api.dart'
         NetworkCapabilitiesDto,
         NetworkCredentialDto,
         NetworkCredentialIssuanceDto,
+        NetworkPinPairingDto,
         NetworkActionDto,
         NetworkOptionDto,
         NetworkReadBackDto,
@@ -89,6 +90,7 @@ export '../src/rust/api/device_api.dart'
         NetworkInstanceDto,
         NetworkRoleReadingDto,
         SoapRequestDto,
+        HttpHeaderDto,
         HttpRequestDto,
         KasaRequestDto,
         PlainLanAskDto,
@@ -515,6 +517,10 @@ abstract class SpecCodec {
   /// credential no action mentions (Hue's `clientkey`, issued at pairing and
   /// obtainable at no other time).
   Future<List<NetworkCredentialDto>> credentialsForDevice(String specYaml);
+
+  /// How to pair with this device by a PIN it shows on its screen, or null
+  /// where its spec describes no such thing.
+  Future<NetworkPinPairingDto?> networkPinPairing(String specYaml);
 
   /// Apply a spec-declared credential derivation (`base64_sha512`) to what the
   /// person typed — the sticker password in, the wire value out.

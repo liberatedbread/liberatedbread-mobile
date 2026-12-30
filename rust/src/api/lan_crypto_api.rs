@@ -159,6 +159,12 @@ impl AndroidTvSession {
     pub fn press(&self, command_name: String) -> anyhow::Result<Vec<u8>> {
         Ok(held(&self.0).press(&command_name)?)
     }
+
+    /// Open the app a link or a package name belongs to.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn launch(&self, app_link: String) -> anyhow::Result<Vec<u8>> {
+        Ok(held(&self.0).launch(&app_link)?)
+    }
 }
 
 // ── IKEA TRÅDFRI ────────────────────────────────────────────────────────────

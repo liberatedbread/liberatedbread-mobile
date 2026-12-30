@@ -18,7 +18,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/container.dart';
 
-NetworkDevice _sighting({String host = '192.168.1.20'}) => NetworkDevice(
+NetworkDevice _sighting({
+  String host = '192.168.1.20',
+  Map<String, String> txt = const {},
+}) => NetworkDevice(
+  txt: txt,
   host: host,
   name: 'Living Room TV',
   hostname: 'tv.local',
@@ -37,6 +41,40 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     return testContainer([sharedPreferencesProvider.overrideWithValue(prefs)]);
   }
+
+  test('a typed wake address survives later sightings and restarts', () async {
+    final c = await container();
+    final notifier = c.read(savedNetworkDevicesProvider.notifier);
+    final published = _sighting(txt: const {'mac': '001122334455'});
+    final record = await notifier.touch(published, category: 'tv');
+    expect(record.macToWake, '00:11:22:33:44:55');
+
+    await notifier.recordWakeMac(record.id, 'A1B2C3D4E5F6');
+    await notifier.recordVariants(record.id, ['Model']);
+    await notifier.touch(published);
+    expect(
+      c.read(savedNetworkDeviceStoreProvider).load().single.macToWake,
+      'A1B2C3D4E5F6',
+    );
+  });
+
+  test('apps opened by name are kept newest first, and only a few', () async {
+    final c = await container();
+    final notifier = c.read(savedNetworkDevicesProvider.notifier);
+    final id = (await notifier.touch(_sighting())).id;
+    for (final app in ['a', 'b', 'c', 'a', 'd', 'e', 'f', 'g']) {
+      await notifier.recordApp(id, app);
+    }
+    await notifier.touch(_sighting());
+    expect(c.read(savedNetworkDeviceStoreProvider).load().single.recentApps, [
+      'g',
+      'f',
+      'e',
+      'd',
+      'a',
+      'c',
+    ]);
+  });
 
   test(
     'touch saves a sighting with its match, and refreshes the cache',

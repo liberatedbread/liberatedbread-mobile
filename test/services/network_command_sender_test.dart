@@ -187,6 +187,70 @@ void main() {
     },
   );
 
+  test('a Twinkly is logged in to before it is sent anything', () async {
+    final paths = <String>[];
+    final s = sender(
+      capabilities: const NetworkCapabilitiesDto(
+        mqttClientIdGenerated: false,
+        signedSession: 'xled',
+        tlsSelfSigned: false,
+        advertisedPortUnreliable: false,
+      ),
+      withCodec: FakeSpecCodec()
+        ..networkHttpRequest = (_, _) => const HttpRequestDto(
+          method: 'POST',
+          path: '/xled/v1/led/mode',
+          body: '{}',
+        ),
+      httpClient: MockClient((request) async {
+        paths.add(request.url.path);
+        return http.Response(
+          '{"authentication_token": "t", "challenge-response": "r"}',
+          200,
+        );
+      }),
+    );
+    await s.sendAction(action('turn_on', 'turn_on'), {});
+    expect(paths, ['/xled/v1/login', '/xled/v1/verify', '/xled/v1/led/mode']);
+  });
+
+  test('what a command carries back is read from the device first', () async {
+    final asked = <String>[];
+    final rendering = FakeSpecCodec()
+      ..networkHttpRequest = (name, values) => HttpRequestDto(
+        method: name == 'set_input' ? 'PUT' : 'GET',
+        path: '/$name',
+        body: name == 'set_input' ? jsonEncode(values) : '',
+      );
+    final s = sender(
+      capabilities: null,
+      withCodec: rendering,
+      httpClient: MockClient((request) async {
+        asked.add('${request.url.path} ${request.body}');
+        return http.Response('{"ITEMS": [{"HASHVAL": 77}]}', 200);
+      }),
+    );
+    NetworkReadBackDto back(String param, String field) =>
+        NetworkReadBackDto(param: param, command: 'get_input', field: field);
+    await s.sendAction(
+      NetworkActionDto(
+        role: 'select_option',
+        commandName: 'set_input',
+        transport: 'http',
+        userParams: const ['input'],
+        // One question answers both.
+        readBack: [
+          back('hash', 'ITEMS[0].HASHVAL'),
+          back('gone', 'ITEMS[1].HASHVAL'),
+        ],
+        credentials: const [],
+        instanceParams: const [],
+      ),
+      {'input': 'HDMI-1'},
+    );
+    expect(asked, ['/get_input ', '/set_input {"input":"HDMI-1","hash":"77"}']);
+  });
+
   test(
     'a roku is driven over the signed session, opened once and reused',
     () async {

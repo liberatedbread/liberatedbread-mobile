@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Lights behind an Insteon hub.** The hub cannot list them, so add each one by
+  the address on its label, then turn it on, off or dim it. The app cannot tell
+  whether a light did it. Not yet tried on real hardware.
+- **Twinkly lights take commands.** They want a login first, which the app now
+  does by itself, in groups too. Setting a colour also shows it. Not yet tried
+  on real hardware.
+- **Type on an LG TV from the phone.** Select a text field on the TV, type the
+  text in the app and send it, with an Enter key beside it. The Volume slider
+  now shows where the volume is. Not yet tried on real hardware.
+- **Open an app on an Android TV or a Samsung TV.** Pick a common one, or type
+  its link or id. What you typed is offered again next time. Not yet tried on
+  real hardware.
+- **Pair with a Vizio TV.** The TV shows a PIN, you type it in the app, and the
+  remote works from then on. Changing the input now works too. Not yet tried on
+  real hardware.
+- **Turn a sleeping TV on from the phone.** LG, Samsung, Hisense and Panasonic
+  TVs get a Turn on key on their remote, which sends a wake signal (Wake-on-LAN);
+  Philips, Sony and Vizio TVs offer it when they do not answer. The app asks for
+  the TV's MAC address when it does not know it. A group's On wakes them too.
+  The TV must allow it in its settings. Not yet tried on real hardware.
+- **More of what Wi-Fi devices can do.** Commands that no control used are now
+  under "More commands" on the device's screen: number keys on a Vizio TV,
+  presets on a Bose SoundTouch, pause and resume on an OpenEVSE charger. Resume
+  asks first. Lights gain theirs on the light card: WiZ scenes by name, night
+  mode on a Mi-Light bridge, speed on an SP108E. A SoundTouch's volume can now
+  be set. Not yet tried on real hardware.
+- **Change or forget a saved code for a Wi-Fi device.** A mistyped access code,
+  or one that changed on the device, can be entered again. When the device
+  refuses the saved code the app now says so and asks for it. Not yet tried on
+  real hardware.
 - **Devices from 95 more specs are recognised.** What the app can do with each
   one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,
@@ -273,6 +303,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sony Bravia remote keys carry the TV's pre-shared key.** Every key press
+  went out without it, so a TV that asks for one refused them all, and a press
+  that worked was reported as a failure. Not yet tried on real hardware.
 - **LED space panels over Wi-Fi are sent each message whole.** The app put a
   length in front of every message and cut long ones into pieces. The maker's
   own app does neither. Not yet tried on real hardware.

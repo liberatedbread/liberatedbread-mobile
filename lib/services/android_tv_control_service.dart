@@ -289,7 +289,13 @@ class AndroidTvRemote extends SocketLanSession {
   Future<void> send(String commandName, Map<String, String> values) async {
     if (!super.isOpen) await waitFor(() => false);
     try {
-      write(_session.press(commandName: commandName));
+      // Opening an app is a message of its own; every other command is a key.
+      final app = values['app_link'];
+      write(
+        app == null
+            ? _session.press(commandName: commandName)
+            : _session.launch(appLink: app),
+      );
     } catch (e) {
       throw lanSessionFailure(e, host);
     }

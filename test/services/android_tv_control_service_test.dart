@@ -35,6 +35,7 @@ const _volume = '0c9203091a0178306438254001';
 const _ping = '07420508ac021007';
 const _pong = '054a0308ac02';
 const _hdmi1 = '07520508f3011003';
+const _plex = '0cd205090a07706c65783a2f2f';
 
 String _fixture(String name) =>
     File('test/fixtures/android_tv_tls/$name').readAsStringSync();
@@ -228,10 +229,11 @@ Future<void> main() async {
 
       tv.say(_ping);
       await remote.send('press_input_hdmi1', const {});
-      for (var i = 0; i < 50 && tv.heard.length < 4; i++) {
+      await remote.send('launch_app', const {'app_link': 'plex://'});
+      for (var i = 0; i < 50 && tv.heard.length < 5; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
-      expect(tv.heard, containsAll([_pong, _hdmi1]));
+      expect(tv.heard, containsAll([_pong, _hdmi1, _plex]));
       await expectLater(
         remote.send('launch_app', const {}),
         throwsA(isA<LanSessionException>()),

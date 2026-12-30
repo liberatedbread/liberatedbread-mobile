@@ -2609,6 +2609,7 @@ pub struct NetworkEntityDto {
 }
 
 /// A rendered SOAP request, ready for Dart to POST.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct SoapRequestDto {
     /// serviceType URN — the key the control URL is resolved by from the
@@ -2621,6 +2622,10 @@ pub struct SoapRequestDto {
     pub path: Option<String>,
     /// The exact request body to send.
     pub body: String,
+    /// Headers to send beside the content type and [`Self::soap_action`]: the
+    /// stored key of a device whose spec authenticates its actions.
+    #[frb(default = "const []")]
+    pub headers: Vec<HttpHeaderDto>,
 }
 
 /// What kind of value a network entity reading is.
@@ -2894,6 +2899,7 @@ fn resolve_query_source(
 /// resolves nothing — a transport this crate cannot send, a prose role
 /// binding, an `identify_only` spec — so the screen can count what it is not
 /// showing instead of silently pretending the spec never declared it.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct NetworkEntitySurfaceDto {
     pub entities: Vec<NetworkEntityDto>,
@@ -2907,6 +2913,17 @@ pub struct NetworkEntitySurfaceDto {
     /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
     /// on a surface no reply has settled.
     pub probe_variants: Vec<String>,
+    /// Commands worth offering that no entity binds. Each one's `role` is a
+    /// name to show, not one of the roles an entity's action has.
+    #[frb(default = "const []")]
+    pub extra_actions: Vec<NetworkActionDto>,
+    /// Opens an app a person names, on a television with no list of its own.
+    pub app_launcher: Option<NetworkActionDto>,
+    /// What this hub does to a light whose address a person types in: `turn_on`,
+    /// `turn_off` and, where it dims, `set_brightness`, which takes two hex
+    /// digits. Empty for a hub that lists its own.
+    #[frb(default = "const []")]
+    pub addressed_light_actions: Vec<NetworkActionDto>,
 }
 
 /// One command a variant `state_probe` reads, with the transport its poll
@@ -2981,6 +2998,9 @@ fn network_surface_for(
             hidden_names: spec.entities.iter().map(|e| e.name.clone()).collect(),
             state_probes: Vec::new(),
             probe_variants: Vec::new(),
+            extra_actions: Vec::new(),
+            app_launcher: None,
+            addressed_light_actions: Vec::new(),
         });
     }
     // LIFX is driven by a dedicated binary-UDP handler, not the generic
@@ -3113,11 +3133,28 @@ fn network_surface_for(
     let probe_variants = state_keys
         .map(|keys| bindings::probe_matched_variant_names(&spec, keys))
         .unwrap_or_default();
+    let extra_actions = bindings::extra_network_actions(&spec)
+        .into_iter()
+        .map(|(role, action)| NetworkActionDto {
+            role,
+            ..NetworkActionDto::from(&action)
+        })
+        .collect();
     Ok(NetworkEntitySurfaceDto {
         entities,
         hidden_names,
         state_probes,
         probe_variants,
+        extra_actions,
+        app_launcher: bindings::app_launcher(&spec)
+            .as_ref()
+            .map(NetworkActionDto::from),
+        // Whatever became of the entities: nothing an Insteon hub answers
+        // says which model it is, so the ones scoped to a model never show.
+        addressed_light_actions: bindings::addressed_light_actions(&spec)
+            .iter()
+            .map(NetworkActionDto::from)
+            .collect(),
     })
 }
 
@@ -3138,6 +3175,9 @@ fn handler_surface(spec: &DeviceSpec, entities: Vec<NetworkEntityDto>) -> Networ
         hidden_names,
         state_probes: Vec::new(),
         probe_variants: Vec::new(),
+        extra_actions: Vec::new(),
+        app_launcher: None,
+        addressed_light_actions: Vec::new(),
     }
 }
 
@@ -3149,7 +3189,8 @@ pub struct NetworkCapabilitiesDto {
     /// Authenticated-session protocol the device's control path prefers,
     /// when the spec documents one — `ecp2` when the spec carries an `ecp2:`
     /// block (Roku's signed WebSocket session; the block's presence IS the
-    /// capability). `None` for the plain paths.
+    /// capability), `xled` for a Twinkly's login over HTTP, whose token goes
+    /// on every request after it. `None` for the plain paths.
     pub signed_session: Option<String>,
     /// The spec's declared control port. A Roku serves control on 8060
     /// whatever port its SSDP LOCATION advertised.
@@ -3243,7 +3284,11 @@ pub fn network_capabilities(spec_yaml: String) -> anyhow::Result<NetworkCapabili
             .get("protocol_details")
             .and_then(|d| d.get("ecp2"))
             .is_some()
-            .then(|| "ecp2".to_string()),
+            .then(|| "ecp2".to_string())
+            .or_else(|| {
+                let login = spec.commands.get("login")?.path.as_deref();
+                (login == Some("/xled/v1/login")).then(|| "xled".to_string())
+            }),
         default_port: ident.and_then(|i| i.default_port),
         default_scheme: ident.and_then(|i| i.default_scheme.clone()),
         tls_verification: ident
@@ -3347,13 +3392,16 @@ impl From<crate::protocol::http::HttpRequest> for HttpRequestDto {
             path_fallback: request.path_fallback,
             body: request.body,
             scheme: None,
-            headers: request
-                .headers
-                .into_iter()
-                .map(|(name, value)| HttpHeaderDto { name, value })
-                .collect(),
+            headers: header_dtos(request.headers),
         }
     }
+}
+
+fn header_dtos(headers: Vec<(String, String)>) -> Vec<HttpHeaderDto> {
+    headers
+        .into_iter()
+        .map(|(name, value)| HttpHeaderDto { name, value })
+        .collect()
 }
 
 /// The spec's declared URL scheme for its local HTTP API, if any.
@@ -4763,6 +4811,7 @@ impl From<crate::protocol::soap::SoapRequest> for SoapRequestDto {
             soap_action: request.soap_action,
             path: request.path,
             body: request.body,
+            headers: header_dtos(request.headers),
         }
     }
 }
@@ -5118,6 +5167,48 @@ pub fn credentials_for_device(spec_yaml: String) -> anyhow::Result<Vec<NetworkCr
                 }),
         })
         .collect())
+}
+
+/// A pairing by a PIN the device shows. See
+/// [`crate::spec::credentials::PinPairing`].
+#[derive(Debug, Clone)]
+pub struct NetworkPinPairingDto {
+    /// The name the issued credential is stored under.
+    pub credential: String,
+    pub start_command: String,
+    pub confirm_command: String,
+    pub cancel_command: Option<String>,
+    /// Where the credential is in the confirming command's reply.
+    pub reply_path: String,
+    pub pin_param: String,
+    /// What the confirming command sends back from the start command's reply:
+    /// `command` is the start command, `field` a path into that reply.
+    pub echoes: Vec<NetworkReadBackDto>,
+}
+
+/// How to pair with this device by a PIN on its screen, when its spec
+/// describes the whole of it.
+pub fn network_pin_pairing(spec_yaml: String) -> anyhow::Result<Option<NetworkPinPairingDto>> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    Ok(
+        crate::spec::credentials::pin_pairing(&spec).map(|pairing| NetworkPinPairingDto {
+            echoes: pairing
+                .echoes
+                .into_iter()
+                .map(|(param, field)| NetworkReadBackDto {
+                    param,
+                    command: pairing.start_command.clone(),
+                    field,
+                })
+                .collect(),
+            credential: pairing.credential,
+            start_command: pairing.start_command,
+            confirm_command: pairing.confirm_command,
+            cancel_command: pairing.cancel_command,
+            reply_path: pairing.reply_path,
+            pin_param: pairing.pin_param,
+        }),
+    )
 }
 
 /// Apply a spec-declared credential derivation to what the person typed.
@@ -13164,5 +13255,17 @@ services: []
         let send = |value| encode_entity_value(yaml.into(), "Timer".into(), None, value);
         assert_eq!(send(90.0).unwrap().bytes, b"set timer 90\r");
         assert!(send(-1.0).is_err());
+    }
+
+    #[test]
+    fn a_login_at_the_xled_path_is_a_signed_session() {
+        let yaml = |path: &str| {
+            format!(
+                "device: {{name: T, manufacturer: T, manufacturer_status: active, protocol: wifi}}\ncommands:\n  login: {{description: d, transport: http, method: POST, path: {path}}}\n"
+            )
+        };
+        let session = |path| network_capabilities(yaml(path)).unwrap().signed_session;
+        assert_eq!(session("/xled/v1/login").as_deref(), Some("xled"));
+        assert_eq!(session("/api/login"), None);
     }
 }

@@ -571,7 +571,7 @@ class WsSession {
         } on FormatException {
           return; // Not the frame we are waiting for.
         }
-        final value = _atPath(decoded, path);
+        final value = jsonAt(decoded, path);
         if (value != null && value.isNotEmpty) issued.complete(value);
       },
       onError: (Object e) {
@@ -599,20 +599,6 @@ class WsSession {
       _pairingWait = null;
       await watching.cancel();
     }
-  }
-
-  /// Read a dotted path out of a decoded JSON document, as a string.
-  static String? _atPath(Object? node, String path) {
-    Object? current = node;
-    for (final segment in path.split('.')) {
-      if (current is! Map) return null;
-      current = current[segment];
-    }
-    return switch (current) {
-      String s => s,
-      num n => '$n',
-      _ => null,
-    };
   }
 
   /// Render one of the spec's commands and write it to whichever socket its
@@ -750,7 +736,7 @@ class WsSession {
       (frame) {
         if (address.isCompleted) return;
         try {
-          final value = _atPath(jsonDecode(frame), addressPath);
+          final value = jsonAt(jsonDecode(frame), addressPath);
           if (value != null && value.isNotEmpty) address.complete(value);
         } on FormatException {
           // Not the reply we are waiting for.

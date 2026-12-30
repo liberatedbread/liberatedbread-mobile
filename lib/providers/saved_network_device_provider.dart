@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/tls_trust.dart';
@@ -36,8 +37,35 @@ class SavedNetworkDevicesNotifier
   Future<void> recordVariants(String? id, List<String> variants) async {
     final saved = state.where((d) => d.id == id).firstOrNull;
     if (saved == null || listEquals(saved.variants, variants)) return;
-    state = await _store.replace(saved.withVariants(variants));
+    state = await _store.replace(saved.copyWith(variants: variants));
   }
+
+  /// Keep the MAC address typed for waking the device saved as [id].
+  Future<void> recordWakeMac(String? id, String mac) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null) return;
+    state = await _store.replace(saved.copyWith(wakeMac: mac));
+  }
+
+  /// Keep [app] as the last one opened by name on the device saved as [id].
+  Future<void> recordApp(String? id, String app) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null || saved.recentApps.firstOrNull == app) return;
+    final recent = {app, ...saved.recentApps}.take(maxRecentApps).toList();
+    state = await _store.replace(saved.copyWith(recentApps: recent));
+  }
+
+  static const maxRecentApps = 6;
+
+  /// Keep [lights] as what is behind the hub saved as [id].
+  Future<void> recordLinkedLights(String? id, List<LinkedLight> lights) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null) return;
+    state = await _store.replace(saved.copyWith(linkedLights: lights));
+  }
+
+  /// The record [device] is saved as, or null when it is not.
+  SavedNetworkDevice? savedFor(NetworkDevice device) => _existingFor(device);
 
   /// The id [device] is saved under, or null when it is not.
   String? savedIdOf(NetworkDevice device) => _existingFor(device)?.id;
@@ -110,6 +138,9 @@ class SavedNetworkDevicesNotifier
       variants: specKey == null || specKey == existing?.specKey
           ? existing?.variants ?? const []
           : const [],
+      wakeMac: existing?.wakeMac,
+      recentApps: existing?.recentApps ?? const [],
+      linkedLights: existing?.linkedLights ?? const [],
       // The identity the sender and screen key THIS sighting's credentials
       // and pins under, recorded so Remove can clear exactly what was
       // written. Strongest form wins on merge: a `mac:` identity is never

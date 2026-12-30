@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_play_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `header_dtos`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_play_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -976,6 +976,11 @@ Future<List<NetworkCredentialDto>> credentialsForDevice({
   specYaml: specYaml,
 );
 
+/// How to pair with this device by a PIN on its screen, when its spec
+/// describes the whole of it.
+Future<NetworkPinPairingDto?> networkPinPairing({required String specYaml}) =>
+    RustLib.instance.api.crateApiDeviceApiNetworkPinPairing(specYaml: specYaml);
+
 /// Apply a spec-declared credential derivation to what the person typed.
 ///
 /// `base64_sha512` — the only derivation the schema declares — is base64 of the
@@ -1242,25 +1247,6 @@ Future<ImageWritePlanDto> encodeImageFrame({
   rgb: rgb,
   frameIndex: frameIndex,
   maxPayloadPerWrite: maxPayloadPerWrite,
-);
-
-/// [`encode_image_frame`] for one picture with settings of its own: `options`
-/// holds values for any of [`ImageUploadDto::upload_options`], and the rest
-/// keep their defaults.
-Future<ImageWritePlanDto> encodeImageFrameWithOptions({
-  required String specYaml,
-  required int width,
-  required int height,
-  required List<int> rgb,
-  required int maxPayloadPerWrite,
-  required Map<String, int> options,
-}) => RustLib.instance.api.crateApiDeviceApiEncodeImageFrameWithOptions(
-  specYaml: specYaml,
-  width: width,
-  height: height,
-  rgb: rgb,
-  maxPayloadPerWrite: maxPayloadPerWrite,
-  options: options,
 );
 
 /// Encode a looping animation as ONE upload the device then plays by itself,
@@ -3622,14 +3608,6 @@ class ImageUploadDto {
   final int? minFrameIntervalMs;
   final int? defaultFrameIntervalMs;
 
-  /// What [`encode_image_frame_with_options`] can be told about a picture,
-  /// for a device whose pictures carry settings. Empty for the rest.
-  final List<UploadOptionDto> uploadOptions;
-
-  /// The most one-bit pixel data a picture may take, where there are
-  /// `upload_options`: how long a scrolling message can be.
-  final int? maxBitmapBytes;
-
   const ImageUploadDto({
     this.handler,
     required this.encodable,
@@ -3642,8 +3620,6 @@ class ImageUploadDto {
     this.maxFrames,
     this.minFrameIntervalMs,
     this.defaultFrameIntervalMs,
-    this.uploadOptions = const [],
-    this.maxBitmapBytes,
   });
 
   @override
@@ -3658,9 +3634,7 @@ class ImageUploadDto {
       animatedUpload.hashCode ^
       maxFrames.hashCode ^
       minFrameIntervalMs.hashCode ^
-      defaultFrameIntervalMs.hashCode ^
-      uploadOptions.hashCode ^
-      maxBitmapBytes.hashCode;
+      defaultFrameIntervalMs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3677,9 +3651,7 @@ class ImageUploadDto {
           animatedUpload == other.animatedUpload &&
           maxFrames == other.maxFrames &&
           minFrameIntervalMs == other.minFrameIntervalMs &&
-          defaultFrameIntervalMs == other.defaultFrameIntervalMs &&
-          uploadOptions == other.uploadOptions &&
-          maxBitmapBytes == other.maxBitmapBytes;
+          defaultFrameIntervalMs == other.defaultFrameIntervalMs;
 }
 
 /// One BLE write of an image frame: the bytes and the characteristic they go
@@ -4406,7 +4378,8 @@ class NetworkCapabilitiesDto {
   /// Authenticated-session protocol the device's control path prefers,
   /// when the spec documents one — `ecp2` when the spec carries an `ecp2:`
   /// block (Roku's signed WebSocket session; the block's presence IS the
-  /// capability). `None` for the plain paths.
+  /// capability), `xled` for a Twinkly's login over HTTP, whose token goes
+  /// on every request after it. `None` for the plain paths.
   final String? signedSession;
 
   /// The spec's declared control port. A Roku serves control on 8060
@@ -4842,11 +4815,26 @@ class NetworkEntitySurfaceDto {
   /// on a surface no reply has settled.
   final List<String> probeVariants;
 
+  /// Commands worth offering that no entity binds. Each one's `role` is a
+  /// name to show, not one of the roles an entity's action has.
+  final List<NetworkActionDto> extraActions;
+
+  /// Opens an app a person names, on a television with no list of its own.
+  final NetworkActionDto? appLauncher;
+
+  /// What this hub does to a light whose address a person types in: `turn_on`,
+  /// `turn_off` and, where it dims, `set_brightness`, which takes two hex
+  /// digits. Empty for a hub that lists its own.
+  final List<NetworkActionDto> addressedLightActions;
+
   const NetworkEntitySurfaceDto({
     required this.entities,
     required this.hiddenNames,
     required this.stateProbes,
     required this.probeVariants,
+    this.extraActions = const [],
+    this.appLauncher,
+    this.addressedLightActions = const [],
   });
 
   @override
@@ -4854,7 +4842,10 @@ class NetworkEntitySurfaceDto {
       entities.hashCode ^
       hiddenNames.hashCode ^
       stateProbes.hashCode ^
-      probeVariants.hashCode;
+      probeVariants.hashCode ^
+      extraActions.hashCode ^
+      appLauncher.hashCode ^
+      addressedLightActions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4864,7 +4855,10 @@ class NetworkEntitySurfaceDto {
           entities == other.entities &&
           hiddenNames == other.hiddenNames &&
           stateProbes == other.stateProbes &&
-          probeVariants == other.probeVariants;
+          probeVariants == other.probeVariants &&
+          extraActions == other.extraActions &&
+          appLauncher == other.appLauncher &&
+          addressedLightActions == other.addressedLightActions;
 }
 
 /// A value the spec itself decides for one parameter of a control's command.
@@ -4928,6 +4922,57 @@ class NetworkOptionDto {
           runtimeType == other.runtimeType &&
           raw == other.raw &&
           label == other.label;
+}
+
+/// A pairing by a PIN the device shows. See
+/// [`crate::spec::credentials::PinPairing`].
+class NetworkPinPairingDto {
+  /// The name the issued credential is stored under.
+  final String credential;
+  final String startCommand;
+  final String confirmCommand;
+  final String? cancelCommand;
+
+  /// Where the credential is in the confirming command's reply.
+  final String replyPath;
+  final String pinParam;
+
+  /// What the confirming command sends back from the start command's reply:
+  /// `command` is the start command, `field` a path into that reply.
+  final List<NetworkReadBackDto> echoes;
+
+  const NetworkPinPairingDto({
+    required this.credential,
+    required this.startCommand,
+    required this.confirmCommand,
+    this.cancelCommand,
+    required this.replyPath,
+    required this.pinParam,
+    required this.echoes,
+  });
+
+  @override
+  int get hashCode =>
+      credential.hashCode ^
+      startCommand.hashCode ^
+      confirmCommand.hashCode ^
+      cancelCommand.hashCode ^
+      replyPath.hashCode ^
+      pinParam.hashCode ^
+      echoes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NetworkPinPairingDto &&
+          runtimeType == other.runtimeType &&
+          credential == other.credential &&
+          startCommand == other.startCommand &&
+          confirmCommand == other.confirmCommand &&
+          cancelCommand == other.cancelCommand &&
+          replyPath == other.replyPath &&
+          pinParam == other.pinParam &&
+          echoes == other.echoes;
 }
 
 /// A defaulted command parameter whose real value the client must read from
@@ -6550,12 +6595,17 @@ class SoapRequestDto {
   /// The exact request body to send.
   final String body;
 
+  /// Headers to send beside the content type and [`Self::soap_action`]: the
+  /// stored key of a device whose spec authenticates its actions.
+  final List<HttpHeaderDto> headers;
+
   const SoapRequestDto({
     required this.service,
     required this.action,
     required this.soapAction,
     this.path,
     required this.body,
+    this.headers = const [],
   });
 
   @override
@@ -6564,7 +6614,8 @@ class SoapRequestDto {
       action.hashCode ^
       soapAction.hashCode ^
       path.hashCode ^
-      body.hashCode;
+      body.hashCode ^
+      headers.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -6575,7 +6626,8 @@ class SoapRequestDto {
           action == other.action &&
           soapAction == other.soapAction &&
           path == other.path &&
-          body == other.body;
+          body == other.body &&
+          headers == other.headers;
 }
 
 /// One spec's softap setup method — the catalogue's answer to "what setup
@@ -7196,53 +7248,6 @@ class UnpairDto {
           clears == other.clears &&
           procedures == other.procedures &&
           notes == other.notes;
-}
-
-/// One setting that travels with a picture, such as how a badge moves it.
-class UploadOptionDto {
-  final String name;
-
-  /// What to call it on screen.
-  final String label;
-  final Int32List allowed;
-
-  /// One for each of `allowed`.
-  final List<String> labels;
-  final int defaultValue;
-
-  /// The values under which a picture wider than the panel scrolls through
-  /// it instead of being cut off.
-  final Int32List wide;
-
-  const UploadOptionDto({
-    required this.name,
-    required this.label,
-    required this.allowed,
-    required this.labels,
-    required this.defaultValue,
-    required this.wide,
-  });
-
-  @override
-  int get hashCode =>
-      name.hashCode ^
-      label.hashCode ^
-      allowed.hashCode ^
-      labels.hashCode ^
-      defaultValue.hashCode ^
-      wide.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is UploadOptionDto &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          label == other.label &&
-          allowed == other.allowed &&
-          labels == other.labels &&
-          defaultValue == other.defaultValue &&
-          wide == other.wide;
 }
 
 /// One frame shape, and — for a socket the device hands out at runtime —

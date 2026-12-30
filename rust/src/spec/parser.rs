@@ -58,9 +58,12 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::mattel_mpid::bind_commands(&mut spec);
     crate::protocol::coolledx::bind_commands(&mut spec);
     crate::protocol::plain_lan::bind_binary_state(&mut spec);
+    crate::protocol::plain_lan::name_wiz_scenes(&mut spec);
+    crate::protocol::http::bind_soundtouch_volume(&mut spec);
     crate::protocol::gmg::bind(&mut spec);
     crate::protocol::bgh::bind(&mut spec);
     crate::protocol::websocket::bind_pickers(&mut spec);
+    crate::protocol::websocket::bind_keyboard(&mut spec);
     crate::protocol::mqtt::bind_vidaa_power(&mut spec);
     crate::protocol::plain_tagged::bind_models(&mut spec);
     crate::protocol::plain_slip::bind_models(&mut spec);

@@ -25,6 +25,7 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
 import 'package:liberated_bread_mobile/services/http_control_service.dart';
 import 'package:liberated_bread_mobile/services/kasa_control_service.dart';
@@ -42,6 +43,7 @@ import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/services/tls_trust.dart';
 
 import '../fakes/fake_ecp2_socket.dart';
 import '../fakes/fake_ha_api_client.dart';
@@ -3241,6 +3243,7 @@ void main() {
       WidgetTester tester, {
       required List<NetworkCredentialDto> declared,
       InMemorySettingsStore? settings,
+      int Function()? status,
     }) async {
       final store = settings ?? InMemorySettingsStore();
       codec = FakeSpecCodec(
@@ -3255,7 +3258,9 @@ void main() {
             _noSoap('a printer serves no UPnP description'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(
-                httpClient: MockClient((r) async => http.Response('', 200)),
+                httpClient: MockClient(
+                  (r) async => http.Response('', status?.call() ?? 200),
+                ),
               ),
             ),
             ecp2ControlServiceProvider.overrideWithValue(noEcp2()),
@@ -3332,6 +3337,89 @@ void main() {
         );
       },
     );
+
+    /// Everything stored about [printer], by credential name.
+    Future<Map<String, String>> held(InMemorySettingsStore store) =>
+        DeviceCredentialStore(store).credentials(printer.credentialIdentity);
+
+    Future<InMemorySettingsStore> holding(Map<String, String> values) async {
+      final store = InMemorySettingsStore();
+      for (final MapEntry(:key, :value) in values.entries) {
+        await DeviceCredentialStore(
+          store,
+        ).save(printer.credentialIdentity, key, value);
+      }
+      return store;
+    }
+
+    testWidgets('a saved one can be changed, and is still derived', (
+      tester,
+    ) async {
+      final store = await pumpPrinter(
+        tester,
+        declared: const [
+          NetworkCredentialDto(
+            name: 'password',
+            neededBy: ['pause'],
+            mustBeAskedFor: true,
+            derivation: 'base64_sha512',
+          ),
+        ],
+        settings: await holding({'password': 'old'}),
+      );
+      expect(find.text('Enter password'), findsNothing);
+      await tester.tap(find.text('Change saved codes'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('old'), findsNothing);
+      await tester.tap(find.text('Enter password'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'new');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(await held(store), {'password': 'derived:base64_sha512:new'});
+      expect(find.text('Enter password'), findsNothing);
+    });
+
+    testWidgets('forgetting keeps what a pairing issued', (tester) async {
+      final store = await pumpPrinter(
+        tester,
+        declared: const [serialNeeded, pairedInstead],
+        settings: await holding({'serial': 'x', 'username': 'token'}),
+      );
+      await tester.tap(find.text('Forget saved codes'));
+      await tester.pumpAndSettle();
+      expect(await held(store), hasLength(2));
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+
+      expect(await held(store), {'username': 'token'});
+      expect(find.text('Enter serial'), findsOneWidget);
+      expect(find.text('Forget saved codes'), findsNothing);
+    });
+
+    testWidgets('a refused one is asked for again', (tester) async {
+      var status = 401;
+      await pumpPrinter(
+        tester,
+        declared: const [serialNeeded],
+        settings: await holding({'serial': 'wrong'}),
+        status: () => status,
+      );
+      expect(find.text('The device refused the saved code'), findsNothing);
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      expect(find.text('The device refused the saved code'), findsOneWidget);
+      expect(find.textContaining('Control by mobile'), findsNothing);
+
+      status = 200;
+      await tester.tap(find.text('Enter serial'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'right');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('The device refused the saved code'), findsNothing);
+    });
 
     testWidgets('one a pairing issues is never asked for', (tester) async {
       // Prompting for it would teach people to paste a secret that a button
@@ -4093,6 +4181,7 @@ void main() {
       WidgetTester tester, {
       List<NetworkEntityDto> entities = utilityEntities,
       List<String> hiddenNames = const [],
+      List<NetworkActionDto> extraActions = const [],
       NetworkReadingDto? Function(String, Map<String, String>)? reading,
       List<NetworkRoleReadingDto> Function(String, Map<String, String>)? roles,
       MockClient? device,
@@ -4129,6 +4218,7 @@ void main() {
           specYaml: 'yaml',
           entities: entities,
           hiddenNames: hiddenNames,
+          extraActions: extraActions,
         ),
       );
     }
@@ -4161,6 +4251,55 @@ void main() {
                 )
               : null,
         );
+
+    const resume = NetworkActionDto(
+      role: 'resume',
+      commandName: 'resume_charging',
+      transport: 'http',
+      userParams: [],
+      readBack: [],
+      credentials: [],
+      instanceParams: [],
+      confirm: 'This can start charging now. Continue?',
+    );
+
+    testWidgets('commands nothing binds are under More commands', (
+      tester,
+    ) async {
+      await pumpUtility(tester, extraActions: const [resume]);
+      await tester.ensureVisible(find.text('More commands (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Resume'), findsNothing);
+      await tester.tap(find.text('More commands (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cannot show whether'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
+    });
+
+    testWidgets('alone they are open, and a declined Resume sends nothing', (
+      tester,
+    ) async {
+      await pumpUtility(
+        tester,
+        entities: const [],
+        extraActions: const [resume],
+      );
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      expect(find.text(resume.confirm!), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(codec.renderNetworkHttpCommandCalls, isEmpty);
+
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton).last);
+      await tester.pumpAndSettle();
+      expect(
+        codec.renderNetworkHttpCommandCalls.single.commandName,
+        'resume_charging',
+      );
+    });
 
     testWidgets('a cover renders its three motions and sends open', (
       tester,

@@ -804,6 +804,23 @@ void main() {
       expect(sent[2].$2, isEmpty);
     });
 
+    testWidgets('a bridge\'s night mode goes to the chosen zone', (
+      tester,
+    ) async {
+      final sent = await pump(tester, kLimitlessledTransport, [
+        wired('turn_on', kLimitlessledTransport),
+        wired('turn_off', kLimitlessledTransport),
+        wired('night_mode', kLimitlessledTransport),
+      ]);
+      await tester.tap(find.byKey(const Key('bridge-zone-2')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Night mode'));
+      await tester.tap(find.text('Night mode'));
+      await tester.pumpAndSettle();
+      expect(sent.single.$1, 'night_mode');
+      expect(sent.single.$2, {'zone': '3'});
+    });
+
     testWidgets('a write-only light says what was sent, not what is', (
       tester,
     ) async {

@@ -245,6 +245,9 @@ const SELECT_OPTION: RoleSpec = bound_role("select_option", &["select_option", "
 /// type.
 const SUBMIT: RoleSpec = bound_role("submit", &["submit", "type"], true);
 
+/// The key that finishes what was typed.
+const ENTER: RoleSpec = bound_role("enter", &["enter"], false);
+
 /// A fan's speed as a percentage. `set_value`/`set_speed` are accepted as
 /// binding spellings; the emitted role is always `set_percentage`.
 const SET_PERCENTAGE: RoleSpec = bound_role(
@@ -298,8 +301,8 @@ const PLATFORM_ROLES: &[(&str, &[&RoleSpec])] = &[
     ("select", &[&SELECT_OPTION]),
     // `submit` types one keystroke; the optional fixed `press` is the
     // deletion key beside the field — a text entity without it simply
-    // cannot delete.
-    ("text", &[&SUBMIT, &PRESS]),
+    // cannot delete — and `enter` the key that finishes it.
+    ("text", &[&SUBMIT, &PRESS, &ENTER]),
     ("number", &[&SET_VALUE]),
     // A climate entity is a setpoint AND a machine. Both Frigidaire units bind
     // power and two mode pickers beside their temperature, and this row held
@@ -1451,7 +1454,191 @@ pub fn resolve_network_actions<'a>(
     if let Some(segments) = yeelight_segment_action(spec, entity) {
         actions.push(segments);
     }
+    if entity.platform.as_deref() == Some("light") && lights(spec).count() == 1 {
+        actions.extend(
+            LIGHT_EXTRAS
+                .iter()
+                .filter_map(|name| unbound_action(spec, name)),
+        );
+    }
     actions
+}
+
+/// Commands that belong on a light's card whether or not its spec binds them,
+/// by the names specs give them.
+const LIGHT_EXTRAS: &[&str] = &[
+    "set_scene",
+    "set_speed",
+    "set_auto_cycle",
+    "set_white_brightness",
+    "night_mode",
+];
+
+/// Commands a person may want that no entity binds, beside every `press_*`
+/// key. A list of what to show and not of what to hide, because spec packs
+/// change without the app: an unbound command can as easily reset a device,
+/// unpair it or light a grill.
+const EXTRAS: &[&str] = &[
+    "pause",
+    "resume",
+    "play",
+    "stop",
+    "next_track",
+    "previous_track",
+    "cp_play",
+    "cp_pause",
+    "cp_stop",
+    "set_mute_on",
+    "set_mute_off",
+    "set_volume",
+    "select_preset",
+];
+
+/// What a `press_*` command may not mention and still be an ordinary key.
+/// Power has a control of its own.
+const NOT_A_KEY: &[&str] = &[
+    "power", "reset", "restart", "reboot", "factory", "pair", "update", "format", "delete",
+    "erase", "unlock", "wifi",
+];
+
+fn lights(spec: &DeviceSpec) -> impl Iterator<Item = &Entity> {
+    spec.entities
+        .iter()
+        .filter(|e| e.platform.as_deref() == Some("light"))
+}
+
+/// Whether any entity names a command, on whichever model: one it leaves out
+/// on this model is not this model's.
+fn is_bound(spec: &DeviceSpec, command_name: &str) -> bool {
+    spec.entities.iter().any(|entity| {
+        entity.commands.keys().any(|role| {
+            entity.command_for_role(role) == Some(command_name)
+                || entity
+                    .command_with_values_for_role(role)
+                    .is_some_and(|(name, _)| name == command_name)
+        })
+    })
+}
+
+/// Whether a SOAP command is on a service something else here is sent to, or
+/// says where its own is. A Viera's mute is on its media renderer, which has a
+/// description of its own that the app does not fetch.
+fn service_is_reached(spec: &DeviceSpec, command: &SpecCommand) -> bool {
+    effective_transport(spec, command) != soap::TRANSPORT
+        || command.path.is_some()
+        || spec
+            .commands
+            .iter()
+            .any(|(name, other)| other.service == command.service && is_bound(spec, name))
+}
+
+/// A command no entity binds, as an action whose role is `name`: a button, or
+/// one value the spec bounds.
+fn unbound_action<'a>(spec: &'a DeviceSpec, name: &'static str) -> Option<NetworkAction<'a>> {
+    let (command_name, command) = spec.commands.get_key_value(name)?;
+    unbound_command_action(spec, name, command_name, command)
+}
+
+fn unbound_command_action<'a>(
+    spec: &'a DeviceSpec,
+    role: &'static str,
+    command_name: &'a str,
+    command: &'a SpecCommand,
+) -> Option<NetworkAction<'a>> {
+    if is_bound(spec, command_name) || !service_is_reached(spec, command) {
+        return None;
+    }
+    let takes_value = !command.user_params().is_empty();
+    let action = qualify_network(spec, role, command_name, command, takes_value, Vec::new())?;
+    let bounded = matches!((action.min, action.max), (Some(min), Some(max)) if min < max);
+    (!takes_value || bounded).then_some(action)
+}
+
+/// The commands worth offering that no entity binds, for the foot of the
+/// device's screen. Their role says what each does: the command's own name,
+/// less the words a person has no use for.
+pub fn extra_network_actions(spec: &DeviceSpec) -> Vec<(String, NetworkAction<'_>)> {
+    if crate::protocol::readonly::is_read_only(spec) {
+        return Vec::new();
+    }
+    let media = matches!(spec.device.category.as_deref(), Some("tv" | "speaker"));
+    spec.commands
+        .iter()
+        .filter_map(|(name, command)| {
+            let key = name
+                .strip_prefix("press_")
+                .filter(|key| !NOT_A_KEY.iter().any(|word| key.contains(word)));
+            if key.is_none() && !EXTRAS.contains(&name.as_str()) {
+                return None;
+            }
+            // A preset list that has to be opened before a pick means anything.
+            if spec.commands.contains_key("enable_navigation") && name == "select_preset" {
+                return None;
+            }
+            let mut action = unbound_command_action(spec, "press", name, command)?;
+            if name == "resume" && !media && action.confirm.is_none() {
+                action.confirm = Some((
+                    match spec.device.category.as_deref() {
+                        Some("energy") => "This can start charging now. Continue?",
+                        _ => "This can start the device again now. Continue?",
+                    },
+                    Vec::new(),
+                ));
+            }
+            let role = match (key, name.strip_prefix("cp_")) {
+                (Some(key), _) => key.to_string(),
+                // The content-provider half of a Samsung speaker's surface:
+                // what a music service is playing.
+                (_, Some(verb)) => format!("streaming_{verb}"),
+                _ => name.clone(),
+            };
+            Some((role, action))
+        })
+        .collect()
+}
+
+/// The command that opens an app a person names, on a television that cannot
+/// list its own. Only where that name is all it needs, and nothing else here
+/// launches apps already.
+pub fn app_launcher(spec: &DeviceSpec) -> Option<NetworkAction<'_>> {
+    const ROLE: &str = "launch_app";
+    let (name, command) = spec.commands.get_key_value(ROLE)?;
+    if is_bound(spec, name) {
+        return None;
+    }
+    let action = qualify_network(spec, ROLE, name, command, true, Vec::new())?;
+    matches!(action.user_params[..], ["app_link" | "app_id"]).then_some(action)
+}
+
+/// What a hub can do to a light it is given the address of: on, off and,
+/// where it dims, a level as two hex digits.
+///
+/// An Insteon hub names nothing it is linked to in a form the app can read,
+/// but each device has its address on its label. Empty where an entity lists
+/// the children already.
+pub fn addressed_light_actions(spec: &DeviceSpec) -> Vec<NetworkAction<'_>> {
+    let action = |role, name: &str, takes_value| {
+        let (name, command) = spec.commands.get_key_value(name)?;
+        qualify_network(spec, role, name, command, takes_value, Vec::new()).filter(|action| {
+            action
+                .read_back
+                .iter()
+                .any(|(_, source)| *source == "instance:address")
+        })
+    };
+    let (Some(on), Some(off)) = (
+        action(TURN_ON.role, "light_on_full", false),
+        action(TURN_OFF.role, "light_off", false),
+    ) else {
+        return Vec::new();
+    };
+    if spec.entities.iter().any(|e| e.instances.is_some()) {
+        return Vec::new();
+    }
+    [on, off]
+        .into_iter()
+        .chain(action(SET_BRIGHTNESS.role, "light_on", true))
+        .collect()
 }
 
 /// The role a Yeelight cube's per-row colour resolves to.
@@ -1648,15 +1835,14 @@ fn unbound_light_command<'a>(
         "set_brightness" => &["brightness"],
         _ => return None,
     };
-    let is_light = |e: &Entity| e.platform.as_deref() == Some("light");
-    if !is_light(entity)
+    if entity.platform.as_deref() != Some("light")
         || entity.commands.is_empty()
         || role
             .aliases
             .iter()
             .any(|a| entity.commands.contains_key(*a))
         || !features.iter().any(|f| entity.has_feature(f))
-        || spec.entities.iter().filter(|e| is_light(e)).count() != 1
+        || lights(spec).count() != 1
     {
         return None;
     }
@@ -1871,7 +2057,9 @@ fn qualify_network<'a>(
         // commands name no bytes, so the handler's key table says which of
         // them can be sent.
         _ if protocol_handler == Some(android_tv::HANDLER_NAME) => {
-            android_tv::key_code(command_name)?;
+            if !(takes_value && command_name == android_tv::LAUNCH_COMMAND) {
+                android_tv::key_code(command_name)?;
+            }
             transport = android_tv::HANDLER_NAME;
         }
         // No handler, and none needed: the body IS the datagram (a WiZ
@@ -5120,5 +5308,236 @@ entities:
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].unit.as_deref(), Some("mired"));
         assert_eq!((actions[0].min, actions[0].max), (Some(143.0), Some(344.0)));
+    }
+
+    /// One device of a category, with commands no entity binds.
+    fn unbound_spec(category: &str, commands: &str, entities: &str) -> DeviceSpec {
+        let yaml = format!(
+            r#"
+device:
+  name: Test Device
+  manufacturer: Test
+  manufacturer_status: active
+  category: {category}
+  protocol: wifi
+commands:
+{commands}
+entities:
+{entities}
+"#
+        );
+        parse_device_spec(&yaml).expect("test spec should parse")
+    }
+
+    fn post(name: &str, more: &str) -> String {
+        format!(
+            "  {name}: {{description: d, transport: http, method: POST, path: /{name}, body: '{{}}'{more}}}\n"
+        )
+    }
+
+    fn extra_roles(spec: &DeviceSpec) -> Vec<String> {
+        extra_network_actions(spec)
+            .into_iter()
+            .map(|(role, _)| role)
+            .collect()
+    }
+
+    const POWER: &str = "  - {name: Power, platform: button, commands: {press: press_home}}";
+
+    #[test]
+    fn unbound_commands_are_offered_only_by_name_and_only_when_sendable() {
+        let level = |bounds: &str| format!(", parameters: {{level: {{type: integer{bounds}}}}}");
+        let commands = [
+            post("press_digit_1", ""),
+            post("next_track", ""),
+            post("cp_play", ""),
+            post("select_preset", &level(", min: 1, max: 6")),
+            // Bound already.
+            post("press_home", ""),
+            // Nothing to draw: the spec bounds no value.
+            post("set_volume", &level("")),
+            // Its own spec says to confirm it first.
+            post("pause", ", advanced: true, advanced_reason: r"),
+            // Not for a tap, or not named as something a person wants.
+            post("press_power", ""),
+            post("press_factory_reset", ""),
+            post("restart_board", ""),
+            post("pair_start", ""),
+            post("power_on_cold_smoke", ""),
+            // A light's, and this is none.
+            post("set_scene", &level(", min: 1, max: 6")),
+        ]
+        .concat();
+        let spec = unbound_spec("speaker", &commands, POWER);
+        assert_eq!(
+            extra_roles(&spec),
+            ["digit_1", "next_track", "streaming_play", "select_preset"]
+        );
+        let actions = extra_network_actions(&spec);
+        assert!(actions.iter().all(|(_, a)| a.confirm.is_none()));
+        assert_eq!(actions[3].1.max, Some(6.0));
+    }
+
+    #[test]
+    fn an_unbound_soap_command_needs_a_service_the_app_reaches() {
+        let soap = |name: &str, service: &str| {
+            format!(
+                "  {name}: {{description: d, transport: soap, service: '{service}', action: A}}\n"
+            )
+        };
+        let commands = [
+            soap("press_home", "keys"),
+            soap("press_skip", "keys"),
+            soap("set_mute_on", "renderer"),
+        ]
+        .concat();
+        assert_eq!(extra_roles(&unbound_spec("tv", &commands, POWER)), ["skip"]);
+    }
+
+    #[test]
+    fn resuming_anything_but_music_asks_first() {
+        let commands = [post("pause", ""), post("resume", "")].concat();
+        for (category, asks) in [("energy", true), ("appliance", true), ("speaker", false)] {
+            let spec = unbound_spec(category, &commands, "  []");
+            let actions = extra_network_actions(&spec);
+            assert_eq!(actions.len(), 2, "{category}");
+            assert!(actions[0].1.confirm.is_none(), "{category}");
+            assert_eq!(actions[1].1.confirm.is_some(), asks, "{category}");
+        }
+    }
+
+    #[test]
+    fn a_lone_light_takes_its_scenes_and_speed_itself() {
+        let commands = [
+            post(
+                "set_speed",
+                ", parameters: {speed: {type: integer, min: 0, max: 255}}",
+            ),
+            post("night_mode", ""),
+            post("set_ic_model", ""),
+            post("turn_on", ""),
+        ]
+        .concat();
+        let light =
+            "  - {name: Strip, platform: light, state_topic: /s, state_mapping: {is_on: on}, commands: {turn_on: turn_on}}";
+        let spec = unbound_spec("light", &commands, light);
+        let roles = |spec: &DeviceSpec| -> Vec<&str> {
+            resolve_network_actions(spec, &spec.entities[0])
+                .iter()
+                .map(|a| a.role)
+                .collect()
+        };
+        assert_eq!(roles(&spec), ["turn_on", "set_speed", "night_mode"]);
+        assert!(extra_roles(&spec).is_empty());
+
+        // With two, nothing says whose they are.
+        let two = format!("{light}\n{}", light.replace("Strip", "Other"));
+        let spec = unbound_spec("light", &commands, &two);
+        assert_eq!(roles(&spec), ["turn_on"]);
+    }
+
+    #[test]
+    fn a_wiz_light_s_scenes_have_names() {
+        let command = r#"
+  set_scene:
+    description: d
+    transport: udp
+    body: '{"method":"setPilot","params":{"sceneId":{scene}}}'
+    parameters: {scene: {type: integer, min: 1, max: 3}}
+"#;
+        let spec = unbound_spec("light", command, "  []");
+        let table = spec.commands["set_scene"].parameters["scene"].code_table();
+        let pair = |raw: &str, label: &str| (raw.to_string(), label.to_string());
+        assert_eq!(
+            table,
+            [
+                pair("1", "Ocean"),
+                pair("2", "Romance"),
+                pair("3", "Sunset")
+            ]
+        );
+    }
+
+    #[test]
+    fn an_app_is_opened_by_name_only_where_that_is_all_it_takes() {
+        let launch = |params: &str| {
+            format!(
+                "  launch_app: {{description: d, transport: http, method: POST, path: '/apps/{{app_id}}', parameters: {{{params}}}}}"
+            )
+        };
+        let app_id = "app_id: {type: string, required: true}";
+        let spec = unbound_spec("tv", &launch(app_id), "  []");
+        assert_eq!(
+            app_launcher(&spec).expect("opens apps").user_params,
+            ["app_id"]
+        );
+        // A second blank, and one a picker has already.
+        let two = format!("{app_id}, name_space: {{type: integer, required: true}}");
+        assert!(app_launcher(&unbound_spec("tv", &launch(&two), "  []")).is_none());
+        let picker = "  - {name: App, platform: select, commands: {select_option: launch_app}}";
+        assert!(app_launcher(&unbound_spec("tv", &launch(app_id), picker)).is_none());
+    }
+
+    #[test]
+    fn a_hub_switches_a_light_by_its_address() {
+        let light = |name: &str, level: &str, more: &str| {
+            format!(
+                "  {name}: {{description: d, transport: http, method: GET, path: '/3?0262{{address}}{level}=I=3', parameters: {{address: {{type: string, source: 'instance:address'}}{more}}}}}\n"
+            )
+        };
+        let on_off = light("light_on_full", "0F11FF", "") + &light("light_off", "0F1300", "");
+        let dim = light(
+            "light_on",
+            "0F11{level}",
+            ", level: {type: string, required: true}",
+        );
+        let roles = |commands: &str| -> Vec<&str> {
+            addressed_light_actions(&unbound_spec("hub", commands, "  []"))
+                .iter()
+                .map(|a| a.role)
+                .collect()
+        };
+        assert_eq!(roles(&on_off), ["turn_on", "turn_off"]);
+        assert_eq!(
+            roles(&(on_off.clone() + &dim)),
+            ["turn_on", "turn_off", "set_brightness"]
+        );
+        assert!(roles(&dim).is_empty());
+        // An address from anywhere else is not one a person can type.
+        assert!(roles(&on_off.replace("instance:address", "credential:address")).is_empty());
+    }
+
+    #[test]
+    fn a_soundtouch_volume_is_set_and_read() {
+        let command = "  set_volume: {description: d, transport: http, method: POST, path: /volume, body: '<volume>{level}</volume>', parameters: {level: {type: integer, min: 0, max: 100}}}";
+        let volume = "  - {name: Volume, platform: number, state_endpoint: /volume}";
+        let spec = unbound_spec("speaker", command, volume);
+        let entities = network_entities(&spec);
+        assert_eq!(entities.len(), 1);
+        assert_eq!(entities[0].value_field(), Some("actualvolume"));
+        let actions = resolve_network_actions(&spec, entities[0]);
+        assert_eq!(
+            (actions[0].role, actions[0].max),
+            ("set_value", Some(100.0))
+        );
+        assert!(extra_roles(&spec).is_empty());
+    }
+
+    /// Whatever the catalogue holds, what is offered can be drawn, and no
+    /// entity has it already.
+    #[test]
+    fn the_catalogue_s_unbound_commands_are_drawable() {
+        for entry in std::fs::read_dir(crate::test_fixtures::vendored_devices_dir()).unwrap() {
+            let path = entry.unwrap().path();
+            let yaml = std::fs::read_to_string(&path).unwrap_or_default();
+            let Ok(spec) = parse_device_spec(&yaml) else {
+                continue;
+            };
+            for (role, action) in extra_network_actions(&spec) {
+                assert!(!is_bound(&spec, action.command_name), "{role}");
+                assert!(!action.command.advanced, "{role}");
+                assert!(action.user_params.is_empty() || action.min < action.max);
+            }
+        }
     }
 }

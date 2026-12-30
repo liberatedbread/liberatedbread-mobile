@@ -223,6 +223,43 @@ void main() {
       expect(controls, isNull);
     });
 
+    test('a device with commands but no entities is admitted', () async {
+      final controls = await resolve(
+        FakeSpecCodec(
+          networkEntities: (_) => const [],
+          networkExtraActions: const [
+            NetworkActionDto(
+              role: 'pause',
+              commandName: 'pause',
+              transport: 'http',
+              userParams: [],
+              readBack: [],
+              credentials: [],
+              instanceParams: [],
+            ),
+          ],
+        ),
+      );
+      expect(controls?.extraActions.single.role, 'pause');
+    });
+
+    test('a hub with only lights to be added is admitted', () async {
+      const off = NetworkActionDto(
+        role: 'turn_off',
+        commandName: 'light_off',
+        transport: 'http',
+        userParams: [],
+        readBack: [],
+        credentials: [],
+        instanceParams: [],
+      );
+      final controls = await resolve(
+        FakeSpecCodec(networkEntities: (_) => const [])
+          ..addressedLightActions = const [off],
+      );
+      expect(controls?.addressedLightActions, [off]);
+    });
+
     test('an IPP printer is admitted for its status screen', () async {
       final controls = await resolve(
         FakeSpecCodec(networkEntities: (_) => const [], ippStatus: true),

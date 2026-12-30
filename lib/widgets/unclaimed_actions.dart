@@ -51,7 +51,7 @@ class UnclaimedAction {
   }
 
   /// A network action. [options] is the entity's own list, which belongs to
-  /// whichever of its actions is a picker, unless the action has its own.
+  /// whichever of its actions is a picker. An action's own list always counts.
   /// [effects] is what the device itself calls its effects, for a spec that
   /// can only say they are numbered; [effect] is the one it is on.
   factory UnclaimedAction.network(
@@ -61,7 +61,9 @@ class UnclaimedAction {
     double? effect,
   }) {
     final single = action.userParams.length == 1;
-    final listed = action.choices.isEmpty ? options : action.choices;
+    final listed = action.choices.isEmpty && _pickerRoles.contains(action.role)
+        ? options
+        : action.choices;
     final isEffect = action.role == 'set_effect';
     return UnclaimedAction(
       role: action.role,
@@ -70,7 +72,7 @@ class UnclaimedAction {
       max: single ? action.max : null,
       unit: displayUnit(action.unit),
       choices: [
-        if (single && _pickerRoles.contains(action.role))
+        if (single)
           for (final option in listed)
             if (double.tryParse(option.raw) case final value?)
               (value: value, label: humanizeName(option.label)),

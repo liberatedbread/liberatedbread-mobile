@@ -22,6 +22,7 @@ import '../services/direct_att/direct_att_router.dart';
 import '../services/rabbit_air_key_store.dart';
 import '../services/roomba_credential_store.dart';
 import '../services/tls_trust.dart';
+import '../services/wake_on_lan_service.dart';
 import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'panel_resolution_cache_provider.dart';
@@ -769,6 +770,7 @@ final networkGroupRunnerProvider = Provider<NetworkGroupRunner>((ref) {
     recordVariants: (record, variants) => ref
         .read(savedNetworkDevicesProvider.notifier)
         .recordVariants(record.id, variants),
+    wake: ref.watch(wakeOnLanClientProvider),
   );
 });
 

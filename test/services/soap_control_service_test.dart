@@ -15,6 +15,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/services/http_control_service.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
@@ -229,6 +230,64 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('send', () {
+    Future<Map<String, String>> sent(
+      http.Response reply, {
+      List<HttpHeaderDto> headers = const [],
+      void Function(http.Request)? onRequest,
+    }) =>
+        SoapControlClient(
+          httpClient: MockClient((request) async {
+            onRequest?.call(request);
+            return reply;
+          }),
+        ).send(
+          'h',
+          1,
+          '/c',
+          SoapRequestDto(
+            service: _request.service,
+            action: _request.action,
+            soapAction: _request.soapAction,
+            body: _request.body,
+            headers: headers,
+          ),
+        );
+
+    test('the rendered headers go out beside its own', () async {
+      late http.Request seen;
+      await sent(
+        http.Response(_stateResponse, 200),
+        headers: const [HttpHeaderDto(name: 'X-Key', value: '0000')],
+        onRequest: (request) => seen = request,
+      );
+      expect(seen.headers['X-Key'], '0000');
+      expect(seen.headers['SOAPACTION'], _request.soapAction);
+    });
+
+    test('a 200 that returns nothing is a success with no values', () async {
+      expect(await sent(http.Response('', 200)), isEmpty);
+      expect(await sent(http.Response('<E><Body/></E>', 200)), isEmpty);
+      await expectLater(
+        sent(http.Response('not xml', 200)),
+        throwsA(isA<SoapTransportException>()),
+      );
+      await expectLater(
+        sent(http.Response(_faultResponse, 200)),
+        throwsA(isA<SoapFaultException>()),
+      );
+    });
+
+    test('401 and 403 are a refusal, not a failed transport', () async {
+      for (final code in [401, 403]) {
+        await expectLater(
+          sent(http.Response('', code)),
+          throwsA(isA<ControlRefusedException>()),
+        );
+      }
     });
   });
 

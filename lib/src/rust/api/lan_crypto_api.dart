@@ -109,6 +109,9 @@ abstract class AndroidTvPairing implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AndroidTvSession>>
 abstract class AndroidTvSession implements RustOpaqueInterface {
+  /// Open the app a link or a package name belongs to.
+  Uint8List launch({required String appLink});
+
   static AndroidTvSession open() =>
       RustLib.instance.api.crateApiLanCryptoApiAndroidTvSessionOpen();
 

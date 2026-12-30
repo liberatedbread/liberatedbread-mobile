@@ -195,7 +195,7 @@ class HttpControlClient {
     // later `/cover/Door/open`, and only the device knows which it is.
     final fallback = request.pathFallback;
     if (fallback == null) {
-      throw HttpControlException(
+      throw HttpNotFoundException(
         '${request.method} ${request.path} failed: HTTP 404 from $host:$port',
       );
     }
@@ -208,7 +208,7 @@ class HttpControlClient {
     // Both spellings are gone. Report the PRIMARY, which is what the spec
     // says current firmware serves — naming the legacy path would send a
     // reader looking for the wrong thing.
-    throw HttpControlException(
+    throw HttpNotFoundException(
       '${request.method} ${request.path} failed: HTTP 404 from $host:$port '
       '(and its declared fallback $fallback)',
     );
@@ -577,6 +577,11 @@ class HttpControlException implements Exception {
   const HttpControlException(this.message);
   @override
   String toString() => 'HttpControlException: $message';
+}
+
+/// The device answered that it has no such thing (HTTP 404).
+class HttpNotFoundException extends HttpControlException {
+  const HttpNotFoundException(super.message);
 }
 
 /// The device understood the request and refused it (HTTP 403, or 401 where
