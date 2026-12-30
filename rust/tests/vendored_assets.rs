@@ -12,10 +12,11 @@
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
 
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::types::LocateKind;
+
+mod common;
 
 /// What the catalogue declares that the app does nothing with. A spec refresh
 /// can add to it, so nothing in this file fails on a gap: a check here fails
@@ -25,63 +26,9 @@ use liberated_bread_core::spec::types::LocateKind;
 #[allow(dead_code)]
 mod gaps;
 
+use common::{repo_root, spec_path, vendored_spec, vendored_yaml, vendored_yaml_paths};
+
 use liberated_bread_core::api::device_api::NetworkEntityDto;
-
-/// The bundled spec directories, derived from this crate's manifest dir
-/// (`<repo>/rust`) so the test is location-independent.
-///
-/// Two of them, because that is how upstream is laid out and the app bundles it
-/// verbatim: `devices/` is the real catalogue and `examples/` holds the bulb
-/// that mock mode and the widget tests depend on. `pubspec.yaml` lists both.
-/// The repo root: one level above this crate. Every path in this file hangs
-/// off it, so derive it once.
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("rust crate should have a parent repo dir")
-        .to_path_buf()
-}
-
-fn assets_dirs() -> Vec<PathBuf> {
-    let repo = repo_root();
-    ["devices", "examples"]
-        .iter()
-        .map(|d| repo.join("vendor/protocol-specs/device-specs").join(d))
-        .collect()
-}
-
-/// The bundled path of one spec by filename.
-///
-/// The catalogue is split across `devices/` and `examples/`, so a caller that
-/// knows only the filename cannot join a single directory any more. Panics
-/// rather than returning an Option: every caller here names a spec that is
-/// supposed to ship, and "the file moved" is exactly what these tests exist to
-/// notice.
-fn spec_path(file: &str) -> PathBuf {
-    assets_dirs()
-        .into_iter()
-        .map(|dir| dir.join(file))
-        .find(|p| p.exists())
-        .unwrap_or_else(|| panic!("{file} should be bundled under device-specs/"))
-}
-
-/// Every `*.yaml` the app bundles.
-fn vendored_yaml_paths() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = assets_dirs()
-        .into_iter()
-        .flat_map(|dir| {
-            fs::read_dir(&dir)
-                .unwrap_or_else(|e| panic!("{} should exist: {e}", dir.display()))
-                .map(|e| e.expect("readable dir entry").path())
-        })
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|ext| ext == "yaml" || ext == "yml")
-        })
-        .collect();
-    paths.sort();
-    paths
-}
 
 #[test]
 fn every_vendored_spec_parses_ok() {
@@ -315,9 +262,7 @@ fn vendored_specs_resolve_expected_control_actions() {
     use liberated_bread_core::api::device_api::load_device_spec;
 
     let load = |file: &str| {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         load_device_spec(yaml).unwrap_or_else(|e| panic!("{file} should load: {e}"))
     };
 
@@ -476,14 +421,9 @@ fn vendored_specs_resolve_expected_control_actions() {
 fn vendored_specs_resolve_expected_setpoints() {
     use liberated_bread_core::api::device_api::{encode_entity_value, load_device_spec};
 
-    let read = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     // ── Gerbing: direct write, bounds in decoded units ─────────────────────
     let mut spec: serde_yaml::Value =
-        serde_yaml::from_str(&read("gerbing-thermogauge.yaml")).expect("yaml");
+        serde_yaml::from_str(&vendored_yaml("gerbing-thermogauge.yaml")).expect("yaml");
     for entity in spec["entities"].as_sequence_mut().expect("entities") {
         entity
             .as_mapping_mut()
@@ -532,7 +472,7 @@ fn vendored_specs_resolve_expected_setpoints() {
     );
 
     // ── Ember: the two bytes are the characteristic's one field ────────────
-    let yaml = read("ember-mug.yaml");
+    let yaml = vendored_yaml("ember-mug.yaml");
     let ember = load_device_spec(yaml.clone()).expect("ember should load");
     let target = ember
         .entities
@@ -563,7 +503,7 @@ fn vendored_specs_resolve_expected_setpoints() {
 #[test]
 fn an_advanced_network_command_resolves_no_entity_control() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
-    let yaml = fs::read_to_string(spec_path("openevse.yaml")).expect("readable");
+    let yaml = vendored_yaml("openevse.yaml");
     let surface = network_entities_for_device(yaml, vec![]).expect("a surface");
     let limit = surface
         .entities
@@ -585,14 +525,9 @@ fn an_advanced_network_command_resolves_no_entity_control() {
 fn vendored_specs_decode_with_offsets_and_value_tables() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let read = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     // Gerbing channel 1: value = raw * 0.5 + 85 (°F). Raw 100 is 135 °F.
     let decoded = decode_value(
-        Some(read("gerbing-thermogauge.yaml")),
+        Some(vendored_yaml("gerbing-thermogauge.yaml")),
         None,
         "ab06bd91-cc16-11e4-8830-0800200c9a66".into(),
         vec![100],
@@ -609,7 +544,7 @@ fn vendored_specs_decode_with_offsets_and_value_tables() {
 
     // Ember liquid state 5 is "heating", not 5.
     let decoded = decode_value(
-        Some(read("ember-mug.yaml")),
+        Some(vendored_yaml("ember-mug.yaml")),
         None,
         "fc540008-236c-4c94-8fa9-944a3e5353fa".into(),
         vec![5],
@@ -629,13 +564,8 @@ fn vendored_specs_decode_with_offsets_and_value_tables() {
 fn vendored_variable_length_fields_decode_from_short_replies() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let read = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     let decoded = decode_value(
-        Some(read("ember-mug.yaml")),
+        Some(vendored_yaml("ember-mug.yaml")),
         None,
         "fc540001-236c-4c94-8fa9-944a3e5353fa".into(),
         b"EMBER".to_vec(),
@@ -644,7 +574,7 @@ fn vendored_variable_length_fields_decode_from_short_replies() {
     assert_eq!(decoded[0].string_value.as_deref(), Some("EMBER"));
 
     let decoded = decode_value(
-        Some(read("xiaomi-miflora.yaml")),
+        Some(vendored_yaml("xiaomi-miflora.yaml")),
         None,
         "00001a02-0000-1000-8000-00805f9b34fb".into(),
         vec![0x63, 0x27, b'3', b'.', b'2', b'.', b'2'],
@@ -667,7 +597,7 @@ fn vendored_variable_length_fields_decode_from_short_replies() {
 fn ibbq_short_notifications_decode_the_probes_that_are_present() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decoded = decode_value(
         Some(yaml),
         None,
@@ -690,7 +620,7 @@ fn ibbq_short_notifications_decode_the_probes_that_are_present() {
 fn ibbq_notification_carries_fewer_probes_never_half_of_one() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decode = |bytes: Vec<u8>| {
         decode_value(
             Some(yaml.clone()),
@@ -714,7 +644,7 @@ fn ibbq_notification_carries_fewer_probes_never_half_of_one() {
 fn ibbq_disconnected_probes_are_status_not_a_temperature() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decoded = decode_value(
         Some(yaml),
         None,
@@ -734,7 +664,7 @@ fn ibbq_disconnected_probes_are_status_not_a_temperature() {
 fn ibbq_only_the_specified_disconnect_sentinel_becomes_status() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decoded = decode_value(
         Some(yaml),
         None,
@@ -758,7 +688,7 @@ fn ibbq_only_the_specified_disconnect_sentinel_becomes_status() {
 fn ibbq_ignores_settings_replies_that_are_not_battery_data() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decode = |bytes| {
         decode_value(
             Some(yaml.clone()),
@@ -794,7 +724,7 @@ fn the_vendored_xkglow_set_rgb_color_honours_its_parameters() {
     use liberated_bread_core::api::device_api::{encode_command, load_device_spec};
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("xkglow-chrome.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("xkglow-chrome.yaml");
     const ZONE_COMMAND: &str = "458a7133-0009-4e37-a4a4-5d8492586977";
 
     let params = HashMap::from([
@@ -861,9 +791,7 @@ fn characteristics_needing_unimplemented_transforms_resolve_no_actions() {
     ];
 
     for (file, transform) in cases {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml).unwrap_or_else(|e| panic!("{file} should load: {e}"));
         for entity in &dto.entities {
             assert!(
@@ -919,7 +847,7 @@ fn self_framed_specs_drive_their_entities() {
         ),
     ];
     for (file, entity, role, params, writes) in presses {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml.clone()).expect("spec loads");
         let action = dto
             .entities
@@ -953,7 +881,7 @@ fn self_framed_specs_drive_their_entities() {
             vec![0x01, 0x00, 0x02, 0x06, 0x07, 0x10, 0x03],
         ),
     ] {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let write = encode_entity_value(yaml, entity.to_string(), None, value)
             .unwrap_or_else(|e| panic!("{file}: {entity}: {e}"));
         assert_eq!(write.bytes, bytes, "{file}: {entity}");
@@ -968,14 +896,12 @@ fn bound_values_reach_the_wire_whatever_shape_the_command_has() {
         encode_entity_value, load_device_spec, network_entities_for_device,
     };
 
-    let read = |name: &str| fs::read_to_string(spec_path(name)).expect("spec reads");
-
     // The level is the user's; `auto` is the binding's.
-    let glasses = read("even-g1-glasses.yaml");
+    let glasses = vendored_yaml("even-g1-glasses.yaml");
     let written = encode_entity_value(glasses, "Display brightness".into(), None, 7.0);
     assert_eq!(written.expect("encodes").bytes, [1, 7, 0]);
 
-    let scale = load_device_spec(read("acaia-coffee-scale.yaml")).expect("loads");
+    let scale = load_device_spec(vendored_yaml("acaia-coffee-scale.yaml")).expect("loads");
     let units: Vec<_> = scale
         .entities
         .iter()
@@ -993,7 +919,7 @@ fn bound_values_reach_the_wire_whatever_shape_the_command_has() {
         ("nabaztag-tag-serverless.yaml", "Nose status", true),
         ("panasonic-viera.yaml", "App", true),
     ] {
-        let surface = network_entities_for_device(read(spec), vec![]).expect("resolves");
+        let surface = network_entities_for_device(vendored_yaml(spec), vec![]).expect("resolves");
         let found = surface.entities.iter().find(|e| e.name == entity);
         let found = found.unwrap_or_else(|| panic!("{spec}: {entity} is not drawn"));
         assert_eq!(found.actions.len(), 1, "{spec}: {entity}");
@@ -1010,7 +936,7 @@ fn the_vendored_senseme_fan_is_driven() {
         render_network_plain_state_request,
     };
 
-    let yaml = fs::read_to_string(spec_path("big-ass-fans-senseme.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("big-ass-fans-senseme.yaml");
     let surface = network_entities_for_device(yaml.clone(), vec![]).expect("resolves");
     let controls: Vec<_> = surface
         .entities
@@ -1085,10 +1011,7 @@ fn the_vendored_casambi_networks_are_driven() {
     use liberated_bread_core::api::spec_handle::new_catalogue;
 
     let names = ["casambi-classic-ble.yaml", "casambi-evolution-ble.yaml"];
-    let yamls: Vec<String> = names
-        .iter()
-        .map(|name| fs::read_to_string(spec_path(name)).expect("spec reads"))
-        .collect();
+    let yamls: Vec<String> = names.iter().map(|name| vendored_yaml(name)).collect();
     for yaml in &yamls {
         let spec = load_device_spec(yaml.clone()).expect("loads");
         assert_eq!(spec.integration.as_deref(), Some("supported"));
@@ -1148,7 +1071,7 @@ fn the_vendored_wyze_light_is_driven() {
     };
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("wyze-mesh-light-lan.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("wyze-mesh-light-lan.yaml");
     let spec = load_device_spec(yaml.clone()).expect("loads");
     assert_eq!(spec.integration.as_deref(), Some("supported"));
     let surface = network_entities_for_device(yaml.clone(), vec![]).expect("resolves");
@@ -1204,7 +1127,7 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
     use std::collections::HashMap;
 
     let load = |file: &str| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let surface = network_entities_for_device(yaml.clone(), vec![]).expect("resolves");
         let light = surface.entities.into_iter().next().expect("one light");
         (yaml, light)
@@ -1298,7 +1221,7 @@ fn the_vendored_spotled_panel_is_driven() {
     };
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("spotled-led-panel.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("spotled-led-panel.yaml");
     let dto = load_device_spec(yaml.clone()).expect("loads");
     let upload = dto.image_upload.expect("a pixel surface");
     assert!(upload.encodable && upload.animated_upload && upload.resolution_device_reported);
@@ -1386,7 +1309,7 @@ fn the_vendored_spotled_panel_is_driven() {
         .is_err());
     }
     // An ordinary command is not one.
-    let bulb = fs::read_to_string(spec_path("ipixel-color-led-panel.yaml")).unwrap();
+    let bulb = vendored_yaml("ipixel-color-led-panel.yaml");
     assert!(encode_command_exchange(
         Some(bulb),
         None,
@@ -1407,7 +1330,7 @@ fn the_vendored_ipixel_panel_takes_pictures() {
         encode_image_animation, encode_image_frame, load_device_spec, panel_probe,
     };
 
-    let yaml = fs::read_to_string(spec_path("ipixel-color-led-panel.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("ipixel-color-led-panel.yaml");
     let upload = load_device_spec(yaml.clone())
         .expect("loads")
         .image_upload
@@ -1466,7 +1389,7 @@ fn static_ecb_specs_resolve_their_entity_actions() {
             &["set_brightness", "turn_off", "turn_on"][..],
         ),
     ] {
-        let yaml = fs::read_to_string(spec_path(file)).expect("readable");
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml).unwrap_or_else(|e| panic!("{file}: {e}"));
         let found = dto
             .entities
@@ -1491,7 +1414,7 @@ fn static_ecb_specs_encode_their_spelled_out_plaintext() {
     use std::collections::HashMap;
 
     let encode = |file: &str, command: &str, params: &[(&str, f64)]| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("readable");
+        let yaml = vendored_yaml(file);
         let params: HashMap<String, f64> =
             params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         encode_command(
@@ -1583,8 +1506,8 @@ fn every_offered_static_ecb_command_encodes_to_one_block() {
         "shining-glasses.yaml",
         "magic-display.yaml",
     ] {
-        let spec = parse_device_spec(&fs::read_to_string(spec_path(file)).expect("readable"))
-            .unwrap_or_else(|e| panic!("{file}: {e:?}"));
+        let spec =
+            parse_device_spec(&vendored_yaml(file)).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         let protocol = GenericProtocol::new(Arc::new(spec.clone()));
         let mut sent = 0;
         for service in &spec.services {
@@ -1630,7 +1553,7 @@ fn seeblue_commands_bind_and_go_out_in_their_envelope() {
     use std::collections::HashMap;
 
     const TX: &str = "0000ffe9-0000-1000-8000-00805f9b34fb";
-    let yaml = fs::read_to_string(spec_path("seeblue-motorcycle-led.yaml")).expect("readable");
+    let yaml = vendored_yaml("seeblue-motorcycle-led.yaml");
 
     let dto = load_device_spec(yaml.clone()).expect("seeblue loads");
     let lights: Vec<_> = dto
@@ -1698,7 +1621,7 @@ fn seeblue_commands_bind_and_go_out_in_their_envelope() {
 fn vendored_mxw01_spec_prints_through_its_declared_channels() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("cat-printer-mxw01.yaml")).expect("readable");
+    let yaml = vendored_yaml("cat-printer-mxw01.yaml");
     let dto = load_device_spec(yaml.clone()).expect("mxw01 loads");
     let image = dto.image_upload.expect("declares image_upload");
     assert_eq!(image.handler.as_deref(), Some("cat_printer_mxw01"));
@@ -1732,9 +1655,7 @@ fn popled_panels_upload_and_take_commands() {
         "nyan-bt-image-controller.yaml",
         "led-space.yaml",
     ] {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml.clone()).unwrap_or_else(|e| panic!("{file}: {e}"));
 
         let upload = dto.image_upload.as_ref().expect("declares an image upload");
@@ -1803,8 +1724,7 @@ fn the_biokey_unlock_sends_only_with_its_stored_password() {
         load_device_spec,
     };
 
-    let yaml =
-        fs::read_to_string(spec_path("biokey-touchlock-fingerprint-lock.yaml")).expect("readable");
+    let yaml = vendored_yaml("biokey-touchlock-fingerprint-lock.yaml");
     let dto = load_device_spec(yaml.clone()).expect("biokey should load");
     let action = dto
         .entities
@@ -1859,8 +1779,7 @@ fn the_biokey_unlock_sends_only_with_its_stored_password() {
 fn smartdawn_spec_encodes_a_doodle_frame() {
     use liberated_bread_core::api::device_api::encode_image_frame;
 
-    let yaml = fs::read_to_string(spec_path("smartdawn-smart-lights.yaml"))
-        .expect("smartdawn spec should be readable");
+    let yaml = vendored_yaml("smartdawn-smart-lights.yaml");
     // 20x20 two-colour canvas at frame 0: opens the session (ui_end_sync +
     // doodle_start, both resolved FROM the spec's command templates) then
     // streams a TUTU_RESTORE chunk.
@@ -1893,11 +1812,8 @@ fn smartdawn_spec_encodes_a_doodle_frame() {
 /// quietly becoming the way SmartDawn works again.
 #[test]
 fn the_vendored_smartdawn_spec_declares_its_own_upload_flow() {
-    let spec = parse_device_spec(
-        &fs::read_to_string(spec_path("smartdawn-smart-lights.yaml"))
-            .expect("smartdawn spec should be readable"),
-    )
-    .expect("smartdawn spec should parse");
+    let spec = parse_device_spec(&vendored_yaml("smartdawn-smart-lights.yaml"))
+        .expect("smartdawn spec should parse");
 
     let feature = spec
         .features
@@ -1953,8 +1869,7 @@ fn the_vendored_smartdawn_spec_declares_its_own_upload_flow() {
 fn smartdawn_light_exposes_framed_power_and_brightness() {
     use liberated_bread_core::api::device_api::{encode_command, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("smartdawn-smart-lights.yaml"))
-        .expect("smartdawn spec should be readable");
+    let yaml = vendored_yaml("smartdawn-smart-lights.yaml");
 
     let dto = load_device_spec(yaml.clone()).expect("smartdawn spec loads");
     let light = dto
@@ -2010,20 +1925,11 @@ fn smartdawn_light_exposes_framed_power_and_brightness() {
 /// upstream refresh dropped the key.
 #[test]
 fn vendored_specs_exercise_the_newly_honoured_keys() {
-    let read = |name: &str| {
-        let path = spec_path(name);
-        parse_device_spec(
-            &fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("reading {}: {e}", path.display())),
-        )
-        .unwrap_or_else(|e| panic!("{name} should parse: {e:?}"))
-    };
-
     // xiaomi-miflora states `endianness: little` on five fields. All little,
     // so the reading is the same either way — what matters is that the key
     // now parses into something the decoder consults rather than being
     // dropped on the floor.
-    let miflora = read("xiaomi-miflora.yaml");
+    let miflora = vendored_spec("xiaomi-miflora.yaml");
     let (_, realtime) = miflora
         .find_decodable_characteristic("00001a01-0000-1000-8000-00805f9b34fb")
         .expect("miflora declares the realtime sensor characteristic");
@@ -2044,7 +1950,7 @@ fn vendored_specs_exercise_the_newly_honoured_keys() {
 
     // gerbing-thermogauge asks for an icon on its heat levels: `number`
     // entities with no device_class that implies a heater.
-    let gerbing = read("gerbing-thermogauge.yaml");
+    let gerbing = vendored_spec("gerbing-thermogauge.yaml");
     let iconed: Vec<_> = gerbing
         .entities
         .iter()
@@ -2063,7 +1969,7 @@ fn vendored_specs_exercise_the_newly_honoured_keys() {
     );
 
     // hotwired-heated-gear declares precision on its climate control.
-    let hotwired = read("hotwired-heated-gear.yaml");
+    let hotwired = vendored_spec("hotwired-heated-gear.yaml");
     assert!(
         hotwired.entities.iter().any(|e| e.precision.is_some()),
         "hotwired should still declare entity precision"
@@ -2086,7 +1992,7 @@ fn vendored_specs_exercise_the_newly_honoured_keys() {
             LocateKind::Both,
         ),
     ] {
-        let spec = read(file);
+        let spec = vendored_spec(file);
         let (_, characteristic) = spec
             .find_characteristic(uuid)
             .unwrap_or_else(|| panic!("{file} should declare {uuid}"));
@@ -2125,14 +2031,9 @@ fn vendored_specs_exercise_the_newly_honoured_keys() {
 fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
     use liberated_bread_core::codec::types::unsupported_write_kind;
 
-    let read = |name: &str| {
-        parse_device_spec(&fs::read_to_string(spec_path(name)).expect("readable"))
-            .unwrap_or_else(|e| panic!("{name} should parse: {e:?}"))
-    };
-
     // Every seeblue command goes out in the envelope. Those the gate offers
     // must encode, and those it refuses must say why.
-    let seeblue = read("seeblue-motorcycle-led.yaml");
+    let seeblue = vendored_spec("seeblue-motorcycle-led.yaml");
     let protocol = liberated_bread_core::protocol::generic::GenericProtocol::new(
         std::sync::Arc::new(seeblue.clone()),
     );
@@ -2176,7 +2077,7 @@ fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
     );
 
     // Fardriver's frame carries a raw byte payload the FFI cannot express.
-    let fardriver = read("fardriver-controller.yaml");
+    let fardriver = vendored_spec("fardriver-controller.yaml");
     let (_, characteristic) = fardriver
         .find_writable_characteristic("0000ffe1-0000-1000-8000-00805f9b34fb")
         .or_else(|| {
@@ -2201,7 +2102,7 @@ fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
 
     // The gate is not a blanket "nothing encodes": a plain templated command on
     // an unframed characteristic is still offered.
-    let miflora = read("xiaomi-miflora.yaml");
+    let miflora = vendored_spec("xiaomi-miflora.yaml");
     let (_, blink_char) = miflora
         .find_writable_characteristic("00001a00-0000-1000-8000-00805f9b34fb")
         .expect("miflora's mode-change characteristic");
@@ -2219,17 +2120,13 @@ fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
 fn the_vendored_handshakes_reach_the_connect_time_api() {
     use liberated_bread_core::api::device_api::spec_ble_handshake;
 
-    let yaml = |file: &str| {
-        fs::read_to_string(spec_path(file)).unwrap_or_else(|e| panic!("reading {file}: {e}"))
-    };
-
     // SpotLED: subscribe to the command characteristic through the GATT
     // client (never CCCD bytes written to FF21 itself), then the official
     // bootstrap's GetVersion, GetDisplayInfo and GetBufferSize as fixed
     // writes, in that order, all addressed to the service that declares them.
     // The queries are answered by notification, so no step is an ATT read.
-    let spotled =
-        spec_ble_handshake(yaml("spotled-led-panel.yaml")).expect("spotled's handshake resolves");
+    let spotled = spec_ble_handshake(vendored_yaml("spotled-led-panel.yaml"))
+        .expect("spotled's handshake resolves");
     assert_eq!(
         spotled.steps.len(),
         4,
@@ -2258,7 +2155,7 @@ fn the_vendored_handshakes_reach_the_connect_time_api() {
     assert!(spotled.steps[1..].iter().all(|s| !s.subscribe));
 
     // SmartDawn: two subscriptions, opened before anything is sent.
-    let smartdawn = spec_ble_handshake(yaml("smartdawn-smart-lights.yaml"))
+    let smartdawn = spec_ble_handshake(vendored_yaml("smartdawn-smart-lights.yaml"))
         .expect("smartdawn's handshake resolves");
     assert_eq!(smartdawn.steps.len(), 2);
     assert!(smartdawn
@@ -2268,7 +2165,7 @@ fn the_vendored_handshakes_reach_the_connect_time_api() {
 
     // Hyperice declares its one step at the TOP level, upper-case, and the
     // service is resolved from the spec's own characteristic list.
-    let hyperice = spec_ble_handshake(yaml("hyperice-hypervolt-plus.yaml"))
+    let hyperice = spec_ble_handshake(vendored_yaml("hyperice-hypervolt-plus.yaml"))
         .expect("hyperice's handshake resolves");
     assert_eq!(hyperice.steps.len(), 1);
     assert!(hyperice.steps[0].read);
@@ -2279,8 +2176,8 @@ fn the_vendored_handshakes_reach_the_connect_time_api() {
 
     // Schlage's session resumption is a fresh SPAKE2 exchange per connect,
     // stated in prose: reported, never executed.
-    let schlage =
-        spec_ble_handshake(yaml("schlage-smart-locks.yaml")).expect("schlage's handshake resolves");
+    let schlage = spec_ble_handshake(vendored_yaml("schlage-smart-locks.yaml"))
+        .expect("schlage's handshake resolves");
     assert_eq!(schlage.steps.len(), 1, "only the RxData read is executable");
     assert_eq!(
         schlage.described.len(),
@@ -2290,7 +2187,8 @@ fn the_vendored_handshakes_reach_the_connect_time_api() {
     );
 
     // And the overwhelming majority declares none, so a connect pays nothing.
-    let bulb = spec_ble_handshake(yaml("example-bulb.yaml")).expect("the example bulb resolves");
+    let bulb =
+        spec_ble_handshake(vendored_yaml("example-bulb.yaml")).expect("the example bulb resolves");
     assert!(bulb.steps.is_empty() && bulb.described.is_empty());
 }
 
@@ -2308,8 +2206,7 @@ fn the_vendored_ratgdo_renders_both_spellings_of_its_paths() {
         render_network_http_command, render_network_http_state_request,
     };
 
-    let yaml =
-        || fs::read_to_string(spec_path("ratgdo.yaml")).expect("ratgdo.yaml should be readable");
+    let yaml = || vendored_yaml("ratgdo.yaml");
 
     let open = render_network_http_command(yaml(), "door_open".into(), Default::default())
         .expect("ratgdo's door_open renders");
@@ -2339,7 +2236,7 @@ fn the_vendored_ratgdo_renders_both_spellings_of_its_paths() {
 
     // A spec that states one path gets ONE candidate — nothing may invent a
     // second, because a blind retry is a device that acts twice.
-    let roku = fs::read_to_string(spec_path("roku-ecp.yaml")).expect("roku-ecp.yaml readable");
+    let roku = vendored_yaml("roku-ecp.yaml");
     let keypress = render_network_http_command(roku, "press_power_on".into(), Default::default())
         .expect("roku's power keypress renders");
     assert_eq!(keypress.path, "/keypress/PowerOn");
@@ -2356,14 +2253,9 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
         network_capabilities, network_entities_for_device,
     };
 
-    let yaml = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     // ratgdo: the stateless cover is admitted on its fixed motions and
     // resolves the full role set over plain HTTP POST.
-    let surface = network_entities_for_device(yaml("ratgdo.yaml"), vec![])
+    let surface = network_entities_for_device(vendored_yaml("ratgdo.yaml"), vec![])
         .expect("ratgdo resolves a surface");
     let door = surface
         .entities
@@ -2386,8 +2278,9 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
     // and is identify_only: the surface must be empty with every declared
     // entity counted hidden — a spec edit upstream cannot leak controls
     // past the handoff page.
-    let lutron = network_entities_for_device(yaml("lutron-caseta-smart-bridge.yaml"), vec![])
-        .expect("lutron resolves");
+    let lutron =
+        network_entities_for_device(vendored_yaml("lutron-caseta-smart-bridge.yaml"), vec![])
+            .expect("lutron resolves");
     assert!(lutron.entities.is_empty());
     assert!(
         !lutron.hidden_names.is_empty(),
@@ -2396,7 +2289,7 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
 
     // roku: the ecp2 block's presence is the signed-session capability, and
     // control is definitionally on 8060.
-    let roku = network_capabilities(yaml("roku-ecp.yaml")).expect("roku capabilities");
+    let roku = network_capabilities(vendored_yaml("roku-ecp.yaml")).expect("roku capabilities");
     assert_eq!(roku.signed_session.as_deref(), Some("ecp2"));
     assert_eq!(roku.default_port, Some(8060));
     assert_eq!(roku.default_scheme, None);
@@ -2409,15 +2302,8 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
 #[test]
 fn vendored_literal_http_bodies_render_filled_not_empty() {
     use liberated_bread_core::protocol::http;
-    use liberated_bread_core::spec::parser::parse_device_spec;
     use std::collections::BTreeMap;
 
-    let spec = |file: &str| {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        parse_device_spec(&yaml).unwrap_or_else(|e| panic!("{file} parses: {e}"))
-    };
     let values = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
         pairs
             .iter()
@@ -2427,7 +2313,7 @@ fn vendored_literal_http_bodies_render_filled_not_empty() {
 
     // WLED: a fixed JSON body, and a `uint8` placeholder in numeric position
     // that must render as a number.
-    let wled = spec("wled-controller.yaml");
+    let wled = vendored_spec("wled-controller.yaml");
     let on = http::render_request(&wled, "turn_on", &values(&[])).expect("turn_on renders");
     assert_eq!(on.method, "POST");
     assert_eq!(on.path, "/json/state");
@@ -2440,12 +2326,12 @@ fn vendored_literal_http_bodies_render_filled_not_empty() {
     assert_eq!(fx.body, r#"{"seg": [{"id": 0, "fx": 12}]}"#);
 
     // Valetudo: a fixed JSON body on a PUT.
-    let valetudo = spec("valetudo.yaml");
+    let valetudo = vendored_spec("valetudo.yaml");
     let start = http::render_request(&valetudo, "start", &values(&[])).expect("start renders");
     assert_eq!(start.body, r#"{"action":"start"}"#);
 
     // Bose SoundTouch: XML bodies, fixed and with an integer placeholder.
-    let bose = spec("bose-soundtouch.yaml");
+    let bose = vendored_spec("bose-soundtouch.yaml");
     let power = http::render_request(&bose, "power", &values(&[])).expect("power renders");
     assert_eq!(
         power.body,
@@ -2513,8 +2399,7 @@ fn a_catalogue_path_off_the_device_is_never_rendered() {
 fn vendored_idotmatrix_spec_is_encodable_with_its_declared_bounds() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("idotmatrix.yaml"))
-        .expect("idotmatrix spec should be readable");
+    let yaml = vendored_yaml("idotmatrix.yaml");
     let dto = load_device_spec(yaml.clone()).expect("idotmatrix spec loads");
     let img = dto
         .image_upload
@@ -2553,8 +2438,7 @@ fn vendored_idotmatrix_spec_is_encodable_with_its_declared_bounds() {
 fn vendored_led_badge_spec_is_encodable_with_its_declared_bounds() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("bluetooth-led-name-badge.yaml"))
-        .expect("badge spec should be readable");
+    let yaml = vendored_yaml("bluetooth-led-name-badge.yaml");
     let dto = load_device_spec(yaml.clone()).expect("badge spec loads");
     let img = dto
         .image_upload
@@ -2593,8 +2477,7 @@ fn vendored_led_badge_spec_is_encodable_with_its_declared_bounds() {
 fn vendored_cat_printer_spec_is_encodable_with_its_declared_bounds() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("cat-printer.yaml"))
-        .expect("cat printer spec should be readable");
+    let yaml = vendored_yaml("cat-printer.yaml");
     let dto = load_device_spec(yaml.clone()).expect("cat printer spec loads");
     let img = dto
         .image_upload
@@ -2633,8 +2516,7 @@ fn vendored_cat_printer_spec_is_encodable_with_its_declared_bounds() {
 fn vendored_fichero_d11_spec_is_encodable_with_its_declared_bounds() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("fichero-d11-printer.yaml"))
-        .expect("fichero spec should be readable");
+    let yaml = vendored_yaml("fichero-d11-printer.yaml");
     let dto = load_device_spec(yaml.clone()).expect("fichero spec loads");
     let img = dto
         .image_upload
@@ -2687,8 +2569,7 @@ fn vendored_magic_display_spec_is_encodable_with_its_declared_bounds() {
     use aes::cipher::{BlockCipherDecrypt, KeyInit};
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("magic-display.yaml"))
-        .expect("magic display spec should be readable");
+    let yaml = vendored_yaml("magic-display.yaml");
     let dto = load_device_spec(yaml.clone()).expect("magic display spec loads");
     let img = dto
         .image_upload
@@ -2752,8 +2633,7 @@ fn vendored_magic_display_spec_is_encodable_with_its_declared_bounds() {
 fn the_shining_glasses_sibling_declares_no_pixel_surface_to_encode() {
     use liberated_bread_core::api::device_api::load_device_spec;
 
-    let yaml = fs::read_to_string(spec_path("shining-glasses.yaml"))
-        .expect("shining glasses spec should be readable");
+    let yaml = vendored_yaml("shining-glasses.yaml");
     let dto = load_device_spec(yaml).expect("shining glasses spec loads");
     assert!(
         dto.image_upload.is_none(),
@@ -2769,7 +2649,7 @@ fn the_shining_glasses_sibling_declares_no_pixel_surface_to_encode() {
 fn the_vendored_even_g1_encodes_its_bmp_transfer() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("even-g1-glasses.yaml")).expect("readable");
+    let yaml = vendored_yaml("even-g1-glasses.yaml");
     let dto = load_device_spec(yaml.clone()).expect("the G1 loads");
     let img = dto.image_upload.expect("declares image_upload");
     assert_eq!(img.handler.as_deref(), Some("even_g1_bmp"));
@@ -2893,8 +2773,7 @@ fn the_vendored_nuki_identity_carries_exactly_its_two_prefixes() {
         load_device_spec, ManufacturerPrefixDto, SpecIdentityDto,
     };
 
-    let path = spec_path("nuki-smart-lock.yaml");
-    let yaml = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let yaml = vendored_yaml("nuki-smart-lock.yaml");
     let identity = SpecIdentityDto::from(&load_device_spec(yaml).expect("nuki loads"));
 
     let beacon = |uuid_byte: u8| ManufacturerPrefixDto {
@@ -3036,9 +2915,7 @@ fn vendored_specs_narrow_a_platform_service_type_by_its_txt_records() {
     use std::collections::HashMap;
 
     let identity = |file: &str| {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         SpecIdentityDto::from(&load_device_spec(yaml).unwrap_or_else(|e| panic!("{file}: {e}")))
     };
     // Order matters not at all to the rule, but listing the product spec
@@ -3150,7 +3027,7 @@ fn the_vendored_hisense_spec_resolves_a_remote_over_mqtt() {
         network_entities_for_device, read_network_entity, render_network_mqtt_command,
     };
 
-    let yaml = fs::read_to_string(spec_path("hisense-vidaa.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hisense-vidaa.yaml");
 
     let surface =
         network_entities_for_device(yaml.clone(), vec![]).expect("hisense resolves a surface");
@@ -3304,7 +3181,6 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
     use liberated_bread_core::api::device_api::render_network_mqtt_command;
     use std::collections::HashMap;
 
-    let yaml = |file: &str| fs::read_to_string(spec_path(file)).expect("spec reads");
     let values = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
         pairs
             .iter()
@@ -3312,7 +3188,7 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
             .collect()
     };
 
-    let sengled = yaml("sengled-wifi-bulb.yaml");
+    let sengled = vendored_yaml("sengled-wifi-bulb.yaml");
     let on = render_network_mqtt_command(
         sengled.clone(),
         "mqtt_turn_on".to_string(),
@@ -3360,7 +3236,7 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
         injected.payload
     );
 
-    let hisense = yaml("hisense-vidaa.yaml");
+    let hisense = vendored_yaml("hisense-vidaa.yaml");
     let volume = render_network_mqtt_command(
         hisense,
         "set_volume".to_string(),
@@ -3369,7 +3245,7 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
     .expect("set_volume renders");
     assert_eq!(volume.payload, "30", "a whole-body placeholder stays bare");
 
-    let bambu = yaml("bambu-lab-lan.yaml");
+    let bambu = vendored_yaml("bambu-lab-lan.yaml");
     let pause = render_network_mqtt_command(
         bambu,
         "pause".to_string(),
@@ -3413,7 +3289,7 @@ fn a_state_topic_binds_only_where_it_can_be_reached_and_read() {
     };
 
     let entities = |file: &str| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         network_entities_for_device(yaml, vec![])
             .unwrap_or_else(|e| panic!("{file} should resolve a surface: {e}"))
             .entities
@@ -3449,7 +3325,7 @@ fn a_state_topic_binds_only_where_it_can_be_reached_and_read() {
         wled.contains("WLED"),
         "a WLED light reads its state out of /json/state, got {wled:?}"
     );
-    let yaml = fs::read_to_string(spec_path("wled-controller.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("wled-controller.yaml");
     let request =
         render_network_http_state_request(yaml, "/json/state".to_string(), Default::default())
             .expect("a bare path renders as the GET it is");
@@ -3684,7 +3560,7 @@ fn a_stored_credential_fills_the_parameter_it_is_sourced_into() {
     use std::collections::HashMap;
 
     // Frigidaire: parameter `applianceId`, credential `appliance_id`.
-    let yaml = fs::read_to_string(spec_path("frigidaire-window-ac.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("frigidaire-window-ac.yaml");
     let stored = HashMap::from([("appliance_id".to_string(), "OCP-12345".to_string())]);
     let request = render_network_http_command(yaml, "turn_on".to_string(), stored)
         .expect("the stored credential fills applianceId");
@@ -3696,7 +3572,7 @@ fn a_stored_credential_fills_the_parameter_it_is_sourced_into() {
 
     // Hisense: parameter `client_id`, credential `mqtt_client_id`. The topic
     // IS the address here, so a miss publishes nowhere useful.
-    let yaml = fs::read_to_string(spec_path("hisense-vidaa.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hisense-vidaa.yaml");
     let stored = HashMap::from([(
         "mqtt_client_id".to_string(),
         "56:b8:88:4e:f7:19$normal".to_string(),
@@ -3710,7 +3586,7 @@ fn a_stored_credential_fills_the_parameter_it_is_sourced_into() {
 
     // And a bare state path, which has no owning command to read `source:`
     // off and resolves the same correspondence across the spec instead.
-    let yaml = fs::read_to_string(spec_path("hue-bridge.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hue-bridge.yaml");
     let stored = HashMap::from([("username".to_string(), "nUP9k2sQ".to_string())]);
     let request = liberated_bread_core::api::device_api::render_network_http_state_request(
         yaml,
@@ -3735,7 +3611,7 @@ fn a_vendored_credential_joins_its_flow_to_its_consumers() {
 
     // Hue: the link-button flow issues `username`, and every later request
     // embeds it. Nothing should ask a person for it.
-    let yaml = fs::read_to_string(spec_path("hue-bridge.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hue-bridge.yaml");
     let hue = credentials_for_device(yaml).expect("hue resolves its credentials");
     let username = hue
         .iter()
@@ -3756,7 +3632,7 @@ fn a_vendored_credential_joins_its_flow_to_its_consumers() {
     // Bambu: the serial is read off the printer's own touchscreen, and no
     // setup method in the spec can mint it. This is the ask-for case, and the
     // spec's own sentence is what a client shows.
-    let yaml = fs::read_to_string(spec_path("bambu-lab-lan.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("bambu-lab-lan.yaml");
     let bambu = credentials_for_device(yaml).expect("bambu resolves its credentials");
     let serial = bambu
         .iter()
@@ -3794,7 +3670,7 @@ fn the_vendored_samsung_spec_resolves_a_remote_over_its_websocket() {
         network_entities_for_device, render_network_websocket_command, websocket_surface,
     };
 
-    let yaml = fs::read_to_string(spec_path("samsung-tizen-tv.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("samsung-tizen-tv.yaml");
 
     let surface = websocket_surface(yaml.clone())
         .expect("parses")
@@ -3856,7 +3732,7 @@ fn the_vendored_lg_spec_renders_both_of_its_channels() {
         render_network_websocket_command, websocket_surface,
     };
 
-    let yaml = fs::read_to_string(spec_path("lg-webos.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("lg-webos.yaml");
 
     let surface = websocket_surface(yaml.clone())
         .expect("parses")
@@ -4026,7 +3902,7 @@ fn the_websocket_tv_remotes_report_the_websocket_transport() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
 
     for file in ["samsung-tizen-tv.yaml", "lg-webos.yaml"] {
-        let text = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let text = vendored_yaml(file);
         let surface = network_entities_for_device(text, vec![]).expect("resolves a surface");
         let actions: Vec<&str> = surface
             .entities
@@ -4066,7 +3942,7 @@ fn the_websocket_tv_remotes_report_the_websocket_transport() {
 fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
 
-    let kasa = fs::read_to_string(spec_path("tplink-kasa-smart-plug.yaml")).expect("spec reads");
+    let kasa = vendored_yaml("tplink-kasa-smart-plug.yaml");
     let surface = network_entities_for_device(kasa, vec![]).expect("kasa resolves a surface");
     assert!(
         surface
@@ -4128,7 +4004,7 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
     // stateful entity that resolves no action and is not this test's business.
     {
         let file = "roborock-local.yaml";
-        let text = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let text = vendored_yaml(file);
         let surface = network_entities_for_device(text, vec![]).expect("resolves");
         let actions: Vec<&str> = surface
             .entities
@@ -4698,7 +4574,7 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
 
     let surface = |file: &str| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         network_entities_for_device(yaml, Vec::new()).expect("surface resolves")
     };
 
@@ -4748,10 +4624,9 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
 fn a_ble_family_spec_narrows_to_the_device_in_front_of_it() {
     use liberated_bread_core::api::device_api::ble_variant_names_for_device;
 
-    let spec = |file: &str| fs::read_to_string(spec_path(file)).expect("spec reads");
     let matched = |file: &str, name: &str, uuids: &[&str]| {
         ble_variant_names_for_device(
-            spec(file),
+            vendored_yaml(file),
             name.to_string(),
             uuids.iter().map(|u| u.to_string()).collect(),
         )
@@ -4847,7 +4722,8 @@ fn a_ble_family_spec_narrows_to_the_device_in_front_of_it() {
 
     // And the specs that narrow by service alone must still narrow: a real
     // Airthings carries one family's services.
-    let airthings = parse_device_spec(&spec("airthings-wave-family.yaml")).expect("parses");
+    let airthings =
+        parse_device_spec(&vendored_yaml("airthings-wave-family.yaml")).expect("parses");
     let variants = airthings
         .device
         .variants
@@ -4883,10 +4759,7 @@ fn a_ble_family_spec_narrows_to_the_device_in_front_of_it() {
 fn a_scoped_entity_carries_its_variants_across_the_ffi() {
     use liberated_bread_core::api::device_api::load_device_spec;
 
-    let dto = load_device_spec(
-        fs::read_to_string(spec_path("seeblue-motorcycle-led.yaml")).expect("reads"),
-    )
-    .expect("parses");
+    let dto = load_device_spec(vendored_yaml("seeblue-motorcycle-led.yaml")).expect("parses");
     let lights: Vec<&Vec<String>> = dto
         .entities
         .iter()
@@ -4981,8 +4854,7 @@ fn staged_setup_routes_keep_their_procedures() {
 fn hue_username_is_issued_by_the_link_button_stage() {
     use liberated_bread_core::spec::credentials::required_credentials;
 
-    let yaml = fs::read_to_string(spec_path("hue-bridge.yaml"))
-        .expect("hue-bridge.yaml should be bundled");
+    let yaml = vendored_yaml("hue-bridge.yaml");
     let spec = parse_device_spec(&yaml).expect("hue-bridge.yaml should parse");
     let credentials = required_credentials(&spec);
     let username = credentials
@@ -5390,10 +5262,8 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     let bisecur_dto = by_key("hormann-bisecur-gateway.yaml", 4001);
     assert_eq!(bisecur_dto.len(), 1);
     assert_eq!(bisecur_dto[0].listen_port, Some(4002));
-    let govee_spec = parse_device_spec(
-        &fs::read_to_string(spec_path("govee-rgbic-light.yaml")).expect("readable"),
-    )
-    .expect("govee parses");
+    let govee_spec =
+        parse_device_spec(&vendored_yaml("govee-rgbic-light.yaml")).expect("govee parses");
     let govee = govee_spec.device.udp_broadcast_probes();
     assert_eq!(govee.len(), 1);
     assert_eq!(govee[0].listen_port, Some(4002));
@@ -5749,10 +5619,7 @@ fn infrastructure_service_uuids_admit_no_match() {
         load_device_spec, match_scanned_device, ScannedDeviceDto, SpecIdentityDto,
     };
     let mut hydrao = SpecIdentityDto::from(
-        &load_device_spec(
-            fs::read_to_string(spec_path("hydrao-smart-shower.yaml")).expect("readable"),
-        )
-        .expect("loads"),
+        &load_device_spec(vendored_yaml("hydrao-smart-shower.yaml")).expect("loads"),
     );
     hydrao.service_uuids = vec!["0000180f-0000-1000-8000-00805f9b34fb".into()];
     let device = |name: &str| ScannedDeviceDto {
@@ -5813,7 +5680,7 @@ fn dart_infrastructure_services_mirror_the_rust_list() {
 fn a_variant_scoped_setpoint_encodes_against_its_own_entity() {
     use liberated_bread_core::api::device_api::{encode_entity_value, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("kingsmith-walkingpad.yaml")).expect("readable");
+    let yaml = vendored_yaml("kingsmith-walkingpad.yaml");
     let dto = load_device_spec(yaml.clone()).expect("walkingpad loads");
     let speeds: Vec<_> = dto
         .entities
@@ -5984,7 +5851,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
 /// surface rather than a raster printer.
 #[test]
 fn the_vendored_printers_drive_their_print_paths() {
-    let niimbot = std::fs::read_to_string(spec_path("niimbot-d110.yaml")).unwrap();
+    let niimbot = vendored_yaml("niimbot-d110.yaml");
     let raster = liberated_bread_core::api::print_api::raster_print_for_spec(niimbot.clone(), None)
         .unwrap()
         .expect("the D110 is a raster printer");
@@ -6005,7 +5872,7 @@ fn the_vendored_printers_drive_their_print_paths() {
         "print_end waits for the page"
     );
 
-    let ipp = std::fs::read_to_string(spec_path("ipp-network-printer.yaml")).unwrap();
+    let ipp = vendored_yaml("ipp-network-printer.yaml");
     assert!(liberated_bread_core::api::print_api::ipp_status_supported(ipp.clone()).unwrap());
     assert!(
         liberated_bread_core::api::print_api::raster_print_for_spec(ipp, None)
@@ -6024,7 +5891,7 @@ fn the_vendored_ptouch_cube_prints_per_variant_over_rfcomm() {
         raster_print_for_spec, render_brother_pt_job,
     };
 
-    let yaml = fs::read_to_string(spec_path("brother-ptouch-cube.yaml")).unwrap();
+    let yaml = vendored_yaml("brother-ptouch-cube.yaml");
     let first = raster_print_for_spec(yaml.clone(), None).unwrap().unwrap();
     assert_eq!(first.handler.as_deref(), Some("brother_pt_raster"));
     assert_eq!(first.transport.as_deref(), Some("rfcomm_stream"));
@@ -6075,7 +5942,7 @@ fn the_lumalou_encodes_its_command_bodies_and_decodes_its_state() {
     use liberated_bread_core::protocol::mattel_mpid::{self, RX_UUID, SERVICE_UUID, TX_UUID};
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("fisher-price-lumalou.yaml")).expect("readable");
+    let yaml = vendored_yaml("fisher-price-lumalou.yaml");
     let hex = |text: &str| -> Vec<u8> {
         (0..text.len())
             .step_by(2)
@@ -6326,8 +6193,7 @@ fn every_vendored_device_spec_yields_pairing_facts() {
 
 #[test]
 fn vendored_pairing_facts_carry_pins_and_procedures() {
-    let tv = parse_device_spec(&fs::read_to_string(spec_path("android-tv-remote.yaml")).unwrap())
-        .unwrap();
+    let tv = parse_device_spec(&vendored_yaml("android-tv-remote.yaml")).unwrap();
     let p = liberated_bread_core::spec::setup::parse_pairing(&tv).expect("TV pairing");
     assert_eq!(p.required, Some(true));
     assert_eq!(p.security_mode.as_deref(), Some("app_layer"));
@@ -6339,7 +6205,7 @@ fn vendored_pairing_facts_carry_pins_and_procedures() {
     assert_eq!(unpair.supported, Some(true));
     assert!(!unpair.procedures.is_empty());
 
-    let mug = parse_device_spec(&fs::read_to_string(spec_path("ember-mug.yaml")).unwrap()).unwrap();
+    let mug = parse_device_spec(&vendored_yaml("ember-mug.yaml")).unwrap();
     let p = liberated_bread_core::spec::setup::parse_pairing(&mug).expect("Ember pairing");
     // What the spec answers is the spec's business and changes as the mugs are
     // better understood. That the answers arrive is what is checked.
@@ -6365,7 +6231,7 @@ fn the_vendored_session_devices_are_driven() {
         "orbit-bhyve-ble.yaml",
         "ge-cync-ble-mesh.yaml",
     ] {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let spec = load_device_spec(yaml.clone()).expect("loads");
         assert_eq!(spec.integration.as_deref(), Some("supported"), "{file}");
         assert!(spec.hidden_entity_names.is_empty(), "{file}: {spec:?}");
@@ -6418,7 +6284,7 @@ fn the_vendored_session_devices_are_driven() {
         assert!(!setup.missing.is_empty() && setup.problem.is_none());
         assert!(setup.missing.iter().all(|c| !c.description.is_empty()));
     }
-    let mug = fs::read_to_string(spec_path("ember-mug.yaml")).expect("spec reads");
+    let mug = vendored_yaml("ember-mug.yaml");
     assert!(ble_session_setup(mug, HashMap::new(), String::new())
         .expect("parses")
         .is_none());

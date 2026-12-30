@@ -13,6 +13,8 @@
 //! protocol-docs specs, vendored so the test does not depend on a sibling repo
 //! being checked out (e.g. in CI).
 
+mod common;
+
 use liberated_bread_core::spec::parser::parse_device_spec;
 
 /// Every real spec paired with its vendored fixture contents.
@@ -691,14 +693,7 @@ fn undeclared_characteristic_still_returns_none() {
 fn hotwired_climate_entity_offers_its_heat_level_and_off() {
     // Heat is what heated gear is for, so the level is a slider. The spec adds
     // a plain heat_off beside it, so stopping the heat stays one tap.
-    let yaml = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .join("vendor/protocol-specs/device-specs/devices/hotwired-heated-gear.yaml"),
-    )
-    .expect("hotwired spec should be readable");
-    let spec = parse_device_spec(&yaml).expect("hotwired spec should parse");
+    let spec = common::vendored_spec("hotwired-heated-gear.yaml");
     let entity = spec
         .entities
         .iter()

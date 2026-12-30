@@ -10,6 +10,9 @@
 //! instead of drifting silently. The LIFX SoftAP path is main's; its coverage
 //! lives in `lifx_control.rs`.
 
+mod common;
+
+use common::vendored_yaml;
 use std::collections::BTreeMap;
 
 use liberated_bread_core::api::device_api::{
@@ -19,25 +22,17 @@ use liberated_bread_core::protocol::wemo_setup::{self, KeydataMethod};
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::setup::soft_ap_profiles;
 
-fn vendored(device: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("vendor/protocol-specs/device-specs/devices")
-        .join(device);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path:?}: {e}"))
-}
-
 /// Walk to `device.setup.methods[0].softap.credential_encryption` in the Wemo
 /// spec — the block the crate transcribes.
 fn wemo_credential_encryption() -> serde_yaml::Value {
-    let spec: serde_yaml::Value = serde_yaml::from_str(&vendored("wemo-devices.yaml")).unwrap();
+    let spec: serde_yaml::Value =
+        serde_yaml::from_str(&vendored_yaml("wemo-devices.yaml")).unwrap();
     spec["device"]["setup"]["methods"][0]["softap"]["credential_encryption"].clone()
 }
 
 #[test]
 fn the_wemo_spec_still_declares_the_softap_method_this_crate_speaks() {
-    let spec = parse_device_spec(&vendored("wemo-devices.yaml")).expect("Wemo spec parses");
+    let spec = parse_device_spec(&vendored_yaml("wemo-devices.yaml")).expect("Wemo spec parses");
     let profiles = soft_ap_profiles([&spec]);
     let profile = profiles
         .iter()
@@ -60,7 +55,7 @@ fn the_lifx_spec_still_declares_a_softap_udp_method() {
     // The LIFX SoftAP *implementation* is main's (protocol::lifx); this only
     // pins that the softap-profile extraction the hint relies on still finds
     // LIFX in the catalogue, so the unified adopt picker keeps offering it.
-    let spec = parse_device_spec(&vendored("lifx-z.yaml")).expect("LIFX spec parses");
+    let spec = parse_device_spec(&vendored_yaml("lifx-z.yaml")).expect("LIFX spec parses");
     let profiles = soft_ap_profiles([&spec]);
     let profile = profiles
         .iter()
@@ -124,7 +119,8 @@ fn the_wemo_candidate_sweep_leads_with_the_spec_default_vector() {
 
 #[test]
 fn the_wemo_ap_list_example_parses_into_the_arguments_connecthomenetwork_wants() {
-    let spec: serde_yaml::Value = serde_yaml::from_str(&vendored("wemo-devices.yaml")).unwrap();
+    let spec: serde_yaml::Value =
+        serde_yaml::from_str(&vendored_yaml("wemo-devices.yaml")).unwrap();
     let example = spec["device"]["setup"]["methods"][0]["payload_formats"]["ApList"]["example"]
         .as_str()
         .expect("the spec carries an ApList example");
@@ -141,7 +137,7 @@ fn the_wemo_ap_list_example_parses_into_the_arguments_connecthomenetwork_wants()
 
     // Those columns are exactly the ConnectHomeNetwork arguments. Render the
     // real command from the real spec with them plus an encrypted password.
-    let device_spec = parse_device_spec(&vendored("wemo-devices.yaml")).unwrap();
+    let device_spec = parse_device_spec(&vendored_yaml("wemo-devices.yaml")).unwrap();
     let mut values = BTreeMap::new();
     values.insert("ssid".to_string(), home.ssid.clone());
     values.insert("auth".to_string(), home.auth.clone());
@@ -168,7 +164,7 @@ fn render_connect_requests_assembles_the_whole_credential_send_in_rust() {
     // The Dart caller hands network + passphrase and gets back ready-to-POST
     // ConnectHomeNetwork requests — encryption and XML both done here, the
     // Wemo counterpart of render_lifx_set_access_point.
-    let spec = vendored("wemo-devices.yaml");
+    let spec = vendored_yaml("wemo-devices.yaml");
     let enc = wemo_credential_encryption();
     let input = &enc["test_vectors"]["input"];
     let meta_info = input["meta_info"].as_str().unwrap();
@@ -247,7 +243,7 @@ fn the_setup_xml_rtos_selector_reaches_the_rendered_requests() {
     // The rtos/iot markers from a device's setup.xml pick the password layout
     // to try first; render must thread them into password_candidates, not drop
     // them. Same inputs, different selector -> a different leading request.
-    let spec = vendored("wemo-devices.yaml");
+    let spec = vendored_yaml("wemo-devices.yaml");
     let enc = wemo_credential_encryption();
     let input = &enc["test_vectors"]["input"];
     let meta_info = input["meta_info"].as_str().unwrap();

@@ -11,21 +11,15 @@
 //! procedure, or removes the single-connection rejoin note fails here instead
 //! of silently emptying the in-app help screen.
 
+mod common;
+
+use common::vendored_yaml;
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::setup::setup_instructions;
 
-fn vendored(device: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("vendor/protocol-specs/device-specs/devices")
-        .join(device);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path:?}: {e}"))
-}
-
 #[test]
 fn the_ember_spec_yields_renderable_help() {
-    let spec = parse_device_spec(&vendored("ember-mug.yaml")).expect("Ember spec parses");
+    let spec = parse_device_spec(&vendored_yaml("ember-mug.yaml")).expect("Ember spec parses");
     let help = setup_instructions(&spec).expect("Ember declares a setup block to render");
 
     // The pairing method carries steps a user can follow.
