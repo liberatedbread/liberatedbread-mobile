@@ -306,7 +306,8 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
           title: 'Put the purifier in setup mode',
           body:
               'Setup talks to the purifier over Bluetooth — no temporary '
-              'Wi-Fi network to join.',
+              'Wi-Fi network to join. It puts the purifier on your Wi-Fi and '
+              'makes the key this app controls it with.',
           centered: true,
         ),
         const SizedBox(height: 20),
@@ -320,6 +321,15 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
               'Hold the Speed and Wireless buttons until the wireless LED '
               'blinks — the purifier is now in setup mode'
               '${_setupName == null ? '' : ', advertising as "$_setupName"'}.',
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Already using the Rabbit Air app with it? Setting it up here gives '
+          'it a new key, so that app stops controlling it. To keep both, go '
+          "back and enter the app's key instead.",
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 24),
         Center(
@@ -539,8 +549,8 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
             const SizedBox(height: 12),
             Text(
               _doneVerified
-                  ? 'It answered on your network with the new key. The '
-                        'Wi-Fi tab now shows it${_doneThingId == null ? '' : ' '
+                  ? 'It answered on your network with its new key, which '
+                        'this app has saved. The Wi-Fi tab now shows it${_doneThingId == null ? '' : ' '
                                   'as $_doneThingId'}.'
                   : 'The purifier did not announce itself before the watch '
                         'timed out — that is often just a slow join. The Wi-Fi '

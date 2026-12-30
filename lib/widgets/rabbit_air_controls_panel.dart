@@ -14,6 +14,7 @@ import '../providers/app_settings_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../screens/rabbit_air_setup_screen.dart';
 import '../services/rabbit_air_ble_client.dart';
 import '../services/rabbit_air_ble_control.dart';
 import '../services/rabbit_air_control_service.dart';
@@ -109,7 +110,8 @@ class RabbitAirControlsPanelState
           // and the panel offers the way to re-enter the key below it.
           fallback:
               'Could not reach the purifier. Check that it is on this '
-              'network, or re-enter its user key if it was reset.',
+              'network. If it was reset, enter its new user key or set it '
+              'up again over Bluetooth.',
         );
       });
     }
@@ -272,6 +274,7 @@ class RabbitAirControlsPanelState
   }
 
   static const _changeKeyLabel = 'Enter a different user key';
+  static const _setUpLabel = 'Set up over Bluetooth';
 
   NetworkActionDto? _actionFor(NetworkEntityDto entity, String role) {
     for (final action in entity.actions) {
@@ -301,12 +304,18 @@ class RabbitAirControlsPanelState
                 // and the only way out was forgetting the whole device.
                 if (_key != null &&
                     !_loading &&
-                    !isLocalNetworkDeniedText(error))
+                    !isLocalNetworkDeniedText(error)) ...[
                   TextButton.icon(
                     onPressed: () => unawaited(_promptRabbitAirKey()),
                     icon: const Icon(Icons.key_outlined),
                     label: const Text(_changeKeyLabel),
                   ),
+                  TextButton.icon(
+                    onPressed: () => unawaited(_setUpOverBluetooth()),
+                    icon: const Icon(Icons.bluetooth_searching),
+                    label: const Text(_setUpLabel),
+                  ),
+                ],
               ],
             ),
           ),
@@ -354,7 +363,10 @@ class RabbitAirControlsPanelState
   }
 
   /// The card shown for a purifier with no stored user key: what the key is,
-  /// where the owner finds it, and the way in. The key is a long-lived local
+  /// the two ways to one, and the way in to each. Copying it out of the vendor
+  /// app comes first, because setting the purifier up again makes a NEW key and
+  /// shuts out everything holding the old one. There is no third way: a
+  /// purifier that has a key does not give it out. The key is a long-lived local
   /// secret — entered once here, stored in the platform keychain, and never
   /// sent anywhere but to the purifier it belongs to.
   Widget _rabbitAirKeyCard() {
@@ -385,10 +397,15 @@ class RabbitAirControlsPanelState
             ),
             const SizedBox(height: 8),
             Text(
-              'Rabbit Air encrypts local control with a per-device key. Find '
-              'it in the Rabbit Air app: open the device page, tap the '
-              'three-dot menu, choose Rename, then tap the device name — the '
-              'screen reveals the Thing ID and the 32-character User key.',
+              'Rabbit Air encrypts local control with a per-device key. '
+              'There are two ways to get one.\n\n'
+              'Already set up with the Rabbit Air app? Copy its key: open '
+              'the device page, tap the three-dot menu, choose Rename, then '
+              'tap the device name. It shows the 32-character User key.\n\n'
+              'Or set the purifier up here over Bluetooth: this app makes a '
+              'new key and saves it for you. The new key replaces the old '
+              'one, so the Rabbit Air app and anything else using the old '
+              'key stop working with this purifier.',
               style: text.bodySmall?.copyWith(
                 color: scheme.onSecondaryContainer,
               ),
@@ -396,16 +413,44 @@ class RabbitAirControlsPanelState
             const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: () => unawaited(_promptRabbitAirKey()),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Enter user key'),
+              // Wraps, so large text stacks the two instead of cutting one.
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => unawaited(_setUpOverBluetooth()),
+                    icon: const Icon(Icons.bluetooth_searching),
+                    label: const Text(_setUpLabel),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => unawaited(_promptRabbitAirKey()),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Enter user key'),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  /// Set the purifier up from scratch, which makes and stores a new key.
+  ///
+  /// No device is handed over, though one may be connected: it has to be put in
+  /// setup mode first, which drops the link and changes the name it advertises,
+  /// so the setup screen looks for it. The key is read again on the way back,
+  /// because the one held here may be the one setup just replaced.
+  Future<void> _setUpOverBluetooth() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const RabbitAirSetupScreen()),
+    );
+    if (!mounted) return;
+    _key = null;
+    await refresh();
   }
 
   /// The key-entry dialog: 32 hex characters, validated before anything is

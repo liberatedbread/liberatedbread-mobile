@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.
 
+- **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
+  the app asks for the key it now offers that beside typing in the one from the
+  Rabbit Air app, and says that a new key locks that app out.
 - **Faster spec-pack downloads.** When a pack publishes a one-file copy of its
   specs less than a week old, the app downloads that instead of fetching
   hundreds of files one by one. The size limit for a pack is now 64 MB, up from
