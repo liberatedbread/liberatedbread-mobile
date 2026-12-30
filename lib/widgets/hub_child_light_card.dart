@@ -35,6 +35,9 @@ class HubChildLightCard extends StatefulWidget {
   final ValueChanged<bool>? onToggle;
   final ValueChanged<double>? onBrightness;
 
+  /// Changes what the owner entered for it. Null for a light the hub lists.
+  final VoidCallback? onEdit;
+
   const HubChildLightCard({
     super.key,
     required this.label,
@@ -45,6 +48,7 @@ class HubChildLightCard extends StatefulWidget {
     this.busy = false,
     this.onToggle,
     this.onBrightness,
+    this.onEdit,
   });
 
   @override
@@ -173,6 +177,14 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                 ),
               ),
             ],
+            if (widget.onEdit case final onEdit?)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: onEdit,
+                  child: Text('Edit', semanticsLabel: 'Edit ${widget.label}'),
+                ),
+              ),
           ],
         ),
       ),

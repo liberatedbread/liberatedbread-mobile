@@ -3098,16 +3098,6 @@ fn network_surface_for(
             ..NetworkActionDto::from(&action)
         })
         .collect();
-    // Only on the model the hub's own controls are for: the other may not
-    // serve this interface at all.
-    let addressed_light_actions = if entities.is_empty() {
-        Vec::new()
-    } else {
-        bindings::addressed_light_actions(&spec)
-            .iter()
-            .map(NetworkActionDto::from)
-            .collect()
-    };
     Ok(NetworkEntitySurfaceDto {
         entities,
         hidden_names,
@@ -3117,7 +3107,12 @@ fn network_surface_for(
         app_launcher: bindings::app_launcher(&spec)
             .as_ref()
             .map(NetworkActionDto::from),
-        addressed_light_actions,
+        // Whatever became of the entities: nothing an Insteon hub answers
+        // says which model it is, so the ones scoped to a model never show.
+        addressed_light_actions: bindings::addressed_light_actions(&spec)
+            .iter()
+            .map(NetworkActionDto::from)
+            .collect(),
     })
 }
 

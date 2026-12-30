@@ -390,6 +390,10 @@ class NetworkControls {
   /// Opens an app a person names, on a TV with no list of its own.
   final NetworkActionDto? appLauncher;
 
+  /// What a hub does to a light a person enters the address of
+  /// ([NetworkEntitySurfaceDto.addressedLightActions]).
+  final List<NetworkActionDto> addressedLightActions;
+
   /// The spec's declared control-path capabilities (signed session, control
   /// port, URL scheme). Null only in fixtures that never send.
   final NetworkCapabilitiesDto? capabilities;
@@ -442,6 +446,7 @@ class NetworkControls {
     this.hiddenNames = const [],
     this.extraActions = const [],
     this.appLauncher,
+    this.addressedLightActions = const [],
     this.capabilities,
     this.rasterPrintHandler,
     this.stateProbes = const [],
@@ -538,6 +543,8 @@ final networkControlsProvider = FutureProvider.autoDispose
         final htW01Settings = spec.protocolHandler == htW01Handler;
         if (surface.entities.isEmpty &&
             surface.extraActions.isEmpty &&
+            surface.appLauncher == null &&
+            surface.addressedLightActions.isEmpty &&
             rasterPrintHandler == null &&
             !ippStatus &&
             !sunSpecStatus &&
@@ -553,6 +560,7 @@ final networkControlsProvider = FutureProvider.autoDispose
           hiddenNames: surface.hiddenNames,
           extraActions: surface.extraActions,
           appLauncher: surface.appLauncher,
+          addressedLightActions: surface.addressedLightActions,
           capabilities: await codec.networkCapabilities(specYaml: spec.yaml),
           rasterPrintHandler: rasterPrintHandler,
           stateProbes: surface.stateProbes,

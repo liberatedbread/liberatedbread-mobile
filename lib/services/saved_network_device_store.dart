@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import 'prefs_json_list.dart';
 
@@ -54,6 +55,9 @@ class SavedNetworkDevice {
 
   /// What was typed and opened under "Open an app", newest first.
   final List<String> recentApps;
+
+  /// The lights entered for a hub that cannot list its own.
+  final List<LinkedLight> linkedLights;
 
   /// Last-known address and discovery answers — the cache half. See the
   /// class doc: refreshed on sight, trusted until then.
@@ -124,6 +128,7 @@ class SavedNetworkDevice {
     this.variants = const [],
     this.wakeMac,
     this.recentApps = const [],
+    this.linkedLights = const [],
     this.credentialIdentity,
     this.credentialIdentities = const {},
   });
@@ -137,6 +142,7 @@ class SavedNetworkDevice {
     List<String>? variants,
     String? wakeMac,
     List<String>? recentApps,
+    List<LinkedLight>? linkedLights,
   }) => SavedNetworkDevice(
     id: id,
     name: name,
@@ -158,6 +164,7 @@ class SavedNetworkDevice {
     variants: variants ?? this.variants,
     wakeMac: wakeMac ?? this.wakeMac,
     recentApps: recentApps ?? this.recentApps,
+    linkedLights: linkedLights ?? this.linkedLights,
     credentialIdentity: credentialIdentity,
     credentialIdentities: credentialIdentities,
   );
@@ -226,6 +233,8 @@ class SavedNetworkDevice {
     if (variants.isNotEmpty) 'variants': variants,
     if (wakeMac != null) 'wakeMac': wakeMac,
     if (recentApps.isNotEmpty) 'recentApps': recentApps,
+    if (linkedLights.isNotEmpty)
+      'linkedLights': [for (final light in linkedLights) light.toJson()],
     if (credentialIdentity != null) 'credentialIdentity': credentialIdentity,
     if (credentialIdentities.isNotEmpty)
       'credentialIdentities': [...credentialIdentities],
@@ -280,6 +289,10 @@ class SavedNetworkDevice {
       variants: jsonStringList(json['variants']),
       wakeMac: jsonNonEmptyString(json['wakeMac']),
       recentApps: jsonStringList(json['recentApps']),
+      linkedLights: [
+        if (json['linkedLights'] case final List<dynamic> lights)
+          for (final light in lights) ?LinkedLight.fromJson(light),
+      ],
       credentialIdentity: jsonNonEmptyString(json['credentialIdentity']),
       credentialIdentities: jsonStringList(
         json['credentialIdentities'],

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Lights behind an Insteon hub.** The hub cannot list them, so add each one by
+  the address on its label, then turn it on, off or dim it. The app cannot tell
+  whether a light did it. Not yet tried on real hardware.
 - **Twinkly lights take commands.** They want a login first, which the app now
   does by itself, in groups too. Setting a colour also shows it. Not yet tried
   on real hardware.

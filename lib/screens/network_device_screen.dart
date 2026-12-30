@@ -15,9 +15,11 @@ import '../core/entity_keys.dart';
 import '../core/sensor_reading_level.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart' show isPopledPanel;
+import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/tv_app_ids.dart';
 import '../core/decimal_input.dart';
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../models/svc_report.dart';
 import '../providers/ha_provider.dart';
@@ -64,6 +66,8 @@ import '../widgets/network_pin_pairing_card.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/rabbit_air_controls_panel.dart';
 import '../widgets/safety_advisory_gate.dart';
+import '../widgets/hub_child_light_card.dart';
+import '../widgets/linked_light_dialog.dart';
 import '../widgets/local_access_notice.dart';
 import '../widgets/unclaimed_actions.dart';
 import '../widgets/wake_mac_dialog.dart';
@@ -281,6 +285,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// reverts what the first just set. One SOAP write in flight per screen
   /// is the read-back design's actual precondition.
   String? _soapSending;
+
+  /// The last of the sends to [_linkedLights], each waiting for the one before.
+  Future<void> _lightSends = Future.value();
 
   bool _loading = true;
 
@@ -2673,6 +2680,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               _entityCard(entity),
               const SizedBox(height: 12),
             ],
+          if (widget.controls.addressedLightActions.isNotEmpty)
+            ..._linkedLights(),
           if (widget.controls.appLauncher case final launch?) ...[
             _appLauncher(launch),
             const SizedBox(height: 12),
@@ -2733,6 +2742,111 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// unknown, nowhere when the device says nothing is focused.
   Iterable<NetworkEntityDto> get _textEntities =>
       _drawableEntities.where((entity) => entity.platform == 'text');
+
+  /// The lights behind a hub that cannot say what it is linked to. What they
+  /// are doing is never shown: the hub's answer is that it sent the command.
+  List<Widget> _linkedLights() {
+    ref.watch(savedNetworkDevicesProvider);
+    final saved = ref
+        .read(savedNetworkDevicesProvider.notifier)
+        .savedFor(widget.device);
+    // Nowhere to keep one.
+    if (saved == null) return const [];
+    final lights = saved.linkedLights;
+    final text = Theme.of(context).textTheme;
+    return [
+      _cardTitle('Devices'),
+      const SizedBox(height: 4),
+      Text(
+        'The hub does not list the devices linked to it. Add each one by the '
+        'address on its label.',
+        style: text.bodySmall,
+      ),
+      const SizedBox(height: 8),
+      for (final light in lights) ...[
+        _linkedLightCard(light, () => _editLinkedLight(lights, light)),
+        const SizedBox(height: 12),
+      ],
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton.icon(
+          onPressed: () => unawaited(_editLinkedLight(lights, null)),
+          icon: const Icon(Icons.add),
+          label: const Text('Add a device'),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  Widget _linkedLightCard(LinkedLight light, VoidCallback onEdit) {
+    final actions = widget.controls.addressedLightActions;
+    final entity = NetworkEntityDto(
+      name: light.name,
+      stateCommand: '',
+      options: const [],
+      isInstanced: false,
+      actions: actions,
+    );
+    void send(String role, [String? value]) {
+      final action = _actionFor(entity, role);
+      if (action == null) return;
+      // One at a time: the hub has a single buffer for what it is doing.
+      _lightSends = _lightSends.then((_) async {
+        if (!mounted) return;
+        await _send(
+          entity,
+          action,
+          value: value,
+          values: {
+            for (final param in action.instanceParams)
+              param.param: light.address,
+          },
+        );
+      });
+    }
+
+    return HubChildLightCard(
+      key: ValueKey('linked-${light.address}'),
+      label: light.name,
+      isOn: null,
+      brightness: null,
+      brightnessMax: 100,
+      busy: _sending.contains(light.name),
+      onToggle: (on) => send(on ? 'turn_on' : 'turn_off'),
+      onBrightness: _actionFor(entity, 'set_brightness') == null
+          ? null
+          : (percent) => send(
+              'set_brightness',
+              bytesToHex([(percent * 255 / 100).round()]).toUpperCase(),
+            ),
+      onEdit: onEdit,
+    );
+  }
+
+  Future<void> _editLinkedLight(
+    List<LinkedLight> lights,
+    LinkedLight? editing,
+  ) async {
+    final saved = ref.read(savedNetworkDevicesProvider.notifier);
+    final others = [
+      for (final light in lights)
+        if (light != editing) light,
+    ];
+    final answer = await askLinkedLight(
+      context,
+      editing: editing,
+      taken: {for (final light in others) light.address},
+    );
+    if (answer == null) return;
+    final light = answer.light;
+    final at = editing == null ? lights.length : lights.indexOf(editing);
+    await saved.recordLinkedLights(saved.savedIdOf(widget.device), [
+      ...others.take(at),
+      ?light,
+      ...others.skip(at),
+    ]);
+  }
 
   Widget _appLauncher(NetworkActionDto launch) {
     const name = 'Open an app';

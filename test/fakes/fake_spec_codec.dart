@@ -122,6 +122,9 @@ class FakeSpecCodec implements SpecCodec {
   final List<String> networkHiddenNames;
   final List<NetworkActionDto> networkExtraActions;
 
+  /// The [NetworkEntitySurfaceDto.addressedLightActions] both surfaces carry.
+  List<NetworkActionDto> addressedLightActions = const [];
+
   /// The variant-probe commands both network surfaces carry.
   final List<NetworkStateProbeDto> networkStateProbes;
 
@@ -674,6 +677,7 @@ class FakeSpecCodec implements SpecCodec {
       entities: networkEntities?.call(ssdpTargets) ?? const [],
       hiddenNames: networkHiddenNames,
       extraActions: networkExtraActions,
+      addressedLightActions: addressedLightActions,
       stateProbes: networkStateProbes,
       probeVariants: const [],
     );
@@ -691,6 +695,7 @@ class FakeSpecCodec implements SpecCodec {
       entities: refined ?? networkEntities?.call(ssdpTargets) ?? const [],
       hiddenNames: networkHiddenNames,
       extraActions: networkExtraActions,
+      addressedLightActions: addressedLightActions,
       stateProbes: networkStateProbes,
       probeVariants: networkProbeVariants,
     );

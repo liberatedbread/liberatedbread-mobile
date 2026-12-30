@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/tls_trust.dart';
@@ -55,6 +56,13 @@ class SavedNetworkDevicesNotifier
   }
 
   static const maxRecentApps = 6;
+
+  /// Keep [lights] as what is behind the hub saved as [id].
+  Future<void> recordLinkedLights(String? id, List<LinkedLight> lights) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null) return;
+    state = await _store.replace(saved.copyWith(linkedLights: lights));
+  }
 
   /// The record [device] is saved as, or null when it is not.
   SavedNetworkDevice? savedFor(NetworkDevice device) => _existingFor(device);
@@ -132,6 +140,7 @@ class SavedNetworkDevicesNotifier
           : const [],
       wakeMac: existing?.wakeMac,
       recentApps: existing?.recentApps ?? const [],
+      linkedLights: existing?.linkedLights ?? const [],
       // The identity the sender and screen key THIS sighting's credentials
       // and pins under, recorded so Remove can clear exactly what was
       // written. Strongest form wins on merge: a `mac:` identity is never
