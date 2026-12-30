@@ -440,7 +440,9 @@ class EufyCloudService {
   /// on every follow-on request, so a plaintext host would leak it.
   static String _httpsBase(String raw) {
     final value = raw.trim();
-    final scheme = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]*):').firstMatch(value);
+    // `://` and not a bare colon: `make-app.ankermake.com:443` is a host
+    // with its port, not a URL of scheme `make-app.ankermake.com`.
+    final scheme = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]*)://').firstMatch(value);
     if (scheme == null) return 'https://$value';
     if (scheme.group(1)!.toLowerCase() == 'https') return value;
     throw EufyCloudException(

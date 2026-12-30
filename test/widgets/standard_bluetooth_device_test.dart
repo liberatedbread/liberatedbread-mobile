@@ -398,9 +398,11 @@ void main() {
       ]);
       await until(tester, find.text('Start'));
       expect(find.byTooltip('Speed up'), findsNothing);
-      // The list below offers no second way to start the belt.
-      await until(tester, find.text('Set target speed'));
+      // The list below offers no second way to start the belt, nor a speed
+      // the treadmill never said it can go.
+      await until(tester, find.text('Set target incline'));
       expect(find.text('Start or resume'), findsNothing);
+      expect(find.text('Set target speed'), findsNothing);
     });
 
     testWidgets('a bike is started from the list, and says no out loud', (

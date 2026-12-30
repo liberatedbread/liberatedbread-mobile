@@ -29,8 +29,15 @@ bool isStandardTreadmill(BleDiscoveredService service) {
 }
 
 /// The commands this card draws, so that the list under it does not offer a
-/// Start that skips the card's question.
-const standardTreadmillCommands = {'start_or_resume', 'pause', 'stop'};
+/// Start that skips the card's question, or a speed past what the treadmill
+/// says it goes: the card's slider waits for that, and the list's goes to
+/// the standard's 25 km/h.
+const standardTreadmillCommands = {
+  'start_or_resume',
+  'pause',
+  'stop',
+  'set_target_speed',
+};
 
 /// [TreadmillControlCard] for a treadmill nobody wrote a spec for.
 ///

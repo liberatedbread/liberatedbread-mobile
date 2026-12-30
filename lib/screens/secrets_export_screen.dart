@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,7 +29,15 @@ class SecretsExportScreen extends ConsumerStatefulWidget {
 }
 
 class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
+  /// How long every credential at once may sit on the clipboard, where any
+  /// app that reads it, and some keyboards' histories, would have them.
+  static const _clipboardLifetime = Duration(seconds: 60);
+
   final GlobalKey _shareAnchorKey = GlobalKey();
+
+  /// What "Copy all" put on the clipboard, until it is taken off again.
+  String? _copied;
+  Timer? _clipboardTimer;
   late final SecretsExport _export;
   late Future<List<SecretGroup>> _groups;
   bool _busy = false;
@@ -41,8 +51,10 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
 
   @override
   void dispose() {
-    // The clear-text file has no business outliving this screen.
+    // The clear-text file has no business outliving this screen, and nor
+    // has the clipboard's copy.
     _export.clearExports();
+    unawaited(_forgetCopy());
     super.dispose();
   }
 
@@ -162,11 +174,45 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
   Future<void> _copyJson() async {
     final messenger = ScaffoldMessenger.of(context);
     final json = await _export.buildJson();
-    await Clipboard.setData(ClipboardData(text: json));
+    // Left while the export was being built: copy nothing.
     if (!mounted) return;
+    await Clipboard.setData(ClipboardData(text: json));
+    _copied = json;
+    if (!mounted) {
+      // Left while the copy was being made, after dispose() looked: take
+      // it back off at once rather than leave it for the timer.
+      await _forgetCopy();
+      return;
+    }
+    _clipboardTimer?.cancel();
+    _clipboardTimer = Timer(_clipboardLifetime, () => unawaited(_forgetCopy()));
     messenger.showSnackBar(
-      const SnackBar(content: Text('All secrets copied as JSON')),
+      const SnackBar(
+        content: Text(
+          'All secrets copied as JSON. The clipboard is cleared in a minute, '
+          'or when you leave this screen.',
+        ),
+      ),
     );
+  }
+
+  /// Take the copied secrets off the clipboard, unless something else has
+  /// been copied over them since.
+  Future<void> _forgetCopy() async {
+    _clipboardTimer?.cancel();
+    _clipboardTimer = null;
+    final copied = _copied;
+    _copied = null;
+    if (copied == null) return;
+    try {
+      final now = await Clipboard.getData(Clipboard.kTextPlain);
+      if (now?.text == copied) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    } on Object {
+      // A clipboard that cannot be read cannot be told apart from one the
+      // user has reused, so it is left as it is.
+    }
   }
 
   Future<void> _share() async {

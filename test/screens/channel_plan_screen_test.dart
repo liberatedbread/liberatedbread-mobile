@@ -247,6 +247,28 @@ void main() {
       expect(rangesContain(ranges, 101100000), isFalse);
     });
 
+    test('a write names the Pro\'s airband and 6 m transmitters', () {
+      const channels = [
+        RadioChannel(name: '2M', rxFreqHz: 146520000, txFreqHz: 146520000),
+        RadioChannel(name: 'AIR', rxFreqHz: 121500000, txFreqHz: 121500000),
+        RadioChannel(
+          name: 'ATIS',
+          rxFreqHz: 127000000,
+          txFreqHz: 127000000,
+          rxOnly: true,
+        ),
+        RadioChannel(name: '6M', rxFreqHz: 50125000, txFreqHz: 50125000),
+      ];
+      final outside = channelsTransmittingOutsideFactoryRange(
+        rt950ProProfile,
+        channels,
+      );
+      expect(
+        [for (final (n, c) in outside) (n, c.name)],
+        [(2, 'AIR'), (4, '6M')],
+      );
+    });
+
     test('memory ranges are receive ranges with broadcast FM left out', () {
       for (final profile in radioProfiles) {
         final ranges = memoryChannelRanges(profile);

@@ -28,8 +28,10 @@ class NotSentException implements UserFacingException {
 const _readTimeout = Duration(seconds: 8);
 
 /// Puts [ask]'s question and answers with the values to send, or null for no.
-/// A command without one is answered with [chosen] at once, and so is one
-/// whose values are all zero: that is a stop, and a stop never waits.
+/// A command without one is answered with [chosen] at once, and so is a send
+/// [ask] declares a stop (its `stopWhen`): a stop never waits. A value of 0
+/// is not a stop by itself — a cooker started with its fields untouched sends
+/// zeros, and still heats.
 ///
 /// [fixed] is what the command sends besides, which nobody is asked for.
 /// What the command needs besides [chosen] is asked for in the same dialog.
@@ -47,11 +49,11 @@ Future<Map<String, double>?> askFirst(
   Map<String, double> chosen = const {},
 }) async {
   if (ask == null) return chosen;
-  if (chosen.isNotEmpty && chosen.values.every((v) => v == 0)) return chosen;
+  final given = {...fixed, ...chosen};
+  if (isDeclaredStop(ask, given)) return chosen;
   final container = ProviderScope.containerOf(context, listen: false);
   final before = await _read(container, deviceId, specYaml, ask);
   if (!context.mounted) return null;
-  final given = {...fixed, ...chosen};
   final answer = await showDialog<Map<String, double>>(
     context: context,
     builder: (_) => _AskFirstDialog(
@@ -72,6 +74,14 @@ Future<Map<String, double>?> askFirst(
     );
   }
   return {...chosen, ...answer};
+}
+
+/// Whether [given] is a send [ask]'s handler declares a stop: every value it
+/// names, at the value it names.
+bool isDeclaredStop(AskFirstDto ask, Map<String, double> given) {
+  final stop = ask.stopWhen;
+  if (stop == null || stop.isEmpty) return false;
+  return stop.entries.every((e) => given[e.key] == e.value);
 }
 
 String? _field(List<DecodedValueDto> values, String? name) {

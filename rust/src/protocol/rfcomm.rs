@@ -167,6 +167,10 @@ pub struct StreamAlarms {
     pub one_off: bool,
     /// The code for each day, Monday first, on a model that takes them.
     pub weekdays: Option<[u8; 7]>,
+    /// What goes out, in order, right before the clock is set: the editor's
+    /// `send_first`, but for the clock itself and anything that would want a
+    /// value from someone or be confirmed first.
+    pub clock_first: Vec<String>,
 }
 
 /// One alarm. The date is the day a one-off rings, and for a repeating one
@@ -225,13 +229,20 @@ fn alarms(
     let storage = scheduling.get("storage")?;
     let slots = storage.get("slots")?;
     let slots = slots.as_u64().or_else(|| {
-        // With the model unknown, the fewest any has.
-        slots
+        let counts: Vec<u64> = slots
             .as_mapping()?
             .iter()
             .filter(|(model, _)| this_model(model))
             .filter_map(|(_, n)| n.as_u64())
-            .min()
+            .collect();
+        // With the model unknown and the models' counts apart, there is no
+        // list to keep: writing the fewest leaves the rest of a bigger box
+        // ringing what they last held, and clearing the most writes a slot a
+        // smaller one does not have.
+        match counts[..] {
+            [first, ref rest @ ..] if rest.iter().all(|n| *n == first) => Some(first),
+            _ => None,
+        }
     })?;
     let mut wanted = vec!["slot", "enabled", "repeat"];
     wanted.extend(ALARM_DATE_AND_TIME);
@@ -258,16 +269,38 @@ fn alarms(
     let choices = storage.get("editor").and_then(|e| e.get("repeat_choices"));
     let takes = |choice: &str| {
         choices.and_then(Value::as_mapping).is_none_or(|models| {
-            models
+            let mut here = models
                 .iter()
                 .filter(|(model, _)| this_model(model))
-                .all(|(_, takes)| {
+                .peekable();
+            // A list that names no model here says nothing for this one.
+            here.peek().is_some()
+                && here.all(|(_, takes)| {
                     takes
                         .as_sequence()
                         .is_some_and(|t| t.iter().any(|c| c.as_str() == Some(choice)))
                 })
         })
     };
+    let needs_nothing = |c: &&StreamCommand| {
+        !c.command.advanced
+            && c.command
+                .parameters
+                .iter()
+                .flat_map(|p| p.params.values())
+                .all(|p| !p.is_user_settable())
+    };
+    let clock_first = storage
+        .get("editor")
+        .and_then(|e| e.get("send_first"))
+        .and_then(Value::as_sequence)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|name| usable().find(|c| c.name == name))
+        .filter(needs_nothing)
+        .map(|c| c.name.clone())
+        .collect();
     let writes_a_slot = |c: &&StreamCommand| {
         let named = settable(c);
         named.contains(&"slot") && named.iter().all(|name| wanted.contains(name))
@@ -284,6 +317,7 @@ fn alarms(
         daily: code("every_day")?,
         one_off: takes("once"),
         weekdays: weekdays().filter(|_| takes("weekdays")),
+        clock_first,
     })
 }
 
@@ -666,8 +700,14 @@ fn entity(raw: &Value, commands: &[StreamCommand], known: &[Known]) -> Option<St
         platform: text(raw, "platform").unwrap_or("sensor").to_string(),
         device_class: text(raw, "device_class").map(str::to_string),
         unit: text(raw, "unit").map(str::to_string),
+        // Asked on every refresh, unasked: one the spec wants confirmed
+        // first is not asked at all.
         state_command: text(raw, "state_command")
-            .filter(|name| commands.iter().any(|c| c.name == *name))
+            .filter(|name| {
+                commands
+                    .iter()
+                    .any(|c| c.name == *name && !c.command.advanced)
+            })
             .map(str::to_string),
         frame: frame.map(str::to_string),
         field: field.map(str::to_string),
@@ -813,12 +853,15 @@ impl ClassicSpec {
         let mut handshake = Vec::new();
         // The other protocol's handshake is not this link's.
         for step in raw.initialization.iter().filter(|_| primary) {
+            // Sent on connecting, unasked: a step the spec wants confirmed
+            // first cannot be.
             let ready = text(step, "command").and_then(sendable).filter(|c| {
-                c.command
-                    .parameters
-                    .iter()
-                    .flat_map(|p| p.params.values())
-                    .all(|p| !p.is_user_settable())
+                !c.command.advanced
+                    && c.command
+                        .parameters
+                        .iter()
+                        .flat_map(|p| p.params.values())
+                        .all(|p| !p.is_user_settable())
             });
             let Some(command) = ready else {
                 return Err("its handshake has a step this build cannot carry out".into());

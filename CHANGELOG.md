@@ -230,6 +230,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Radios: a channel no longer inherits its slot's scramble or
+  encryption.** A new or moved channel kept the signalling, PTT ID,
+  scramble, AM, encryption and FHSS settings of whatever was in its slot
+  before. Those now stay only with the channel they belong to. On the
+  RT-950 Pro, airband channels are written AM and every other channel FM.
+- **Radios: a write asks before channels that transmit outside the factory
+  bands**, naming each one. No writes nothing.
+- **RT-950 Pro: the write waits 0.6 s after the APRS block**, as CHIRP does,
+  and a channel write leaves that block out when it has not changed.
+- **A device called only "Radtel" or "walkie-talkie" is a radio only if it
+  advertises the radio's serial service.** Before, any such device was
+  offered as one.
+- **A cooker's start or unit change always asks first.** A send of zeros was
+  taken for a stop and went without the question, so changing an Anova Mini
+  to Celsius skipped its idle check. Only a real stop, such as an Easee
+  charger's 0 A, now goes straight away.
+- **A standard treadmill's speed is set only from its card**, which waits for
+  the treadmill to say how fast it goes. The command list below no longer
+  offers the standard's 25 km/h at one tap.
+- **A group's pride mode no longer tries to draw a panel 65535 pixels wide**
+  when a panel with no stated limit reports that size.
+- **Keep-alive writes stay at least 250 ms apart**, whatever a spec says.
+- **A garbled Tuya reply cannot crash the app on 32-bit phones.**
 - **Signing in to eufyMake works again up to the password check.** eufyMake now
   turns away any app that does not say which one it is, with "code 10000:
   Failed to request", whatever the email and password. The app now says, and no
@@ -265,6 +288,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pill box alarms stay as the app shows them.** The raw commands could change
   an alarm without the alarm list knowing, so it still said "Sent". And a change
   made while another was being sent is no longer lost if the link drops.
+- **A pill box's clock is set every time it connects**, as its maker's app
+  does, so a box whose battery ran flat no longer rings at the wrong time until
+  you edit an alarm. A box whose model the app cannot tell has no alarm list:
+  writing six alarms would leave a seven-alarm box ringing an old seventh.
+- **Opening a Bluetooth printer no longer pairs with it.** It is checked by
+  itself only when it is paired already; otherwise Pair & verify waits for you.
+- **Stopping a UV print is one tap**, without a "Stop printing?" question.
+- **Copied tokens and passwords leave the clipboard after a minute**, or when
+  you leave the export screen, unless you have copied something else since.
+- **Sign-in to eufyMake no longer fails on an address with a port number.**
+- **Service reports leave out serial numbers, MAC addresses and UUIDs** found
+  in what a Wi-Fi device answered.
 - **A Bluetooth printer that stops taking data no longer hangs the app** on
   Android, and on Linux a long label gets the whole job's time, not 15 seconds.
 - **Other fixes.** Forgetting a Casambi network asks first. Signing in to a

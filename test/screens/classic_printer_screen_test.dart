@@ -7,17 +7,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
+import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
 import 'package:liberated_bread_mobile/providers/classic_printer_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
+import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
+import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
 
 const _ready = BrotherQlStatusDto(
@@ -138,6 +141,7 @@ void main() {
             overrides: [
               bleServiceProvider.overrideWithValue(ble),
               classicSppServiceProvider.overrideWithValue(spp),
+              classicLinkServiceProvider.overrideWithValue(FakeClassicLinks()),
               sharedPreferencesProvider.overrideWithValue(prefs),
               specCodecProvider.overrideWithValue(_Codec(matches: named)),
               deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
@@ -150,6 +154,8 @@ void main() {
         expect(find.text('Bluetooth Classic printer'), findsOneWidget);
         expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
 
+        await tester.tap(find.text('Pair & verify'));
+        await tester.pumpAndSettle();
         expect(spp.pairCalls, 1);
         expect(spp.requestCalls, 1);
       },
@@ -166,6 +172,7 @@ void main() {
         overrides: [
           bleServiceProvider.overrideWithValue(ble),
           classicSppServiceProvider.overrideWithValue(_Spp()),
+          classicLinkServiceProvider.overrideWithValue(FakeClassicLinks()),
           sharedPreferencesProvider.overrideWithValue(prefs),
           specCodecProvider.overrideWithValue(_Codec(matches: false)),
           deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
@@ -193,48 +200,73 @@ void main() {
     expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
   });
 
-  testWidgets('a known Classic QL skips GATT and verifies over SPP', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final ble = FakeBleService();
-    final spp = _Spp();
-    final device = IoTDevice(
-      id: '60:98:66:AA:BB:CC',
-      name: 'QL-1110NWB0000',
-      rssi: -40,
-      isConnectable: true,
-      discoveredAt: DateTime(2026),
-      serviceUuids: const ['00001101-0000-1000-8000-00805f9b34fb'],
-    );
+  for (final paired in [true, false]) {
+    testWidgets(
+      'a known Classic QL skips GATT and verifies over SPP '
+      '(${paired ? 'paired already, as it opens' : 'not paired, when asked'})',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final ble = FakeBleService();
+        final spp = _Spp();
+        final device = IoTDevice(
+          id: '60:98:66:AA:BB:CC',
+          name: 'QL-1110NWB0000',
+          rssi: -40,
+          isConnectable: true,
+          discoveredAt: DateTime(2026),
+          serviceUuids: const ['00001101-0000-1000-8000-00805f9b34fb'],
+        );
 
-    final container = ProviderContainer(
-      overrides: [
-        bleServiceProvider.overrideWithValue(ble),
-        classicSppServiceProvider.overrideWithValue(spp),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_Codec()),
-        deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
-      ],
-    );
-    addTearDown(container.dispose);
-    await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(home: DeviceScreen(device: device)),
-      ),
-    );
-    await tester.pumpAndSettle();
+        final container = ProviderContainer(
+          overrides: [
+            bleServiceProvider.overrideWithValue(ble),
+            classicSppServiceProvider.overrideWithValue(spp),
+            classicLinkServiceProvider.overrideWithValue(
+              FakeClassicLinks(
+                paired: [
+                  if (paired)
+                    // As the system spells it, which need not be as the scan
+                    // did.
+                    const ClassicDevice(
+                      address: '60:98:66:aa:bb:cc',
+                      name: 'QL-1110NWB0000',
+                    ),
+                ],
+              ),
+            ),
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            specCodecProvider.overrideWithValue(_Codec()),
+            deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(home: DeviceScreen(device: device)),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-    expect(find.text('Bluetooth Classic printer'), findsOneWidget);
-    expect(ble.connectedIds, isEmpty);
+        expect(find.text('Bluetooth Classic printer'), findsOneWidget);
+        expect(ble.connectedIds, isEmpty);
 
-    expect(spp.pairCalls, 1);
-    expect(spp.requestCalls, 1);
-    expect(find.text('Ready over Bluetooth SPP'), findsOneWidget);
-    expect(find.text('62 mm continuous media'), findsOneWidget);
-    expect(ble.connectedIds, isEmpty);
-  });
+        if (!paired) {
+          // Pairing is the system's, and leaves a bond: opening the screen
+          // does not do it.
+          expect(spp.pairCalls, 0);
+          expect(spp.requestCalls, 0);
+          await tester.tap(find.text('Pair & verify'));
+          await tester.pumpAndSettle();
+        }
+        expect(spp.pairCalls, 1);
+        expect(spp.requestCalls, 1);
+        expect(find.text('Ready over Bluetooth SPP'), findsOneWidget);
+        expect(find.text('62 mm continuous media'), findsOneWidget);
+        expect(ble.connectedIds, isEmpty);
+      },
+    );
+  }
 }

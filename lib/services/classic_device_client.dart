@@ -167,6 +167,8 @@ class ClassicDeviceClient extends ChangeNotifier {
         await Future<void>.delayed(Duration(milliseconds: step.delayMs));
       }
       if (attempt != _attempt) return;
+      await _setClockOnConnect(attempt);
+      if (attempt != _attempt) return;
       _state = ClassicState.connected;
       _changed();
     } on Object catch (e) {
@@ -178,6 +180,22 @@ class ClassicDeviceClient extends ChangeNotifier {
       // Ended already, by the device or by the user, who know why.
       if (attempt != _attempt) return;
       await _end(text);
+    }
+  }
+
+  /// A device that rings alarms by its own clock has that clock set on
+  /// every connection, as its spec asks: one whose battery ran flat or that
+  /// drifted rings at the wrong time until then. Nothing else is.
+  Future<void> _setClockOnConnect(int attempt) async {
+    if (plan.alarmSlots == 0 || clock == null) return;
+    try {
+      await setClock();
+    } on Object catch (e) {
+      // The link is still good for everything else, and the clock tile can
+      // try again.
+      if (attempt == _attempt) {
+        Log.ble.info('could not set the clock', error: e);
+      }
     }
   }
 
@@ -268,8 +286,11 @@ class ClassicDeviceClient extends ChangeNotifier {
       .where(_isClock)
       .firstOrNull;
 
-  /// Set the clock to the time here.
+  /// Set the clock to the time here, after whatever the spec sends first.
   Future<void> setClock() async {
+    for (final first in plan.clockFirst) {
+      await send(first);
+    }
     final command = clock!.command;
     final now = DateTime.now();
     final values = {

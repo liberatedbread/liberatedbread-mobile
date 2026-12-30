@@ -1351,4 +1351,155 @@ void main() {
       expect(ble.writes, hasLength(sent));
     }
   });
+
+  testWidgets('a send of zeros that is no declared stop still asks', (
+    tester,
+  ) async {
+    // As the Anova Mini's start_cooking, its setpoint and timer chosen as 0,
+    // and its unit change, whose first choice is 0: a 0 is not a stop.
+    const unit = ParameterDto(
+      name: 'unit',
+      valueType: 'uint8',
+      min: 0,
+      max: 1,
+      userSettable: true,
+    );
+    const change = CharacteristicDto(
+      uuid: _char,
+      name: 'Command write',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'set_temperature_unit',
+          description: 'Unit',
+          parameters: [unit],
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          askFirst: AskFirstDto(
+            message: 'Every temperature is then in the new unit.',
+            confirmLabel: 'Change',
+            params: [unit],
+          ),
+        ),
+      ],
+      formatFields: [],
+    );
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec, specChar: change));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Every temperature is then in the new unit.'),
+      findsOneWidget,
+    );
+    expect(codec.encodeCalls, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Change'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.params, {'unit': 0.0});
+  });
+
+  testWidgets('what the question is answered with is what is sent', (
+    tester,
+  ) async {
+    const setpoint = ParameterDto(
+      name: 'setpoint',
+      valueType: 'uint8',
+      min: 0,
+      max: 1,
+      userSettable: true,
+    );
+    // Folded away on the card, so the question asks for it.
+    const timer = ParameterDto(
+      name: 'timer',
+      valueType: 'uint32',
+      min: 0,
+      default_: 0,
+      userSettable: false,
+    );
+    const start = CharacteristicDto(
+      uuid: _char,
+      name: 'Command write',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'start_cooking',
+          description: 'Start',
+          parameters: [setpoint, timer],
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          askFirst: AskFirstDto(
+            message: 'This turns the heater on.',
+            confirmLabel: 'Start heating',
+            params: [setpoint, timer],
+          ),
+        ),
+      ],
+      formatFields: [],
+    );
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec, specChar: start));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ask-timer')), '600');
+    await tester.tap(find.widgetWithText(FilledButton, 'Start heating'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.params, {'setpoint': 0.0, 'timer': 600.0});
+  });
+
+  testWidgets('a send its handler declares a stop goes without the question', (
+    tester,
+  ) async {
+    const mode = ParameterDto(
+      name: 'mode',
+      valueType: 'uint8',
+      min: 0,
+      max: 3,
+      userSettable: true,
+    );
+    const run = CharacteristicDto(
+      uuid: _char,
+      name: 'Command write',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'run',
+          description: 'Run',
+          parameters: [mode],
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          askFirst: AskFirstDto(
+            message: 'It starts.',
+            confirmLabel: 'Run',
+            params: [mode],
+            stopWhen: {'mode': 0},
+          ),
+        ),
+      ],
+      formatFields: [],
+    );
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec, specChar: run));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    expect(find.text('It starts.'), findsNothing);
+    expect(codec.encodeCalls.single.params, {'mode': 0.0});
+  });
 }

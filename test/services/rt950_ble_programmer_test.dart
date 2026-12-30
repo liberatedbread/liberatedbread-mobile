@@ -9,6 +9,7 @@ import 'package:liberated_bread_mobile/models/radio_channel.dart';
 import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/models/radio_target.dart';
 import 'package:liberated_bread_mobile/services/baofeng_ble_programmer.dart';
+import 'package:liberated_bread_mobile/services/radio_codec.dart';
 import 'package:liberated_bread_mobile/services/radio_programmer.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/radio_api.dart' as rust;
@@ -230,9 +231,10 @@ void main() {
       expect(channel.rxFreqHz, 146940000);
       expect(channel.txTone.ctcssTenthHz, 1000);
       expect(modified.sublist(32), backup.image.sublist(32));
+      // The APRS block is as read: a channel write leaves it out.
       expect(
         emulated.commands.any((c) => c.isNotEmpty && c[0] == 0x58),
-        isTrue,
+        isFalse,
       );
       expect(
         emulated.written.keys.where(
@@ -281,4 +283,75 @@ void main() {
     expect(emulated.malformedWrites, isEmpty);
     expect(emulated.peripheral.isConnected, isFalse);
   });
+
+  test('a restore waits 0.6 s after the APRS block, as CHIRP does', () async {
+    // It waited the 50 ms of every other settings block.
+    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    final emulated = await radio();
+    final backup = await read(rt950ProProfile);
+    final before = emulated.commands.length;
+
+    await programmer
+        .restoreCodeplug(
+          deviceId: _deviceId,
+          profile: rt950ProProfile,
+          codeplug: backup,
+        )
+        .drain<void>();
+
+    final aprs = emulated.commands.indexWhere(
+      (c) => c.isNotEmpty && c[0] == 0x58,
+      before,
+    );
+    expect(aprs, greaterThan(before), reason: 'a restore writes APRS');
+    expect(aprs + 1, lessThan(emulated.commands.length));
+    final gap = emulated.commandTimes[aprs + 1].difference(
+      emulated.commandTimes[aprs],
+    );
+    expect(gap, greaterThanOrEqualTo(rt950AprsSettle));
+  });
+
+  test('a write sends the APRS block when it differs from the base', () async {
+    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    final emulated = await radio();
+    final backup = await read(rt950ProProfile);
+    final aprs = (await rust.radioWritePlan(
+      modelId: rt950ProProfile.id,
+    )).singleWhere((b) => b.addr == rt950AprsAddr);
+    programmer = BaofengBleProgrammer(
+      service,
+      timing: _fast,
+      encoder: _AprsEditingEncoder(aprs.imageOffset),
+    );
+
+    await programmer
+        .writeChannels(
+          deviceId: _deviceId,
+          profile: rt950ProProfile,
+          base: backup,
+          channels: const [
+            RadioChannel(name: 'X', rxFreqHz: 146520000, txFreqHz: 146520000),
+          ],
+        )
+        .drain<void>();
+
+    expect(emulated.commands.any((c) => c.isNotEmpty && c[0] == 0x58), isTrue);
+  });
+}
+
+/// An encoder that also changes the APRS block, which the real one never
+/// does.
+class _AprsEditingEncoder extends CodeplugEncoder {
+  final int offset;
+  const _AprsEditingEncoder(this.offset);
+
+  @override
+  Future<Uint8List> encode(
+    RadioCodeplug base,
+    RadioProfile profile,
+    List<RadioChannel> channels,
+  ) async {
+    final image = await super.encode(base, profile, channels);
+    return image..[offset] ^= 0x01;
+  }
 }

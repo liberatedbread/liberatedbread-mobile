@@ -5,9 +5,11 @@
 // the JSON shape and the file-sweeping live in secrets_export_test.dart; this
 // holds the screen to showing them and handing the file to the share sheet.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/file_share_provider.dart'
@@ -119,6 +121,100 @@ void main() {
     expect(shared, isNotNull);
     expect(shared!.displayName, recording.stub.displayName);
   });
+
+  group('Copy all as JSON', () {
+    Future<_FakeClipboard> copyAll(WidgetTester tester) async {
+      tallSurface(tester);
+      final clipboard = _FakeClipboard(tester);
+      await tester.pumpWidget(
+        app([
+          secretsExportProvider.overrideWithValue(
+            exportWith({'ha_config': '{"token":"abc"}'}),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy all as JSON'));
+      await tester.pump();
+      expect(clipboard.text, contains('abc'));
+      return clipboard;
+    }
+
+    testWidgets('leaves the clipboard after a minute', (tester) async {
+      final clipboard = await copyAll(tester);
+      await tester.pump(const Duration(seconds: 59));
+      expect(clipboard.text, contains('abc'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(clipboard.text, isEmpty);
+    });
+
+    testWidgets('leaves it with the screen', (tester) async {
+      final clipboard = await copyAll(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(clipboard.text, isEmpty);
+    });
+
+    testWidgets('copies nothing when left before the export is built', (
+      tester,
+    ) async {
+      tallSurface(tester);
+      final clipboard = _FakeClipboard(tester);
+      final built = Completer<String>();
+      await tester.pumpWidget(
+        app([
+          secretsExportProvider.overrideWithValue(
+            _SlowExport(InMemorySettingsStore({'ha_config': 'x'}), built),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy all as JSON'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      built.complete('{"token":"abc"}');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 61));
+      expect(clipboard.text, isNull);
+      expect(clipboard.writes, 0);
+    });
+
+    testWidgets('leaves what was copied over it alone', (tester) async {
+      final clipboard = await copyAll(tester);
+      clipboard.text = 'a shopping list';
+      final writes = clipboard.writes;
+      await tester.pump(const Duration(seconds: 61));
+      expect(clipboard.text, 'a shopping list');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(clipboard.text, 'a shopping list');
+      expect(clipboard.writes, writes);
+    });
+  });
+}
+
+/// A clipboard held in the test, answering the platform channel's calls.
+class _FakeClipboard {
+  String? text;
+  int writes = 0;
+
+  _FakeClipboard(WidgetTester tester) {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      switch (call.method) {
+        case 'Clipboard.setData':
+          writes++;
+          text = (call.arguments as Map)['text'] as String?;
+          return null;
+        case 'Clipboard.getData':
+          return {'text': text};
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+  }
 }
 
 /// A [SecretsExport] whose [exportFile] records the call and returns a stub
@@ -141,4 +237,16 @@ class _RecordingExport extends SecretsExport {
     exportCalls++;
     return stub;
   }
+}
+
+/// A [SecretsExport] whose JSON arrives only when the test says so, to leave
+/// the screen while it is still being built.
+class _SlowExport extends SecretsExport {
+  _SlowExport(super.store, this.built)
+    : super(dirResolver: () async => Directory.systemTemp);
+
+  final Completer<String> built;
+
+  @override
+  Future<String> buildJson() => built.future;
 }

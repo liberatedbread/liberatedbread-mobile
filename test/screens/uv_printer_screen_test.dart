@@ -252,10 +252,9 @@ void main() {
     await _tap(tester, find.text('Resume'));
     expect(find.text('Printing'), findsOneWidget);
 
+    // Stopping is one tap, asked nothing.
     await _tap(tester, find.text('Stop'));
-    expect(find.text('Stop printing?'), findsOneWidget);
-    expect(printer.status.phase, UvPhase.printing);
-    await _tap(tester, find.text('Stop printing'));
+    expect(find.text('Stop printing?'), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('Ready'), findsOneWidget);
   });

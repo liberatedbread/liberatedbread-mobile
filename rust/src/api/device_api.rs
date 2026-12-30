@@ -639,6 +639,10 @@ pub struct AskFirstDto {
     pub require_field: Option<String>,
     pub require_value: Option<String>,
     pub refusal: Option<String>,
+    /// The chosen values that make this send a stop, which goes without the
+    /// question: every one named, at the value given. `None` when the
+    /// command is never one.
+    pub stop_when: Option<HashMap<String, f64>>,
 }
 
 fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
@@ -670,6 +674,7 @@ fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
         require_field: ask.require.as_ref().map(|r| r.field.clone()),
         require_value: ask.require.as_ref().map(|r| r.value.clone()),
         refusal: ask.require.as_ref().map(|r| r.refusal.clone()),
+        stop_when: (!ask.stop_when.is_empty()).then(|| ask.stop_when.iter().cloned().collect()),
     })
 }
 
@@ -6918,11 +6923,31 @@ pub fn panel_resolution_from_reply(
     notifications: Vec<Vec<u8>>,
 ) -> anyhow::Result<Option<PanelResolutionDto>> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    // Each axis is held to its declared bound, and where the spec states none
+    // to what is plausibly a screen: a reply is whatever answered on the
+    // characteristic, and 65535x65535 is 12 GB of canvas. 576 is the app's
+    // biggest initial canvas (the widest display in the catalogue).
+    let feature = spec
+        .features
+        .iter()
+        .find(|f| f.feature_type == "image_upload");
+    let max_width = feature
+        .and_then(|f| f.max_width)
+        .unwrap_or(PANEL_REPLY_FALLBACK_MAX);
+    let max_height = feature
+        .and_then(|f| f.max_height)
+        .unwrap_or(PANEL_REPLY_FALLBACK_MAX);
     Ok(crate::protocol::image_upload_handler_of(&spec)
         .and_then(|h| h.panel)
         .and_then(|panel| (panel.decode)(&notifications))
+        .filter(|(width, height)| {
+            (1..=max_width).contains(width) && (1..=max_height).contains(height)
+        })
         .map(|(width, height)| PanelResolutionDto { width, height }))
 }
+
+/// The bound on a reported panel side where the spec states none.
+const PANEL_REPLY_FALLBACK_MAX: u32 = 576;
 
 /// A command that is a conversation rather than a write, as the plan that
 /// holds it: writes on more than one characteristic, with the device's

@@ -8,9 +8,16 @@ on:
     # A docs-only pull request runs nothing: no test reads prose (the .md
     # files are cited in comments, never opened). The push to main after it
     # merges still runs the full workflow, so that commit is checked anyway.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
+    # Except under vendor/: the analyze job's subtree check must see an edit
+    # to the vendored specs' own prose, which is as much an edit made here
+    # instead of upstream as any other. `paths`, not `paths-ignore`, because
+    # only `paths` takes a `!`; a later pattern overrides an earlier one, so
+    # the last line brings vendor/ back whatever it holds.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'vendor/**'
   # Re-runnable by hand, on any branch. Two things needed it: a red job whose
   # cause was a third-party server having a bad minute (the reason
   # scripts/ci-retry.sh exists), and a toolchain bump on a branch with no pull

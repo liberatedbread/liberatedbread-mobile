@@ -25,10 +25,21 @@ const List<String> radioNameTokens = [
   'uv5g',
   'uv-32',
   'uv32',
-  'radtel',
   'rt-950',
   'rt950',
 ];
+
+/// Names that call a device a radio only when it also advertises the UART
+/// service ([isRadioUartService]): the maker's name alone, which it puts on
+/// more than radios, and the RT-950 Pro's stock firmware name, which any
+/// toy can carry. A device taken for a radio is handed to a session that
+/// writes the RT-950 Pro's unlock to whatever has its control
+/// characteristic, so these two need the service as well as the name.
+const List<String> radioNameTokensNeedingUart = ['radtel'];
+
+/// The stock RT-950 Pro firmware's whole advertised name; see
+/// [radioNameTokensNeedingUart].
+const String radioStockFirmwareName = 'walkie-talkie';
 
 /// Whether [uuid] is the radios' UART service, in any spelling a scan can
 /// report it in: the full 128-bit form, or the 16-bit short one.
@@ -59,18 +70,23 @@ class RadioSighting {
 
 /// A radio, by the strict test the general device list uses — or null.
 ///
-/// Requires a [radioNameTokens] match. The service strengthens a sighting
-/// but cannot make one; see that list for why.
+/// Requires a [radioNameTokens] match, or a [radioNameTokensNeedingUart] or
+/// [radioStockFirmwareName] one together with the UART service. The service
+/// strengthens a sighting but cannot make one; see [radioNameTokens] for why.
 RadioSighting? recogniseRadio({
   required String name,
   required List<String> serviceUuids,
 }) {
   final lower = name.toLowerCase();
-  if (!radioNameTokens.any(lower.contains) && lower.trim() != 'walkie-talkie') {
-    return null;
-  }
+  final advertisesUart = serviceUuids.any(isRadioUartService);
+  final named = radioNameTokens.any(lower.contains);
+  final namedWithUart =
+      advertisesUart &&
+      (radioNameTokensNeedingUart.any(lower.contains) ||
+          lower.trim() == radioStockFirmwareName);
+  if (!named && !namedWithUart) return null;
   return RadioSighting(
-    advertisesUart: serviceUuids.any(isRadioUartService),
+    advertisesUart: advertisesUart,
     nameSuggests: _profileNamed(lower),
   );
 }
