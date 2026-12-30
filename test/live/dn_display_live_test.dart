@@ -32,6 +32,7 @@ import 'package:liberated_bread_mobile/widgets/led_designs.dart';
 import 'package:liberated_bread_mobile/widgets/led_image_widget.dart';
 
 import '../helpers/host_rust_lib.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 /// The JY25CUT curtain's panel, which reports its resolution at runtime; the
 /// live-verified unit is 20x20.
@@ -175,7 +176,7 @@ void main() {
               // ignore: avoid_print
               print(
                 'DDP notify: '
-                '${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+                '${bytesToHex(bytes)}',
               );
               return bytes;
             })

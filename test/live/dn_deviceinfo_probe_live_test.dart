@@ -19,13 +19,11 @@ import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 
 import '../helpers/host_rust_lib.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _ddpService = '00000074-1972-1925-3022-077119514e44';
 const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
 const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-String _hex(List<int> b) =>
-    b.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ');
 
 void main() {
   test(
@@ -68,7 +66,7 @@ void main() {
           params: {'sn': 1.0},
         );
         // ignore: avoid_print
-        print('>> get_running_status -> ${_hex(cmd)}');
+        print('>> get_running_status -> ${bytesToHex(cmd)}');
         await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, cmd);
         await Future<void>.delayed(const Duration(seconds: 3));
       } finally {
@@ -79,7 +77,7 @@ void main() {
       print('collected ${collected.length} notification(s):');
       for (final n in collected) {
         // ignore: avoid_print
-        print('  len=${n.length} ${_hex(n)}');
+        print('  len=${n.length} ${bytesToHex(n)}');
       }
 
       final res = await codec.deviceInfoResolution(notifications: collected);

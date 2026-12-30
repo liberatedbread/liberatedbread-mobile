@@ -15,14 +15,11 @@ import 'package:liberated_bread_mobile/services/yummly_ble_client.dart';
 import 'package:liberated_bread_mobile/src/rust/protocol/acinfinity.dart';
 
 import '../fakes/fake_ble_service.dart';
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _yummlyService = '6e40abcd-b5a3-f393-e0a9-e50e4159414d';
 const _acInfinityService = '70d51000-2c7f-4e75-ae8a-d758951ce4e0';
-
-List<int> _bytes(String text) => [
-  for (final byte in text.split(' ')) int.parse(byte, radix: 16),
-];
 
 const _status =
     '1e ff 02 09 07 30 80 01 08 ca 15 7c 00 7a 00 00 00 01 00 00 00 00 27 10 da 02 00 00 00 00 2e e0 00 01 00 00 00 00 ff ff 00 01 00 00 00 00 ff ff 00 01 00 00 00 00';
@@ -197,11 +194,11 @@ void main() {
       final stream = yummly.watch();
       final core = _next(stream, (r) => r.coreF != null);
       await _settle();
-      device.push(_bytes('07 07 01 53 00 5e 00 00 04 01 4b 01 20'));
+      device.push(hexBytes('07 07 01 53 00 5e 00 00 04 01 4b 01 20'));
       expect((await core).coreF, 132.4);
 
       final body = _next(stream, (r) => r.bodyF != null);
-      device.push(_bytes('07 07 01 53 00 5e 00 00 03 02 89 18'));
+      device.push(hexBytes('07 07 01 53 00 5e 00 00 03 02 89 18'));
       expect((await body).bodyF, 275);
       await yummly.close();
       expect(device.disconnectedIds, contains('dock'));
@@ -212,7 +209,7 @@ void main() {
       final yummly = client(device);
       final core = _next(yummly.watch(), (r) => r.coreF != null);
       await _settle();
-      device.push(_bytes('07 07 01 53 00 5e 00 00 04 01 09 01 30'));
+      device.push(hexBytes('07 07 01 53 00 5e 00 00 04 01 09 01 30'));
       final reading = await core;
       expect(reading.coreF, 212);
       expect(reading.coreAtLimit, isTrue);
@@ -224,23 +221,23 @@ void main() {
         _yummlyService,
         onWrite: (written, device) {
           if (written[1] == 0x21) {
-            device.push(_bytes('07 20 01 53 00 5e 00 00'));
+            device.push(hexBytes('07 20 01 53 00 5e 00 00'));
           }
         },
       );
       final yummly = client(device);
       unawaited(yummly.watch().drain<void>().catchError((Object _) {}));
-      device.push(_bytes('01 ab'));
+      device.push(hexBytes('01 ab'));
       await Future<void>.delayed(const Duration(milliseconds: 150));
       await yummly.close();
 
       expect(device.writes.map((w) => w.value).toList(), [
-        _bytes('02 aa 02'),
-        _bytes('01 09'),
-        _bytes('01 16'),
-        _bytes('01 21'),
-        _bytes('07 07 01 53 00 5e 00 00 01 23'),
-        _bytes('07 07 01 53 00 5e 00 00 01 0c'),
+        hexBytes('02 aa 02'),
+        hexBytes('01 09'),
+        hexBytes('01 16'),
+        hexBytes('01 21'),
+        hexBytes('07 07 01 53 00 5e 00 00 01 23'),
+        hexBytes('07 07 01 53 00 5e 00 00 01 0c'),
       ]);
       for (final write in device.writes) {
         expect(write.charUuid, '6e40aa02-b5a3-f393-e0a9-e50e4159414d');
@@ -254,7 +251,7 @@ void main() {
       final yummly = client(device);
       unawaited(yummly.watch().drain<void>().catchError((Object _) {}));
       await Future<void>.delayed(const Duration(milliseconds: 80));
-      expect(device.writes.first.value, _bytes('02 aa 02'));
+      expect(device.writes.first.value, hexBytes('02 aa 02'));
       await yummly.close();
     });
 
@@ -298,8 +295,8 @@ void main() {
         ),
       );
       await _settle();
-      device.push(_bytes('ff ff ff'));
-      device.push(_bytes('00'));
+      device.push(hexBytes('ff ff ff'));
+      device.push(hexBytes('00'));
       await failure;
     });
 
@@ -308,8 +305,8 @@ void main() {
       final yummly = client(device);
       final core = _next(yummly.watch(), (r) => r.coreF != null);
       await _settle();
-      device.push(_bytes('ff ff ff'));
-      device.push(_bytes('07 07 01 53 00 5e 00 00 04 01 4b 01 20'));
+      device.push(hexBytes('ff ff ff'));
+      device.push(hexBytes('07 07 01 53 00 5e 00 00 04 01 4b 01 20'));
       expect((await core).coreF, 132.4);
       await yummly.close();
     });
@@ -322,7 +319,7 @@ void main() {
       );
       final stale = _next(yummly.watch(), (r) => r.stale);
       await _settle();
-      device.push(_bytes('07 07 01 53 00 5e 00 00 04 01 4b 01 20'));
+      device.push(hexBytes('07 07 01 53 00 5e 00 00 04 01 4b 01 20'));
       expect((await stale).coreF, 132.4);
       await yummly.close();
     });
@@ -360,7 +357,7 @@ void main() {
       final controller = client(device);
       final first = _next(controller.watch(), (_) => true);
       await _settle();
-      device.push(_bytes(_status));
+      device.push(hexBytes(_status));
       final status = (await first).status;
       expect(status.temperatureCentiC, 2250);
       expect(status.humidityCentiPercent, 5500);
@@ -377,7 +374,7 @@ void main() {
       final controller = client(device);
       final first = _next(controller.watch(), (_) => true);
       await _settle();
-      final frame = _bytes(_status);
+      final frame = hexBytes(_status);
       device.push(frame.sublist(0, 20));
       device.push(frame.sublist(20));
       expect((await first).status.selectedPort, 1);
@@ -389,7 +386,7 @@ void main() {
       final controller = client(device);
       unawaited(controller.watch().drain<void>().catchError((Object _) {}));
       await _settle();
-      device.push(_bytes(_status));
+      device.push(hexBytes(_status));
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await controller.close();
 
@@ -428,9 +425,9 @@ void main() {
     // Controller 69 Pro+ variant's stated (inferred, never captured) layout:
     // 8-byte blocks continuing from byte 54. Port 6 is empty.
     final eightPort = [
-      ..._bytes(_status.replaceFirst('07 30', '07 50')),
-      ..._bytes('13 88 0e 03 00 00 00 02 ff ff 00 01 00 00 00 00'),
-      ..._bytes('00 01 01 81 00 00 00 84 27 10 2a 06 00 00 00 06'),
+      ...hexBytes(_status.replaceFirst('07 30', '07 50')),
+      ...hexBytes('13 88 0e 03 00 00 00 02 ff ff 00 01 00 00 00 00'),
+      ...hexBytes('00 01 01 81 00 00 00 84 27 10 2a 06 00 00 00 06'),
     ];
 
     test('an eight-port frame shows ports 5-8 and reads only', () async {
@@ -480,7 +477,7 @@ void main() {
       // strip, then outlet 1 with a light switched on), 1 sensor (79.00 F),
       // no calibration records. 13 + 20 + 4 = 37 bytes.
       device.push(
-        _bytes(
+        hexBytes(
           '1e ff 02 09 0c 1f 00 01 00 00 00 21 00 '
           '00 00 00 00 00 00 00 00 00 00 '
           '3d b8 ff ff 81 02 01 00 00 00 '
@@ -564,11 +561,11 @@ void main() {
       final stream = controller.watch();
       final first = _next(stream, (_) => true);
       await _settle();
-      device.push(_bytes(_status));
+      device.push(hexBytes(_status));
       await first;
       await Future<void>.delayed(const Duration(milliseconds: 120));
       final later = _next(stream, (_) => true);
-      device.push(_bytes(_status));
+      device.push(hexBytes(_status));
       final reading = await later;
       expect(reading.stored, isEmpty);
       expect(reading.status.temperatureCentiC, 2250);
@@ -585,7 +582,7 @@ void main() {
       );
       final stale = _next(controller.watch(), (r) => r.stale);
       await _settle();
-      device.push(_bytes(_status));
+      device.push(hexBytes(_status));
       expect((await stale).status.temperatureCentiC, 2250);
       await controller.close();
     });

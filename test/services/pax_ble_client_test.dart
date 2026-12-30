@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/services/pax_ble_client.dart';
 import 'package:liberated_bread_mobile/services/read_only_ble_session.dart';
 
 import '../fakes/fake_ble_service.dart';
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _service = '8e320200-64d2-11e6-bdf4-0800200c9a66';
@@ -25,14 +26,9 @@ const _enrollment = '8e320210-64d2-11e6-bdf4-0800200c9a66';
 const _dis = '0000180a-0000-1000-8000-00805f9b34fb';
 const _serial = '00002a25-0000-1000-8000-00805f9b34fb';
 
-List<int> _hex(String text) => [
-  for (var i = 0; i < text.length; i += 2)
-    int.parse(text.substring(i, i + 2), radix: 16),
-];
-
 /// ACTUAL_TEMP 185.5 °C and BATTERY 87 %, under ABCD1234's key, IV 5a x 16.
-final _temperature = _hex('32602e${'5a' * 16}');
-final _battery = _hex('3008${'5a' * 16}');
+final _temperature = hexBytes('32602e${'5a' * 16}');
+final _battery = hexBytes('3008${'5a' * 16}');
 
 class _Pax extends FakeBleService {
   final StreamController<List<int>> ready;

@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
@@ -171,7 +172,7 @@ void main() {
           // ignore: avoid_print
           print(
             'PLAYLIST write -> '
-            '${w.bytes.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ')}',
+            '${bytesToHex(w.bytes)}',
           );
           await ble.writeCharacteristic(
             deviceId,

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/ht_w01_client.dart';
 import 'package:liberated_bread_mobile/src/rust/protocol/ht_w01.dart';
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 int _crc(List<int> data) {
@@ -47,10 +48,6 @@ List<int> _frame(int type, List<int> data) {
 const _setPaletteWhiteHot =
     'fb 18 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 '
     '01 01 43 a0';
-
-List<int> _hex(String s) => [
-  for (final b in s.split(' ')) int.parse(b, radix: 16),
-];
 
 /// `latePalette`: like `healthy`, except the palette read goes unanswered
 /// until the range read, whose reply it then arrives just ahead of.
@@ -193,7 +190,7 @@ void main() {
       camera = await _FakeCamera.start(_Mode.healthy);
       final ack = await _client(camera).setPalette(1);
       expect(ack.answered, isTrue);
-      expect(camera.frames.last, _hex(_setPaletteWhiteHot));
+      expect(camera.frames.last, hexBytes(_setPaletteWhiteHot));
     },
   );
 

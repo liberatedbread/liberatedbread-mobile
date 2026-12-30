@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/src/rust/api/mpid_api.dart' as rust;
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _svc = '4cea0001-c678-4202-b5d3-712dbb5e5b14';
@@ -463,13 +464,13 @@ void main() {
         deviceSalt: Uint8List.fromList([0xB1, 0xB2, 0xB3, 0xB4]),
         sessionWrite: Uint8List(0),
       );
-      final frame = _hex(
+      final frame = hexBytes(
         '7e00000009001403bf980718dc58e7163ac5d6be2ce1b042be802fed',
       );
       expect(codec.open(session, frame), _globalState);
       expect(
         codec.seal(session, 1, _enableRx),
-        _hex('7e00000001000422f9b2b8ef'),
+        hexBytes('7e00000001000422f9b2b8ef'),
       );
       expect(() => codec.open(session, [0x7E, 0, 0]), throwsA(anything));
       // SEND_PAIRING_COMPLETE stays unsendable.
@@ -558,8 +559,3 @@ class _DiscoveringLumalou extends _Lumalou {
   Future<List<BleDiscoveredService>> discoverServices(String deviceId) async =>
       services;
 }
-
-List<int> _hex(String text) => [
-  for (var i = 0; i < text.length; i += 2)
-    int.parse(text.substring(i, i + 2), radix: 16),
-];

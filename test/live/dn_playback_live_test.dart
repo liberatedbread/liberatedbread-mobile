@@ -28,6 +28,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
 import 'package:liberated_bread_mobile/widgets/led_designs.dart';
 
 import '../helpers/host_rust_lib.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _width = 20;
 const _height = 20;
@@ -95,7 +96,7 @@ void main() {
         // ignore: avoid_print
         print(
           'CMD $command -> '
-          '${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+          '${bytesToHex(bytes)}',
         );
         await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, bytes);
       }
@@ -146,7 +147,7 @@ void main() {
               // ignore: avoid_print
               print(
                 'UPLOAD notify: '
-                '${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+                '${bytesToHex(bytes)}',
               );
               return bytes;
             })
@@ -206,9 +207,7 @@ void main() {
             sequence: nextSeq(),
           );
           // ignore: avoid_print
-          print(
-            'REPLAY $i -> ${replay.write.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
-          );
+          print('REPLAY $i -> ${bytesToHex(replay.write.bytes)}');
           await ble.writeCharacteristic(
             deviceId,
             replay.serviceUuid,

@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
@@ -239,7 +240,7 @@ void main() {
         // ignore: avoid_print
         print(
           'EFF PLAY (slot 0) -> '
-          '${play.bytes.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ')}',
+          '${bytesToHex(play.bytes)}',
         );
         await ble.writeCharacteristic(
           deviceId,

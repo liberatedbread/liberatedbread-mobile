@@ -28,15 +28,13 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
 const _ddpService = '00000074-1972-1925-3022-077119514e44';
 const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
 const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-String _hex(List<int> b) =>
-    b.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ');
 
 List<int> _solid(int r, int g, int b) {
   final f = Uint8List(_w * _h * 3);
@@ -100,7 +98,7 @@ void main() {
 
       Future<void> write(String label, List<int> b) async {
         // ignore: avoid_print
-        print('>> $label -> ${_hex(b)}');
+        print('>> $label -> ${bytesToHex(b)}');
         await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, b);
       }
 
