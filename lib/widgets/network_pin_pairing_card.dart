@@ -62,6 +62,9 @@ class _NetworkPinPairingCardState extends ConsumerState<NetworkPinPairingCard> {
   /// goes back in. Null when it is showing none.
   Map<String, String>? _echoes;
   bool _busy = false;
+
+  /// The request in hand, or the last one.
+  Future<void> _running = Future.value();
   String? _error;
 
   @override
@@ -77,7 +80,8 @@ class _NetworkPinPairingCardState extends ConsumerState<NetworkPinPairingCard> {
 
   @override
   void dispose() {
-    unawaited(_cancel().whenComplete(_sender.close));
+    // After the request in hand: the PIN it puts up is not wanted either.
+    unawaited(_running.then((_) => _cancel()).whenComplete(_sender.close));
     _pin.dispose();
     super.dispose();
   }
@@ -107,8 +111,10 @@ class _NetworkPinPairingCardState extends ConsumerState<NetworkPinPairingCard> {
     }
   }
 
-  Future<void> _run(Future<void> Function() act) async {
-    if (_busy) return;
+  Future<void> _run(Future<void> Function() act) =>
+      _busy ? _running : _running = _attempt(act);
+
+  Future<void> _attempt(Future<void> Function() act) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -138,10 +144,11 @@ class _NetworkPinPairingCardState extends ConsumerState<NetworkPinPairingCard> {
       for (final echo in widget.pairing.echoes)
         echo.param: ?jsonAt(reply, echo.field),
     };
-    if (echoes.length != widget.pairing.echoes.length) throw _refusal(reply);
+    if (smartCastRefusal(reply) != null ||
+        echoes.length != widget.pairing.echoes.length) {
+      throw _refusal(reply);
+    }
     _echoes = echoes;
-    // Left while the TV was answering: the PIN it just put up is not wanted.
-    if (!mounted) await _cancel();
   });
 
   Future<void> _finish() => _run(() async {
@@ -153,13 +160,13 @@ class _NetworkPinPairingCardState extends ConsumerState<NetworkPinPairingCard> {
       widget.pairing.pinParam: pin,
     });
     final key = jsonAt(reply, widget.pairing.replyPath) ?? '';
-    if (key.isEmpty) throw _refusal(reply);
+    if (smartCastRefusal(reply) != null || key.isEmpty) throw _refusal(reply);
     _echoes = null;
     await widget.onPaired({widget.pairing.credential: key});
   });
 
   static _PinPairingException _refusal(Map<String, dynamic>? reply) =>
-      switch (jsonAt(reply, 'STATUS.RESULT')?.toUpperCase()) {
+      switch (smartCastRefusal(reply)) {
         'PAIRING_DENIED' => const _PinPairingException(
           'That is not the PIN on the TV. Check it and try again.',
           pinStillShown: true,

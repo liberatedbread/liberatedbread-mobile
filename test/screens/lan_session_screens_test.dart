@@ -5,6 +5,8 @@
 // vendored specs read by the real codec and a fake at the socket: what is
 // asked for before anything is sent, and what asks before it acts.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,7 +105,13 @@ class _FakeGateway implements TradfriGateway {
     required String commandName,
     Map<String, String> values = const {},
     bool endsSession = false,
-  }) async => acted.add((commandName, values, endsSession));
+  }) async {
+    acted.add((commandName, values, endsSession));
+    await answering?.future;
+  }
+
+  /// Holds back every answer until it completes.
+  Completer<void>? answering;
 
   /// By group id. Any other cannot be read.
   final scenesOf = <int, List<TradfriScene>>{};
@@ -127,8 +135,12 @@ class _FakeGateway implements TradfriGateway {
   };
 
   @override
-  Future<List<TradfriItemDto>> items(String host, Map<String, String> held) {
+  Future<List<TradfriItemDto>> items(
+    String host,
+    Map<String, String> held,
+  ) async {
     reads++;
+    await answering?.future;
     if (refuse) throw const LanSessionKeyException('Pair again.');
     TradfriItemDto item(
       int id,
@@ -152,7 +164,7 @@ class _FakeGateway implements TradfriGateway {
       currentScene: kind == TradfriItemKind.group ? currentScene : null,
       model: '',
     );
-    return Future.value([
+    return [
       item(
         1,
         'Hall',
@@ -167,7 +179,7 @@ class _FakeGateway implements TradfriGateway {
       item(5, 'Lounge', TradfriItemKind.group, isOn: true, brightness: 9),
       item(6, 'Remote', TradfriItemKind.other),
       item(7, 'Attic', TradfriItemKind.group, isOn: false, brightness: 9),
-    ]);
+    ];
   }
 
   @override
@@ -502,7 +514,7 @@ Future<void> main() async {
         ],
       );
       Future<void> choose(String item, String answer) async {
-        await tap(tester, find.byType(PopupMenuButton<VoidCallback>));
+        await tap(tester, find.byTooltip('Device menu'));
         await tap(tester, find.text(item));
         await tap(tester, find.text(answer));
       }
@@ -533,6 +545,55 @@ Future<void> main() async {
       await settle(tester);
       expect(gateway.reads, greaterThan(before));
       await close(tester);
+    });
+
+    testWidgets('a restart the gateway is slow to answer shows at once, and '
+        'leaves nothing asking afterwards', (tester) async {
+      final gateway = _FakeGateway();
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      final restarting = find.textContaining('The gateway is restarting');
+
+      gateway.answering = Completer();
+      await tap(tester, find.byTooltip('Device menu'));
+      await tap(tester, find.text('Restart the gateway'));
+      await tap(tester, find.text('Restart'));
+      expect(restarting, findsOneWidget);
+      await tap(tester, find.byTooltip('Device menu'));
+      await tap(tester, find.text('Restart the gateway'));
+      expect(find.text('Restart the gateway?'), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await settle(tester);
+
+      gateway.answering!.complete();
+      await settle(tester);
+      for (var i = 0; i < 55; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      // Refreshed just before the countdown reads by itself.
+      gateway.answering = Completer();
+      await tap(tester, find.byTooltip('Refresh'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(restarting, findsNothing);
+      gateway.answering!.complete();
+      await settle(tester);
+
+      await tester.pumpWidget(const SizedBox());
+      final left = gateway.reads;
+      await tester.pump(const Duration(seconds: 25));
+      expect(gateway.reads, left);
     });
 
     testWidgets('a blind asks before it moves and stops at once', (

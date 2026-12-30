@@ -61,6 +61,13 @@ String? jsonAt(Object? node, String path) {
   };
 }
 
+/// What a SmartCast reply says instead of `SUCCESS`, in capitals, or null when
+/// it does not say no. Its HTTP status is 200 whatever happened.
+String? smartCastRefusal(Object? reply) {
+  final result = jsonAt(reply, 'STATUS.RESULT')?.toUpperCase();
+  return result == 'SUCCESS' ? null : result;
+}
+
 final _pathStep = RegExp(r'\[(\d{1,9})\]|[^.\[\]]+');
 
 /// The walk behind [jsonStateFields], for a caller that has already decoded

@@ -236,7 +236,7 @@ bool _carriesRgb(List<String> userParams) =>
     userParams.contains('blue');
 
 /// A colour every encoding can say, to ask of an action whether it takes one.
-const Rgb _askedColor = (r: 255, g: 0, b: 0);
+const Rgb anyLightColor = (r: 255, g: 0, b: 0);
 
 /// The values a BLE [action] states [color] in, or null when it does not take
 /// a colour this can spell, or cannot show this one.
@@ -250,7 +250,7 @@ Map<String, double>? _colorParams(
   final wanted = Color.fromARGB(255, color.r, color.g, color.b);
   final values = lightColorParams(wanted, [
     for (final p
-        in _commandOf(spec, action)?.parameters ?? const <ParameterDto>[])
+        in commandOfAction(spec, action)?.parameters ?? const <ParameterDto>[])
       if (open.contains(p.name)) p,
   ]);
   if (values.isEmpty || !open.every(values.containsKey)) return null;
@@ -270,7 +270,7 @@ List<({EntityDto entity, EntityActionDto action})> _colorActions(
   for (final bound in _controlActions(spec, matchedVariants: matchedVariants))
     if (bound.entity.platform == 'light' &&
         bound.action.role == 'set_color' &&
-        _colorParams(spec, bound.action, _askedColor) != null)
+        _colorParams(spec, bound.action, anyLightColor) != null)
       bound,
 ];
 
@@ -304,7 +304,7 @@ _prideRainbowEffects(DeviceSpecDto spec, {List<String>? matchedVariants}) {
 double? _rainbowValue(DeviceSpecDto spec, EntityActionDto action) {
   if (action.userParams.length != 1) return null;
   final name = action.userParams.single;
-  final p = _commandOf(
+  final p = commandOfAction(
     spec,
     action,
   )?.parameters.where((p) => p.name == name).firstOrNull;
@@ -319,22 +319,6 @@ double? _rainbowValue(DeviceSpecDto spec, EntityActionDto action) {
   final value = (p.min ?? 0) + index;
   final max = p.max;
   return max == null || value <= max ? value : null;
-}
-
-/// The command [action] sends, as [spec] declares it.
-CommandDto? _commandOf(DeviceSpecDto spec, EntityActionDto action) {
-  final service = normalizeUuid(action.serviceUuid);
-  final characteristic = normalizeUuid(action.characteristicUuid);
-  for (final s in spec.services) {
-    if (normalizeUuid(s.uuid) != service) continue;
-    for (final c in s.characteristics) {
-      if (normalizeUuid(c.uuid) != characteristic) continue;
-      for (final command in c.commands) {
-        if (command.name == action.commandName) return command;
-      }
-    }
-  }
-  return null;
 }
 
 /// The writes that put one [color] on a member's lights: on first, for the
@@ -1075,7 +1059,7 @@ NetworkActionDto? _networkColorAction(
 ) {
   if (entity.platform != 'light') return null;
   final action = _networkAction(entity, 'set_color', suppliedCredentials);
-  return action != null && networkColorValues(action, _askedColor) != null
+  return action != null && networkColorValues(action, anyLightColor) != null
       ? action
       : null;
 }

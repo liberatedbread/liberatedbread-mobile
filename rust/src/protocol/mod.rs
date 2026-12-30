@@ -742,6 +742,18 @@ pub fn image_upload_handler_of(spec: &DeviceSpec) -> Option<&'static ImageUpload
     image_upload_handler(spec.protocol_handler.as_deref()?)
 }
 
+/// [`image_upload_handler_of`], or why there is none.
+pub(crate) fn require_image_upload_handler(
+    spec: &DeviceSpec,
+) -> Result<&'static ImageUploadHandler, ProtocolError> {
+    image_upload_handler_of(spec).ok_or_else(|| ProtocolError::ImageUploadUnsupported {
+        reason: match &spec.protocol_handler {
+            None => "the device spec declares no protocol_handler".to_string(),
+            Some(name) => format!("protocol handler '{name}' has no encoder in this build"),
+        },
+    })
+}
+
 /// The UUID of the service that declares `char_uuid` — the GATT service a
 /// caller must open to reach a write an encoder produced. Resolved from the
 /// spec rather than pinned per handler: which service carries a

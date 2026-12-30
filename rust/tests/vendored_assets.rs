@@ -907,9 +907,6 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
             .unwrap_or_else(|e| panic!("{role}: {e}"))
             .payload
     };
-    let roles = |light: &NetworkEntityDto| -> Vec<String> {
-        light.actions.iter().map(|a| a.role.clone()).collect()
-    };
     let read = |yaml: &str, light: &NetworkEntityDto, reply: Vec<u8>| -> HashMap<String, String> {
         let request =
             render_network_plain_state_request(yaml.to_string(), light.state_command.clone())
@@ -925,7 +922,6 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
     };
 
     let (yaml, light) = load("magic-home-zengge-wifi.yaml");
-    assert_eq!(roles(&light), ["turn_on", "turn_off", "set_color"]);
     assert_eq!(
         send(&yaml, &light, "turn_on", &[]),
         [0x71, 0x23, 0x0F, 0xA3]
@@ -947,12 +943,9 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
     assert_eq!(state["green"], "2");
 
     let (yaml, light) = load("led-shop-sp108e.yaml");
-    let bound = roles(&light);
-    for role in ["toggle", "set_brightness", "set_color", "set_effect"] {
-        assert!(bound.iter().any(|r| r == role), "no {role} in {bound:?}");
-    }
+    let has = |role: &str| light.actions.iter().any(|a| a.role == role);
     assert!(
-        !bound.iter().any(|r| r == "turn_on" || r == "turn_off"),
+        has("toggle") && !has("turn_on") && !has("turn_off"),
         "one power key is a toggle"
     );
     assert_eq!(

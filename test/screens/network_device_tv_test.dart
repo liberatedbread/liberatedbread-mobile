@@ -4,6 +4,7 @@
 // What a TV's screen has beyond its remote: pairing by a PIN, opening an app,
 // typing, and reading the volume.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -145,7 +146,8 @@ void main() {
     WidgetTester tester, {
     required FakeSpecCodec codec,
     required NetworkControls controls,
-    Object? Function(String command, Map<String, dynamic> values)? answer,
+    FutureOr<Object?> Function(String command, Map<String, dynamic> values)?
+    answer,
     _SocketSender? sender,
   }) async {
     await tester.pumpWidget(
@@ -166,7 +168,7 @@ void main() {
                     ? <String, dynamic>{}
                     : jsonDecode(request.body) as Map<String, dynamic>;
                 sent.add((command: command, values: values));
-                final reply = answer?.call(command, values) ?? const {};
+                final reply = await answer?.call(command, values) ?? const {};
                 return reply is int
                     ? http.Response('', reply)
                     : http.Response(jsonEncode(reply), 200);
@@ -300,6 +302,51 @@ void main() {
 
       expect(sent.last.command, 'cancel');
       expect(sent.last.values, {'req': '42'});
+    });
+
+    testWidgets('leaving while the TV puts up the PIN takes it off too', (
+      tester,
+    ) async {
+      final slow = Completer<Object?>();
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, _) => command == 'start' ? slow.future : null,
+      );
+      await tester.tap(find.text('Show PIN on the TV'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(sent.map((s) => s.command), ['start']);
+
+      slow.complete(started());
+      await tester.pumpAndSettle();
+      expect(sent.last.command, 'cancel');
+      expect(sent.last.values, {'req': '42'});
+    });
+
+    testWidgets('a refusal that carries a key is still a refusal', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, _) => command == 'start'
+            ? started()
+            : {
+                'STATUS': {'RESULT': 'PAIRING_DENIED'},
+                'ITEM': {'TOKEN': 'abc'},
+              },
+      );
+      await tester.tap(find.text('Show PIN on the TV'));
+      await tester.pumpAndSettle();
+      await enter(tester, '9999');
+      expect(find.textContaining('not the PIN on the TV'), findsOneWidget);
+      expect(await held(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
     });
 
     for (final (why, says) in [

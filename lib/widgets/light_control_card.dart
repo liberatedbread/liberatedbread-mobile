@@ -12,7 +12,6 @@ import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
-import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
 import 'announce.dart';
 import 'decoded_value_widget.dart';
@@ -225,7 +224,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   static const _maxNumberedEffects = 256;
 
   List<ParameterDto>? _parametersOf(EntityActionDto action) =>
-      parametersOfAction(widget.spec, action);
+      commandOfAction(widget.spec, action)?.parameters;
 
   /// The `set_effect` action as something that can be drawn: which
   /// parameter picks the effect, the choices it offers, and the command's

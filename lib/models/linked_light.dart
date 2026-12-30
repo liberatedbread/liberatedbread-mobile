@@ -17,10 +17,7 @@ class LinkedLight {
   ].join('.');
 
   /// What someone typed off a label as an address, or null when it is not one.
-  static String? parseAddress(String typed) {
-    final hex = normalizeMacHex(typed.replaceAll(RegExp(r'[.\s]'), ''));
-    return hex?.length == 6 ? hex : null;
-  }
+  static String? parseAddress(String typed) => parseTypedAddress(typed, 6);
 
   Map<String, dynamic> toJson() => {'name': name, 'address': address};
 

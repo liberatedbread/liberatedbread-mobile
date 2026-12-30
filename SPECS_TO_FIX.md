@@ -51,6 +51,9 @@ whatever an entity binds, so most of these need no app change.
 
 **TVs and audio**
 
+- No TV spec can declare that Wake-on-LAN turns it on, so the app looks for the
+  words anywhere in the file (`wake_on_lan_service.dart`), comments included.
+  Wanted: a declared power-on method, and which field has the MAC address.
 - sony-bravia: the Application select binds no command, and Set Active App and
   Set Text Form are endpoint prose. No absolute volume.
 - vizio-smartcast: digits, captions, previous channel, picture mode and
@@ -69,7 +72,7 @@ whatever an entity binds, so most of these need no app change.
 - wled-controller: no commands for effect speed, intensity, palette, preset or
   nightlight, and `set_effect` names no source for `/json/eff`.
 - twinkly-lights: commands do not say they need the login token, `verify` is
-  not a command, and the effect list is prose.
+  not a command, and nothing says what `/xled/v1/led/effects` answers.
 - wiz-wifi-light: no white temperature command and no scene names.
 - limitlessled-milight-bridge: no command returns a bulb to white.
 - philips-hue-bluetooth: `set_effect` has no labels, and allows 4 to 8, which

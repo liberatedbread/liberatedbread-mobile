@@ -244,12 +244,18 @@ void main() {
       tester,
       DeviceMenuButton(
         savedNetwork(_plug),
-        extra: (label: 'Unpair', run: () => ran++),
+        extras: [
+          (label: 'Greyed', run: null),
+          (label: 'Unpair', run: () => ran++),
+        ],
         forgetLabel: 'Remove from saved',
       ),
       save: false,
     );
-    await _choose(tester, 'Unpair');
+    await _choose(tester, 'Greyed');
+    expect(ran, 0);
+    await tester.tap(find.text('Unpair'));
+    await tester.pumpAndSettle();
     expect(ran, 1);
     await tester.tap(find.byTooltip('Device menu'));
     await tester.pumpAndSettle();

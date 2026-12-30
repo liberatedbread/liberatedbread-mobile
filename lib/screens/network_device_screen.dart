@@ -1187,9 +1187,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         await store.forgetOne(_credentialIdentity, code.name);
       }
     } catch (e) {
-      Log.net.warning('could not forget saved codes', error: e);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not forget the saved codes.')),
+      messenger.sayError(
+        e,
+        context: 'forget saved codes',
+        fallback: 'Could not forget the saved codes.',
       );
     }
     if (mounted) await _credentialsChanged();

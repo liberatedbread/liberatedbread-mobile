@@ -526,7 +526,7 @@ class GroupRunner {
     );
     final writes = writesFor(color);
     if (writes.isEmpty) {
-      if (writesFor(prideColorAt(0)).isNotEmpty) {
+      if (writesFor(anyLightColor).isNotEmpty) {
         return GroupRunEvent.skipped(member.id, _colorNotShown);
       }
       // The spec promised the verb but this unit doesn't carry the
@@ -1138,7 +1138,7 @@ class NetworkGroupRunner {
       final plan = planFor(color);
       if (plan.isEmpty) {
         return skip(
-          planFor(prideColorAt(0)).isEmpty
+          planFor(anyLightColor).isEmpty
               ? 'Not found on this device'
               : _colorNotShown,
         );

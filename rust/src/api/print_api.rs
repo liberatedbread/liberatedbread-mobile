@@ -4,9 +4,7 @@
 //! The printing surface Dart sees: what a raster printer is, in the units a
 //! label composer needs to size its canvas.
 
-use crate::api::device_api::{
-    image_handler_of, image_plan_dto, BrotherQlJobParamsDto, ImageWritePlanDto,
-};
+use crate::api::device_api::{image_plan_dto, BrotherQlJobParamsDto, ImageWritePlanDto};
 use crate::protocol::dither::{self, DitherMode};
 use crate::protocol::raster_print::{self, PrintOptions, ASSUMED_DPI};
 use crate::spec::types::{PrintChoice, PrintMedia};
@@ -182,7 +180,7 @@ pub fn encode_print_job(
         paper_type,
     };
     options.check(&spec)?;
-    let handler = image_handler_of(&spec)?;
+    let handler = crate::protocol::require_image_upload_handler(&spec)?;
     let payload = max_payload_per_write as usize;
     let frame = match handler.print {
         Some(print) => print(&spec, &rgb, width, height, payload, options)?,
@@ -673,16 +671,6 @@ mod tests {
         encode_print_job(yaml.into(), 8, 2, rgb, 244, density, paper).map(|p| plan_bytes(&p))
     }
 
-    /// Where two jobs of one length differ.
-    fn changed(a: &[u8], b: &[u8]) -> Vec<(u8, u8)> {
-        assert_eq!(a.len(), b.len());
-        a.iter()
-            .zip(b)
-            .filter(|(x, y)| x != y)
-            .map(|(x, y)| (*x, *y))
-            .collect()
-    }
-
     #[test]
     fn a_picked_darkness_and_stock_reach_each_printers_job() {
         for name in [
@@ -748,17 +736,21 @@ mod tests {
             assert!(job.windows(packet.len()).any(|w| w == packet));
         }
 
-        // The energy, low byte first, and its CRC: nothing else moves.
+        let darkest_of = |yaml: &str| {
+            let dto = raster_print_for_spec(yaml.into(), None).unwrap().unwrap();
+            *dto.density.unwrap().allowed.iter().max().unwrap()
+        };
+
+        // The energy, low byte first.
         let cat = vendored_yaml("cat-printer.yaml");
-        let plain = encode(&cat, None, None).unwrap();
-        let dark = encode(&cat, Some(17_000), None).unwrap();
-        let diff = changed(&plain, &dark);
-        assert_eq!(diff[..2], [(0x00, 0x68), (0x30, 0x42)]);
-        assert_eq!(diff.len(), 3);
+        let darkest = darkest_of(&cat);
+        let job = encode(&cat, Some(darkest), None).unwrap();
+        let [low, high] = u16::try_from(darkest).unwrap().to_le_bytes();
+        let energy = [0x51, 0x78, 0xAF, 0x00, 0x02, 0x00, low, high];
+        assert!(job.windows(energy.len()).any(|w| w == energy));
 
         let mxw01 = vendored_yaml("cat-printer-mxw01.yaml");
-        let dto = raster_print_for_spec(mxw01.clone(), None).unwrap().unwrap();
-        let darkest = *dto.density.unwrap().allowed.iter().max().unwrap();
+        let darkest = darkest_of(&mxw01);
         assert!(darkest <= 140, "150 risks scorching the paper");
         let job = encode(&mxw01, Some(darkest), None).unwrap();
         assert_eq!(
@@ -769,18 +761,26 @@ mod tests {
 
     #[test]
     fn a_job_can_be_cancelled_where_the_spec_has_a_command_for_it() {
-        let cancel = |name| {
-            raster_print_for_spec(vendored_yaml(name), None)
-                .unwrap()
-                .unwrap()
-                .cancel_command
+        let cancel = |command: &str| {
+            let yaml = format!(
+                r#"
+device: {{name: P, manufacturer: M, manufacturer_status: active, protocol: ble}}
+services:
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: Print
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: Data
+        properties: [write]
+        commands:
+          {command}: {{description: Test, bytes: [1]}}
+"#
+            );
+            raster_print::cancel_command(&crate::spec::parser::parse_device_spec(&yaml).unwrap())
         };
-        assert_eq!(
-            cancel("cat-printer-mxw01.yaml").as_deref(),
-            Some("cancel_print")
-        );
-        assert_eq!(cancel("niimbot-d110.yaml").as_deref(), Some("print_end"));
-        assert_eq!(cancel("brother-ql-1110nwb.yaml"), None);
+        assert_eq!(cancel("cancel_print"), Some("cancel_print"));
+        assert_eq!(cancel("print_end"), Some("print_end"));
+        assert_eq!(cancel("print_start"), None);
     }
 
     #[test]

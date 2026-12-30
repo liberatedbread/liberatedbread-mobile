@@ -251,6 +251,55 @@ void main() {
     expect(asked, ['/get_input ', '/set_input {"input":"HDMI-1","hash":"77"}']);
   });
 
+  for (final (verdict, thrown) in [
+    ('SUCCESS', null),
+    ('REQUIRES_PAIRING', isA<ControlRefusedException>()),
+    ('failure', isA<HttpControlException>()),
+    ('a word nobody has seen', isA<HttpControlException>()),
+  ]) {
+    for (final refusing in ['get_input', 'set_input']) {
+      test('$refusing answering 200 and $verdict is held to it', () async {
+        final asked = <String>[];
+        final s = sender(
+          capabilities: null,
+          ssdpTargets: const [],
+          withCodec: FakeSpecCodec()
+            ..networkHttpRequest = (name, values) =>
+                HttpRequestDto(method: 'GET', path: '/$name', body: ''),
+          httpClient: MockClient((request) async {
+            final name = request.url.path.substring(1);
+            asked.add(name);
+            final result = name == refusing ? verdict : 'SUCCESS';
+            return http.Response(
+              '{"STATUS": {"RESULT": "$result"}, "ITEMS": [{"HASHVAL": 7}]}',
+              200,
+            );
+          }),
+        );
+        final sent = s.sendAction(
+          const NetworkActionDto(
+            role: 'select_option',
+            commandName: 'set_input',
+            transport: 'http',
+            userParams: [],
+            readBack: [
+              NetworkReadBackDto(
+                param: 'hash',
+                command: 'get_input',
+                field: 'ITEMS[0].HASHVAL',
+              ),
+            ],
+            credentials: [],
+            instanceParams: [],
+          ),
+          {},
+        );
+        await expectLater(sent, thrown == null ? completes : throwsA(thrown));
+        expect(asked.last, thrown == null ? 'set_input' : refusing);
+      });
+    }
+  }
+
   test(
     'a roku is driven over the signed session, opened once and reused',
     () async {

@@ -630,7 +630,7 @@ class NetworkCommandSender {
       if (values.containsKey(back.param)) continue;
       if (!replies.containsKey(back.command)) {
         final reply = await readState(back.command, transport: 'http');
-        replies[back.command] = tryJsonObject(reply?.raw ?? '');
+        replies[back.command] = _accepted(reply?.raw ?? '');
       }
       final value = jsonAt(replies[back.command], back.field);
       if (value != null) values[back.param] = value;
@@ -640,11 +640,20 @@ class NetworkCommandSender {
       commandName: action.commandName,
       values: values,
     );
-    final reply = tryJsonObject(await sendHttpRequest(request));
-    // SmartCast's HTTP status is 200 whatever happened. This is what it says
-    // to a token it does not know, or has forgotten.
-    if (jsonAt(reply, 'STATUS.RESULT')?.toLowerCase() == 'requires_pairing') {
-      throw const ControlRefusedException();
+    _accepted(await sendHttpRequest(request));
+  }
+
+  /// [body] as a JSON object, once it is known not to be a refusal.
+  static Map<String, dynamic>? _accepted(String body) {
+    final reply = tryJsonObject(body);
+    switch (smartCastRefusal(reply)) {
+      case null:
+        return reply;
+      // To a token it does not know, or has forgotten.
+      case 'REQUIRES_PAIRING':
+        throw const ControlRefusedException();
+      case final why:
+        throw HttpControlException('the device answered $why');
     }
   }
 
