@@ -9,6 +9,7 @@ import '../providers/device_group_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../services/device_group_store.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
 
 /// Create a group, or rename/re-member/delete an existing one.
@@ -105,26 +106,14 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
     final group = widget.group;
     if (group == null) return;
     final navigator = Navigator.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete "${group.name}"?'),
-        content: const Text(
-          'The devices stay saved — only the group goes away.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete "${group.name}"?',
+      message: 'The devices stay saved — only the group goes away.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Keep',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     // Same guard as _save: a failed prefs write used to escape the tap as an
     // unhandled error, leaving the screen up with no word of what happened
     // and Save/Delete live during the write.

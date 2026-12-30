@@ -13,6 +13,7 @@ import '../services/brother_ql_print_service.dart';
 import '../services/print/print_target.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'print_label_screen.dart';
@@ -191,24 +192,13 @@ class _LabelPrinterScreenState extends ConsumerState<LabelPrinterScreen> {
               '62 mm continuous roll.'
         : 'This uses one ${status.mediaWidthMm} mm label to check the '
               'printer end to end.';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Print a test label?'),
-        content: Text(detail),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Print'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Print a test label?',
+      message: detail,
+      confirmLabel: 'Print',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _printing = true);
     final codec = ref.read(specCodecProvider);

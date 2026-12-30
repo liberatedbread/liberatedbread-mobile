@@ -12,6 +12,7 @@ import '../models/ha_config.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/ha_provider.dart';
 import '../services/ha_api_client.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/tailscale_suggestion_card.dart';
 import '../core/error_text.dart';
 
@@ -363,38 +364,23 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
   }
 
   Future<void> _confirmDisconnect() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Disconnect from Home Assistant?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Disconnect from Home Assistant?',
+      message:
           'This forgets the connection on this phone. The Liberated Bread '
           'device entry in Home Assistant is not deleted - remove it '
           'under Settings -> Devices in Home Assistant if you want it '
           'gone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          // Error colours: this forgets the stored token, so it is the
-          // destructive choice, not a primary action.
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Disconnect'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Disconnect',
+      // Error colours: this forgets the stored token, so it is the
+      // destructive choice, not a primary action.
+      dangerous: true,
     );
     // mounted check: ConsumerState.ref throws a StateError if the screen was
     // disposed while the dialog was up (use_build_context_synchronously does
     // not catch ref-after-await).
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await ref.read(haConfigProvider.notifier).disconnect();
     } catch (e) {

@@ -9,6 +9,7 @@ import '../providers/ipl_codec_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/ipl_setup_session.dart';
 import '../services/spec_codec.dart';
+import 'confirm_dialog.dart';
 
 class IplSetupPanel extends ConsumerStatefulWidget {
   final String deviceId;
@@ -257,24 +258,13 @@ class _IplSetupPanelState extends ConsumerState<IplSetupPanel>
         _session.proModeWarning ??
         'Pro mode most likely makes the same handset levels give higher '
             'IPL output.';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Unlock Pro mode?'),
-        content: Text(warning),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Unlock Pro mode'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Unlock Pro mode?',
+      message: warning,
+      confirmLabel: 'Unlock Pro mode',
     );
-    if (confirmed == true) await _session.setProMode(true);
+    if (confirmed) await _session.setProMode(true);
   }
 
   Widget _silkn(BuildContext context, IplSetupState state) {
@@ -389,25 +379,13 @@ class _IplSetupPanelState extends ConsumerState<IplSetupPanel>
   }
 
   Future<void> _confirmPatchTest() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Start a patch test?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Start a patch test?',
+      message:
           'This starts a device-guided patch test. Position the device only as its manual instructs, do not look at the flashes, and follow the recommended observation period.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Start patch test'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Start patch test',
     );
-    if (confirmed == true) await _session.startPatchTest();
+    if (confirmed) await _session.startPatchTest();
   }
 }

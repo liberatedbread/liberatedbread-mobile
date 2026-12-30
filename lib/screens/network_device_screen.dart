@@ -997,29 +997,17 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   Future<void> _resetCertificate() async {
     if (_resettingCertificate) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget the saved certificate?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget the saved certificate?',
+      message:
           'Do this only if the device was reset, replaced or had a firmware '
           'update you trust. If the change is unexpected, cancel and check '
           'what is answering at this address. Forgetting lets the app pin the '
           'certificate it sees next.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Forget & retry'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Forget & retry',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _resettingCertificate = true);
     try {
       await ref

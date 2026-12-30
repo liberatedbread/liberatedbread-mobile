@@ -26,6 +26,7 @@ import '../services/saved_designs_store.dart';
 import '../services/spec_codec.dart';
 import '../services/stored_upload_event_reader.dart';
 import 'color_picker_dialog.dart';
+import 'confirm_dialog.dart';
 import 'led_content_dialogs.dart';
 import 'led_designs.dart';
 
@@ -3043,28 +3044,15 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     required Future<void> Function(SavedDesign) run,
   }) async {
     if (design.frameCids.isNotEmpty) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(title),
-          content: const Text(
-            'This is an animation. $_animationWipesOthersNote',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(action),
-            ),
-          ],
-        ),
+      final ok = await confirmAction(
+        context,
+        title: title,
+        message: 'This is an animation. $_animationWipesOthersNote',
+        confirmLabel: action,
       );
       // `_saving` is re-checked: another operation may have started while
       // the dialog was up, and these all share the same characteristics.
-      if (ok != true || !mounted || _saving) return;
+      if (!ok || !mounted || _saving) return;
     }
     await run(design);
   }
@@ -3074,27 +3062,15 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   /// only thing the device can show after disconnect (with nothing else to
   /// autorun/randomly pick).
   Future<void> _confirmClearDeviceDesigns() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Clear designs from device?'),
-        content: const Text(
+    final ok = await confirmAction(
+      context,
+      title: 'Clear designs from device?',
+      message:
           'Removes the designs this app stored on the device. Built-in '
           'effects are left alone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _clearDeviceDesigns();
   }
 

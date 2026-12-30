@@ -14,6 +14,7 @@ import '../../providers/health_measurement_codec_provider.dart';
 import '../../services/health_measurement_codec.dart';
 import '../../services/health_measurement_session.dart';
 import '../../services/spec_codec.dart';
+import '../confirm_dialog.dart';
 import 'measurement_trend_chart.dart';
 import 'reference_guidance.dart';
 
@@ -452,28 +453,16 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
   }
 
   Future<void> _confirmClear(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear saved readings?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Clear saved readings?',
+      message:
           'This removes the readings this app has kept for this device. '
           'The device\'s own memory is not changed, and an oximeter does not '
           'send a session twice.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear',
     );
-    if (confirmed == true) await _session.clearSaved();
+    if (confirmed) await _session.clearSaved();
   }
 
   Widget _bloodPressure(

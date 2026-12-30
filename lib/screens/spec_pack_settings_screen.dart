@@ -10,6 +10,7 @@ import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_pack_provider.dart';
 import '../services/spec_pack_service.dart';
 import '../core/error_text.dart';
+import '../widgets/confirm_dialog.dart';
 
 /// Install and manage downloadable packs of device definitions.
 ///
@@ -378,37 +379,22 @@ class _SpecPackSettingsScreenState
   }
 
   Future<void> _confirmClearAll() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear all packs?'),
-        // "This phone": everywhere else on this screen a device is the
-        // gadget a definition describes.
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Clear all packs?',
+      // "This phone": everywhere else on this screen a device is the
+      // gadget a definition describes.
+      message:
           'This removes every downloaded device definition pack from this '
           'phone. The device definitions built into the app are unaffected. '
           'You can reinstall from the URL later.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          // Error colours mark the destructive choice apart from a primary
-          // action.
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear all'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear all',
+      // Error colours mark the destructive choice apart from a primary
+      // action.
+      dangerous: true,
     );
     // mounted before touching context: the screen may be gone.
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final container = ProviderScope.containerOf(context, listen: false);
     final service = container.read(specPackServiceProvider);
     setState(() {

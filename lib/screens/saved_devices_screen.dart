@@ -33,6 +33,7 @@ import '../services/roomba_credential_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/app_settings_menu.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/print/printer_picker_sheet.dart';
 import 'device_screen.dart';
@@ -98,26 +99,12 @@ class SavedDevicesScreen extends ConsumerWidget {
     BuildContext context,
     String name,
     String consequence,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Forget $name?'),
-        content: Text(consequence),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
-    );
-    return confirmed == true;
-  }
+  ) => confirmAction(
+    context,
+    title: 'Forget $name?',
+    message: consequence,
+    confirmLabel: 'Forget',
+  );
 
   Future<void> _forget(
     BuildContext context,
