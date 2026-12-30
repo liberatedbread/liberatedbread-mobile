@@ -734,7 +734,11 @@ looks like it does nothing. In the review notes, say:
   its profile does not describe. That is user-initiated diagnostics, declared
   as Other Diagnostic Data;
 - "no devices found" is correct behaviour on a network with no supported
-  hardware.
+  hardware;
+- device-profile packs (settings → Device Spec Packs) are declarative YAML
+  data read by the app's built-in engine. They contain no executable code or
+  scripts and cannot add screens or capabilities beyond those compiled into
+  the binary (Guideline 2.5.2).
 
 Attach a video of a mock-mode build on a Simulator
 (`xcrun simctl io booted recordVideo demo.mp4`) and say that it shows simulated
