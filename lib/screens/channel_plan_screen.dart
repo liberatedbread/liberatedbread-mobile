@@ -384,7 +384,7 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
             for (final radio in radios)
               ListTile(
                 leading: const Icon(Icons.settings_input_antenna),
-                title: Text(radio.target.displayName),
+                title: Text(radio.title),
                 subtitle: Text(
                   [
                     radio.transport.label,

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Name your devices.** Give any saved Bluetooth or Wi-Fi device or radio a
+  name of your own, from Saved devices. It shows in groups, in the printer list
+  and at the top of the device's screen. Not yet tried on real hardware.
 - **Devices from 95 more specs are recognised.** What the app can do with each
   one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,

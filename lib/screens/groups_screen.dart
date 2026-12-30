@@ -174,7 +174,7 @@ class GroupsScreen extends ConsumerWidget {
       for (final device in unidentified) ...[
         GroupTile(
           icon: unknownDeviceIcon,
-          title: device.name.isNotEmpty ? device.name : 'Unknown device',
+          title: device.title,
           subtitle: device.id,
           onTap: null,
         ),

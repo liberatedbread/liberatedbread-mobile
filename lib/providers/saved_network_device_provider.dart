@@ -31,6 +31,14 @@ class SavedNetworkDevicesNotifier
     state = await _store.remove(id);
   }
 
+  /// Call the device saved as [id] what the user calls it. A null or blank
+  /// [label] goes back to its own name.
+  Future<void> rename(String id, String? label) async {
+    final existing = state.where((d) => d.id == id).firstOrNull;
+    if (existing == null) return;
+    state = await _store.replace(existing.withLabel(label));
+  }
+
   /// Keep which models the device saved as [id] proved to be by its replies.
   /// Null, or an id nothing is saved under, keeps nothing.
   Future<void> recordVariants(String? id, List<String> variants) async {
@@ -40,7 +48,7 @@ class SavedNetworkDevicesNotifier
   }
 
   /// The id [device] is saved under, or null when it is not.
-  String? savedIdOf(NetworkDevice device) => _existingFor(device)?.id;
+  String? savedIdOf(NetworkDevice device) => savedRecordOf(device)?.id;
 
   /// Record a sighting the user acted on — opening the control screen is
   /// the network counterpart of a BLE connect. Refreshes the address cache
@@ -61,7 +69,7 @@ class SavedNetworkDevicesNotifier
     String? specKey,
     DateTime? seenAt,
   }) async {
-    final existing = _existingFor(device);
+    final existing = savedRecordOf(device);
     final record = SavedNetworkDevice(
       // The record keeps the id it was filed under. The sighting's own id is
       // only a proposal, and a thinner sighting proposes a weaker one (no
@@ -80,6 +88,7 @@ class SavedNetworkDevicesNotifier
       // The address is the one field a fresh sighting always knows better:
       // it is where the device answered from just now.
       host: device.host,
+      label: existing?.label,
       hostname: device.hostname ?? existing?.hostname,
       port: device.port ?? existing?.port,
       ssdpPort: device.ssdpPort ?? existing?.ssdpPort,
@@ -143,7 +152,7 @@ class SavedNetworkDevicesNotifier
   /// never be found. Only rungs that identify the DEVICE are matched —
   /// hostname, or a name at the same address — never the address alone,
   /// which a DHCP lease hands to a different device altogether.
-  SavedNetworkDevice? _existingFor(NetworkDevice device) {
+  SavedNetworkDevice? savedRecordOf(NetworkDevice device) {
     final byId = state
         .where((d) => d.id == SavedNetworkDevice.stableIdFor(device))
         .firstOrNull;

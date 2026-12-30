@@ -6,6 +6,7 @@ import '../models/network_device.dart';
 import '../services/spec_codec.dart';
 import 'ad_banner_bar.dart';
 import 'read_only_commands_card.dart';
+import 'saved_record_actions.dart';
 
 /// The spec's read-only surface, or null when it has none or could not be
 /// read.
@@ -66,7 +67,10 @@ class ReadOnlyStatusScaffold extends StatelessWidget {
         category: category,
         specKey: specKey,
       ),
-      appBar: AppBar(title: Text(device.displayName), actions: actions),
+      appBar: AppBar(
+        title: SavedTitle(savedNetwork(device), fallback: device.displayName),
+        actions: actions,
+      ),
       body: SafeArea(
         child: ListView(
           keyboardDismissBehavior: keyboardDismissBehavior,

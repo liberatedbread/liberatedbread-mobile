@@ -49,6 +49,7 @@ import '../widgets/device_control_panel.dart';
 import '../widgets/enphase_setup_panel.dart';
 import '../widgets/read_only_ble_panels.dart';
 import '../widgets/safety_advisory_gate.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 import '../widgets/radar_scanner.dart';
 import '../core/error_text.dart';
@@ -1440,7 +1441,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(title),
+            SavedTitle(savedBluetooth(widget.device.id), fallback: title),
             // A live status line under the name: connection state was
             // previously only inferable from whichever body state happened to
             // be on screen.

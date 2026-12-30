@@ -3,6 +3,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/network_device.dart';
+import '../models/saved_record.dart';
 import 'prefs_json_list.dart';
 
 /// A network device the user has opened controls for and wants to keep — the
@@ -25,9 +26,12 @@ import 'prefs_json_list.dart';
 ///    scanned this session, and a lease change makes them stale, not wrong:
 ///    the run fails honestly ("could not reach") and the next scan heals
 ///    them.
-class SavedNetworkDevice {
+class SavedNetworkDevice with SavedRecord {
   final String id;
+  @override
   final String name;
+  @override
+  final String? label;
   final DateTime lastSeen;
 
   /// The matched spec's `device.category` wire string ("tv", "light", …),
@@ -101,6 +105,7 @@ class SavedNetworkDevice {
     required this.name,
     required this.lastSeen,
     required this.host,
+    this.label,
     this.hostname,
     this.port,
     this.ssdpPort,
@@ -120,11 +125,22 @@ class SavedNetworkDevice {
   });
 
   /// This record with [variants] in place of what it had.
-  SavedNetworkDevice withVariants(List<String> variants) => SavedNetworkDevice(
+  SavedNetworkDevice withVariants(List<String> variants) =>
+      _with(variants: variants, label: label);
+
+  /// This record as the user calls it, or under its own name when null.
+  SavedNetworkDevice withLabel(String? label) =>
+      _with(variants: variants, label: deviceLabel(label));
+
+  SavedNetworkDevice _with({
+    required List<String> variants,
+    required String? label,
+  }) => SavedNetworkDevice(
     id: id,
     name: name,
     lastSeen: lastSeen,
     host: host,
+    label: label,
     hostname: hostname,
     port: port,
     ssdpPort: ssdpPort,
@@ -189,6 +205,7 @@ class SavedNetworkDevice {
     'name': name,
     'lastSeen': lastSeen.toIso8601String(),
     'host': host,
+    if (label != null) 'label': label,
     if (hostname != null) 'hostname': hostname,
     if (port != null) 'port': port,
     if (ssdpPort != null) 'ssdpPort': ssdpPort,
@@ -236,6 +253,7 @@ class SavedNetworkDevice {
           jsonDateTime(json['lastSeen']) ??
           DateTime.fromMillisecondsSinceEpoch(0),
       host: host,
+      label: deviceLabel(json['label']),
       hostname: jsonNonEmptyString(json['hostname']),
       port: port is int ? port : null,
       ssdpPort: ssdpPort is int ? ssdpPort : null,

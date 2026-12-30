@@ -324,6 +324,7 @@ Future<({bool secretMoved})> relinkDevice({
           ? newName
           : (existing?.name ?? old?.name ?? ''),
       lastSeen: now ?? DateTime.now(),
+      label: existing?.label ?? old?.label,
       category: existing?.category ?? old?.category,
       specKey: existing?.specKey ?? old?.specKey,
       advertised: existing?.advertised ?? old?.advertised,
@@ -719,6 +720,7 @@ final groupMembersProvider = FutureProvider.autoDispose
           GroupMember(
             id: id,
             name: device.name,
+            title: device.title,
             category: device.category,
             spec: resolved == null
                 ? null
@@ -740,6 +742,7 @@ final groupMembersProvider = FutureProvider.autoDispose
           NetworkGroupMember(
             memberId: id,
             name: device.name,
+            title: device.title,
             category: device.category,
             record: device,
             specYaml: controls?.specYaml,

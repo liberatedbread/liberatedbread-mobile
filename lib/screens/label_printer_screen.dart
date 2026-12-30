@@ -15,6 +15,7 @@ import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/small_spinner.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'print_label_screen.dart';
@@ -244,7 +245,10 @@ class _LabelPrinterScreenState extends ConsumerState<LabelPrinterScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',

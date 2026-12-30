@@ -63,9 +63,9 @@ final savedPrintersProvider = FutureProvider.autoDispose<List<SavedPrinter>>((
   final byKey = specEntriesByKey(catalogue.specs);
   final printers = <SavedPrinter>[];
   for (final device in candidates) {
-    final (key, name) = switch (device) {
-      SavedDevice d => (d.specKey!, d.name),
-      SavedNetworkDevice d => (d.specKey!, d.name),
+    final (key, name, label) = switch (device) {
+      SavedDevice d => (d.specKey!, d.name, d.label),
+      SavedNetworkDevice d => (d.specKey!, d.name, d.label),
       _ => throw StateError('unreachable'),
     };
     final entry = byKey[key];
@@ -101,7 +101,7 @@ final savedPrintersProvider = FutureProvider.autoDispose<List<SavedPrinter>>((
       if (!wanted.contains(raster.transport)) continue;
       printers.add(
         SavedPrinter(
-          name: name.isNotEmpty ? name : entry.deviceName,
+          name: label ?? (name.isNotEmpty ? name : entry.deviceName),
           specYaml: entry.yaml,
           raster: raster,
           ble: isBle ? device : null,

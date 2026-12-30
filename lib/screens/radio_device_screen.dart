@@ -128,6 +128,11 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
 
   RadioTarget get _target => widget.target;
 
+  /// What to call the radio: the name the user gave it, or its own.
+  String get _name =>
+      ref.read(savedRadiosProvider.notifier).savedRadioFor(_target)?.label ??
+      _target.displayName;
+
   @override
   void initState() {
     super.initState();
@@ -181,7 +186,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         // Not while a session runs: a tap on it leaves the app mid-write.
         bottomNavigationBar: _busy ? null : const DeviceAdBannerBar(),
         appBar: AppBar(
-          title: Text(_target.displayName),
+          title: Text(_name),
           actions: [
             if (saved)
               IconButton(
@@ -197,7 +202,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
             controls: ListView(
               padding: const EdgeInsets.only(bottom: 32),
               children: [
-                _Header(target: _target, saved: saved),
+                _Header(target: _target, name: _name, saved: saved),
                 if (profile != null)
                   UnexpectedServicesBanner(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -580,7 +585,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     }
     final confirmed = await confirmAction(
       context,
-      title: 'Write to ${_target.displayName}?',
+      title: 'Write to $_name?',
       message:
           '${_replacesText(profile)} with the ${plan.length} in '
           '"${plan.name}". ${_leftAloneText(profile)}\n\n'
@@ -677,7 +682,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
           ].join();
         }
         final plan = await plans.create(
-          name: 'From ${_target.displayName}',
+          name: 'From $_name',
           radioProfileId: profile.id,
         );
         await plans.replaceChannels(
@@ -833,7 +838,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         null;
     final confirmed = await confirmAction(
       context,
-      title: 'Restore to ${_target.displayName}?',
+      title: 'Restore to $_name?',
       message: [
         'Everything on the radio is replaced with the copy saved '
             '${_when(chosen.takenAt)}: channels, settings, all of it. Make '
@@ -1208,7 +1213,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       context,
       title: 'Put back its transmit limits?',
       message: [
-        '${_target.displayName} will be set to ${original.label}: '
+        '$_name will be set to ${original.label}: '
             '${whoseOriginalLimits(chosen, profile)}.',
         if (chosen.cutDown)
           'An earlier version of this app set every radio it widened to '
@@ -1320,7 +1325,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     // forget in the app asks first.
     final confirmed = await confirmAction(
       context,
-      title: 'Forget ${_target.displayName}?',
+      title: 'Forget $_name?',
       message: forgetRadioConsequence,
       confirmLabel: 'Forget',
     );
@@ -1328,7 +1333,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     await ref.read(savedRadiosProvider.notifier).remove(_target);
-    messenger.say('Removed ${_target.displayName}');
+    messenger.say('Removed $_name');
     navigator.pop();
   }
 
@@ -1568,9 +1573,14 @@ String whoseOriginalLimits(KeptBandLimits kept, RadioProfile profile) {
 
 class _Header extends StatelessWidget {
   final RadioTarget target;
+  final String name;
   final bool saved;
 
-  const _Header({required this.target, required this.saved});
+  const _Header({
+    required this.target,
+    required this.name,
+    required this.saved,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1578,11 +1588,11 @@ class _Header extends StatelessWidget {
     return ListTile(
       contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       leading: const Icon(Icons.settings_input_antenna, size: 32),
-      title: Text(target.displayName, style: text.titleMedium),
+      title: Text(name, style: text.titleMedium),
       subtitle: Text(
         [
           target.transport.label,
-          if (target.id != target.displayName) target.id,
+          if (target.id != name) target.id,
           if (saved) 'saved',
         ].join(' · '),
       ),

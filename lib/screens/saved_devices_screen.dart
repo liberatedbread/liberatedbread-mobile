@@ -11,6 +11,7 @@ import '../core/vendor_names.dart';
 import '../models/iot_device.dart';
 import '../models/radio_profile.dart';
 import '../models/radio_target.dart';
+import '../models/saved_record.dart';
 import '../providers/ble_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_group_provider.dart';
@@ -36,6 +37,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/print/printer_picker_sheet.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/snack.dart';
 import 'device_screen.dart';
 import 'network_controls_launcher.dart';
@@ -114,7 +116,7 @@ class SavedDevicesScreen extends ConsumerWidget {
   ) async {
     final confirmed = await _confirmForget(
       context,
-      saved.name.isNotEmpty ? saved.name : 'Unknown device',
+      saved.title,
       'It comes off this list and out of any groups it is in. Connect to it '
       'again from the Nearby tab to bring it back.',
     );
@@ -200,7 +202,7 @@ class SavedDevicesScreen extends ConsumerWidget {
     );
     messenger.showSnackBar(
       SnackBar(
-        content: Text('Removed ${saved.name}'),
+        content: Text('Removed ${saved.title}'),
         // With an action a snack bar otherwise stays until dismissed.
         persist: false,
         action: restore == null
@@ -241,7 +243,7 @@ class SavedDevicesScreen extends ConsumerWidget {
   ) async {
     final confirmed = await _confirmForget(
       context,
-      saved.name.isNotEmpty ? saved.name : 'Unknown device',
+      saved.title,
       'This also removes its stored password and certificate from this '
       'phone and takes it out of any groups it is in. Getting it back means '
       'pairing with the device again.',
@@ -346,7 +348,7 @@ class SavedDevicesScreen extends ConsumerWidget {
     );
     final bar = messenger.showSnackBar(
       SnackBar(
-        content: Text('Removed ${saved.name}'),
+        content: Text('Removed ${saved.title}'),
         // With an action a snack bar otherwise stays until dismissed.
         persist: false,
         action: SnackBarAction(
@@ -390,7 +392,7 @@ class SavedDevicesScreen extends ConsumerWidget {
     // icon and all, but it was the one forget that went on the first tap.
     final confirmed = await _confirmForget(
       context,
-      radio.target.displayName,
+      radio.title,
       forgetRadioConsequence,
     );
     if (!confirmed || !context.mounted) return;
@@ -399,19 +401,13 @@ class SavedDevicesScreen extends ConsumerWidget {
     await radios.remove(radio.target);
     messenger.showSnackBar(
       SnackBar(
-        content: Text('Removed ${radio.target.displayName}'),
+        content: Text('Removed ${radio.title}'),
         persist: false,
         // The record is all a forgotten radio loses (its backups stay), so
         // putting the same record back undoes it exactly.
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () => unawaited(
-            radios.touch(
-              target: radio.target,
-              seenAt: radio.lastSeen,
-              radioProfileId: radio.radioProfileId,
-            ),
-          ),
+          onPressed: () => unawaited(radios.save(radio)),
         ),
       ),
     );
@@ -456,10 +452,8 @@ class SavedDevicesScreen extends ConsumerWidget {
                     const SizedBox(height: 12),
                     for (final device in saved) ...[
                       DeviceListTile(
-                        title: device.name.isNotEmpty
-                            ? device.name
-                            : 'Unknown device',
-                        subtitle: 'Saved',
+                        title: device.title,
+                        subtitle: _under(device, 'Saved'),
                         detail: relativeTime(device.lastSeen),
                         icon: Icons.memory,
                         // The address is all a saved record keeps, so run it
@@ -474,12 +468,13 @@ class SavedDevicesScreen extends ConsumerWidget {
                                   context,
                                   ref,
                                   deviceAssetLabel(
-                                    name: device.name,
+                                    name: device.title,
                                     address: device.id,
                                   ),
                                 ),
                               )
                             : null,
+                        onRename: () => unawaited(renameSaved(context, device)),
                         onForget: () => _forget(context, ref, device),
                       ),
                       const SizedBox(height: 10),
@@ -497,7 +492,7 @@ class SavedDevicesScreen extends ConsumerWidget {
                                   context,
                                   ref,
                                   deviceAssetLabel(
-                                    name: device.name,
+                                    name: device.title,
                                     address: device.host,
                                   ),
                                 ),
@@ -515,16 +510,17 @@ class SavedDevicesScreen extends ConsumerWidget {
                     const SizedBox(height: 12),
                     for (final radio in savedRadios) ...[
                       DeviceListTile(
-                        title: radio.target.displayName,
-                        subtitle:
-                            radioProfileById(
-                              radio.radioProfileId,
-                            )?.displayName ??
-                            'Radio',
+                        title: radio.title,
+                        subtitle: _under(
+                          radio,
+                          radioProfileById(radio.radioProfileId)?.displayName ??
+                              'Radio',
+                        ),
                         detail: relativeTime(radio.lastSeen),
                         icon: Icons.settings_input_antenna,
                         description: '${radio.transport.label} · ${radio.id}',
                         onTap: () => _openRadio(context, ref, radio),
+                        onRename: () => unawaited(renameSaved(context, radio)),
                         onForget: () => _forgetRadio(context, ref, radio),
                       ),
                       const SizedBox(height: 10),
@@ -548,6 +544,11 @@ class SavedDevicesScreen extends ConsumerWidget {
     return [savedIdLabel(device.id), ?vendor].join(' · ');
   }
 }
+
+/// What a row says under [record]'s name: [kind], or the device's own name
+/// where the user gave it another.
+String _under(SavedRecord record, String kind) =>
+    record.label == null ? kind : record.ownTitle;
 
 final RegExp _uuidShape = RegExp(
   r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
@@ -626,8 +627,8 @@ class _NetworkSavedTile extends ConsumerWidget {
     // never revised. This is that entry point.
     final blid = roombaBlidFor(device.txt, controls);
     return DeviceListTile(
-      title: device.name.isNotEmpty ? device.name : 'Unknown device',
-      subtitle: category?.label ?? 'Wi-Fi',
+      title: device.title,
+      subtitle: _under(device, category?.label ?? 'Wi-Fi'),
       detail: relativeTime(device.lastSeen),
       icon: category?.icon ?? Icons.router_outlined,
       // A row that cannot be opened says so, and says why when tapped: it
@@ -647,6 +648,7 @@ class _NetworkSavedTile extends ConsumerWidget {
           ? () => _chooseTransport(context, ref, blid)
           : null,
       configureTooltip: blid != null ? 'How to reach this robot' : null,
+      onRename: () => unawaited(renameSaved(context, device)),
       onForget: onForget,
     );
   }

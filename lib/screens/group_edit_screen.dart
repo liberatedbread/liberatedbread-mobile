@@ -148,7 +148,7 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
         if (isGroupable(device.category))
           (
             memberId: device.id,
-            name: device.name,
+            name: device.title,
             category: DeviceCategory.parse(device.category),
             fallbackIcon: Icons.memory,
             detail: device.id,
@@ -157,7 +157,7 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
         if (isGroupable(device.category))
           (
             memberId: networkMemberId(device.id),
-            name: device.name,
+            name: device.title,
             category: DeviceCategory.parse(device.category),
             fallbackIcon: Icons.router_outlined,
             detail: device.host,

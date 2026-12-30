@@ -44,6 +44,7 @@ import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
 import '../services/tuya_control_service.dart';
 import '../widgets/announce.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/small_spinner.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
@@ -2267,7 +2268,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(description?.friendlyName ?? widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: description?.friendlyName ?? widget.device.displayName,
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',

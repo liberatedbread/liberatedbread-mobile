@@ -19,6 +19,7 @@ import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
 import '../widgets/print/brother_debug_sheet.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/small_spinner.dart';
 import 'print_shared_file_screen.dart';
 
@@ -190,7 +191,10 @@ class _IppPrinterScreenState extends ConsumerState<IppPrinterScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
