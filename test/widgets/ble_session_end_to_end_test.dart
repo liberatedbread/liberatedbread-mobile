@@ -30,6 +30,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/until.dart';
 
 const _timer = '01:02:03:04:05:06';
 const _services = [
@@ -115,15 +116,7 @@ void main() {
         ),
       ),
     );
-    Future<void> settle(bool Function() done) async {
-      for (var i = 0; i < 100 && !done(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(done(), isTrue);
-    }
+    Future<void> settle(bool Function() done) => pumpUntilTrue(tester, done);
 
     bool shows(Finder finder) => finder.evaluate().isNotEmpty;
     Future<void> enter(String name, String value) async {

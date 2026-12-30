@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'emulated_ble.dart';
 
+import '../helpers/until.dart';
+
 const _id = 'AA:BB:CC:DD:EE:31';
 const _otherId = 'AA:BB:CC:DD:EE:32';
 
@@ -60,15 +62,11 @@ void main() {
   /// Wait until [call] has reached the platform. flutter_blue_plus takes its
   /// "global" mutex and then its "invokeMethod" one on the way in, so a call
   /// started before that has happened would simply go first.
-  Future<void> untilCalled(String call) async {
-    final waited = Stopwatch()..start();
-    while (!ble.platformCalls.contains(call)) {
-      if (waited.elapsed > const Duration(seconds: 1)) {
-        throw StateError('$call never reached the platform');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
-  }
+  Future<void> untilCalled(String call) => until(
+    () => ble.platformCalls.contains(call),
+    what: '$call reaching the platform',
+    every: const Duration(milliseconds: 1),
+  );
 
   test('debugHasListeners reports flutter_blue_plus binding to it', () async {
     expect(

@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/until.dart';
 import '../helpers/vendored_spec.dart';
 
 class _Fan extends PlainLanControlClient {
@@ -57,15 +58,8 @@ void main() {
 
   /// The codec answers from another thread, so real time has to pass, and each
   /// answer needs a pump of its own to be heard.
-  Future<void> waitFor(WidgetTester tester, bool Function() done) async {
-    for (var i = 0; i < 1000 && !done(); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 1)),
-      );
-      await tester.pump(const Duration(milliseconds: 1));
-    }
-    expect(done(), isTrue, reason: 'gave up waiting');
-  }
+  Future<void> waitFor(WidgetTester tester, bool Function() done) =>
+      pumpUntilTrue(tester, done, every: const Duration(milliseconds: 1));
 
   Future<_Fan> open(WidgetTester tester, String model) async {
     // Tall enough that the whole list is built.

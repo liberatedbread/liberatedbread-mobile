@@ -15,6 +15,8 @@ import 'package:liberated_bread_mobile/services/saved_device_store.dart';
 import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/until.dart';
+
 const _remoteJson =
     '{"version": 1, "banner": {"id": "promo-2", '
     '"message": "Fresh deal.", "cta": "Go", '
@@ -37,18 +39,8 @@ ProviderContainer _container(MockClientHandler handler) {
   return container;
 }
 
-/// Spin until [condition] holds, failing the test after two seconds. The
-/// refresh path is genuinely asynchronous, so provider tests wait on outcomes
-/// rather than counting event-loop turns.
-Future<void> _until(bool Function() condition) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 2));
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('condition not reached within 2s');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-}
+// The refresh path is genuinely asynchronous, so these tests wait on outcomes
+// with `until` rather than counting event-loop turns.
 
 void main() {
   setUp(() async {
@@ -74,7 +66,7 @@ void main() {
       container.read(scanAdBannersProvider).firstOrNull,
       AdBanner.fallback,
     );
-    await _until(
+    await until(
       () => container.read(scanAdBannersProvider).firstOrNull?.id == 'promo-2',
     );
 
@@ -104,7 +96,7 @@ void main() {
       container.read(scanAdBannersProvider).firstOrNull,
       AdBanner.fallback,
     );
-    await _until(() => failedCalls > 0);
+    await until(() => failedCalls > 0);
     await pumpEventQueue();
 
     expect(
@@ -125,7 +117,7 @@ void main() {
       succeeding.read(scanAdBannersProvider).firstOrNull,
       AdBanner.fallback,
     );
-    await _until(() => okCalls > 0);
+    await until(() => okCalls > 0);
     await pumpEventQueue();
     expect(
       succeeding.read(scanAdBannersProvider).firstOrNull?.id,
@@ -147,7 +139,7 @@ void main() {
         container.read(scanAdBannersProvider).firstOrNull,
         AdBanner.fallback,
       );
-      await _until(
+      await until(
         () => container.read(scanAdBannersProvider).firstOrNull == null,
       );
 
@@ -232,7 +224,7 @@ void main() {
     // Seed: the dismissed fallback stays hidden.
     expect(container.read(scanAdBannersProvider).firstOrNull, isNull);
     // But the remote config carries a different id, so it may show.
-    await _until(
+    await until(
       () => container.read(scanAdBannersProvider).firstOrNull?.id == 'promo-2',
     );
   });
@@ -260,7 +252,7 @@ void main() {
     );
     // The fetch caches the config; the banner it names is dismissed, so the
     // fallback goes away and nothing replaces it.
-    await _until(
+    await until(
       () => container.read(scanAdBannersProvider).firstOrNull == null,
     );
     expect(_prefs.getString(AdBannerNotifier.cacheKey), dismissedRemote);

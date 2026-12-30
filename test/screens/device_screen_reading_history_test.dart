@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/until.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,20 +50,13 @@ void main() {
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
 
-    Future<void> settleUntil(bool Function() done) async {
-      for (var i = 0; i < 500 && !done(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 10));
-      }
-      expect(
-        done(),
-        isTrue,
-        reason:
-            '${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()}',
-      );
-    }
+    Future<void> settleUntil(bool Function() done) => pumpUntilTrue(
+      tester,
+      done,
+      every: const Duration(milliseconds: 10),
+      describe: () =>
+          '${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()}',
+    );
 
     Future<FakeBleService> connect() async {
       final ble = FakeBleService(

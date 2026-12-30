@@ -35,6 +35,7 @@ import '../fakes/in_memory_settings_store.dart';
 import '../fakes/scripted_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/until.dart';
 import '../helpers/vendored_spec.dart';
 
 const _device = '01:02:03:04:05:06';
@@ -132,16 +133,8 @@ class _Bench {
 
   /// The codec answers from a real isolate, which the fake clock never waits
   /// for.
-  Future<void> until(bool Function() done, String what) async {
-    for (var i = 0; i < 150; i++) {
-      if (done()) return;
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    fail('waited for $what');
-  }
+  Future<void> until(bool Function() done, String what) =>
+      pumpUntilTrue(tester, done, what: what);
 
   Future<void> appears(Finder finder) =>
       until(() => finder.evaluate().isNotEmpty, '$finder');
