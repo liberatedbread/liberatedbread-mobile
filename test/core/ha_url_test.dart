@@ -92,6 +92,19 @@ void main() {
     });
   });
 
+  group('isPrivateIpv6', () {
+    test('a zone id does not hide a link-local address', () {
+      expect(isPrivateIpv6('fe80::1%en0'), isTrue);
+      expect(isPrivateIpv6('fe80::1'), isTrue);
+    });
+
+    test('a global or mapped-public address is not private', () {
+      expect(isPrivateIpv6('2001:db8::1'), isFalse);
+      expect(isPrivateIpv6('::ffff:8.8.8.8'), isFalse);
+      expect(isPrivateIpv6('192.168.1.10'), isFalse);
+    });
+  });
+
   group('haUrlProblem', () {
     test('a usable address has no problem', () {
       for (final ok in [
