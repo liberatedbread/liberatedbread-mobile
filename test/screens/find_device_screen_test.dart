@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +20,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -74,25 +74,13 @@ const _batteryService = BleDiscoveredService(
 );
 
 /// A spec whose control characteristic declares a fixed `find_me` command.
-final _findMeSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _findMeSpec = testDeviceSpec(
   deviceName: 'Fitness Band',
   manufacturer: 'Test Co',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   localNamePrefixes: ['Band'],
-  localNames: const [],
   serviceUuids: [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: <EntityDto>[],
   services: [
     const ServiceDto(
       uuid: _svc,

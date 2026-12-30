@@ -18,6 +18,7 @@ import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/vendored_spec.dart';
+import '../helpers/spec_dtos.dart';
 
 DeviceSpecDto _spec(
   String name, {
@@ -29,11 +30,7 @@ DeviceSpecDto _spec(
   String? integration,
   SecurityAdvisoryDto? advisory,
   String manufacturer = 'Acme',
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: name,
   manufacturer: manufacturer,
   manufacturerStatus: 'active',
@@ -42,16 +39,10 @@ DeviceSpecDto _spec(
   integration: integration,
   securityAdvisory: advisory,
   localNamePrefixes: namePrefixes,
-  localNames: const [],
   serviceUuids: serviceUuids,
   companyIds: Uint16List.fromList(companyIds),
-  macPrefixes: const [],
   mdnsServiceTypes: mdnsTypes,
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 SetupInstructionsDto _steps(String action) => SetupInstructionsDto(

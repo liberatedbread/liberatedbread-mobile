@@ -23,6 +23,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _name = 'Yummly Smart Thermometer';
 const _maker = 'Yummly';
@@ -31,28 +32,14 @@ class _Codec extends FakeSpecCodec {
   _Codec(String handler)
     : super(
         specByYaml: {
-          'yummly': DeviceSpecDto(
+          'yummly': testDeviceSpec(
             protocolHandler: handler,
-            nameMatchers: const [],
-            platformFallbackTypes: const [],
-            txtMatchGroups: const [],
-            hiddenEntityNames: const [],
             deviceName: _name,
             manufacturer: _maker,
             manufacturerStatus: 'shutdown',
-            protocol: 'ble',
             category: 'sensor',
-            localNamePrefixes: const [],
             localNames: const ['Yummly T1'],
-            serviceUuids: const [],
-            companyIds: Uint16List(0),
-            macPrefixes: const [],
-            mdnsServiceTypes: const [],
-            ssdpSearchTargets: const [],
-            lanProtocols: const [],
             defaultPort: null,
-            entities: const [],
-            services: const [],
           ),
         },
         scanMatches: (_) => [

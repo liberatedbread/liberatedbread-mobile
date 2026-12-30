@@ -1,6 +1,5 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
@@ -11,6 +10,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 // A group read narrows a family spec to the variant the member matched, as
 // the write path and the device screen do. Without it the first-declared
@@ -37,24 +37,11 @@ EntityDto _entity(String variant, String char, {String? deviceClass}) =>
 
 /// Two variants binding the same-named reading to different characteristics,
 /// variant `a` declared first.
-DeviceSpecDto _familySpec({String? deviceClass}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _familySpec({String? deviceClass}) => testDeviceSpec(
   deviceName: 'Family',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   entities: [
     _entity('a', _charA, deviceClass: deviceClass),
     _entity('b', _charB, deviceClass: deviceClass),

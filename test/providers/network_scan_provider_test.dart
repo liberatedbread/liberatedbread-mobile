@@ -13,27 +13,16 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Hue Bridge',
   manufacturer: 'Signify',
   manufacturerStatus: 'active',
   protocol: 'wifi',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
   mdnsServiceTypes: const ['_hue._tcp.local.'],
   ssdpSearchTargets: const ['urn:schemas-upnp-org:device:Basic:1'],
-  lanProtocols: const [],
   defaultPort: 80,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _match(MatchConfidence confidence) => ScanMatch(

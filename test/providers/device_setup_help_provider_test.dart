@@ -13,28 +13,16 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Ember Mug',
   manufacturer: 'Ember',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'appliance',
   localNamePrefixes: const ['Ember'],
-  localNames: const [],
-  serviceUuids: const [],
   companyIds: Uint16List.fromList(const [961]),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 const _instructions = SetupInstructionsDto(

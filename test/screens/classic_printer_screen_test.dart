@@ -23,6 +23,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
 const _ready = BrotherQlStatusDto(
   mediaWidthMm: 62,
@@ -38,27 +39,14 @@ class _Codec extends FakeSpecCodec {
   _Codec({bool matches = true})
     : super(
         specByYaml: {
-          'ql': DeviceSpecDto(
-            nameMatchers: const [],
-            platformFallbackTypes: const [],
-            txtMatchGroups: const [],
-            hiddenEntityNames: const [],
+          'ql': testDeviceSpec(
             deviceName: 'Brother QL-1110NWB Label Printer',
             manufacturer: 'Brother Industries',
             manufacturerStatus: 'active',
             protocol: 'wifi',
             category: 'printer',
             localNamePrefixes: const ['QL-1110NWB'],
-            localNames: const [],
-            serviceUuids: const [],
-            companyIds: Uint16List(0),
-            macPrefixes: const [],
-            mdnsServiceTypes: const [],
-            ssdpSearchTargets: const [],
-            lanProtocols: const [],
             defaultPort: 9100,
-            entities: const [],
-            services: const [],
             protocolHandler: 'brother_ql_raster',
           ),
         },

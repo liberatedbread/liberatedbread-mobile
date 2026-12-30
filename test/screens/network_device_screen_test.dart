@@ -9,7 +9,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show OSError, SocketException;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -51,6 +50,7 @@ import '../fakes/in_memory_settings_store.dart';
 import '../fakes/wrapped_socket_failure.dart';
 import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 /// The ECP2 override for tests that assert the PLAIN path: a service that
 /// never opens a session, so a refusal stays a refusal — without opening a
@@ -459,26 +459,12 @@ void main() {
     // showed a Wi-Fi heater's controls with no word of its advisory.
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final advised = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final advised = testDeviceSpec(
       deviceName: 'Crock-Pot',
       manufacturer: 'Acme',
       manufacturerStatus: 'active',
       protocol: 'wifi',
       category: 'kitchen',
-      localNamePrefixes: const [],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
-      services: const [],
-      entities: const [],
       safetyAdvisory: const SafetyAdvisoryDto(
         severity: 'warning',
         summary: 'Heats unattended; keep it clear of anything that burns.',

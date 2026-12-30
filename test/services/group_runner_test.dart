@@ -17,28 +17,16 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _cmdChar = '0000fff1-0000-1000-8000-00805f9b34fb';
 
-DeviceSpecDto _bulbSpec({String platform = 'light'}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _bulbSpec({String platform = 'light'}) => testDeviceSpec(
   deviceName: 'Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   entities: [
     EntityDto(
       options: const [],
@@ -64,24 +52,11 @@ DeviceSpecDto _bulbSpec({String platform = 'light'}) => DeviceSpecDto(
 
 /// A spec whose only verb is turn_on — the xkglow shape, used to prove the
 /// pre-connect skip.
-DeviceSpecDto _onOnlySpec() => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _onOnlySpec() => testDeviceSpec(
   deviceName: 'OnOnly',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   entities: const [
     EntityDto(
       options: [],
@@ -228,25 +203,12 @@ DeviceSpecDto _prideSpec({
   String? category,
   ImageUploadDto? imageUpload,
   List<EntityDto> entities = const [],
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: 'Panel',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: category,
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   imageUpload: imageUpload,
   entities: entities,
 );

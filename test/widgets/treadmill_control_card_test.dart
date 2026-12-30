@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/widgets/treadmill_control_card.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svc = '0000fe00-0000-1000-8000-00805f9b34fb';
 const _char = '0000fe02-0000-1000-8000-00805f9b34fb';
@@ -29,97 +30,85 @@ const _statusChar = '0000fe03-0000-1000-8000-00805f9b34fb';
 // card's once-per-command warning stands in front of it.
 final _treadmillSpec = _treadmillSpecWith();
 
-DeviceSpecDto _treadmillSpecWith({bool advancedSpeed = false}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
-  deviceName: 'Test Walking Pad',
-  manufacturer: 'Acme Fitness',
-  manufacturerStatus: 'active',
-  protocol: 'ble',
-  category: 'treadmill',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  defaultPort: null,
-  entities: const <EntityDto>[],
-  services: [
-    ServiceDto(
-      uuid: _svc,
-      name: 'WiLink treadmill service',
-      characteristics: [
-        CharacteristicDto(
-          uuid: _char,
-          name: 'Command write',
-          canRead: false,
-          canWrite: true,
-          canNotify: false,
-          commands: [
-            const CommandDto(
-              name: 'start_belt',
-              description: 'Start the belt',
-              parameters: [],
-              isFixed: true,
-              isEncodable: true,
-              unsupportedEncoding: null,
-              advanced: false,
-            ),
-            CommandDto(
-              name: 'set_speed',
-              description: 'Set belt speed',
-              isFixed: false,
-              isEncodable: true,
-              unsupportedEncoding: null,
-              advanced: advancedSpeed,
-              advancedReason: 'Test: speed is advanced.',
-              parameters: const [
-                ParameterDto(
-                  name: 'speed',
-                  valueType: 'uint8',
-                  min: 0,
-                  max: 60,
-                  scale: 0.1,
-                  unit: 'km/h',
-                  userSettable: true,
+DeviceSpecDto _treadmillSpecWith({bool advancedSpeed = false}) =>
+    testDeviceSpec(
+      deviceName: 'Test Walking Pad',
+      manufacturer: 'Acme Fitness',
+      manufacturerStatus: 'active',
+      category: 'treadmill',
+      serviceUuids: const [_svc],
+      defaultPort: null,
+      services: [
+        ServiceDto(
+          uuid: _svc,
+          name: 'WiLink treadmill service',
+          characteristics: [
+            CharacteristicDto(
+              uuid: _char,
+              name: 'Command write',
+              canRead: false,
+              canWrite: true,
+              canNotify: false,
+              commands: [
+                const CommandDto(
+                  name: 'start_belt',
+                  description: 'Start the belt',
+                  parameters: [],
+                  isFixed: true,
+                  isEncodable: true,
+                  unsupportedEncoding: null,
+                  advanced: false,
                 ),
-                ParameterDto(
-                  name: 'checksum',
-                  valueType: 'uint8',
-                  auto: 'checksum',
-                  userSettable: false,
+                CommandDto(
+                  name: 'set_speed',
+                  description: 'Set belt speed',
+                  isFixed: false,
+                  isEncodable: true,
+                  unsupportedEncoding: null,
+                  advanced: advancedSpeed,
+                  advancedReason: 'Test: speed is advanced.',
+                  parameters: const [
+                    ParameterDto(
+                      name: 'speed',
+                      valueType: 'uint8',
+                      min: 0,
+                      max: 60,
+                      scale: 0.1,
+                      unit: 'km/h',
+                      userSettable: true,
+                    ),
+                    ParameterDto(
+                      name: 'checksum',
+                      valueType: 'uint8',
+                      auto: 'checksum',
+                      userSettable: false,
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const CommandDto(
-              name: 'stop_or_pause',
-              description: 'Stop or pause',
-              isFixed: false,
-              isEncodable: true,
-              unsupportedEncoding: null,
-              advanced: false,
-              parameters: [
-                ParameterDto(
-                  name: 'action',
-                  valueType: 'uint8',
-                  min: 1,
-                  max: 2,
-                  userSettable: true,
+                const CommandDto(
+                  name: 'stop_or_pause',
+                  description: 'Stop or pause',
+                  isFixed: false,
+                  isEncodable: true,
+                  unsupportedEncoding: null,
+                  advanced: false,
+                  parameters: [
+                    ParameterDto(
+                      name: 'action',
+                      valueType: 'uint8',
+                      min: 1,
+                      max: 2,
+                      userSettable: true,
+                    ),
+                  ],
                 ),
               ],
+              formatFields: const [],
             ),
           ],
-          formatFields: const [],
         ),
       ],
-    ),
-  ],
-);
+    );
 
 const _treadmillServices = [
   BleDiscoveredService(
@@ -416,26 +405,13 @@ void main() {
     // A treadmill-category spec whose commands use none of the known
     // spellings: the card steps aside and the per-characteristic command
     // widgets below remain the control surface.
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Odd Treadmill',
       manufacturer: 'Acme Fitness',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
-      localNamePrefixes: const [],
-      localNames: const [],
       serviceUuids: const [_svc],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(
           uuid: _svc,
@@ -623,24 +599,12 @@ void main() {
     // The spec binds Start through its entity layer to a command of its own
     // naming — while ALSO declaring a command called start_belt that the
     // historical name list would pick. The entity binding must win.
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Keyed Pad',
       manufacturer: 'Acme Fitness',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
-      localNamePrefixes: const [],
-      localNames: const [],
       serviceUuids: const [_svc],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: const [
         EntityDto(
@@ -774,24 +738,12 @@ void main() {
       advanced: false,
     );
 
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Two-Generation Pad',
       manufacturer: 'KingSmith',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
-      localNamePrefixes: const [],
-      localNames: const [],
       serviceUuids: const [_svc, ftmsSvc],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       // WiLink first, which is what made the old index pick it.
       entities: [wilinkStart, ftmsStart],
@@ -1087,24 +1039,12 @@ void main() {
     // against 25 km/h, kept 25, and let the card send raw 2500.
     const ftmsSvc = '00001826-0000-1000-8000-00805f9b34fb';
     const ftmsChar = '00002ad9-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'FTMS Pad',
       manufacturer: 'KingSmith',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
-      localNamePrefixes: const [],
-      localNames: const [],
       serviceUuids: const [ftmsSvc],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: const [
         EntityDto(
@@ -1233,26 +1173,13 @@ void main() {
 
 /// A treadmill-category spec whose one write characteristic carries [commands]
 /// — the shape most of these tests need with a different command set each.
-DeviceSpecDto _spedSpec(List<CommandDto> commands) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _spedSpec(List<CommandDto> commands) => testDeviceSpec(
   deviceName: 'Treadmill',
   manufacturer: 'Acme Fitness',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'treadmill',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
   services: [
     ServiceDto(
       uuid: _svc,

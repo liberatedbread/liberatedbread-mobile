@@ -1,35 +1,20 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import 'spec_dtos.dart';
 
-DeviceSpecDto iplSpec(String handler) => DeviceSpecDto(
+DeviceSpecDto iplSpec(String handler) => testDeviceSpec(
   deviceName: 'Test IPL',
   manufacturer: 'Test manufacturer',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'personal_care',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  nameMatchers: const [],
-  txtMatchGroups: const [],
-  platformFallbackTypes: const [],
-  services: const [],
   protocolHandler: handler,
-  entities: const [],
-  hiddenEntityNames: const [],
 );
 
 List<BleDiscoveredService> iplDiscovered(Iterable<String> charUuids) => [
@@ -124,7 +109,7 @@ class FakeForeoBle extends FakeBleService {
 /// [iplSpec] carrying the spec's FFF1 Pro command and its warning.
 DeviceSpecDto foreoSpec({String? proWarning}) {
   final base = iplSpec('ipl_foreo');
-  return DeviceSpecDto(
+  return testDeviceSpec(
     deviceName: base.deviceName,
     manufacturer: base.manufacturer,
     manufacturerStatus: base.manufacturerStatus,

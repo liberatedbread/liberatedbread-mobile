@@ -44,6 +44,7 @@ import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 /// Resolved in [setUp] so the scan screen can read saved devices synchronously
 /// during build, the same way `main()` wires it in production.
@@ -201,27 +202,13 @@ class _DenyingFakeBleService extends FakeBleService
 }
 
 /// The one spec in the catalogue for the ranking tests below.
-final _catalogueSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _catalogueSpec = testDeviceSpec(
   deviceName: 'Example Smart Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   category: 'light',
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _scanMatch(

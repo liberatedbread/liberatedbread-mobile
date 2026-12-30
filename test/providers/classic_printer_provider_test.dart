@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 const _id = '60:98:66:AA:BB:CC';
 const _key = 'Brother QL-1110NWB Label Printer|Brother Industries';
@@ -23,27 +24,14 @@ DeviceSpecDto _spec({
   required String name,
   required String protocol,
   String? handler,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: name,
   manufacturer: 'Brother Industries',
   manufacturerStatus: 'active',
   protocol: protocol,
   category: 'printer',
   localNamePrefixes: const ['QL-1110NWB'],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: 9100,
-  entities: const [],
-  services: const [],
   protocolHandler: handler,
 );
 

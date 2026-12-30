@@ -37,6 +37,7 @@ import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/container.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _id = 'AA:BB:CC:DD:EE:FF';
 const _shared = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -48,26 +49,13 @@ DeviceSpecDto _spec(
   String? service = _shared,
   String? handler,
   SafetyAdvisoryDto? safety,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: name,
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   protocolHandler: handler,
   safetyAdvisory: safety,
   category: name.toLowerCase(),
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   services: [
     if (service != null)
       ServiceDto(
@@ -76,7 +64,6 @@ DeviceSpecDto _spec(
         characteristics: const [],
       ),
   ],
-  entities: const [],
 );
 
 /// Type by YAML. The panel's type is one the read-only handlers drive: they

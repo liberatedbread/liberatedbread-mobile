@@ -3,7 +3,6 @@
 //
 // savedPrintersProvider: which saved devices the asset-label picker offers —
 // printers this build can actually drive, each over its own transport.
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
@@ -15,27 +14,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
-DeviceSpecDto _spec(String name) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _spec(String name) => testDeviceSpec(
   deviceName: name,
   manufacturer: 'Test',
   manufacturerStatus: 'active',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const [],
-  services: const [],
 );
 
 /// Answers per spec YAML, the way the real codec would per spec.

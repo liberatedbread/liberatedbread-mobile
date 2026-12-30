@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 
@@ -38,46 +39,27 @@ const _nukiLockBeacon = [..._nukiLockPrefix, 0x00, 0x01, 0x00, 0x02, 0xc5];
 /// iBeacon. Its bytes change by the second.
 const _continuity = [0x10, 0x05, 0x01, 0x18, 0x6a, 0x3d, 0x8f];
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Example Smart Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   category: 'light',
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
   serviceUuids: const [_svcUuid],
   companyIds: Uint16List.fromList(const [961]),
   macPrefixes: const [
     MacPrefixDto(prefix: 'C4:7C:8D', confidence: MacPrefixConfidence.medium),
   ],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 /// [_spec] as a beacon-shaped product: Apple's company id, narrowed by the
 /// Nuki lock prefix.
-final _beaconSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _beaconSpec = testDeviceSpec(
   deviceName: 'Example Beacon Lock',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'lock',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
   companyIds: Uint16List.fromList(const [_apple]),
   manufacturerDataPrefixes: [
     ManufacturerPrefixDto(
@@ -85,13 +67,7 @@ final _beaconSpec = DeviceSpecDto(
       prefix: Uint8List.fromList(_nukiLockPrefix),
     ),
   ],
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _match(
@@ -368,28 +344,14 @@ void main() {
         severity: 'malicious',
         summary: 'Skimmer module signature.',
       );
-      final flagged = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final flagged = testDeviceSpec(
         deviceName: 'HC-05 skimmer',
         manufacturer: 'Unknown',
         manufacturerStatus: 'unsupported',
-        protocol: 'ble',
         category: 'other',
         securityAdvisory: advisory,
         localNamePrefixes: const ['HC-05'],
-        localNames: const [],
-        serviceUuids: const [],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const <EntityDto>[],
-        services: const [],
       );
       final c = _container(FakeSpecCodec(spec: flagged));
 

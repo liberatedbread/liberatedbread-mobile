@@ -23,32 +23,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
 const _meterId = '18:7A:93:12:DE:94';
 const _meterKey = 'Laser Distance Meter|Johnson';
 const _bulbKey = 'Example Smart Bulb|Acme';
 
 DeviceSpecDto _spec(String name, String manufacturer, {bool? bluezRawAtt}) =>
-    DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    testDeviceSpec(
       deviceName: name,
       manufacturer: manufacturer,
       manufacturerStatus: 'active',
-      protocol: 'ble',
       localNamePrefixes: [name],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
-      services: const [],
       bluezRawAtt: bluezRawAtt,
     );
 

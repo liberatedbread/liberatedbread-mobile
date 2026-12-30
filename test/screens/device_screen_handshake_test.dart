@@ -34,6 +34,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 BleHandshakeStepDto _step({
   String? service = '0000ff20-0000-1000-8000-00805f9b34fb',
@@ -51,26 +52,11 @@ BleHandshakeStepDto _step({
   delayMs: delayMs,
 );
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'SpotLED Panel',
   manufacturer: 'SpotLED',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'light',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
-  entities: const [],
 );
 
 /// A link that takes subscriptions and fails every write.

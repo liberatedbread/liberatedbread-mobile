@@ -17,6 +17,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _cmdChar = '0000fff3-0000-1000-8000-00805f9b34fb';
 const _cmdService = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -70,25 +71,12 @@ EntityDto _stripEntity() => EntityDto(
 DeviceSpecDto _specWithBrightnessUnit(
   String? unit, {
   double? scale,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: 'Strip',
   manufacturer: 'Test Co',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_cmdService],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const [],
   services: [
     ServiceDto(
       // Upper-case: the lookup folds, as the discovered spelling may differ.
@@ -918,25 +906,12 @@ void main() {
       final base = _specWithBrightnessUnit(null);
       final service = base.services.single;
       final char = service.characteristics.single;
-      return DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      return testDeviceSpec(
         deviceName: 'Shoes',
         manufacturer: 'Test Co',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
-        localNamePrefixes: const [],
-        localNames: const [],
         serviceUuids: const [_cmdService],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const [],
         services: [
           ServiceDto(
             uuid: service.uuid,

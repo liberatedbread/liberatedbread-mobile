@@ -17,29 +17,18 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _dfuUuid = '0000fe59-0000-1000-8000-00805f9b34fb';
 
-final _bleSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _bleSpec = testDeviceSpec(
   deviceName: 'Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
   serviceUuids: const [_svcUuid],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
   services: const [
     ServiceDto(uuid: _svcUuid, name: 'Control', characteristics: []),
   ],

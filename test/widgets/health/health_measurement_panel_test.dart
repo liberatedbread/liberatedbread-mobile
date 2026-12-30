@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,28 +18,14 @@ import 'package:liberated_bread_mobile/widgets/health/measurement_trend_chart.da
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_health_measurement_codec.dart';
 import '../../helpers/surface.dart';
+import '../../helpers/spec_dtos.dart';
 
-DeviceSpecDto _spec({String manufacturer = 'Beurer GmbH'}) => DeviceSpecDto(
+DeviceSpecDto _spec({String manufacturer = 'Beurer GmbH'}) => testDeviceSpec(
   deviceName: 'Test health device',
   manufacturer: manufacturer,
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'health',
   categoryHierarchy: const ['measurement', 'health', 'pulse_oximetry'],
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  nameMatchers: const [],
-  txtMatchGroups: const [],
-  platformFallbackTypes: const [],
-  services: const [],
-  entities: const [],
-  hiddenEntityNames: const [],
 );
 
 HealthMeasurementPlan _plan(HealthMeasurementMode mode) =>

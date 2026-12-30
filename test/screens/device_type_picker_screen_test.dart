@@ -4,7 +4,6 @@
 // The list a user says what a device is from: which types are on it, in what
 // order, and what the answer comes back as. What the answer then does is
 // device_type_choice_test.dart's.
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +16,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 DeviceSpecDto _spec(
   String name,
@@ -25,31 +25,17 @@ DeviceSpecDto _spec(
   String? handler,
   String? integration,
   SecurityAdvisoryDto? advisory,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: name,
   manufacturer: maker,
   manufacturerStatus: 'active',
-  protocol: 'ble',
   protocolHandler: handler,
   integration: integration,
   securityAdvisory: advisory,
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   services: [
     for (final uuid in services)
       ServiceDto(uuid: uuid, name: uuid, characteristics: const []),
   ],
-  entities: const [],
 );
 
 SpecCatalogue _catalogue(List<DeviceSpecDto> specs) =>

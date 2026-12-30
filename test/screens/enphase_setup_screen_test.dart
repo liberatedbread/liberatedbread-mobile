@@ -21,32 +21,20 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/container.dart';
 import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 class _Codec extends FakeSpecCodec {
   _Codec()
     : super(
         specByYaml: {
-          'enphase': DeviceSpecDto(
-            nameMatchers: const [],
-            platformFallbackTypes: const [],
-            txtMatchGroups: const [],
-            hiddenEntityNames: const [],
+          'enphase': testDeviceSpec(
             deviceName: 'Enphase IQ Battery / IQ System Controller (BLE)',
             manufacturer: 'Enphase Energy',
             manufacturerStatus: 'active',
-            protocol: 'ble',
             category: 'energy',
             localNamePrefixes: const ['Enpower/', 'Encharg/'],
-            localNames: const [],
             serviceUuids: const ['53da53b9-0447-425a-b9ea-9837505eb59a'],
-            companyIds: Uint16List(0),
-            macPrefixes: const [],
-            mdnsServiceTypes: const [],
-            ssdpSearchTargets: const [],
-            lanProtocols: const [],
             defaultPort: null,
-            entities: const [],
-            services: const [],
           ),
         },
         scanMatches: (_) => [
