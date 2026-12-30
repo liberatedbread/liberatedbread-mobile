@@ -384,12 +384,7 @@ class BleRasterTarget implements LabelPrintTarget {
     int height, {
     int copies = 1,
   }) async {
-    var mtu = 23;
-    try {
-      mtu = await ble.mtu(deviceId);
-    } on Object {
-      // Sizing for the floor is always safe, just slower.
-    }
+    final payload = await writePayloadFor(ble, deviceId);
     final ImageWritePlanDto plan;
     try {
       plan = await codec.encodeImageFrame(
@@ -398,7 +393,7 @@ class BleRasterTarget implements LabelPrintTarget {
         height: height,
         rgb: rgb,
         frameIndex: 0,
-        maxPayloadPerWrite: writePayloadForMtu(mtu),
+        maxPayloadPerWrite: payload,
       );
     } on Object catch (e) {
       Log.ble.warning('print encode failed for $deviceId', error: e);

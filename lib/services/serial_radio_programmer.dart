@@ -601,7 +601,7 @@ class _Uv5rSession {
       throw RadioProtocolException.diagnosed(
         RadioDiagnostics.writeRefused(addr, ack),
         'The radio refused a write at '
-        '0x${addr.toRadixString(16).padLeft(4, '0')}. It may now hold a '
+        '${RadioDiagnostics.hexAddr(addr)}. It may now hold a '
         'partly written memory — restore your backup before using it.',
       );
     }

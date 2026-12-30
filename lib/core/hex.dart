@@ -1,9 +1,11 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 
-/// Format bytes as space-separated lowercase hex (e.g. `[0x01, 0xaa] -> '01 aa'`).
-String bytesToHex(List<int> bytes) =>
-    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ');
+/// Format bytes as lowercase hex, two digits each, joined by [separator]:
+/// `[0x01, 0xaa] -> '01 aa'` as a byte dump, `'01:aa'` with `':'` for a MAC,
+/// `'01aa'` with `''` for a serial.
+String bytesToHex(Iterable<int> bytes, {String separator = ' '}) =>
+    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(separator);
 
 /// The Bluetooth SIG base UUID suffix. A 128-bit UUID ending in this is an
 /// alias for a 16-/32-bit assigned number, and the two forms name the same

@@ -11,6 +11,7 @@ import 'package:multicast_dns/multicast_dns.dart';
 import 'package:xml/xml.dart';
 
 import '../core/error_text.dart';
+import '../core/hex.dart';
 import '../core/local_network.dart';
 import '../core/ha_url.dart' show isPrivateIpv4;
 import '../core/log.dart';
@@ -116,10 +117,7 @@ String? lifxStateServiceMac(List<int> data) {
   if (data.length < 36) return null;
   final type = data[32] | (data[33] << 8);
   if (type != 3) return null;
-  return data
-      .sublist(8, 14)
-      .map((b) => b.toRadixString(16).padLeft(2, '0'))
-      .join(':');
+  return bytesToHex(data.sublist(8, 14), separator: ':');
 }
 
 /// TP-Link Kasa discovery: a limited broadcast of the XOR-encoded get_sysinfo
@@ -735,7 +733,7 @@ Map<String, String> readUdpIdentityFields(
     switch (type) {
       case 0x01:
         if (len == 6) {
-          mac = value.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
+          mac = bytesToHex(value, separator: ':');
         }
       case 0x0b:
         final h = String.fromCharCodes(value).trim();
@@ -796,7 +794,7 @@ String? ubiquitiPictogram(String? platform) {
     switch (type) {
       case 0x0001:
         if (len == 6) {
-          mac = value.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
+          mac = bytesToHex(value, separator: ':');
         }
       case 0x0005:
         final s = String.fromCharCodes(value).trim();
@@ -945,10 +943,8 @@ parseKnxSearchResponse(List<int> d) {
   // Individual address: area(4b).line(4b).device(8b).
   final ia = d[dib + 4];
   final individual = '${ia >> 4}.${ia & 0x0f}.${d[dib + 5]}';
-  String hexJoin(Iterable<int> bytes, String sep) =>
-      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(sep);
-  final serial = hexJoin(d.sublist(dib + 8, dib + 14), '');
-  final mac = hexJoin(d.sublist(dib + 18, dib + 24), ':');
+  final serial = bytesToHex(d.sublist(dib + 8, dib + 14), separator: '');
+  final mac = bytesToHex(d.sublist(dib + 18, dib + 24), separator: ':');
   final nameBytes = d.sublist(dib + 24, dib + 54);
   final nul = nameBytes.indexOf(0);
   final name = String.fromCharCodes(

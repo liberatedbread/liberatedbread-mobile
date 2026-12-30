@@ -597,13 +597,7 @@ class GroupRunner {
     StopSignal stop,
   ) async {
     final (:width, :height) = await _prideCanvas(member, spec, specYaml);
-    var mtu = 23;
-    try {
-      mtu = await _ble.mtu(member.id).timeout(ioTimeout);
-    } on Object {
-      // Sizing for the floor is always safe, just slower.
-    }
-    final payload = writePayloadForMtu(mtu);
+    final payload = await writePayloadFor(_ble, member.id, timeout: ioTimeout);
 
     final ImageWritePlanDto plan;
     final String detail;
