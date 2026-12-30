@@ -28,8 +28,8 @@ import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../services/android_tv_control_service.dart';
 import '../services/http_control_service.dart';
-import '../services/json_fields.dart';
 import '../services/mqtt_session.dart' show MqttMessage;
+import '../services/json_fields.dart';
 import '../services/kasa_control_service.dart';
 import '../services/lan_session.dart';
 import '../services/network_command_sender.dart';
@@ -902,6 +902,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       if (mounted) setState(() => _loading = false);
       _startStatePoll();
       unawaited(_refreshQuerySources());
+      unawaited(_refreshVolume());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -2071,6 +2072,47 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     return readQuerySource(body, source);
   }
 
+  /// Read a WebSocket TV's volume, which it answers only when asked. A TV
+  /// that would put up its pairing prompt is not asked, and one that does not
+  /// answer leaves the card saying Unknown: a reading is not worth an error.
+  Future<void> _refreshVolume() async {
+    for (final entity in _entities) {
+      final source = entity.stateSource;
+      final uri = source?.socketUri;
+      if (entity.platform != 'number' || source == null || uri == null) {
+        continue;
+      }
+      try {
+        if (!await _sender.canAskWebsocket()) return;
+        final gen = _stateGen;
+        final reply = await _sender.askWebsocket(uri);
+        final field = source.valueAttribute;
+        // The spec does not say how the reply is laid out. Older sets put the
+        // number at the top and newer ones under `volumeStatus`.
+        final raw =
+            jsonAt(reply, field) ?? jsonAt(reply, 'volumeStatus.$field');
+        final number = double.tryParse(raw ?? '');
+        if (raw == null || number == null || !mounted || gen != _stateGen) {
+          continue;
+        }
+        setState(() {
+          _pendingSetpoints.remove(entity.name);
+          _readings[entity.name] = NetworkReadingDto(
+            kind: NetworkReadingKind.number,
+            number: number,
+            raw: raw,
+          );
+        });
+      } catch (e) {
+        Log.net.debug('no volume from ${widget.device.host}: $e');
+      }
+    }
+  }
+
+  static bool _movesVolume(NetworkEntityDto entity) =>
+      entity.platform == 'number' && entity.stateSource != null ||
+      const {'volume_up', 'volume_down', 'mute'}.contains(entity.key);
+
   Future<void> _fetchQuerySources() async {
     for (final entity in _entities) {
       final options = entity.optionsSource;
@@ -2214,9 +2256,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (_stateCommands.isNotEmpty) await _refreshState();
         // A launch changes which option is current, and nothing else reports
         // that — re-read the selection the device now names.
-        if (entity.stateSource != null || _listsWait) {
+        final met = _listsWait;
+        if (entity.optionsSource != null && entity.stateSource != null || met) {
           await _refreshQuerySources();
         }
+        if (_movesVolume(entity) || met) unawaited(_refreshVolume());
       } catch (e) {
         if (!mounted) return true;
         setState(() {
@@ -2904,10 +2948,22 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   Widget _textCard(NetworkEntityDto entity) {
     final submit = _actionFor(entity, 'submit');
     final backspace = _actionFor(entity, 'press');
+    final enter = _actionFor(entity, 'enter');
     final controller = _textControllers.putIfAbsent(
       entity.name,
       TextEditingController.new,
     );
+    // A TV that takes the whole text at once gets it at once: relayed letter
+    // by letter it would have nothing to undo a slip with.
+    final whole = submit?.transport == NetworkCommandSender.websocketTransport;
+    final busy = _sending.contains(entity.name);
+    Future<void> sendWhole() async {
+      final typed = controller.text;
+      if (submit == null || typed.isEmpty || busy) return;
+      final sent = await _send(entity, submit, value: typed);
+      if (sent && mounted && controller.text == typed) controller.clear();
+    }
+
     final icon = entityIconFor(icon: entity.icon);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
@@ -2937,11 +2993,27 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                     border: OutlineInputBorder(),
                     hintText: 'Type to the focused field on the device',
                   ),
-                  onChanged: submit == null
+                  textInputAction: whole ? TextInputAction.send : null,
+                  onSubmitted: whole ? (_) => unawaited(sendWhole()) : null,
+                  onChanged: submit == null || whole
                       ? null
                       : (value) => _onTyped(entity, submit, backspace, value),
                 ),
               ),
+              if (whole)
+                IconButton(
+                  tooltip: 'Send',
+                  icon: busy ? const SmallSpinner() : const Icon(Icons.send),
+                  onPressed: busy ? null : () => unawaited(sendWhole()),
+                ),
+              if (enter != null)
+                IconButton(
+                  tooltip: 'Enter',
+                  icon: const Icon(Icons.keyboard_return),
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_send(entity, enter)),
+                ),
               if (backspace != null)
                 IconButton(
                   tooltip: 'Backspace',
@@ -2954,10 +3026,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           ),
           // `press` is the deletion key drawn above, claimed whether or not
           // the spec bound one — the field and its backspace are this card's.
-          _unclaimedActions(entity, const {'submit', 'press'}),
+          _unclaimedActions(entity, const {'submit', 'press', 'enter'}),
           const SizedBox(height: 4),
           Text(
-            'Types into whatever field is focused on the device.',
+            whole
+                ? 'Select a text field on the TV first.'
+                : 'Types into whatever field is focused on the device.',
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],

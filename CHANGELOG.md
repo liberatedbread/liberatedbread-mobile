@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Type on an LG TV from the phone.** Select a text field on the TV, type the
+  text in the app and send it, with an Enter key beside it. The Volume slider
+  now shows where the volume is. Not yet tried on real hardware.
 - **Open an app on an Android TV or a Samsung TV.** Pick a common one, or type
   its link or id. What you typed is offered again next time. Not yet tried on
   real hardware.

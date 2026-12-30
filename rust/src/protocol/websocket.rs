@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
-use crate::spec::types::{DeviceSpec, QuerySource, SpecCommand};
+use crate::spec::types::{DeviceSpec, Entity, QuerySource, SpecCommand};
 
 /// The transport string a command must declare — or inherit from
 /// `device.transport` — to be rendered from here.
@@ -392,7 +392,10 @@ pub fn render_query(
 /// The app that is in front, inputs included: on webOS an input is an app.
 const FOREGROUND_APP: &str = "ssap://com.webos.applicationManager/getForegroundAppInfo";
 
-/// Give a webOS set's App and Input pickers the lists they pick from.
+const GET_VOLUME: &str = "ssap://audio/getVolume";
+
+/// Give a webOS set's App and Input pickers the lists they pick from, and its
+/// Volume the question that reads it.
 ///
 /// The spec names both requests, and the fields to read, in the entities'
 /// notes: its `options_source` can only point at an HTTP endpoint and these
@@ -410,6 +413,11 @@ pub fn bind_pickers(spec: &mut DeviceSpec) {
         label: label.map(str::to_string),
     };
     for entity in &mut spec.entities {
+        if entity.platform.as_deref() == Some("number")
+            && entity.state_topic.as_deref() == Some(GET_VOLUME)
+        {
+            entity.state_source = Some(source(GET_VOLUME, "", "volume", None));
+        }
         if entity.platform.as_deref() != Some("select") || entity.options_source.is_some() {
             continue;
         }
@@ -435,6 +443,34 @@ pub fn bind_pickers(spec: &mut DeviceSpec) {
         entity.options_source = Some(options);
         entity.state_source = Some(source(FOREGROUND_APP, "", "appId", None));
     }
+}
+
+/// Give a webOS set the keyboard its spec has the commands for and no control.
+pub fn bind_keyboard(spec: &mut DeviceSpec) {
+    let is_text = |entity: &Entity| entity.platform.as_deref() == Some("text");
+    if surface(spec).is_none() || spec.entities.iter().any(is_text) {
+        return;
+    }
+    let sends = |uri: &str, blanks: usize| {
+        spec.commands
+            .iter()
+            .find(|(_, c)| c.action.as_deref() == Some(uri) && c.user_params().len() == blanks)
+            .map(|(name, _)| name.clone())
+    };
+    let Some(insert) = sends("ssap://com.webos.service.ime/insertText", 1) else {
+        return;
+    };
+    let enter = sends("ssap://com.webos.service.ime/sendEnterKey", 0);
+    let Ok(mut keyboard) =
+        serde_yaml::from_str::<Entity>("{platform: text, name: Keyboard, icon: 'mdi:keyboard'}")
+    else {
+        return;
+    };
+    keyboard.commands.insert("submit".into(), insert.into());
+    if let Some(enter) = enter {
+        keyboard.commands.insert("enter".into(), enter.into());
+    }
+    spec.entities.push(keyboard);
 }
 
 /// Fill a JSON frame template.
@@ -695,6 +731,46 @@ commands:
             matches!(error, ProtocolError::UnsupportedCommandEncoding(_)),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_keyboard_is_bound_where_the_commands_for_one_are() {
+        let yaml = format!(
+            "{TWO_CHANNEL_TV}{}",
+            r#"
+  type_it:
+    description: "Type."
+    action: "ssap://com.webos.service.ime/insertText"
+    arguments: { text: "{text}" }
+    parameters: { text: { type: "string", required: true } }
+  finish:
+    description: "Enter."
+    action: "ssap://com.webos.service.ime/sendEnterKey"
+entities:
+  - platform: "number"
+    name: "Volume"
+    state_topic: "ssap://audio/getVolume"
+    commands: { set_value: "set_volume" }
+"#
+        );
+        let spec = parse_device_spec(&yaml).expect("parses");
+        let asked = spec.entities[0].state_source.as_ref().expect("a question");
+        assert_eq!(asked.socket_uri.as_deref(), Some(GET_VOLUME));
+        let keyboard = &spec.entities[1];
+        let actions = crate::spec::bindings::resolve_network_actions(&spec, keyboard);
+        let bound: Vec<_> = actions.iter().map(|a| (a.role, a.command_name)).collect();
+        assert_eq!(bound, [("submit", "type_it"), ("enter", "finish")]);
+        let values = [("text".to_string(), "say \"hi\"".to_string())].into();
+        let command = &spec.commands["type_it"];
+        let frame = render_command(&spec, "type_it", command, &values, 12).expect("renders");
+        let frame: serde_json::Value = serde_json::from_str(&frame.text).expect("valid JSON");
+        assert_eq!(frame["payload"], serde_json::json!({"text": "say \"hi\""}));
+
+        let entities = |yaml: &str| parse_device_spec(yaml).expect("parses").entities.len();
+        assert_eq!(entities(&yaml.replace("insertText", "other")), 1);
+        // One of the spec's own is left as it is.
+        let own = "  - { platform: text, name: Search, commands: { submit: type_it } }\n";
+        assert_eq!(entities(&(yaml + own)), 2);
     }
 
     #[test]
