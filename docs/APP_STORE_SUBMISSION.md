@@ -18,20 +18,21 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
 
 > **Before you press submit:** the things only a person can do or decide,
 > for both stores, are gathered in one list at the top of
-> [RELEASE.md](RELEASE.md#before-you-press-submit). Three of them change
-> what this runbook tells you to do, and none is decided yet: the Brother
-> MFi key ([below](#decide-before-step-5--the-brother-mfi-key)), the
-> encryption answer and France (Step 6), and the version number.
+> [RELEASE.md](RELEASE.md#before-you-press-submit). The owner's decisions
+> of 2026-12-30 are written into this runbook where they apply: the Brother
+> accessory protocol is [not declared yet](#brother-mfi-not-declared-yet),
+> the encryption answer is recorded in Step 6, the version is whatever the
+> release script sets, and a build goes to a
+> [public TestFlight beta](RELEASE.md#public-betas) before App Review.
 
 ---
 
 ## Ready in the repo (done + validated)
 
 - **Export-compliance key** — `ios/Runner/Info.plist` declares
-  `ITSAppUsesNonExemptEncryption = false`. That is right on two conditions,
-  both in Step 6 and both the owner's to confirm: the vendor schemes listed
-  there count as standard algorithms or as no encryption at all, and the app
-  is not distributed in France. `true` with no
+  `ITSAppUsesNonExemptEncryption = false`, the owner's recorded decision
+  (Step 6): everything in the build is a published algorithm. Step 6 also
+  has the France territory item to check in App Store Connect. `true` with no
   `ITSEncryptionExportComplianceCode` is rejected at upload with
   `409 Invalid Export Compliance Code` (0.0.3, 2026-12-20).
 - **Privacy manifest ships** — `PrivacyInfo.xcprivacy` is wired into the Runner
@@ -43,9 +44,9 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
   Camera, Photos (read, and add-only), and Microphone are present, with
   `NSBonjourServices` in sync with the specs;
   `test/platform/ios_info_plist_test.dart` and `scripts/verify_ios_app.sh`
-  pin them between them. The plist also carries
-  `UISupportedExternalAccessoryProtocols`, which is an open decision
-  ([below](#decide-before-step-5--the-brother-mfi-key)).
+  pin them between them. The plist does not declare
+  `UISupportedExternalAccessoryProtocols`
+  ([Brother MFi: not declared yet](#brother-mfi-not-declared-yet)).
 - **First-launch Terms gate** links the disclaimer + privacy URLs and states the
   app is independent and unofficial. Deliberately does NOT say "experimental" or
   "beta": Guideline 2.2 rejects demos and betas, and reviewers act on that
@@ -57,12 +58,13 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
   [RELEASE.md](RELEASE.md).
 - **Marketing version** is the `X.Y.Z` in `pubspec.yaml`'s `version:` line,
   which the release script sets when it cuts the tag; nothing in this file
-  fixes it. `0.0.4` is already tagged, so the next release is `0.0.5` unless
-  the script is given `--new-tag 0.1.0` or `--new-tag 1.0.0`
-  ([RELEASE.md](RELEASE.md#the-guided-scripts)). Which one is the owner's
-  call. A 0.x number is not a rejection reason by itself; what reads as a
-  beta under Guideline 2.2 is "early"/"preview"/"not yet tried" wording, and
-  a 0.x version next to such wording makes it worse. The **build number** (`CFBundleVersion`) must rise on every upload;
+  fixes it. Left alone, the script takes the next patch after the highest
+  tag; `--new-tag X.Y.Z` picks another
+  ([RELEASE.md](RELEASE.md#the-guided-scripts)). A 0.x number is not a
+  rejection reason by itself; what reads as a beta under Guideline 2.2 is
+  "early"/"preview"/"not yet tried" wording, and a 0.x version next to such
+  wording makes it worse. The **build number** (`CFBundleVersion`) must rise
+  on every upload;
   `./scripts/release.sh ios` sets it from the clock, so the pubspec `+N` is
   ignored and needs no bump (see the note in Step 5 and
   [RELEASE.md](RELEASE.md)).
@@ -75,7 +77,7 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
   bottom of this file).
 
 Steps 1–4 (code signing) are done. What remains before submission is Steps
-5–9, the decisions named at the top of this file, and the list in
+5–9, with the public beta between Steps 5 and 9, and the list in
 [RELEASE.md](RELEASE.md#before-you-press-submit).
 
 ---
@@ -172,79 +174,72 @@ Download it onto the
 build Mac, or let Xcode manage it. The Step-2 certificate and its private key
 belong in the login keychain; Xcode manages the provisioning profile separately.
 
-## Decide before Step 5 — the Brother MFi key
+## Brother MFi: not declared yet
 
-**Owner decision. Not made yet; this file does not make it.**
+**Decided by the owner, 2026-12-30: the Brother accessory protocol is out of
+the build until Brother issues a PPID.**
 
-`ios/Runner/Info.plist` declares `UISupportedExternalAccessoryProtocols` with
-one string, `com.brother.ptcbp`: Brother's protocol for its Bluetooth Classic
-label printers (P-touch Cube, QL-1110NWB), which the app drives through
-`ExternalAccessoryHandler` in `ios/Runner/AppDelegate.swift`. iOS opens a
-Classic connection only to Apple-certified (MFi) accessories, and only for
-protocol strings an app declares. The key was already in the 0.0.3 and 0.0.4
-builds, so this is not new exposure, but no review has answered it yet.
+Brother's Bluetooth Classic label printers (P-touch Cube, QL-1110NWB) are
+Apple-certified (MFi) accessories. iOS opens a Classic connection to one
+only for an app whose `Info.plist` lists the maker's protocol string under
+`UISupportedExternalAccessoryProtocols`; Brother's is `com.brother.ptcbp`.
+Brother's developer pages (its iOS SDK getting-started guide and its *MFi
+Approval* page, read 2026-12-30) say an App Store app for those printers
+needs a **PPID** (Product Plan ID) that Brother issues, entered in the
+review notes, and developer-forum threads show App Review holding a
+submission until the PPID is in the notes or the key is gone. We do not
+have a PPID, so the key is not declared.
 
-What the audit of 2026-12-30 found: Brother's own developer pages (its iOS
-SDK getting-started guide and its *MFi Approval* page) say an App Store app
-for its MFi printers needs a **PPID** (Product Plan ID) that Brother issues,
-entered in the review notes. Developer-forum threads show App Review holding
-a submission until the PPID is in the notes or the key is gone. No page of
-Apple's was found that states the rule, so treat the forum part as likely
-practice, not as a quotation. Brother's process is written for apps that use
-its SDK; this app has its own implementation, so Brother may decline, and
-the wait is unknown (weeks were reported).
+What the tree does without it:
 
-**Option A — get the PPID, keep the feature.**
+- `ios/Runner/Info.plist` has no `UISupportedExternalAccessoryProtocols`
+  key. A comment stands in its place with these same steps.
+  `test/platform/ios_external_accessory_test.dart` fails if the key comes
+  back without the rest.
+- On iPhone and iPad the "Bluetooth label printers" card on the Nearby tab
+  has no button and reads "Brother label printers that use Bluetooth
+  Classic are not available on iPhone or iPad yet." Every other label
+  printer is unaffected, and so are Android and Linux. Keep that card out
+  of the store screenshots (Step 8).
+- `ExternalAccessoryHandler` stays in `ios/Runner/AppDelegate.swift` so
+  that it comes back with the key, and `import ExternalAccessory` with it.
+  We found nothing that makes linking the framework without the key a
+  review matter: the key is what declares an MFi accessory, and a build
+  without it declares none.
+  `AppDelegate` does not start the handler while no protocol is declared,
+  so the running app never calls the framework.
+- The review notes say nothing about MFi ([RELEASE.md § Review](RELEASE.md#review)).
 
-1. Apply through Brother's developer site (the "MFi Approval" process for
-   iOS apps using its Bluetooth printers) for bundle id
-   `ca.pigscanfly.liberatedbread`, naming the printer models.
-2. When Brother issues the PPID, put it in App Store Connect → **App Review
-   Information** → **Notes**, in the form given in
-   [RELEASE.md § Review](RELEASE.md#review), and record there that A was
-   chosen.
-3. Do not submit a build for review before the PPID exists. TestFlight
-   uploads need not wait: 0.0.4 went up with the key.
+To get the PPID and bring the feature back:
 
-No file in the repository changes.
+1. Apply at Brother's MFi approval portal, on its developer site, giving
+   the bundle id `ca.pigscanfly.liberatedbread` and the printer models
+   supported (P-touch Cube family, QL-1110NWB). Brother's process is
+   written for apps built on its SDK and this app has its own
+   implementation, so Brother may ask about that or decline; weeks were
+   reported for an answer.
+2. When the PPID arrives, put it in App Store Connect → **App Review
+   Information** → **Notes**: "MFi PPID: … (Brother P-touch and QL label
+   printers, protocol `com.brother.ptcbp`)".
+3. Restore, in one commit:
+   - `ios/Runner/Info.plist`: the `UISupportedExternalAccessoryProtocols`
+     key and its one-string array, in place of the comment (the comment
+     quotes them);
+   - `lib/services/external_accessory_spp_service.dart`:
+     `brotherAccessoryDeclared` to `true`. That alone gives iOS the
+     certified-accessory service and the card its button again;
+   - `test/platform/ios_external_accessory_test.dart`: turn the first group
+     round, to pin the key with exactly that string and the flag as `true`;
+   - `test/widgets/certified_accessories_card_test.dart`: the "is told so"
+     case goes when `brotherClassicNotOnIos` does;
+   - `CHANGELOG.md`: a line under Unreleased;
+   - this section, the MFi line in [RELEASE.md § Review](RELEASE.md#review)
+     and Step 9 A.6 below.
+4. The iAP2 session has never been run against a printer
+   (`ExternalAccessorySppService` says so). Try one from TestFlight before
+   that build goes to review.
 
-**Option B — take the key out, ship now.** Brother printing over Bluetooth
-Classic is then absent on iPhone and iPad (Android and Linux keep it). These are the files:
-
-1. `ios/Runner/Info.plist`: delete the comment that begins "Bluetooth
-   Classic on iOS exists only for Apple-certified (MFi) accessories" and the
-   `UISupportedExternalAccessoryProtocols` key with its `<array>` (lines
-   42–52 today). Leave the `NSAppTransportSecurity` dictionary just above it
-   whole.
-2. `test/platform/ios_external_accessory_test.dart`: its first test pins the
-   key and the string. Turn it round to assert the key is absent. The other
-   six pin `ExternalAccessoryHandler` in `AppDelegate.swift`; keep them if
-   step 4 is skipped.
-3. `lib/services/classic_spp_service.dart`: in `ClassicSppService.system`,
-   replace `if (Platform.isIOS) return ExternalAccessorySppService();` with a
-   `const ClassicSppService.unavailable(...)` whose text names no other
-   platform. Nothing else needs gating: the certified-accessories card and
-   picker (`lib/widgets/certified_accessories_card.dart`,
-   `lib/widgets/classic_printer_setup_panel.dart`,
-   `lib/providers/classic_printer_provider.dart`,
-   `lib/screens/scan_screen.dart`) all test for
-   `ExternalAccessorySppService` and disappear without it. Run
-   `test/services/external_accessory_spp_service_test.dart` and
-   `test/widgets/certified_accessories_card_test.dart` afterwards.
-4. Optional, and cleaner: remove `import ExternalAccessory` and
-   `ExternalAccessoryHandler` from `ios/Runner/AppDelegate.swift`, and those
-   six tests with them. Left in, the handler is inert: it reads the key,
-   finds none, and opens no session.
-5. `CHANGELOG.md`: one line under Unreleased. Record in
-   [RELEASE.md § Review](RELEASE.md#review) that B was chosen. Re-add the
-   key when a PPID exists.
-
-Submitting with the key present and no PPID in the notes is the course the
-audit advises against: on the evidence above it expects the review to be
-held. It is still the owner's to choose, and if chosen, say so in
-[RELEASE.md § Review](RELEASE.md#review).
-
-## Step 5 — Build, upload and closed-test the signed IPA (on the Mac)
+## Step 5 — Build, upload and test the signed IPA (on the Mac)
 
 `./scripts/release-apple.sh` does this step, and Steps 6–9's waits, from
 start to finish, prompting where App Store Connect needs a person (see
@@ -329,12 +324,11 @@ runbook, or print its contents into CI logs.
 
 1. Under **TestFlight**, create or open an **Internal Testing** group and add the
    processed build to it. If Apple marks the build **Missing Compliance**, answer
-   the export-compliance questions in Step 6 first. External groups can require
-   Beta App Review; internal testers are enough for this release check.
+   the export-compliance questions in Step 6 first. Internal testers need no
+   review, so this is the first check of every build.
 2. Internal testers must already be App Store Connect users with access to this
    app. Add them under **Users and Access**, then add them to the internal group.
-   For a tester who is not in the Apple team, use an external group instead and
-   allow time for any required Beta App Review.
+   Anyone outside the Apple team joins through the public beta below.
 3. On each iPhone, install Apple's **TestFlight** app, accept the invitation, and
    install the selected build. This is the installation path for an App Store
    distribution IPA; it is not an ad-hoc IPA that can be sideloaded directly.
@@ -342,6 +336,18 @@ runbook, or print its contents into CI logs.
    [RELEASE.md](RELEASE.md#6-validate-the-exact-store-artifacts) Step 6. Passing
    TestFlight testing still does **not** publish the app: Step 9 selects this
    same build for App Review and public release.
+
+### Open the public beta
+
+Once the internal check passes, the same build goes to an external
+TestFlight group with a public link, and stays there for real-device use
+before Step 9. The console steps, what to put in the Beta App Review
+fields and how long to leave it are in
+[RELEASE.md § Public betas](RELEASE.md#public-betas); they are not repeated
+here. Two things from this runbook apply to it: the build must be past
+**Missing Compliance** (Step 6) before it can be submitted to TestFlight
+App Review, and the notes for that review are the ones in
+[RELEASE.md § Review](RELEASE.md#review).
 
 ### If the build or invitation does not appear
 
@@ -367,96 +373,79 @@ App Store Connect can request these answers while processing a TestFlight build
 as well as during App Store submission; do not wait until Step 9 if it is
 blocking testers.
 
-**This step rests on an owner decision that is not recorded yet.** The answer
-this runbook has used so far, and the `false` in `Info.plist`, both say the
-app uses standard algorithms only. The app also carries the vendor schemes
-in the table below, and until now this step listed two of them while saying
-it was "not a declaration" that they qualify. Decide (A) or (B) below, write
-the decision and its date on the line provided, and then the rest of the
-step is consistent with it.
+### The recorded decision
+
+**`ITSAppUsesNonExemptEncryption` stays `false`.** Decided by the owner,
+2026-12-30:
+
+- every scheme in the iOS build is a public, published algorithm. XOR
+  under a fixed, repeating or running key is a textbook operation with
+  nothing proprietary or secret about it, and the keys and constants are
+  written down in the public device specs;
+- everything else is a standard published primitive (AES in ECB, CBC, CTR,
+  CCM and GCM modes, CMAC, SHA, MD5, HMAC, PBKDF2, SRP-6a, ECDH and EC-JPAKE
+  on P-256, RSA), used the way a device maker's protocol arranges it. A
+  maker choosing the order of standard primitives does not make a new
+  algorithm.
+
+That matches the definition Apple's *Overview of export compliance* page
+gives (read 2026-12-30): non-standard cryptography is "proprietary or
+unpublished cryptographic functionality", meaning algorithms or protocols
+that no recognised standards body has adopted and that "haven't otherwise
+been published". Nothing in the build is unpublished.
+
+So the answers are the ones under [The answers](#the-answers) below, the
+`Info.plist` key needs no compliance code, and the annual self-classification
+email at the bottom of this file is the only filing.
 
 ### What the iOS binary contains
 
-Standard, published algorithms, implemented in the Rust core rather than
-taken from iOS: AES, SHA, SRP, ECDH, RSA, and those named under "Standard"
-below. The crypto the app links is listed with its reasons in
-`rust/Cargo.toml` (and `crypto` in `pubspec.yaml`).
+The crypto the app links is listed with its reasons in `rust/Cargo.toml`
+(and `crypto` in `pubspec.yaml`). It is implemented in the Rust core, not
+taken from iOS, which is what the France item below is about.
 
-Vendor schemes, as the audit of 2026-12-30 found them. Each is a device
-maker's own scheme that the app reimplements to talk to that maker's device:
+Schemes a device maker arranged, which the app reproduces to talk to that
+maker's device, and the published algorithm each one is:
 
-| Scheme | File | What it is | In the iOS build |
+| Scheme | File | Published algorithm | In the iOS build |
 | --- | --- | --- | --- |
-| TP-Link Kasa | `rust/src/protocol/kasa.rs` | XOR autokey with a fixed starting byte (0xAB). The file calls it obfuscation by a "trivial" cipher | yes |
-| UV-17Pro radio family, RT-950 Pro | `rust/src/protocol/radio/uv17pro.rs` | rotating XOR over the programming stream | yes |
-| Hunter NODE-BT | `rust/src/protocol/hunter_node.rs` | to log in, the owner's PIN XORed with the controller's challenge, each byte then XORed with a constant; every message after is plain JSON | yes |
-| Magic Display / AiTURE (`cdbwsoft_ecb`) | `rust/src/protocol/cdbwsoft_ecb.rs` | standard AES-128-ECB, one block per packet, under a static key published in the device spec | yes |
-| Casambi | `rust/src/protocol/casambi.rs` | Casambi's own handshake and packet sealing, built from standard primitives only (ECDH on P-256, AES-CTR, CMAC) | yes |
-| GE Cync (Telink mesh) | `rust/src/protocol/ble_session/telink.rs` | AES-128 underneath, but the sign-in, key derivation and packet sealing are Telink's own, published by no standards body | **no**: `rust/src/protocol/ble_session/mod.rs` compiles it out with `#[cfg(not(target_os = "ios"))]` |
+| TP-Link Kasa | `rust/src/protocol/kasa.rs` | XOR autokey: each byte XORed with the previous output byte, starting from the fixed byte 0xAB. A textbook autokey cipher; the file itself calls it obfuscation | yes |
+| UV-17Pro radio family, RT-950 Pro | `rust/src/protocol/radio/uv17pro.rs` | repeating-key XOR over the programming stream, with a four-byte key written in the file. The RT-950 Pro's transport reuses it and adds no cipher | yes |
+| Hunter NODE-BT | `rust/src/protocol/hunter_node.rs` | XOR: to log in, the owner's PIN XORed with the controller's challenge, each byte then XORed with a constant. Every message after is plain JSON | yes |
+| Magic Display / AiTURE (`cdbwsoft_ecb`) | `rust/src/protocol/cdbwsoft_ecb.rs` | AES-128-ECB (FIPS 197, NIST SP 800-38A), one block per packet, under a static key published in the device spec | yes |
+| Casambi | `rust/src/protocol/casambi.rs` | ECDH on P-256 (NIST SP 800-56A), AES-128-CTR (SP 800-38A) and AES-CMAC (RFC 4493), in the order Casambi's handshake and packets use them | yes |
+| Wyze local light API | `rust/src/protocol/wyze_mesh.rs` | AES-128-CBC (SP 800-38A). Only the bytes that fill the last block are Wyze's own (always 0x05) | yes |
+| Easee | `rust/src/protocol/ble_session/easee.rs` | EC-JPAKE (RFC 8236) on P-256, SHA-256 and AES-256-GCM (SP 800-38D) | yes |
+| Orbit B-hyve | `rust/src/protocol/ble_session/bhyve.rs` | AES-128 in counter mode (SP 800-38A) | yes |
+| GE Cync (Telink mesh) | `rust/src/protocol/ble_session/telink.rs` | AES-128 underneath, with Telink's own sign-in, key derivation and packet sealing | **no**: `rust/src/protocol/ble_session/mod.rs` compiles it out with `#[cfg(not(target_os = "ios"))]`, so it is no part of this answer |
 
-Standard, for comparison, and not part of the decision:
-
-- **Wyze local light API** (`rust/src/protocol/wyze_mesh.rs`) is standard
-  AES-128-CBC; only the bytes that fill up the last block are Wyze's own
-  (always 0x05). Unusual padding is not a non-standard scheme.
-- **Easee** (`rust/src/protocol/ble_session/easee.rs`) is EC-JPAKE (RFC
-  8236) on P-256, SHA-256 and AES-256-GCM. **B-hyve** (`bhyve.rs` beside it)
-  is AES-128 in counter mode.
-- **RT-950 Pro support added no cipher.** The Radtel transport reuses the
-  XOR in `uv17pro.rs` above.
-
-The inconsistency to resolve: Telink was left out of the iOS build on the
-rule that a vendor's own sign-in, key derivation and sealing over AES is not
-a standard scheme. Casambi fits that description as closely as Telink does
-and is in the build. Casambi and Hunter NODE-BT are new since the 0.0.4
-upload; Kasa, the UV-17Pro XOR and `cdbwsoft_ecb` were already in it.
-
-### The decision
-
-**(A) Keep `ITSAppUsesNonExemptEncryption = false`.** The position is that
-the three XOR schemes are obfuscation and encrypt nothing, that
-`cdbwsoft_ecb` is standard AES under a published key, and that Casambi uses
-standard primitives only. It then needs one sentence saying why Telink is
-treated differently, or Telink's `cfg` can go by the same reasoning. No
-code changes. The answers in the next section apply as written.
-
-**(B) Treat vendor schemes as non-standard.** Then, before the build that
-ships them, either:
-
-- compile them out of the iOS build as Telink is. For Casambi that is
-  `pub mod casambi;` in `rust/src/protocol/mod.rs` and its callers behind
-  `#[cfg(not(target_os = "ios"))]`, with the Casambi panel hidden on iOS in
-  the Dart UI; the same for whichever of the XOR modules the decision
-  covers. This removes those devices from iPhone and iPad; or
-- declare them, following the four steps under "If the answer becomes
-  non-standard" below.
-
-Apple's export-compliance page was read for the audit only as far as this:
-a standard algorithm that iOS does not provide needs the French declaration
-alone, and only if the app is distributed in France; a proprietary algorithm
-needs documentation wherever it is distributed. Whether a fixed-byte XOR is
-"encryption" in that sense was not established either way. That is why this
-is a decision for the account holder, who signs the answer, and not for a
-pull request.
-
-> **Decision:** *not yet recorded.* Write (A) or (B), one line of reasoning
-> and the date here, and say the same in the annual email template below.
+Review every new entry in `rust/Cargo.toml`, and every new protocol module
+that hides or seals bytes, against this table, and add a row naming the
+published algorithm. A scheme that has no such name, a maker's secret cipher
+that is published nowhere, is the case the last section of this step is for
+(and the rule in [AGENTS.md](../AGENTS.md)). Bringing GE Cync to iOS means
+giving its row the same look first.
 
 ### France
 
-`false` holds only while the app is **not distributed in France**, because
-the standard algorithms are the app's own implementation and not iOS's.
-Nothing enforces this at upload or at review. It is a statement you make.
+A console item, not an open decision. Apple's *Export compliance
+documentation for encryption* reference page (read 2026-12-30) asks nothing
+of an app whose standard algorithms are its own implementation, as this
+app's are, except a French encryption declaration, and that only "if you're
+distributing your app on the App Store in France". So one of these two is
+true at every submission:
 
-- [ ] In App Store Connect → **Pricing and Availability**, France is
-      unticked (Step 9 A.3). Check it again before every submission.
+- [ ] In App Store Connect → **Pricing and Availability**, France is not
+      among the territories (Step 9 A.3). This is the state the `false` in
+      `Info.plist` describes, and nothing else is needed; or
+- [ ] France is ticked, and the French declaration has been obtained and
+      uploaded under **App Information → App Encryption Documentation**,
+      with `ITSAppUsesNonExemptEncryption` set to `true` and the
+      `ITSEncryptionExportComplianceCode` Apple then issues added beside it.
 
-To distribute there instead: obtain the French encryption declaration,
-upload it under **App Information → App Encryption Documentation**, set
-`ITSAppUsesNonExemptEncryption` to `true` and add the
-`ITSEncryptionExportComplianceCode` Apple issues.
+Nothing checks this at upload, so look at the territory list each time.
 
-### The answers, under (A) with France excluded
+### The answers
 
 When prompted: **Yes**, uses encryption → **standard
 algorithms (AES-128)** → **qualifies for exemption** under EAR **740.17(b)(1)**
@@ -468,11 +457,11 @@ is made available in France; until then the key stays `false`. Then file the **a
 self-classification report — a once-a-year email (template at the bottom) to
 `crypt@bis.doc.gov` and `enc@nsa.gov`. Set a yearly calendar reminder.
 
-### If the answer becomes non-standard
+### If a genuinely proprietary scheme is ever added
 
-A proprietary scheme, or one not accepted by a standards body (IETF, IEEE,
-ITU, NIST…), including a device vendor's home-grown cipher reimplemented for
-interoperability, means, before the build that ships it:
+A cipher, KDF or key agreement that is secret or published nowhere (not
+XOR, and not a published primitive in a maker's arrangement, which the
+decision above covers) changes the filing. Before the build that ships it:
 
 1. Re-answer the App Store Connect encryption questionnaire (App Information
    → App Encryption Documentation), selecting the proprietary / non-standard
@@ -487,10 +476,7 @@ interoperability, means, before the build that ships it:
    annual self-classification email template below to describe the new
    scheme.
 
-The same four steps come before removing Telink's `cfg`, unless decision (A)
-covers it. Review every new entry in `rust/Cargo.toml`, and every new
-protocol module that hides or seals bytes, against the table above, and add
-a row.
+Or leave the module out of the iOS build, as GE Cync's is.
 
 ## Step 7 — App Privacy (ASC ▸ App Privacy)
 
@@ -647,6 +633,11 @@ writes JPEGs with no alpha channel (App Store Connect refuses PNGs that have
 one) under `<out>/store/`. Upload a few real screens from there (the device
 list, a control card, readings) — App Review dislikes empty placeholder shots.
 
+Leave out any shot of the Nearby tab that shows the "Bluetooth label
+printers" card: on iOS it says what is not available
+([Brother MFi: not declared yet](#brother-mfi-not-declared-yet)), which is
+no use in a listing.
+
 Take them again for every submission, on the release commit: screenshots
 have to show the app as it is. Any set taken before the current
 `CHANGELOG.md` Unreleased section landed is out of date (the committed Play
@@ -675,8 +666,7 @@ another build in the hope that the buttons appear.
    keywords, support/marketing URLs, screenshots and What's New. Under **Pricing
    and Availability**, set the app's price and destination territories.
    - [ ] **France is unticked**, unless Step 6's France paragraph has been
-         followed to the end. The export-compliance answer and `Info.plist`
-         hold only while the app is not distributed there.
+         followed to the end (the French declaration is uploaded).
    - [ ] **EU territories: trader status.** If any EU country is ticked,
          confirm in App Store Connect's Business section (Agreements, Tax,
          and Banking) that the account's Digital Services Act trader status
@@ -709,16 +699,16 @@ another build in the hope that the buttons appear.
      clearance. The app holds none, being the maker of none of it; the
      review-note sentence for that is in
      [RELEASE.md § Review](RELEASE.md#review). A reviewer may still ask.
-     Whether to keep the standard health profiles in the iOS build at all is
-     the owner's decision; only leaving them out removes the question.
+     The health profiles stay in the iOS build (decided 2026-12-30), so
+     have that sentence ready.
 5. Scroll to **Build**, choose **Select Build**, and pick the exact build that
-   passed TestFlight validation. Check the displayed build number against the
+   passed TestFlight validation and was in the public beta. Check the displayed build number against the
    number recorded from `release.sh`; do not rebuild or select an older IPA.
 6. Complete **App Review Information** with contact details, the review notes
    and the device demo video described in [RELEASE.md](RELEASE.md#review).
-   Leave **Sign-in required** unticked. If the Brother MFi key is still in
-   the build, the notes must carry the PPID
-   ([above](#decide-before-step-5--the-brother-mfi-key)).
+   Leave **Sign-in required** unticked. The build declares no MFi
+   accessory protocol, so the notes carry no PPID and say nothing of MFi
+   ([above](#brother-mfi-not-declared-yet)).
 7. Under **Version Release**, choose:
    - **Manually release this version** — recommended for a controlled launch; or
    - automatic release, if Apple should publish as soon as the version is
@@ -850,8 +840,7 @@ CHANGELOG section; rewrite it by hand
 > - Item: mass-market mobile app using standard published encryption (AES-128)
 >   for local device interoperability. ECCN 5D992.c.
 > - Availability: Apple App Store.
-> (Adjust to the current BIS reporting format/spreadsheet before sending, and
-> to the decision recorded in Step 6.)
+> (Adjust to the current BIS reporting format/spreadsheet before sending.)
 
 ---
 

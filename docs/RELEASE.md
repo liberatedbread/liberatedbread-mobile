@@ -7,43 +7,45 @@ Store Connect, export compliance, listing copy) is in
 
 ## Before you press submit
 
-Everything here needs a person: a decision only the account holder can make,
-a store console, the website, or a phone. No script does any of it, and the
-guided scripts only ask whether it is done. The list comes from the
+Everything here needs a person: a store console, the website, a phone, or
+a decision only the account holder can make. No script does any of it, and
+the guided scripts only ask whether it is done. The list comes from the
 pre-submission audit of 2026-12-30. Where it says *confirm*, the audit worked
 from memory or from a search summary, not from the store's own page, so read
 what the console shows and believe that.
 
-Decisions:
+Decided by the owner on 2026-12-30, and written into the runbooks, so
+nothing here waits on them:
 
-- [ ] **Version.** `v0.0.4` is already cut, so the next release needs a new
-      number. Left alone, the scripts take the next patch (`0.0.5`);
-      `--new-tag 0.1.0` or `--new-tag 1.0.0` picks another. It must be above
-      every existing tag, and it becomes the public version in both stores.
-      A 0.x number is not a rejection reason on its own (Apple runbook, the
-      *Marketing version* bullet).
-- [ ] **Brother MFi key (iOS).** `ios/Runner/Info.plist` declares Brother's
-      accessory protocol and the repository records no Brother-issued PPID.
-      Get the PPID, or take the key out: [Apple runbook, "Decide before
-      Step 5"](APP_STORE_SUBMISSION.md#decide-before-step-5--the-brother-mfi-key).
-      The audit advises against submitting for review with the key and no
-      PPID.
-- [ ] **Encryption answer (iOS).** Whether the vendor schemes listed in
-      [Apple runbook Step 6](APP_STORE_SUBMISSION.md#step-6--export-compliance-questionnaire-when-app-store-connect-asks)
-      fit the "standard algorithms" answer, and whether France is a
-      territory. Record the decision there with its date.
-- [ ] **Health readings in the store builds.** The app shows readings from
-      blood pressure cuffs, pulse oximeters, glucose meters and similar
-      Bluetooth devices. Both stores ask about that
-      ([Health apps declaration](#google-play-the-first-time) on Play; the
-      age-rating answers and a possible regulatory-clearance question in
-      Apple runbook Step 9). Keeping the feature means answering them as
-      written there; only leaving it out removes the questions.
+- **Encryption answer (iOS):** `ITSAppUsesNonExemptEncryption` stays
+  `false`; the reasoning and the list of schemes are in
+  [Apple runbook Step 6](APP_STORE_SUBMISSION.md#step-6--export-compliance-questionnaire-when-app-store-connect-asks).
+- **Brother MFi (iOS):** the accessory protocol is out of the build until
+  Brother issues a PPID
+  ([Apple runbook](APP_STORE_SUBMISSION.md#brother-mfi-not-declared-yet)).
+- **Version:** whatever the release script sets, which is the next patch
+  after the highest tag unless it is given `--new-tag X.Y.Z`
+  ([Versions, tags, build numbers](#versions-tags-build-numbers)).
+- **Health readings** stay in both store builds, so Play's Health apps
+  declaration is filled in ([below](#google-play-the-first-time)) and
+  Apple's age-rating answers are the ones in Apple runbook Step 9.
+- **Public betas** on both stores come before store review
+  ([Public betas](#public-betas)).
+
+Still to decide:
+
 - [ ] **Vendor sign-ins.** Whether to give App Review a throwaway iRobot,
       eufyMake or Casambi account, and whether to declare the email address
       and account id in Play's Data safety form
       ([below](#google-play-the-first-time)). We hold no written permission
       from the three makers; [Review](#review) has the prepared answer.
+
+Not blocking, but nobody else can do it:
+
+- [ ] Apply to Brother for the PPID
+      ([Apple runbook](APP_STORE_SUBMISSION.md#brother-mfi-not-declared-yet)).
+      Brother's label printers over Bluetooth Classic stay off iPhone and
+      iPad until it arrives.
 
 Website (`liberatedbread.com`, a separate repository; state as fetched on
 2026-12-30):
@@ -61,6 +63,11 @@ Website (`liberatedbread.com`, a separate repository; state as fetched on
       fails). Confirm it still names the iRobot, eufyMake and Casambi
       sign-ins and what goes to eufyMake's service, add a dated line under
       Changes, and deploy before submitting.
+- [ ] Put the two beta links on the site once they exist: a "Join the iPhone
+      beta" button to the TestFlight public link and a "Join the Android
+      beta" button to Play's open-testing opt-in link
+      ([Public betas](#public-betas)). Keep the word "beta" to those buttons
+      and out of both store listings.
 
 The build:
 
@@ -104,16 +111,27 @@ Store text and art:
 Consoles:
 
 - [ ] Play Console: every item under
-      [Google Play, the first time](#google-play-the-first-time). Android has
-      never been uploaded, so all of it is outstanding.
-- [ ] App Store Connect: the age-rating questionnaire, the France territory,
-      the Digital Services Act trader status and App Review Information
-      (Apple runbook Step 9 A). Leave "Sign-in required" unticked.
+      [Google Play, the first time](#google-play-the-first-time), the Health
+      apps declaration among them. Android has never been uploaded, so all
+      of it is outstanding.
+- [ ] App Store Connect: the age-rating questionnaire, the France territory
+      (Apple runbook Step 6), the Digital Services Act trader status and App
+      Review Information (Apple runbook Step 9 A). Leave "Sign-in required"
+      unticked.
+- [ ] Open the two public betas and leave the build in them for real-device
+      use before either store review: an external TestFlight group with a
+      public link, and Play's Open testing track
+      ([Public betas](#public-betas)).
 
 ## Versions, tags, build numbers
 
 - **Version**: the `X.Y.Z` in `pubspec.yaml`'s `version:` line. That is the
-  only place it lives.
+  only place it lives, and the release script is what sets it: the next
+  patch after the highest tag, or the one given with `--new-tag X.Y.Z`
+  ([the guided scripts](#the-guided-scripts)). No runbook names the version
+  being released; where one says `X.Y.Z`, read it from `pubspec.yaml` at
+  the tag. It must be above every existing tag, and it becomes the public
+  version in both stores.
 - **Tag**: `vX.Y.Z`, on the commit you ship. Never move a tag once a build from
   it has been uploaded.
 - **Build number**: both stores need it to rise on every upload.
@@ -126,10 +144,10 @@ Consoles:
 
 | Stamp | Means |
 | --- | --- |
-| `v0.1.0` | built from the tag |
-| `v0.1.0-3-g1a2b3c4` | three commits after `v0.1.0`, at commit `1a2b3c4` |
+| `vX.Y.Z` | built from the tag |
+| `vX.Y.Z-3-g1a2b3c4` | three commits after `vX.Y.Z`, at commit `1a2b3c4` |
 | `…-dirty` | built with uncommitted changes, so no commit fully describes it |
-| `1a2b3c4` | a bare commit: no tag reachable. Cut `v0.1.0` before the first store upload |
+| `1a2b3c4` | a bare commit: no tag reachable. Cut a tag before a store upload |
 | `dev build` | not built by `release.sh`, e.g. a `flutter run` or a CI smoke build |
 
 The stamp appears at the top of Diagnostics, on line one of **Copy for a bug
@@ -149,13 +167,16 @@ anywhere else:
 
 - **Android AAB:** open [Play Console](https://play.google.com/console) →
   **Liberated Bread** → **Testing** → **Internal testing** → **Releases**, and
-  upload `build/app/outputs/bundle/release/app-release.aab` there. After testing,
-  promote that release to **Production** in the same console.
+  upload `build/app/outputs/bundle/release/app-release.aab` there. After
+  that check, promote the release to **Open testing** for the
+  [public beta](#public-betas), and from there to **Production**, all in the
+  same console and all the same bundle.
 - **iOS IPA:** on the release Mac, upload `build/ios/ipa/*.ipa` with
   **Transporter**. It arrives in [App Store
   Connect](https://appstoreconnect.apple.com/) → **Apps** → **Liberated Bread**
-  as a build. **TestFlight** is where that build is beta-tested; it is not the
-  public release. To publish it, select the same build in the app's **App Store
+  as a build. **TestFlight** is where that build is beta-tested, first by the
+  internal group and then through the [public link](#public-betas); it is not
+  the public release. To publish it, select the same build in the app's **App Store
   version**, submit that version to App Review, then release the approved
   version. Step 7 below and Apple runbook Step 9 walk through those screens.
 - **Source tag and notes:** `git push origin "$TAG"` publishes the tag to GitHub;
@@ -175,8 +196,8 @@ the store links and numbers as they appear so nobody has to reconstruct which
 binary was tested and published later:
 
 ```text
-VERSION=0.1.0
-TAG=v0.1.0
+VERSION=<X.Y.Z, from pubspec.yaml at the tag>
+TAG=v<X.Y.Z>
 RELEASE_SHA=<full commit SHA>
 CI_RUN_URL=<green CI run for that exact SHA>
 ANDROID_VERSION_CODE=<from release.sh / Play Console>
@@ -184,7 +205,9 @@ IOS_BUILD_NUMBER=<from release.sh / App Store Connect>
 AAB_SHA256=<artifact hash>
 IPA_SHA256=<artifact hash>
 PLAY_INTERNAL_RELEASE_URL=<internal-track release>
+PLAY_OPEN_TESTING_LINK=<public opt-in link, for the website>
 TESTFLIGHT_BUILD_URL=<processed TestFlight build>
+TESTFLIGHT_PUBLIC_LINK=<public link, for the website>
 APP_STORE_VERSION_URL=<version submitted to App Review>
 PRODUCTION_RELEASE_DATE=<YYYY-MM-DD, after actual publication>
 ```
@@ -205,7 +228,7 @@ CI-green tip of `origin/main`) or **build an existing tag**, for example one the
 other platform's script already cut. `--new-tag` and `--from-tag vX.Y.Z` answer
 that question up front. Then each script:
 
-- does Step 1.1 when you give it a new version (`--new-tag 0.2.0`, or the
+- does Step 1.1 when you give it a new version (`--new-tag X.Y.Z`, or the
   "release a new version" answer when it asks), or when `origin/main` is not
   ready to tag. In a scratch worktree of `origin/main` it sets
   `pubspec.yaml`'s version, moves every entry
@@ -341,8 +364,8 @@ different commit stops the run: that would be two builds of one version.
 
 ### By hand
 
-This is the release manager's end-to-end checklist. The examples ship `0.1.0`;
-substitute the version actually in `pubspec.yaml`. A store build must use
+This is the release manager's end-to-end checklist. The examples read the
+version from `pubspec.yaml` and write it as `X.Y.Z`. A store build must use
 **neither** `LB_RELEASE_UNTAGGED=1` nor `LB_RELEASE_DIRTY=1`.
 
 ### 1. Finalize and gate the source
@@ -391,7 +414,10 @@ green commit, not a dirty working copy or a moving branch. Run
 ```bash
 git fetch origin main --tags
 test "$(git rev-parse origin/main)" = "$RELEASE_SHA"  # main has not moved
-export VERSION="0.1.0"
+# The version is the release commit's own, not one typed here.
+export VERSION="$(git show "$RELEASE_SHA:pubspec.yaml" |
+  sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p')"
+test -n "$VERSION"
 export TAG="v$VERSION"
 export RELEASE_DIR="$PWD/../liberatedbread-release-$VERSION"
 test -z "$(git tag --list "$TAG")"       # never reuse a release tag
@@ -570,8 +596,8 @@ git push origin "$TAG"
    If the build says compliance information is missing, answer the export-
    compliance questions in Apple runbook Step 6.
 3. Add the processed build to an internal tester group. On the iPhone, open the
-   tester invitation in **TestFlight** and install that build. External tester
-   groups can require Beta App Review; they are not needed for this preflight.
+   tester invitation in **TestFlight** and install that build. The external
+   group and its public link come after Step 6 ([Public betas](#public-betas)).
 
 An AAB is not an APK, and an App Store distribution IPA is not an ad-hoc IPA;
 neither can be installed directly with the usual phone installer. These closed
@@ -607,13 +633,106 @@ On each phone, using the Internal testing / TestFlight install:
 Do not substitute a debug build, a simulator, or a different commit for these
 checks. Any failure stops submission and publication.
 
+### Public betas
+
+Every release has a public beta on both stores before it goes to store
+review. More people on more devices find more, and a build that has been
+used on real hardware loses less time to App Review. It is the same binary
+throughout: what the beta testers ran is what gets promoted, never a
+rebuild.
+
+The guided scripts do not work the beta tracks. They upload to Internal
+testing and TestFlight's internal group (Step 5) and later submit that same
+build (Step 7); in between, when the script reaches "Submit and publish", it
+says so and can be stopped there, to be re-run with `--from-tag vX.Y.Z` once
+the beta has run. Everything below is done in the two consoles.
+
+The numbers and labels here were read on Apple's and Google's help pages on
+2026-12-30. Where one was not found there it says *at the time of writing*;
+believe the console.
+
+#### iPhone and iPad: TestFlight with a public link
+
+1. App Store Connect → **Apps** → **Liberated Bread** → **TestFlight**.
+   Next to **External Testing**, add a group (for example "Public beta").
+2. Fill in **Test Information** before adding a build, since TestFlight App
+   Review reads it: a feedback email and the contact for the reviewer, and,
+   in the fields the dialog had at the time of writing, a short description
+   of the beta and the review notes from [Review](#review), the same ones
+   the App Store submission uses, with the link to the device video. No
+   sign-in is required.
+3. Add the internally checked build (Step 6) to the group and write **What
+   to Test**: what changed, and that the app needs the tester's own
+   Bluetooth or Wi-Fi devices. It may say plainly that this is a beta; the
+   App Store listing may not (Apple runbook, *First-launch Terms gate*).
+4. Submit it. The first build of a version sent to external testers has a
+   full TestFlight App Review. Later builds of the same version might not
+   need one, so a fix within a version reaches testers faster than a new
+   version does. One build of a version can be in review at a time. A build
+   marked **Missing Compliance** cannot be submitted: answer Apple runbook
+   Step 6 first.
+5. Open the group's **Testers** tab and choose **Create Public Link**,
+   open to anyone. Testing through it starts once the build is approved.
+   The link takes at most 10,000
+   testers, which is also TestFlight's limit of external testers for an
+   app; a lower limit can be set, and the link can be switched off at any
+   time. It looks like `https://testflight.apple.com/join/…`. Record it as
+   `TESTFLIGHT_PUBLIC_LINK`.
+6. Put the link on the website as a "Join the iPhone beta" button
+   ([Before you press submit](#before-you-press-submit)). The site is a
+   separate repository.
+7. A build can be tested for 90 days and then stops opening. Keep the beta
+   alive by adding a newer build to the group before that; the testers on
+   the link get it as an update.
+8. When the build has had real-device use and its feedback and crash
+   reports are clean, select **that same build** on the App Store version
+   and send it to App Review (Step 7, Apple runbook Step 9). The public
+   link stays open for the next version.
+
+#### Android: Play's Open testing track
+
+1. Finish every form under
+   [Google Play, the first time](#google-play-the-first-time) first, with
+   the listing, since an open test is visible on Google Play: Google's page
+   says a new app's open test can be found by searching the store, and to
+   have the app and its listing ready for that.
+2. Play Console → **Testing** → **Open testing**. Choose the countries,
+   then **Promote release** from the Internal testing release that passed
+   Step 6, so that the open test carries the same AAB and versionCode. Do
+   not upload a second bundle. (`python3 scripts/play_publish.py promote
+   --version-code N --from internal --to beta` asks the API for the same
+   thing; `beta` is its name for Open testing. Like the rest of that
+   script it has not been run against the live service.) Leave the number
+   of testers unlimited (a limit, if set, must be at least 1,000).
+3. Send the release for review. Open-testing releases are reviewed like
+   production ones *at the time of writing*, so allow for the same wait as a
+   first production review.
+4. The opt-in link is shown on the track's page only once the app's
+   status is **Published**, that is, after this first review. Each tester
+   opts in through it. Record it as `PLAY_OPEN_TESTING_LINK` and put it on
+   the website as a "Join the Android beta" button.
+5. This developer account is about ten years old, so Play's rule that a
+   personal account created after 13 November 2023 must first run a closed
+   test with 12 testers for 14 days does not apply to it.
+6. When the release has had real-device use and Android vitals are clean,
+   promote **the same release** to Production (Step 7). The guided script
+   promotes that versionCode from Internal testing, which is the bundle the
+   open test has been serving.
+
+Testers on an open test can send private feedback but cannot leave public
+reviews, so a rough beta does not cost the listing its rating.
+
 ### 7. Submit and publish
+
+Both halves start from the build that has been through its
+[public beta](#public-betas).
 
 #### Google Play
 
-1. In Play Console, open the tested **Internal testing** release and choose
+1. In Play Console, open the tested **Open testing** release and choose
    **Promote release** → **Production**. This carries forward the same AAB; do
-   not rebuild it or substitute an APK.
+   not rebuild it or substitute an APK. (The guided script promotes the same
+   versionCode from Internal testing, which comes to the same bundle.)
 2. Check the release notes and store forms, review the Production release, and
    start its rollout. Use a staged rollout when available.
 
@@ -745,23 +864,28 @@ Items marked *confirm* were not read on Google's own pages for the audit of
 - [ ] **Target audience and content**: adults (18 and over; 13 and over is
       the youngest that fits). Never a group under 13: the app is not
       directed at children and has an ad.
-- [ ] **Health apps declaration**: required for every app, on every track,
-      whether or not it has health features (Google's help answer 14738291,
-      read 2026-12-30). This app has them: it reads blood pressure cuffs,
-      pulse oximeters, glucose meters, thermometers, scales and heart-rate
-      straps over the standard Bluetooth profiles, keeps blood-pressure and
-      oximeter history on the phone, and shows reference ranges.
-  - Do **not** tick "My app doesn't provide any health features".
-  - Do **not** tick the medical-device option. That is for regulated apps,
+- [ ] **Health apps declaration**: fill it in. It is required for every
+      app, on every track, whether or not it has health features (Google's
+      help answer 14738291, read 2026-12-30), and this app has them: it
+      reads blood pressure cuffs, pulse oximeters, glucose meters,
+      thermometers, scales and heart-rate straps over the standard Bluetooth
+      profiles, keeps blood-pressure and oximeter history on the phone, and
+      shows reference ranges. Answer:
+  - *Medical ▸ Diseases and Conditions Management*: **ticked**, for reading
+    and logging the user's own readings on the phone.
+  - *Health and fitness ▸ Activity and Fitness*: **ticked**, for the
+    treadmills and walking pads.
+  - "My app doesn't provide any health features": **not ticked**.
+  - The medical-device option: **not ticked**. That is for regulated apps,
     and this is not one.
-  - Tick the options that match reading and logging the user's own readings
-    on the phone. The audit's reading of the form was *Medical ▸ Diseases
-    and Conditions Management*, and *Health and fitness ▸ Activity and
-    Fitness* for the treadmills and walking pads. *Confirm* the labels in
-    the console; they were not read there.
-  - The declaration brings a listing requirement with it: the disclaimer
-    and hardware sentences in the [Play listing copy](#play-listing-copy).
-  - Write down what was ticked in the release record.
+  - Nothing else, unless a label describes something the app does.
+
+  The two labels are the form's as the audit recorded them; the console's
+  wording may differ at the time of filing, so tick the entries that say
+  the same thing. The declaration brings a listing requirement with it: the
+  disclaimer and hardware sentences in the
+  [Play listing copy](#play-listing-copy). Write down what was ticked in the
+  release record.
 - [ ] **Data safety**: see [the answers below](#data-safety).
 - [ ] **Government apps**, **Financial features**, **News apps**: *no* to
       each (not a government app, no financial features, not a news app).
@@ -783,11 +907,10 @@ Items marked *confirm* were not read on Google's own pages for the audit of
       ([Step 4](#4-build-and-inspect-the-artifacts)). It does not check
       `targetSdk`, so look at the bundle's details in Play Console after the
       upload.
-- [ ] **Closed testing before Production**: *confirm* in the console whether
-      this developer account must run a closed test (a number of testers for
-      a number of days) before Production is offered. Google applies that to
-      newer personal accounts; the account type is not something the repo
-      can see.
+- [ ] **Open testing**: set the track up for the
+      [public beta](#public-betas). The developer account is about ten years
+      old, so the closed test of 12 testers for 14 days that Play asks of
+      personal accounts created after 13 November 2023 does not apply.
 - [ ] **Main store listing**: the [Play listing copy](#play-listing-copy)
       below, a 512×512 icon, a 1024×500 feature graphic, and at least two
       phone screenshots. The art is in `assets/promo/` (see its README to
@@ -1104,17 +1227,19 @@ required** unticked, and say in the notes:
   widening a radio's transmit range sits behind a dialog that says
   transmitting there without authorisation is unlawful.
 
-Two of those lines depend on decisions that are not made yet
-([Before you press submit](#before-you-press-submit)):
+Two things the notes do not say, and when that changes:
 
-- **MFi.** The build declares Brother's accessory protocol
-  (`com.brother.ptcbp`). If the key stays, the notes must carry the
-  Brother-issued PPID: "MFi PPID: … (Brother P-touch and QL label printers,
-  protocol `com.brother.ptcbp`)". If the key was removed, say nothing.
-  Chosen: *not yet recorded*.
-- **Vendor accounts.** If the owner decides to lend App Review a throwaway
-  account with one of the three makers, give it here and change the "no
-  demo account" sentence to match.
+- **MFi.** Nothing. The build declares no accessory protocol
+  ([Brother MFi: not declared yet](APP_STORE_SUBMISSION.md#brother-mfi-not-declared-yet)).
+  When Brother has issued a PPID and the key is back, add: "MFi PPID: …
+  (Brother P-touch and QL label printers, protocol `com.brother.ptcbp`)".
+- **Vendor accounts.** Still open
+  ([Before you press submit](#before-you-press-submit)). If the owner
+  decides to lend App Review a throwaway account with one of the three
+  makers, give it here and change the "no demo account" sentence to match.
+
+The same notes go into TestFlight's Test Information for the
+[public beta](#public-betas), whose review comes first.
 
 If App Review asks under Guideline 5.2.2 whether the app is permitted to
 use the makers' services: the user signs in to their own account to fetch
@@ -1127,7 +1252,7 @@ hand; a eufyMake printer has no such route, so it would go with its
 sign-in.
 
 **The video.** Record the store build (the TestFlight install) on a real
-iPhone, with a Bluetooth device and a device on the local network in frame:
+iPhone, early enough to give TestFlight App Review the link too, with a Bluetooth device and a device on the local network in frame:
 launch, the Terms, the permission prompts, a scan, a connection, one
 control. Do it during [Step 6](#6-validate-the-exact-store-artifacts). Put
 it at a stable URL and give the link in the notes. A mock-mode recording

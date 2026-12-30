@@ -167,11 +167,14 @@ skip it.
 - **A non-standard encryption scheme changes the iOS export-compliance
   filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = false`,
   which holds only while the app uses *standard, published* algorithms. Before merging a cipher, KDF or key agreement
-  that is proprietary or not published by a standards body (IETF, IEEE, ITU,
-  NIST…) — including a vendor's home-grown obfuscation we have to reproduce —
+  that is proprietary or unpublished — adopted by no standards body (IETF,
+  IEEE, ITU, NIST…) and published nowhere else, a vendor's secret cipher
+  included —
   update the vendor settings per
   [docs/APP_STORE_SUBMISSION.md](docs/APP_STORE_SUBMISSION.md) Step 6 and say
-  so in the PR.
+  so in the PR. A vendor's XOR obfuscation, or its own arrangement of
+  published primitives, is covered by the decision recorded there: add its
+  row to that step's table, naming the published algorithm.
 - Bundled specs are discovered from the subtree's `device-specs/index.json`,
   not a list in Dart: adding a device is a spec refresh, never a Dart edit.
   `rust/tests/vendored_assets.rs` fails if `device_spec_provider.dart` names a

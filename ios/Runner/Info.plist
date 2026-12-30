@@ -24,10 +24,12 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
-	<!-- Export compliance: false holds only while the app uses standard,
-	     published algorithms (and is not distributed in France). A
-	     proprietary / non-standard encryption scheme needs export
-	     documentation: set this true and add the
+	<!-- Export compliance: false is the recorded decision (2026-12-30).
+	     Everything the app ships is a published algorithm: standard
+	     primitives, and XOR under keys written in the public device specs.
+	     France is a territory item to check in App Store Connect. A
+	     proprietary scheme, one that is secret or published nowhere, would
+	     need export documentation: set this true and add the
 	     ITSEncryptionExportComplianceCode Apple issues (true with no code is
 	     refused at upload, 409). See docs/APP_STORE_SUBMISSION.md, Step 6. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
