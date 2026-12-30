@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::spec::parser::parse_device_spec;
-use crate::test_fixtures::{hex as hex_bytes, vendored_yaml};
+use crate::test_fixtures::{hex as hex_bytes, vendored_yaml, vendored_yaml_edited};
 
 fn read(yaml: &str, name: &str) -> Result<ClassicSpec, String> {
     ClassicSpec::read(&parse_device_spec(yaml).unwrap(), yaml, name)
@@ -462,12 +462,18 @@ fn the_model_says_how_many_alarms_there_are() {
 fn a_repeat_no_listed_model_takes_is_not_offered() {
     // A third model with slots of its own, which the editor's repeat choices
     // do not list.
-    let yaml = vendored_yaml("quin-pillcalendar.yaml")
-        .replace(
-            "    - model: \"A1310\"\n",
-            "    - model: \"B200\"\n      identification:\n        local_name_prefix: \"B200\"\n    - model: \"A1310\"\n",
-        )
-        .replace("    slots:\n      A170: 7\n", "    slots:\n      A170: 7\n      B200: 7\n");
+    let yaml = vendored_yaml_edited("quin-pillcalendar.yaml", |yaml| {
+        let model: serde_yaml::Value =
+            serde_yaml::from_str("{model: B200, identification: {local_name_prefix: B200}}")
+                .unwrap();
+        yaml["device"]["variants"]
+            .as_sequence_mut()
+            .expect("device.variants")
+            .push(model);
+        let slots = &mut yaml["scheduling"]["storage"]["slots"];
+        assert!(slots.is_mapping(), "scheduling.storage.slots");
+        slots["B200"] = 7.into();
+    });
     let alarms = read(&yaml, "B200").unwrap().alarms.unwrap();
     assert_eq!(alarms.slots, 7);
     assert!(!alarms.one_off);

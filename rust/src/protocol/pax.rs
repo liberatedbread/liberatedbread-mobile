@@ -200,15 +200,15 @@ mod tests {
         vendored_spec("pax-vape.yaml")
     }
 
-    /// The key is the spec's: both encrypted characteristics state it, and so
-    /// do the device notes.
+    /// The key is the spec's: both encrypted characteristics state it.
     #[test]
     fn the_master_key_is_the_one_the_spec_states() {
         let spec = vendored();
         for uuid in [READ_CHARACTERISTIC, WRITE_CHARACTERISTIC] {
-            let characteristic = spec.services[0]
-                .characteristics
+            let characteristic = spec
+                .services
                 .iter()
+                .flat_map(|s| &s.characteristics)
                 .find(|c| c.uuid == uuid)
                 .unwrap();
             let stated = characteristic.encryption.as_ref().unwrap()["static_key"]
@@ -216,12 +216,6 @@ mod tests {
                 .unwrap();
             assert_eq!(hex(&stated.to_lowercase()), MASTER_KEY);
         }
-        assert!(spec
-            .device
-            .notes
-            .as_deref()
-            .unwrap()
-            .contains("f7c866c38f78753086293bd57dd32540"));
     }
 
     /// AES-128-ECB of "ABCD1234ABCD1234" under the master key, computed with

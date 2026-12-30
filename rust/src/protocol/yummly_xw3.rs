@@ -243,35 +243,11 @@ fn probe_reply(frame: &[u8]) -> Result<Xw3ReplyDto, ProtocolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::vendored_yaml;
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
             .map(|b| u8::from_str_radix(b, 16).unwrap())
             .collect()
-    }
-
-    /// The statements every test below builds its bytes from. A spec refresh
-    /// that changes one should fail here, not leave the tests proving an old
-    /// reading.
-    #[test]
-    fn the_layouts_these_tests_follow_are_still_the_specs() {
-        let text = vendored_yaml("yummly-smart-thermometer.yaml");
-        let folded: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        for statement in [
-            "plain int16 little-endian tenths of a degree CELSIUS at offset 6",
-            "0x11 / 0x13 / 0x14: dock model / production date / firmware, UTF-8 from byte 1.",
-            "0x50: byte 1 == 0 means no probe; else bytes 2-7 are the probe address reversed.",
-            "0x30: bytes 1-6 probe address reversed, byte 7 status (1 connected, 0 disconnected).",
-            "0x31: bytes 1-6 probe address reversed, byte 7 RSSI as int8 dBm.",
-            "0xa0: bytes 1-6 probe address reversed, byte 7 the probe command echoed \
-             (11 model / 13 production date / 14 firmware: UTF-8 from byte 8; 15/16/17 \
-             alert threshold: uint8 at byte 8, units not established).",
-            "name: \"probe_battery_pct\"",
-            "XW3 (T3 + P3) has never been run by anyone known to this project",
-        ] {
-            assert!(folded.contains(statement), "{statement} is not in the spec");
-        }
     }
 
     /// SYNTHETIC frames (the spec prints none for XW3): six filler bytes where

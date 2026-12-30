@@ -401,19 +401,23 @@ mod tests {
         }
     }
 
+    /// A name the spec has since renamed or dropped is not a failure: the
+    /// sweep above already refuses whatever replaced it, and sending nothing
+    /// is right. What must not happen is the whole list going inert, so each
+    /// file has to match at least one of its names.
     #[test]
-    fn the_dangerous_commands_exist_in_the_spec_and_are_refused() {
+    fn the_dangerous_commands_are_refused() {
         for (file, never) in NEVER_SENT {
             let spec = parse_device_spec(&vendored_yaml(file)).unwrap();
             let rows = command_policy(&spec);
+            let mut seen = 0;
             for name in *never {
-                let matching: Vec<_> = rows.iter().filter(|r| r.name == *name).collect();
-                assert!(!matching.is_empty(), "{file} no longer declares {name}");
-                assert!(
-                    matching.iter().all(|row| !row.sent),
-                    "{file}: {name} must not be sendable"
-                );
+                for row in rows.iter().filter(|row| row.name == *name) {
+                    seen += 1;
+                    assert!(!row.sent, "{file}: {name} must not be sendable");
+                }
             }
+            assert!(seen > 0, "{file} declares none of its dangerous commands");
         }
     }
 

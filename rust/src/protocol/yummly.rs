@@ -354,7 +354,7 @@ fn decode_wrapped(frame: &[u8], size: usize) -> Result<YummlyFrameDto, ProtocolE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::{hex, vendored_yaml};
+    use crate::test_fixtures::{assert_vendored_prints, hex};
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -366,24 +366,24 @@ mod tests {
     /// should fail here rather than leave these tests proving an old format.
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = vendored_yaml("yummly-smart-thermometer.yaml");
-        for vector in [
-            "07 07 01 53 00 5e 00 00 04 01 4b 01 20",
-            "07 07 01 53 00 5e 00 00 03 02 89 18",
-            "05 04 31 2e 35 33",
-            "02 15 2d",
-            "07 07 01 53 00 5e 00 00 0b 22 59 75 6d 6d 6c 79 20 50 31 00",
-            "07 07 01 53 00 5e 00 00 02 03 33",
-            "07 07 00 00 00 00 00 00 02 1e 05",
-            "07 07 01 53 00 5e 00 00 01 23",
-            "07 20 01 53 00 5e 00 00",
-            "02 aa 02",
-            "4b0120",
-            "80a5f0",
-            "26b2",
-        ] {
-            assert!(text.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "yummly-smart-thermometer.yaml",
+            &[
+                "07 07 01 53 00 5e 00 00 04 01 4b 01 20",
+                "07 07 01 53 00 5e 00 00 03 02 89 18",
+                "05 04 31 2e 35 33",
+                "02 15 2d",
+                "07 07 01 53 00 5e 00 00 0b 22 59 75 6d 6d 6c 79 20 50 31 00",
+                "07 07 01 53 00 5e 00 00 02 03 33",
+                "07 07 00 00 00 00 00 00 02 1e 05",
+                "07 07 01 53 00 5e 00 00 01 23",
+                "07 20 01 53 00 5e 00 00",
+                "02 aa 02",
+                "4b0120",
+                "80a5f0",
+                "26b2",
+            ],
+        );
     }
 
     /// `xw2_auth_challenge.vectors` and `reply_frame_example`.

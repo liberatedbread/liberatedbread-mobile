@@ -533,26 +533,23 @@ mod tests {
         let solar = read_only_surface(vendored_yaml("solaredge-modbus-tcp.yaml"))
             .unwrap()
             .unwrap();
-        assert_eq!(solar.handler, "modbus_tcp_sunspec");
-        assert_eq!(solar.default_port, Some(1502));
+        assert_eq!(solar.handler, modbus_sunspec::HANDLER_NAME);
+        assert!(solar.default_port.is_some());
         assert!(solar.safety_advisory.is_some());
-        let refused = solar
-            .commands
-            .iter()
-            .find(|c| c.name == "set_active_power_limit")
-            .unwrap();
-        assert!(!refused.sent);
+        // Which writes the spec names is its business (readonly.rs holds
+        // each one refused); the surface has to list what it will not send.
+        assert!(solar.commands.iter().any(|c| !c.sent));
 
         let yummly = read_only_surface(vendored_yaml("yummly-smart-thermometer.yaml"))
             .unwrap()
             .unwrap();
-        assert_eq!(yummly.handler, "yummly_xw2_tlv");
+        assert_eq!(yummly.handler, yummly::HANDLER_NAME);
         assert!(yummly.safety_advisory.is_some());
 
         let acinfinity = read_only_surface(vendored_yaml("acinfinity-uis-controller.yaml"))
             .unwrap()
             .unwrap();
-        assert_eq!(acinfinity.handler, "acinfinity_a5");
+        assert_eq!(acinfinity.handler, acinfinity::HANDLER_NAME);
         assert!(acinfinity.safety_advisory.is_some());
     }
 

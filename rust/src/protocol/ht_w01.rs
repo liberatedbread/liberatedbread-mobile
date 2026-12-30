@@ -333,7 +333,8 @@ mod tests {
         let palettes = doc["protocol_details"]["ht_w01_protocol"]["palette_values"]
             .as_mapping()
             .unwrap();
-        assert_eq!(palettes.len(), PALETTES.len());
+        // One way only: a palette the spec adds is one the app does not
+        // offer yet, not one it gets wrong.
         for (value, name) in PALETTES {
             assert_eq!(
                 palettes

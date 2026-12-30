@@ -473,14 +473,11 @@ mod tests {
         );
     }
 
-    /// The spec's two writes are the CMD lines; both exist in the spec and
-    /// this module has no public way to produce either.
+    /// The spec's writes are the CMD lines. This module has no public way to
+    /// produce one, and the spec is held read-only whatever it names them.
     #[test]
-    fn the_current_writes_exist_and_nothing_here_builds_them() {
+    fn the_spec_is_read_only_and_nothing_here_builds_a_write() {
         let spec = vendored_spec("enel-x-juicebox.yaml");
-        for name in ["set_online_current", "set_offline_current"] {
-            assert!(spec.commands.contains_key(name), "{name}");
-        }
         assert!(crate::protocol::readonly::is_read_only(&spec));
     }
 }

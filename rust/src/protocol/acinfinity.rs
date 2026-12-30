@@ -708,7 +708,7 @@ pub fn feed(frame_buffer: &[u8], status_buffer: &[u8], chunk: &[u8]) -> AcInfini
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::vendored_yaml;
+    use crate::test_fixtures::assert_vendored_prints;
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -722,17 +722,16 @@ mod tests {
     /// one should fail here rather than leave these tests proving an old format.
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = vendored_yaml("acinfinity-uis-controller.yaml");
         // The spec folds the status example across lines.
-        let folded: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        for vector in [
-            CONSTRUCTED_STATUS,
-            "a5 00 00 0a 00 00 6b f8 00 01 10 11 12 13 14 15 16 17 ff 01 ff 2b",
-            "a5 1c 00 06 00 00 91 e8 00 03 10 00 12 00 ff 01 16 29",
-            "a5 00 00 05 00 24 23 2f 00 01 11 12 51 ff 02 a6 e9",
-        ] {
-            assert!(folded.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "acinfinity-uis-controller.yaml",
+            &[
+                CONSTRUCTED_STATUS,
+                "a5 00 00 0a 00 00 6b f8 00 01 10 11 12 13 14 15 16 17 ff 01 ff 2b",
+                "a5 1c 00 06 00 00 91 e8 00 03 10 00 12 00 ff 01 16 29",
+                "a5 00 00 05 00 24 23 2f 00 01 11 12 51 ff 02 a6 e9",
+            ],
+        );
     }
 
     /// `frame.crc.check`.

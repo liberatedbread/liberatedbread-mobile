@@ -406,7 +406,7 @@ pub fn decode_meter_power(
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::{hex, vendored_yaml};
+    use crate::test_fixtures::{assert_vendored_prints, hex, vendored_yaml};
 
     const COMMON_REPLY: &str = "00010000008D01038A53756E5300010041536F6C61724564676500000000000000000000000000000000000000000000005345384B0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030342E303032302E30303030000030303030303030302D30300000000000000000000000000000000000000000000001";
     const INVERTER_REPLY: &str = "0002000000530103500067003204E201A101A101A0FFFE0FA20FA50F9E090609080905FFFF21CA00001389FFFE21FC0000FF6A000026DEFFFE00BC614E00000497FFFE1D4CFFFF226C0000800011A080008000FFFE00040000";
@@ -442,15 +442,15 @@ mod tests {
     /// the spec's own text, so a refresh that changes a frame fails here.
     #[test]
     fn the_literal_vectors_are_the_ones_the_spec_prints() {
-        let text = spec_text();
-        for vector in [
-            COMMON_REPLY,
-            INVERTER_REPLY,
-            METER_POWER_REPLY,
-            EXCEPTION_REPLY,
-        ] {
-            assert!(text.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "solaredge-modbus-tcp.yaml",
+            &[
+                COMMON_REPLY,
+                INVERTER_REPLY,
+                METER_POWER_REPLY,
+                EXCEPTION_REPLY,
+            ],
+        );
     }
 
     #[test]

@@ -574,9 +574,10 @@ mod tests {
     #[test]
     fn binding_states_the_scheme_and_leaves_the_subscribe() {
         let spec = vendored();
-        let tx = spec.services[0]
-            .characteristics
+        let tx = spec
+            .services
             .iter()
+            .flat_map(|s| &s.characteristics)
             .find(|c| c.uuid == TX_UUID)
             .unwrap();
         assert!(tx.encryption.is_none());
@@ -584,8 +585,15 @@ mod tests {
             crate::codec::types::framing_scheme_name(tx).as_deref(),
             Some(SCHEME)
         );
-        assert_eq!(spec.initialization.len(), 1);
-        assert!(spec.initialization[0].subscribe);
-        assert_eq!(spec.initialization[0].characteristic, RX_UUID);
+        // Only subscribes survive binding, however many the spec lists, and
+        // the one that opens the session is among them.
+        assert!(spec
+            .initialization
+            .iter()
+            .all(|step| step.subscribe && step.write.is_none() && !step.read));
+        assert!(spec
+            .initialization
+            .iter()
+            .any(|step| step.characteristic == RX_UUID));
     }
 }

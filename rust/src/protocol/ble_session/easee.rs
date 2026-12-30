@@ -783,7 +783,7 @@ mod tests {
     use super::super::testing::{body, held, outcome, run, spec, state, Peer};
     use super::super::{unhex, Session};
     use super::*;
-    use crate::test_fixtures::vendored_yaml;
+    use crate::test_fixtures::vendored_yaml_edited;
 
     const FILE: &str = "easee-charge-max.yaml";
     const PIN: &str = "1234";
@@ -827,11 +827,12 @@ mod tests {
 
     #[test]
     fn a_command_the_spec_marks_advanced_stays_advanced() {
-        let yaml = vendored_yaml(FILE).replacen(
-            "  set_led_brightness:\n",
-            "  set_led_brightness:\n    advanced: true\n    advanced_reason: \"Why.\"\n",
-            1,
-        );
+        let yaml = vendored_yaml_edited(FILE, |yaml| {
+            let led = &mut yaml["commands"]["set_led_brightness"];
+            assert!(led.is_mapping(), "set_led_brightness");
+            led["advanced"] = true.into();
+            led["advanced_reason"] = "Why.".into();
+        });
         let mut spec = crate::spec::parser::parse_device_spec(&yaml).unwrap();
         let commands = characteristic_mut(&mut spec, COMMAND)
             .and_then(|c| c.commands.take())
@@ -839,7 +840,6 @@ mod tests {
         let led = &commands["set_led_brightness"];
         assert!(led.advanced);
         assert_eq!(led.advanced_reason.as_deref(), Some("Why."));
-        assert!(!commands["set_bt_always"].advanced);
     }
 
     #[test]

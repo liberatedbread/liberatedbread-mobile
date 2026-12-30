@@ -35,6 +35,43 @@ pub(crate) fn vendored_spec(file: &str) -> DeviceSpec {
     parse_device_spec(&vendored_yaml(file)).unwrap_or_else(|e| panic!("parsing {file}: {e:?}"))
 }
 
+/// One vendored spec as YAML text, after `edit` has changed its parsed
+/// form. For a test that needs a shipped spec with one thing different.
+///
+/// Editing the text with `str::replace` matches on indentation, quoting
+/// and the very number being replaced, so an upstream reflow turns the
+/// edit into a silent no-op and the test fails somewhere unrelated (or
+/// keeps passing while testing nothing). Indexing the parsed value by key
+/// survives all of that, and `expect` on the way down says what moved.
+pub(crate) fn vendored_yaml_edited(
+    file: &str,
+    edit: impl FnOnce(&mut serde_yaml::Value),
+) -> String {
+    let mut yaml: serde_yaml::Value = serde_yaml::from_str(&vendored_yaml(file))
+        .unwrap_or_else(|e| panic!("parsing {file}: {e}"));
+    edit(&mut yaml);
+    serde_yaml::to_string(&yaml).unwrap_or_else(|e| panic!("writing {file}: {e}"))
+}
+
+/// Asserts each of `vectors` appears in the text of vendored spec `file`.
+///
+/// For a module whose test frames were copied by hand out of a spec: a
+/// refresh that changes a frame should fail there, not leave the tests
+/// proving an old format. Runs of whitespace and letter case are folded
+/// on both sides, so re-wrapping a long example or re-casing its hex is
+/// not a change; separators are kept, because with them stripped a short
+/// vector would match across unrelated tokens almost anywhere.
+pub(crate) fn assert_vendored_prints(file: &str, vectors: &[&str]) {
+    let fold = |text: &str| {
+        let words: Vec<_> = text.split_whitespace().collect();
+        words.join(" ").to_ascii_lowercase()
+    };
+    let text = fold(&vendored_yaml(file));
+    for vector in vectors {
+        assert!(text.contains(&fold(vector)), "{vector} is not in {file}");
+    }
+}
+
 /// Hex text to bytes, for test vectors: `"0a0b"`, `"0A 0B"` and a vector
 /// wrapped over several lines all read the same. Panics on anything else.
 ///

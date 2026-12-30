@@ -500,7 +500,7 @@ pub fn error_meaning(code: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::vendored_yaml;
+    use crate::test_fixtures::assert_vendored_prints;
 
     const GATEWAY: &str = "54:10:EC:00:00:01";
     const GET_NAME: &str = "0000000000065410EC00000100090200000000263130";
@@ -530,18 +530,18 @@ mod tests {
 
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = vendored_yaml("hormann-bisecur-gateway.yaml");
-        for vector in [
-            GET_NAME,
-            LOGIN,
-            GET_GROUPS,
-            GET_TRANSITION,
-            IMPULSE,
-            LOGOUT,
-            TRANSITION,
-        ] {
-            assert!(text.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "hormann-bisecur-gateway.yaml",
+            &[
+                GET_NAME,
+                LOGIN,
+                GET_GROUPS,
+                GET_TRANSITION,
+                IMPULSE,
+                LOGOUT,
+                TRANSITION,
+            ],
+        );
     }
 
     #[test]

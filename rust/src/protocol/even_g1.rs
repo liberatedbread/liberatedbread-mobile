@@ -327,7 +327,7 @@ pub fn encode_bmp(
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::{vendored_spec, vendored_yaml};
+    use crate::test_fixtures::{vendored_spec, vendored_yaml_edited};
 
     fn vendored() -> DeviceSpec {
         vendored_spec("even-g1-glasses.yaml")
@@ -393,10 +393,10 @@ mod tests {
     #[test]
     fn a_spec_naming_its_own_handler_keeps_it() {
         // Set, not appended: the vendored spec may name a handler already.
-        let mut yaml: serde_yaml::Value =
-            serde_yaml::from_str(&vendored_yaml("even-g1-glasses.yaml")).unwrap();
-        yaml["protocol_handler"] = "other".into();
-        let spec = parse_device_spec(&serde_yaml::to_string(&yaml).unwrap()).unwrap();
+        let yaml = vendored_yaml_edited("even-g1-glasses.yaml", |yaml| {
+            yaml["protocol_handler"] = "other".into();
+        });
+        let spec = parse_device_spec(&yaml).unwrap();
         assert_eq!(spec.protocol_handler.as_deref(), Some("other"));
     }
 

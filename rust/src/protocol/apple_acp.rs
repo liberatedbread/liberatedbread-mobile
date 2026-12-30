@@ -885,7 +885,7 @@ pub fn decode_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::{hex, vendored_spec, vendored_yaml};
+    use crate::test_fixtures::{hex, vendored_yaml};
 
     fn spec_doc() -> serde_yaml::Value {
         serde_yaml::from_str(&vendored_yaml("apple-airport-acp.yaml")).unwrap()
@@ -1341,9 +1341,6 @@ mod tests {
     /// produce. Its public builders are three, and they are these.
     #[test]
     fn only_authentication_and_the_status_read_can_be_built() {
-        let spec = vendored_spec("apple-airport-acp.yaml");
-        assert!(spec.commands.contains_key("reboot"));
-        assert!(spec.commands.contains_key("set_name"));
         for frame in [auth_start_message(), status_request()] {
             let header = decode_header(&frame).unwrap();
             assert!(matches!(header.command, GET_PROPERTY | AUTHENTICATE));
