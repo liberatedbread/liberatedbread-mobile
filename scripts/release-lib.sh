@@ -1406,6 +1406,13 @@ validate() {
 publish() {
   step "Submit and publish on $PLATFORM_NAME (Step 7)"
   already_done "PUBLISHED_${PLATFORM_KEY}_DONE_SHA" "$PLATFORM_NAME publication" && return
+  # Words only: the beta tracks are worked in the consoles, and what stops
+  # the run here is the first question platform_publish asks.
+  say "The public beta comes before this step (docs/RELEASE.md, Public betas): the" \
+    "same build $BUILD_NUMBER on TestFlight's public link or Play's Open testing track," \
+    "used on real devices. If it has not had that yet, stop below (No when asked" \
+    "to promote or to create the App Store version, q where it waits for Enter)" \
+    "and re-run with --from-tag $TAG when it has."
   platform_publish
   mark_done "PUBLISHED_${PLATFORM_KEY}_DONE_SHA"
 }
