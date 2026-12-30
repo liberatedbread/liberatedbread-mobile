@@ -172,8 +172,13 @@ class _ClassicPrinterSetupPanelState
     final status = _status;
     // On iOS the same panel drives the printer as a certified accessory:
     // there is no SPP socket and no pairing step the app performs.
-    final certified =
-        ref.watch(classicSppServiceProvider) is ExternalAccessorySppService;
+    final service = ref.watch(classicSppServiceProvider);
+    final certified = service is ExternalAccessorySppService;
+    // An iPhone whose build declares no accessory protocol (no Brother PPID
+    // yet, see brotherAccessoryDeclared) can open no Classic printer: say
+    // so here and offer no button, instead of a pairing that must fail.
+    final notOffered =
+        classicSppUnavailableReason(service) == brotherClassicNotOnIos;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
@@ -186,7 +191,9 @@ class _ClassicPrinterSetupPanelState
         ),
         const SizedBox(height: 12),
         Text(
-          certified
+          notOffered
+              ? brotherClassicNotOnIos
+              : certified
               ? 'This printer uses Bluetooth Classic, which iPhones open '
                     'only to Apple-certified accessories — and this one is. '
                     'Checking asks for its tape and error status without '
@@ -255,25 +262,26 @@ class _ClassicPrinterSetupPanelState
           ),
           const SizedBox(height: 20),
         ],
-        FilledButton.icon(
-          onPressed: _busy ? null : () => unawaited(_pairAndVerify()),
-          icon: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.bluetooth_connected),
-          label: Text(
-            _busy
-                ? (certified
-                      ? 'Checking the printer…'
-                      : 'Pairing and checking SPP…')
-                : status == null
-                ? (certified ? 'Connect & check' : 'Pair & verify')
-                : (certified ? 'Check again' : 'Verify again'),
+        if (!notOffered)
+          FilledButton.icon(
+            onPressed: _busy ? null : () => unawaited(_pairAndVerify()),
+            icon: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.bluetooth_connected),
+            label: Text(
+              _busy
+                  ? (certified
+                        ? 'Checking the printer…'
+                        : 'Pairing and checking SPP…')
+                  : status == null
+                  ? (certified ? 'Connect & check' : 'Pair & verify')
+                  : (certified ? 'Check again' : 'Verify again'),
+            ),
           ),
-        ),
       ],
     );
   }

@@ -198,7 +198,9 @@ What the tree does without it:
   back without the rest.
 - On iPhone and iPad the "Bluetooth label printers" card on the Nearby tab
   has no button and reads "Brother label printers that use Bluetooth
-  Classic are not available on iPhone or iPad yet." Every other label
+  Classic are not available on iPhone or iPad yet." The page of such a
+  printer, if one is opened some other way (one saved by an earlier build),
+  says the same and has no pairing button. Every other label
   printer is unaffected, and so are Android and Linux. Keep that card out
   of the store screenshots (Step 8).
 - `ExternalAccessoryHandler` stays in `ios/Runner/AppDelegate.swift` so
