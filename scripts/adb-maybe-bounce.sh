@@ -164,7 +164,7 @@ _adb_bounce_main() {
     case "$1" in
       -y|--yes)   export LB_ADB_BOUNCE=yes ;;
       -f|--force) force=true ;;
-      -h|--help)  sed -n '5,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h|--help)  awk 'NR > 4 && /^#/ { sub(/^# ?/, ""); print; next } NR > 4 { exit }' "${BASH_SOURCE[0]}"; return 0 ;;
       *)          _adb_say "unknown option: $1 (use --help)"; return 2 ;;
     esac
     shift
