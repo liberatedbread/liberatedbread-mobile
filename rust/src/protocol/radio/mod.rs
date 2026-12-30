@@ -46,6 +46,39 @@ pub fn read_reply_len(len: u8) -> usize {
     REPLY_HEADER_LEN + len as usize
 }
 
+/// The data of a read's answer, once it is shown to answer this read: the
+/// right length, and a header echoing `cmd`, `addr` and `len`. `what` names
+/// the read in the error ("read", "APRS read").
+///
+/// The header is checked rather than skipped: a reply for the wrong address
+/// means the conversation has slipped a step, and carrying on would put the
+/// next block's data in the wrong part of the image -- and, written back, of
+/// the radio.
+pub(super) fn read_reply_payload<'a>(
+    reply: &'a [u8],
+    cmd: u8,
+    addr: u16,
+    len: u8,
+    what: &str,
+) -> Result<&'a [u8], crate::error::ProtocolError> {
+    let expected = read_reply_len(len);
+    if reply.len() != expected {
+        return Err(crate::error::ProtocolError::MalformedReply(format!(
+            "{what} of 0x{addr:04X} wanted {expected} bytes, got {}",
+            reply.len()
+        )));
+    }
+    let (header, payload) = reply.split_at(REPLY_HEADER_LEN);
+    let [hi, lo] = addr.to_be_bytes();
+    if header != [cmd, hi, lo, len] {
+        return Err(crate::error::ProtocolError::MalformedReply(format!(
+            "{what} reply header {header:02X?} does not match a request for \
+             0x{addr:04X} len {len}"
+        )));
+    }
+    Ok(payload)
+}
+
 /// One block of a read or a write: where it lives on the radio, and where it
 /// belongs in the flat image. The two differ -- neither family's image is
 /// its address space -- and conflating them is how a codeplug ends up

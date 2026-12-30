@@ -8,7 +8,7 @@
 //! the house rule, and it is also what lets the whole protocol be tested
 //! without a radio.
 
-use super::{read_reply_len, Block, ACK, REPLY_HEADER_LEN};
+use super::{read_reply_payload, Block, ACK};
 use crate::error::ProtocolError;
 
 /// Read a block.
@@ -163,21 +163,7 @@ pub fn write_command(addr: u16, data: &[u8], frame_len: u16) -> Result<Vec<u8>, 
 /// address means the conversation has slipped a step, and carrying on would
 /// write the next block's data over the wrong part of the radio.
 pub fn parse_read_reply(reply: &[u8], addr: u16, len: u8) -> Result<Vec<u8>, ProtocolError> {
-    let expected = read_reply_len(len);
-    if reply.len() != expected {
-        return Err(ProtocolError::MalformedReply(format!(
-            "read of 0x{addr:04X} wanted {expected} bytes, got {}",
-            reply.len()
-        )));
-    }
-    let echoed_addr = u16::from_be_bytes([reply[1], reply[2]]);
-    if reply[0] != CMD_READ || echoed_addr != addr || reply[3] != len {
-        return Err(ProtocolError::MalformedReply(format!(
-            "read reply header {:02X?} does not match a request for 0x{addr:04X} len {len}",
-            &reply[..REPLY_HEADER_LEN]
-        )));
-    }
-    Ok(crypt(&reply[REPLY_HEADER_LEN..]))
+    read_reply_payload(reply, CMD_READ, addr, len, "read").map(crypt)
 }
 
 /// Whether a one-byte reply is the radio's acknowledgement.
@@ -331,8 +317,8 @@ mod tests {
 
     #[test]
     fn the_expected_reply_length_includes_the_header() {
-        assert_eq!(read_reply_len(0x40), 0x44);
-        assert_eq!(read_reply_len(0x80), 0x84);
+        assert_eq!(super::super::read_reply_len(0x40), 0x44);
+        assert_eq!(super::super::read_reply_len(0x80), 0x84);
     }
 
     #[test]

@@ -10,7 +10,7 @@
 
 use super::models::{RadioModel, RadioProtocol};
 use super::uv17pro::{self, HandshakeExchange, HANDSHAKE_F};
-use super::{Block, ACK, REPLY_HEADER_LEN};
+use super::{Block, ACK};
 use crate::error::ProtocolError;
 
 pub const BLOCK_SIZE: u16 = 0x80;
@@ -118,21 +118,8 @@ pub fn aprs_write_command(data: &[u8]) -> Result<Vec<u8>, ProtocolError> {
 }
 
 pub fn parse_aprs_read_reply(reply: &[u8], len: u8) -> Result<Vec<u8>, ProtocolError> {
-    let expected = super::read_reply_len(len);
-    if reply.len() != expected {
-        return Err(ProtocolError::MalformedReply(format!(
-            "APRS read wanted {expected} bytes, got {}",
-            reply.len()
-        )));
-    }
-    let echoed_addr = u16::from_be_bytes([reply[1], reply[2]]);
-    if reply[0] != CMD_APRS_READ || echoed_addr != APRS_WIRE_ADDR || reply[3] != len {
-        return Err(ProtocolError::MalformedReply(format!(
-            "APRS read reply header {:02X?} does not match a request for len {len}",
-            &reply[..REPLY_HEADER_LEN]
-        )));
-    }
-    Ok(uv17pro::crypt(&reply[REPLY_HEADER_LEN..]))
+    super::read_reply_payload(reply, CMD_APRS_READ, APRS_WIRE_ADDR, len, "APRS read")
+        .map(uv17pro::crypt)
 }
 
 #[cfg(test)]
