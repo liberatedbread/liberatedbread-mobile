@@ -30,6 +30,7 @@ import '../src/rust/api/radio_api.dart' as rust;
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
+import '../widgets/snack.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'channel_plan_screen.dart';
@@ -170,13 +171,9 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       canPop: !_busy,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Wait for the radio to finish — leaving now would '
-              'hide a session that is still running.',
-            ),
-          ),
+        ScaffoldMessenger.of(context).say(
+          'Wait for the radio to finish — leaving now would '
+          'hide a session that is still running.',
         );
       },
       child: Scaffold(
@@ -503,13 +500,9 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final plans = ref.read(channelPlansProvider);
     if (plans.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No channel plans yet. Make one on the Radio tab, or '
-            'read this radio\'s channels into one.',
-          ),
-        ),
+      messenger.say(
+        'No channel plans yet. Make one on the Radio tab, or '
+        'read this radio\'s channels into one.',
       );
       return;
     }
@@ -554,14 +547,10 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     // then refused by the encoder, surfacing as "The radio did not finish."
     // Refuse it before anything touches the radio, naming both numbers.
     if (plan.length > profile.channelCapacity) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '"${plan.name}" has ${plan.length} channels; a '
-            '${profile.displayName} holds ${profile.channelCapacity}. '
-            'Nothing was read or written.',
-          ),
-        ),
+      ScaffoldMessenger.of(context).say(
+        '"${plan.name}" has ${plan.length} channels; a '
+        '${profile.displayName} holds ${profile.channelCapacity}. '
+        'Nothing was read or written.',
       );
       return;
     }
@@ -578,13 +567,9 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         rxOnly: channel.rxOnly,
       );
       if (problem == null) continue;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Channel ${index + 1} of "${plan.name}" (${channel.name}): '
-            '$problem Nothing was read or written.',
-          ),
-        ),
+      ScaffoldMessenger.of(context).say(
+        'Channel ${index + 1} of "${plan.name}" (${channel.name}): '
+        '$problem Nothing was read or written.',
       );
       return;
     }
@@ -775,28 +760,18 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       ];
       // Exceptions only: an Error here is a bug, not an unreadable backup.
     } on Exception catch (error) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              error,
-              fallback: 'Could not read the saved backups.',
-              context: 'radio backup list',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        error,
+        fallback: 'Could not read the saved backups.',
+        context: 'radio backup list',
       );
       return;
     }
     if (!mounted) return;
     if (mine.isEmpty) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            'No backups of a ${profile.displayName} on this device '
-            'yet. One is saved every time the app reads or writes a radio.',
-          ),
-        ),
+      messenger.say(
+        'No backups of a ${profile.displayName} on this device '
+        'yet. One is saved every time the app reads or writes a radio.',
       );
       return;
     }
@@ -832,16 +807,10 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
                                 origin: shareOriginOf(buttonContext),
                               );
                             } on Object catch (e) {
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    friendlyErrorText(
-                                      e,
-                                      fallback: 'Could not share that backup.',
-                                      context: 'radio backup share',
-                                    ),
-                                  ),
-                                ),
+                              messenger.sayError(
+                                e,
+                                fallback: 'Could not share that backup.',
+                                context: 'radio backup share',
                               );
                             }
                           },
@@ -1358,9 +1327,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     await ref.read(savedRadiosProvider.notifier).remove(_target);
-    messenger.showSnackBar(
-      SnackBar(content: Text('Removed ${_target.displayName}')),
-    );
+    messenger.say('Removed ${_target.displayName}');
     navigator.pop();
   }
 

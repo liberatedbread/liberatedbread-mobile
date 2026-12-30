@@ -16,6 +16,7 @@ import 'announce.dart';
 import 'ask_first.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
+import 'snack.dart';
 
 /// The [ParameterDto.source] of a value read off the phone's own clock.
 @visibleForTesting
@@ -357,7 +358,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _status = text;
         _failed = true;
       });
-      _showSnack(text);
+      showSnack(context, text);
       announce(context, text);
       return;
     }
@@ -412,7 +413,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _status = text;
         _failed = true;
       });
-      _showSnack(text);
+      showSnack(context, text);
       announce(context, text);
       return;
     }
@@ -456,7 +457,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _placeholder.clear();
         });
         final sent = 'Sent ${humanizeName(widget.command.name)}';
-        _showSnack(sent);
+        showSnack(context, sent);
         announce(context, sent);
       }
     } catch (e) {
@@ -471,7 +472,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _status = text;
           _failed = true;
         });
-        _showSnack(text);
+        showSnack(context, text);
         announce(context, text, assertive: true);
       }
     }
@@ -485,12 +486,6 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     for (final p in widget.command.parameters)
       if (_placeholder.contains(p.name) && _isSendable(p.name)) p,
   ];
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
-  }
 
   @override
   Widget build(BuildContext context) {

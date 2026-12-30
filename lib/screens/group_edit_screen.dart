@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
-import '../core/error_text.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../services/device_group_store.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/snack.dart';
 
 /// Create a group, or rename/re-member/delete an existing one.
 class GroupEditScreen extends ConsumerStatefulWidget {
@@ -81,16 +81,10 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
       // A failed prefs write must not strand the screen: without this the
       // error escapes to the zone, the button stays stuck on "saving", and
       // the user gets no say in what happened.
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'save group',
-              fallback: 'Could not save this group.',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        e,
+        context: 'save group',
+        fallback: 'Could not save this group.',
       );
       return;
     } finally {
@@ -123,16 +117,10 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
     try {
       await notifier.remove(group.id);
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'delete group',
-              fallback: 'Could not delete this group.',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        e,
+        context: 'delete group',
+        fallback: 'Could not delete this group.',
       );
       return;
     } finally {

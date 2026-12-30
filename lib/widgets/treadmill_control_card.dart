@@ -15,6 +15,7 @@ import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
+import 'snack.dart';
 
 /// Step of the speed steppers and slider, in DISPLAY units (km/h where the
 /// spec declares one). Walking pads move in half-km/h clicks in their stock
@@ -518,7 +519,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
           _status = 'Sent $label';
           _failed = false;
         });
-        _showSnack('Sent $label');
+        showSnack(context, 'Sent $label');
       }
       return _SendOutcome.sent;
     } catch (e) {
@@ -537,16 +538,10 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
           _status = text;
           _failed = true;
         });
-        _showSnack(text);
+        showSnack(context, text);
       }
       return attempted ? _SendOutcome.uncertain : _SendOutcome.notSent;
     }
-  }
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<_SendOutcome> _sendVerb(_ResolvedVerb verb) => _send(

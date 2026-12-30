@@ -230,10 +230,14 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
       );
       if (stop) _ringing = null;
       if (!mounted) return;
-      _showSnack(stop ? 'Stopped ${action.label}' : 'Sent ${action.label}');
+      showSnack(
+        context,
+        stop ? 'Stopped ${action.label}' : 'Sent ${action.label}',
+      );
     } catch (e) {
       if (!mounted) return;
-      _showSnack(
+      showSnack(
+        context,
         friendlyErrorText(
           e,
           context: 'find-device alert ${action.commandName ?? action.label}',
@@ -262,12 +266,6 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
   String _actionKey(FindAlertAction action, {required bool stop}) =>
       '${action.serviceUuid}/${action.charUuid}:'
       '${action.commandName ?? action.label}${stop ? ':stop' : ''}';
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
-  }
 
   @override
   void dispose() {

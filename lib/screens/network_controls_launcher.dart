@@ -3,13 +3,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/error_text.dart';
 import '../core/log.dart';
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
 import '../services/roomba_credential_store.dart';
 import '../services/tradfri_control_service.dart';
+import '../widgets/snack.dart';
 import 'acp_status_screen.dart';
 import 'bisecur_status_screen.dart';
 import 'ht_w01_screen.dart';
@@ -169,18 +169,12 @@ Future<bool> _adopted({
       stackTrace: st,
     );
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'keychain',
-              fallback:
-                  "Could not read this robot's saved password from the "
-                  'device keychain.',
-            ),
-          ),
-        ),
+      ScaffoldMessenger.maybeOf(context)?.sayError(
+        e,
+        context: 'keychain',
+        fallback:
+            "Could not read this robot's saved password from the "
+            'device keychain.',
       );
     }
     return false;

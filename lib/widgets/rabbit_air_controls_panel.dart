@@ -23,6 +23,7 @@ import '../services/spec_codec.dart';
 import 'announce.dart';
 import 'device_failure.dart';
 import 'small_spinner.dart';
+import 'snack.dart';
 
 /// The Rabbit Air control surface — power, mode, fan speed, sensors and the
 /// two extra switches — rendered the same over either transport.
@@ -426,16 +427,10 @@ class RabbitAirControlsPanelState
       // iPhone) used to escape the unawaited() caller as an unhandled
       // error while the card silently stayed up. The text never echoes the
       // key.
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'store Rabbit Air user key',
-              fallback: 'Could not store the Rabbit Air user key.',
-            ),
-          ),
-        ),
+      messenger?.sayError(
+        e,
+        context: 'store Rabbit Air user key',
+        fallback: 'Could not store the Rabbit Air user key.',
       );
       return;
     }
