@@ -4,7 +4,6 @@
 // What a connected device's characteristics say about which type it is.
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
@@ -14,6 +13,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/catalogue_units.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 GattCharacteristicDto _declares(String service, String uuid, String can) =>
@@ -175,10 +175,9 @@ void main() {
       }
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      final c = ProviderContainer(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ]);
       final catalogue = await c.read(specCatalogueProvider.future);
 
       Future<List<String>> offered(

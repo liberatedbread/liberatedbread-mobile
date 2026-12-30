@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 SpecIdentityDto _spec(String name, String maker, {int? port}) =>
     SpecIdentityDto(
@@ -69,22 +70,19 @@ void main() {
   Future<void> pump(WidgetTester tester, {NetworkControls? controls}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(FakeSpecCodec()),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
-        specIdentitiesProvider.overrideWith(
-          (ref) async => [
-            _spec('Magic Home Controller', 'Zengge', port: 5577),
-            _spec('SP108E', 'LED Shop', port: 8189),
-            _spec('Smart Bulb', 'Bluetooth Only'),
-          ],
-        ),
-        networkControlsProvider.overrideWith((ref, request) async => controls),
-      ],
-    );
-    addTearDown(container.dispose);
+    container = testContainer([
+      specCodecProvider.overrideWithValue(FakeSpecCodec()),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+      specIdentitiesProvider.overrideWith(
+        (ref) async => [
+          _spec('Magic Home Controller', 'Zengge', port: 5577),
+          _spec('SP108E', 'LED Shop', port: 8189),
+          _spec('Smart Bulb', 'Bluetooth Only'),
+        ],
+      ),
+      networkControlsProvider.overrideWith((ref, request) async => controls),
+    ]);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,

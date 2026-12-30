@@ -35,6 +35,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _id = 'AA:BB:CC:DD:EE:FF';
 const _shared = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -46,26 +49,13 @@ DeviceSpecDto _spec(
   String? service = _shared,
   String? handler,
   SafetyAdvisoryDto? safety,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: name,
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   protocolHandler: handler,
   safetyAdvisory: safety,
   category: name.toLowerCase(),
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   services: [
     if (service != null)
       ServiceDto(
@@ -74,7 +64,6 @@ DeviceSpecDto _spec(
         characteristics: const [],
       ),
   ],
-  entities: const [],
 );
 
 /// Type by YAML. The panel's type is one the read-only handlers drive: they
@@ -241,10 +230,7 @@ void main() {
     bool settle = true,
     Size size = const Size(800, 2000),
   }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, size);
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
     final services = [
@@ -276,32 +262,29 @@ void main() {
       isConnectable: true,
       discoveredAt: DateTime(2026),
     );
-    final container = ProviderContainer(
-      overrides: [
-        bleServiceProvider.overrideWithValue(ble),
-        // A printer's panel asks what is paired as it opens, and must not
-        // find this machine's own Bluetooth.
-        classicSppServiceProvider.overrideWithValue(
-          const ClassicSppService.unavailable('not here'),
+    final container = testContainer([
+      bleServiceProvider.overrideWithValue(ble),
+      // A printer's panel asks what is paired as it opens, and must not
+      // find this machine's own Bluetooth.
+      classicSppServiceProvider.overrideWithValue(
+        const ClassicSppService.unavailable('not here'),
+      ),
+      classicLinkServiceProvider.overrideWithValue(
+        const ClassicLinkService.unavailable('not here'),
+      ),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+      if (!canReadPicks)
+        specChoiceStoreProvider.overrideWith(
+          (ref) => throw StateError('unreadable'),
         ),
-        classicLinkServiceProvider.overrideWithValue(
-          const ClassicLinkService.unavailable('not here'),
-        ),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
-        if (!canReadPicks)
-          specChoiceStoreProvider.overrideWith(
-            (ref) => throw StateError('unreadable'),
-          ),
-        specCodecProvider.overrideWithValue(codec),
-        // Holds a timer for minutes; none of these is waiting to be set up.
-        bleSetupModeMatchProvider.overrideWith((ref, name) async => null),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {for (final yaml in _specs.keys) 'devices/$yaml.yaml': yaml},
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+      specCodecProvider.overrideWithValue(codec),
+      // Holds a timer for minutes; none of these is waiting to be set up.
+      bleSetupModeMatchProvider.overrideWith((ref, name) async => null),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {for (final yaml in _specs.keys) 'devices/$yaml.yaml': yaml},
+      ),
+    ]);
     await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
     await tester.pumpWidget(
       UncontrolledProviderScope(

@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/services/keyring_probe.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 /// A keyring that fails the way libsecret does once it cannot be unlocked.
 class _LockedOnUse extends InMemorySettingsStore {
@@ -59,8 +60,7 @@ void main() {
 
     test('on Linux, the store sits behind the keyring check', () {
       debugUseKeyringFallback = null;
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+      final container = testContainer();
       expect(
         container.read(settingsStoreProvider),
         Platform.isLinux

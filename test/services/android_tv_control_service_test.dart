@@ -6,7 +6,6 @@
 // the ones the Rust tests use.
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/local_network.dart';
@@ -14,6 +13,7 @@ import 'package:liberated_bread_mobile/services/android_tv_control_service.dart'
 import 'package:liberated_bread_mobile/services/lan_session.dart';
 import 'package:liberated_bread_mobile/src/rust/api/lan_crypto_api.dart';
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _helloAck = '0b080210c8015a040a025456';
@@ -35,11 +35,6 @@ const _volume = '0c9203091a0178306438254001';
 const _ping = '07420508ac021007';
 const _pong = '054a0308ac02';
 const _hdmi1 = '07520508f3011003';
-
-Uint8List _bytes(String hex) => Uint8List.fromList([
-  for (var i = 0; i < hex.length; i += 2)
-    int.parse(hex.substring(i, i + 2), radix: 16),
-]);
 
 String _hex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
@@ -99,7 +94,7 @@ class _Tv {
 
   int get port => _server.port;
 
-  void say(String message) => connection!.add(_bytes(message));
+  void say(String message) => connection!.add(hexBytes(message));
 
   Future<void> stop() async {
     connection?.destroy();

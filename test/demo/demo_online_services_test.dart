@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/irobot_cloud_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
+import '../helpers/container.dart';
 import '../helpers/demo_mode.dart';
 
 void main() {
@@ -30,8 +31,7 @@ void main() {
 
   setUp(() {
     demoModeForThisTest();
-    app = ProviderContainer(overrides: startDemo());
-    addTearDown(app.dispose);
+    app = testContainer(startDemo());
   });
 
   final services = <String, Future<Object?> Function()>{

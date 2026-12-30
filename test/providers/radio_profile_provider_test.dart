@@ -11,6 +11,7 @@ import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 /// A device with no room to save anything while [full].
 class _FullStore extends InMemorySettingsStore {
@@ -24,11 +25,9 @@ class _FullStore extends InMemorySettingsStore {
 }
 
 ProviderContainer _container(InMemorySettingsStore store) {
-  final container = ProviderContainer(
-    overrides: [prefsSettingsStoreProvider.overrideWith((ref) async => store)],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([
+    prefsSettingsStoreProvider.overrideWith((ref) async => store),
+  ]);
 }
 
 void main() {

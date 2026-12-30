@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 import '../helpers/uv_fixtures.dart';
 
 /// Will not do anything, and says why.
@@ -39,9 +40,7 @@ Future<InMemorySettingsStore> _pump(
   UvPrinterController printer,
 ) async {
   final store = InMemorySettingsStore();
-  tester.view.physicalSize = const Size(500, 2600);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(500, 2600));
   addTearDown(printer.dispose);
   await tester.pumpWidget(
     ProviderScope(

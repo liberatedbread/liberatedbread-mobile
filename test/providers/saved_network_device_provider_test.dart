@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 NetworkDevice _sighting({String host = '192.168.1.20'}) => NetworkDevice(
   host: host,
@@ -34,11 +35,7 @@ void main() {
   Future<ProviderContainer> container() async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(c.dispose);
-    return c;
+    return testContainer([sharedPreferencesProvider.overrideWithValue(prefs)]);
   }
 
   test(

@@ -7,14 +7,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/widgets/content_width.dart';
+import '../helpers/surface.dart';
 
 const _tablet = Size(1366, 1024);
 const _phone = Size(390, 844);
 
 void _size(WidgetTester tester, Size size) {
-  tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, size);
 }
 
 class _Pushed extends StatelessWidget {

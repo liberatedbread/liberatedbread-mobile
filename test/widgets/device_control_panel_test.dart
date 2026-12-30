@@ -26,6 +26,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 /// A stand-in for the vendored Bluetooth SIG registry the panel names
 /// standard services from.
@@ -112,9 +114,7 @@ void main() {
         characteristics: [],
       ),
     ];
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 2400));
     await tester.pumpWidget(
       await _wrap(
         const DeviceControlPanel(
@@ -267,24 +267,13 @@ void main() {
       ],
     );
 
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'SeeBlue Motorcycle LEDs',
       manufacturer: 'SeeBlue',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['LEDGlow'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: [light('Direct', 'direct_on'), light('LEDGlow-V2', 'v2_on')],
       services: const [
@@ -377,26 +366,14 @@ void main() {
     const charUuid = '0000fff1-0000-1000-8000-00805f9b34fb';
     // `final`, not `const`: DeviceSpecDto.companyIds is a Uint16List, which has
     // no const form.
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(
           uuid: svcUuid,
@@ -630,26 +607,14 @@ void main() {
     // Arriving here to find neither — just controls, appearing — leaves the
     // user to infer what the app decided, with nothing to check it against.
     const svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(uuid: svcUuid, name: 'Control Service', characteristics: []),
       ],
@@ -691,26 +656,14 @@ void main() {
       'typed controls', (tester) async {
     const svcUuid = '0000fe00-0000-1000-8000-00805f9b34fb';
     const charUuid = '0000fe02-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Test Walking Pad',
       manufacturer: 'Acme Fitness',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(
           uuid: svcUuid,
@@ -806,24 +759,13 @@ void main() {
     // that already draws them as its big buttons.
     const svcUuid = '0000fe00-0000-1000-8000-00805f9b34fb';
     const charUuid = '0000fe02-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Test Walking Pad',
       manufacturer: 'Acme Fitness',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: const <EntityDto>[
         EntityDto(
@@ -948,24 +890,12 @@ void main() {
       variants: const [],
     );
 
-    DeviceSpecDto airSpec({String category = 'sensor'}) => DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    DeviceSpecDto airSpec({String category = 'sensor'}) => testDeviceSpec(
       deviceName: 'Acme Air Monitor',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: category,
-      localNamePrefixes: const [],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: [
         sensor('Radon 24h Average', radonChar, unit: 'Bq/m³'),
@@ -1243,25 +1173,13 @@ void main() {
     // Specs vendored before `device.category` existed. The header must not
     // render a stray separator or a placeholder saying nothing.
     const svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Legacy Device',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(uuid: svcUuid, name: 'Control Service', characteristics: []),
       ],
@@ -1556,24 +1474,13 @@ void main() {
       ],
     );
 
-    DeviceSpecDto lightSpecWith(List<EntityDto> entities) => DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    DeviceSpecDto lightSpecWith(List<EntityDto> entities) => testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [lightSvc],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: entities,
       services: const [
@@ -1910,24 +1817,13 @@ DeviceSpecDto _categorySpec({
   required String category,
   List<EntityDto> entities = const [],
   ImageUploadDto? imageUpload,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: 'Test $category',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: category,
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
   serviceUuids: const [_catSvcUuid],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
   entities: entities,
   imageUpload: imageUpload,
@@ -2007,25 +1903,12 @@ Future<void> _pumpCategorySpec(WidgetTester tester, DeviceSpecDto spec) async {
 const _tieSvcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _tieCharUuid = '0000fff1-0000-1000-8000-00805f9b34fb';
 
-final _brandA = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _brandA = testDeviceSpec(
   deviceName: 'Brand A Lights',
   manufacturer: 'Vendor A',
   manufacturerStatus: 'active',
-  protocol: 'ble',
-  localNamePrefixes: [],
-  localNames: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: [],
-  lanProtocols: const [],
   defaultPort: null,
   serviceUuids: [_tieSvcUuid],
-  entities: <EntityDto>[],
   services: [
     const ServiceDto(
       uuid: _tieSvcUuid,
@@ -2055,25 +1938,12 @@ final _brandA = DeviceSpecDto(
   ],
 );
 
-final _brandB = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _brandB = testDeviceSpec(
   deviceName: 'Brand B Lights',
   manufacturer: 'Vendor B',
   manufacturerStatus: 'active',
-  protocol: 'ble',
-  localNamePrefixes: [],
-  localNames: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: [],
-  lanProtocols: const [],
   defaultPort: null,
   serviceUuids: [_tieSvcUuid],
-  entities: <EntityDto>[],
   services: [
     const ServiceDto(uuid: _tieSvcUuid, name: 'B Control', characteristics: []),
   ],

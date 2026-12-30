@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/philips_air_control_service.dart
 
 import '../fakes/fake_datagram_socket.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 /// The spec's vectors (philips-air-coap.yaml, protocol_details.envelope).
 const _powerOnEnvelope =
@@ -37,9 +38,7 @@ const _statusEnvelope =
     '544900FE2FE14B355FC39CAC931017DB0D7617AE234ABEE5FFA63E94EF36D1E0A432B088'
     'E53CCE7DEEDEB57AF289EA849FC14A624678563F';
 
-String get _specYaml => File(
-  'vendor/protocol-specs/device-specs/devices/philips-air-coap.yaml',
-).readAsStringSync();
+String get _specYaml => vendoredSpecSync('philips-air-coap.yaml');
 
 /// One request as the fake reads it.
 class _Request {

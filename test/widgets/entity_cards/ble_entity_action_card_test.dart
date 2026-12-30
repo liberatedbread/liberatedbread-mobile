@@ -8,51 +8,21 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
-import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
 import 'package:liberated_bread_mobile/widgets/entity_cards/ble_entity_action_card.dart';
 
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_spec_codec.dart';
+import '../../helpers/announcements.dart';
+import '../../helpers/status_beside_card.dart';
 
 const _cmdChar = '0000fff1-0000-1000-8000-00805f9b34fb';
 const _cmdService = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _stateChar = '0000fff2-0000-1000-8000-00805f9b34fb';
-
-/// A second readable characteristic in the written service, which no card
-/// reads itself.
-const _statusChar = '0000beef-0000-1000-8000-00805f9b34fb';
-
-/// A readable Status under [serviceUuid], mounted beside the card: the
-/// reading the card's writes must re-read.
-Widget _besideStatus(Widget card, String serviceUuid) => SingleChildScrollView(
-  child: Column(
-    children: [
-      card,
-      DecodedValueWidget(
-        deviceId: 'd',
-        serviceUuid: serviceUuid,
-        specYaml: 'y',
-        specChar: const CharacteristicDto(
-          uuid: _statusChar,
-          name: 'Status',
-          canRead: true,
-          canWrite: false,
-          canNotify: false,
-          commands: [],
-          formatFields: [],
-        ),
-        canRead: true,
-        canNotify: false,
-      ),
-    ],
-  ),
-);
 
 EntityActionDto _action(
   String role,
@@ -71,9 +41,6 @@ EntityActionDto _action(
   max: max,
 );
 
-Widget _maybeBesideStatus(Widget card, String? svc) =>
-    svc == null ? card : _besideStatus(card, svc);
-
 Widget _wrap(
   EntityDto entity, {
   required FakeSpecCodec codec,
@@ -88,7 +55,7 @@ Widget _wrap(
   ],
   child: MaterialApp(
     home: Scaffold(
-      body: _maybeBesideStatus(
+      body: maybeBesideStatus(
         BleEntityActionCard(
           deviceId: 'd',
           stateServiceUuid: stateServiceUuid,
@@ -101,29 +68,6 @@ Widget _wrap(
     ),
   ),
 );
-
-/// Every screen-reader announcement the widgets under test send, in order.
-List<String> _captureAnnouncements(WidgetTester tester) {
-  final spoken = <String>[];
-  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
-    SystemChannels.accessibility,
-    (message) async {
-      final map = (message as Map).cast<String, dynamic>();
-      if (map['type'] == 'announce') {
-        spoken.add((map['data'] as Map)['message'] as String);
-      }
-      return null;
-    },
-  );
-  addTearDown(
-    () => tester.binding.defaultBinaryMessenger
-        .setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-  );
-  return spoken;
-}
 
 void main() {
   testWidgets('a press re-reads the Status in the same service', (
@@ -153,7 +97,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     int statusReads() =>
-        ble.reads.where((r) => r.charUuid == _statusChar).length;
+        ble.reads.where((r) => r.charUuid == statusChar).length;
     expect(statusReads(), 1);
 
     await tester.tap(find.text('Press'));
@@ -806,7 +750,7 @@ void main() {
     tester,
   ) async {
     final handle = tester.ensureSemantics();
-    final spoken = _captureAnnouncements(tester);
+    final spoken = captureAnnouncements(tester);
     final entity = EntityDto(
       options: const [],
       name: 'Identify',

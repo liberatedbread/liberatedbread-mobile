@@ -8,6 +8,7 @@ import 'package:liberated_bread_mobile/services/print/os_print_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_os_print_service.dart';
+import '../helpers/surface.dart';
 
 const _full = SetupInstructionsDto(
   notes: 'Enable Bluetooth on the mug, then connect.',
@@ -66,10 +67,7 @@ Future<void> _pump(
 }) {
   // The screen is a scrolling ListView; a tall surface lets every section
   // build so the assertions do not have to scroll each one into view.
-  tester.view.physicalSize = const Size(1000, 3000);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
+  useSurface(tester, const Size(1000, 3000));
   return tester.pumpWidget(
     ProviderScope(
       overrides: [

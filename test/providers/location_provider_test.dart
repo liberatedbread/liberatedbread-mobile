@@ -10,13 +10,12 @@ import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/services/location_service.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 ProviderContainer _container(InMemorySettingsStore store) {
-  final container = ProviderContainer(
-    overrides: [prefsSettingsStoreProvider.overrideWith((ref) async => store)],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([
+    prefsSettingsStoreProvider.overrideWith((ref) async => store),
+  ]);
 }
 
 void main() {
@@ -196,8 +195,7 @@ void main() {
 
   group('locationServiceProvider', () {
     test('provides a real service by default', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+      final container = testContainer();
       expect(container.read(locationServiceProvider), isA<LocationService>());
     });
   });

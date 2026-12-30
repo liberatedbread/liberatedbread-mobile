@@ -3,7 +3,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/color_names.dart';
@@ -16,6 +15,9 @@ import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _cmdChar = '0000fff3-0000-1000-8000-00805f9b34fb';
 const _cmdService = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -69,25 +71,12 @@ EntityDto _stripEntity() => EntityDto(
 DeviceSpecDto _specWithBrightnessUnit(
   String? unit, {
   double? scale,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: 'Strip',
   manufacturer: 'Test Co',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_cmdService],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const [],
   services: [
     ServiceDto(
       // Upper-case: the lookup folds, as the discovered spelling may differ.
@@ -167,29 +156,6 @@ Widget _wrap(
     ),
   ),
 );
-
-/// Every screen-reader announcement the widgets under test send, in order.
-List<String> _captureAnnouncements(WidgetTester tester) {
-  final spoken = <String>[];
-  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
-    SystemChannels.accessibility,
-    (message) async {
-      final map = (message as Map).cast<String, dynamic>();
-      if (map['type'] == 'announce') {
-        spoken.add((map['data'] as Map)['message'] as String);
-      }
-      return null;
-    },
-  );
-  addTearDown(
-    () => tester.binding.defaultBinaryMessenger
-        .setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-  );
-  return spoken;
-}
 
 void main() {
   testWidgets('renders only the controls whose roles resolved', (tester) async {
@@ -488,9 +454,7 @@ void main() {
   testWidgets('swatches keep 48 px targets and send the intended colour', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 800));
     final codec = FakeSpecCodec(encoded: Uint8List.fromList([1, 2, 3]));
     await tester.pumpWidget(
       _wrap(
@@ -767,7 +731,7 @@ void main() {
   });
 
   testWidgets('a refused command is announced, not only drawn', (tester) async {
-    final spoken = _captureAnnouncements(tester);
+    final spoken = captureAnnouncements(tester);
     await tester.pumpWidget(
       _wrap(
         _stripEntity(),
@@ -801,9 +765,7 @@ void main() {
     testWidgets('fills whole rows on a phone: no swatch alone on a last '
         'row, no gutter down the right', (tester) async {
       // 390 pt wide: the old Wrap gave five, five, five and one.
-      tester.view.physicalSize = const Size(390, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 900));
       await tester.pumpWidget(
         _wrap(_stripEntity(), codec: FakeSpecCodec(), ble: FakeBleService()),
       );
@@ -944,25 +906,12 @@ void main() {
       final base = _specWithBrightnessUnit(null);
       final service = base.services.single;
       final char = service.characteristics.single;
-      return DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      return testDeviceSpec(
         deviceName: 'Shoes',
         manufacturer: 'Test Co',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
-        localNamePrefixes: const [],
-        localNames: const [],
         serviceUuids: const [_cmdService],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const [],
         services: [
           ServiceDto(
             uuid: service.uuid,

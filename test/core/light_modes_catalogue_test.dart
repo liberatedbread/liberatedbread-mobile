@@ -76,8 +76,7 @@ List<Map<String, double>> _sends(LightMode mode) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final codec = RealSpecCodec();
-  var rust = false;
-  setUpAll(() async => rust = await initHostRustLib());
+  useHostRustLib();
 
   Future<Map<String, (String, DeviceSpecDto)>> leds() async => {
     for (final file in Directory(_devices).listSync().whereType<File>())
@@ -110,7 +109,7 @@ void main() {
   }
 
   test('every mode control encodes, at both ends of its range', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final refused = <String>[];
     var offered = 0;
     for (final MapEntry(key: name, value: (yaml, spec))
@@ -134,7 +133,7 @@ void main() {
   });
 
   test('every light takes any colour, and the phone music mode', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final refused = <String>[];
     for (final MapEntry(key: name, value: (yaml, spec))
         in (await leds()).entries) {
@@ -163,7 +162,7 @@ void main() {
   });
 
   test('a light that takes hue gets one from a swatch', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     var checked = 0;
     for (final (_, spec) in (await leds()).values) {
       for (final entity in spec.entities) {

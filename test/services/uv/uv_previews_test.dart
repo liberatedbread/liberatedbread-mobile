@@ -8,6 +8,7 @@ import 'package:liberated_bread_mobile/services/uv/uv_layout.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_previews.dart';
 
 import '../../fakes/fake_uv_art_engine.dart';
+import '../../helpers/until.dart';
 import '../../helpers/uv_fixtures.dart';
 
 void main() {
@@ -25,13 +26,9 @@ void main() {
     layout.add(art, name: 'a', pixelWidth: 600, pixelHeight: 300);
   });
 
-  Future<void> settled([bool Function()? until]) async {
+  Future<void> settled([bool Function()? done]) {
     final id = layout.items.first.id;
-    final done = until ?? () => previews[id] != null;
-    for (var i = 0; i < 200 && !done(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-    expect(done(), isTrue);
+    return until(done ?? () => previews[id] != null, what: 'the preview');
   }
 
   void raise(double mm) => layout.setRelief(

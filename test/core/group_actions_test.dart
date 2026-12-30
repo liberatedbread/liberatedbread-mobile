@@ -1,12 +1,12 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/decoded_number.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 // -- DTO builders (find_device_test idiom: hand-built, no codec needed) ------
 
@@ -68,24 +68,12 @@ DeviceSpecDto _spec({
   List<EntityDto> entities = const [],
   List<ServiceDto> services = const [],
   String? category,
-}) => DeviceSpecDto(
+}) => testDeviceSpec(
   category: category,
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
   deviceName: 'Test Device',
   manufacturer: 'Test Co',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   services: services,
   entities: entities,
 );

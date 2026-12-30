@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/services/casambi_network_store.dart';
 import 'package:liberated_bread_mobile/widgets/casambi_network_panel.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 const _light = '01:02:03:04:05:06';
 const _uuid = '0a1b2c3d4e5f';
@@ -24,32 +25,29 @@ void main() {
   var status = 200;
 
   Future<void> show(WidgetTester tester) async {
-    container = ProviderContainer(
-      overrides: [
-        settingsStoreProvider.overrideWithValue(settings),
-        casambiCloudServiceProvider.overrideWith(
-          (ref) => CasambiCloudService(
-            client: MockClient(
-              (request) async => http.Response(
-                jsonEncode({
-                  'id': 'n',
-                  'session': 's',
-                  'network': {
-                    'name': 'Office',
-                    'visitorKey': 'a' * 32,
-                    'units': [
-                      {'deviceID': 5, 'name': 'Desk'},
-                    ],
-                  },
-                }),
-                request.method == 'POST' ? status : 200,
-              ),
+    container = testContainer([
+      settingsStoreProvider.overrideWithValue(settings),
+      casambiCloudServiceProvider.overrideWith(
+        (ref) => CasambiCloudService(
+          client: MockClient(
+            (request) async => http.Response(
+              jsonEncode({
+                'id': 'n',
+                'session': 's',
+                'network': {
+                  'name': 'Office',
+                  'visitorKey': 'a' * 32,
+                  'units': [
+                    {'deviceID': 5, 'name': 'Desk'},
+                  ],
+                },
+              }),
+              request.method == 'POST' ? status : 200,
             ),
           ),
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+    ]);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,

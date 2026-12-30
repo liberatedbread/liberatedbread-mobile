@@ -10,7 +10,6 @@
 // listeners there get equal but distinct copies. Unless RealBleService fans
 // one upstream listener out to its subscribers, a split frame then goes into
 // the buffer once per subscriber (head, head, tail, tail) and never decodes.
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
@@ -19,6 +18,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/emulated_ble.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 const _bikeId = 'AA:BB:CC:DD:EE:61';
 const _service = '331a36f5-2459-45ea-9d95-6142f0c4b307';
@@ -30,15 +30,12 @@ const _frame = [0x40, 2, 0, 0x31, 0x20, 0xa0, 0x8c, 0x7f, 1];
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late EmulatedBleAdapter ble;
-  late bool rustReady;
   late String yaml;
 
   setUpAll(() async {
     ble = EmulatedBleAdapter.install();
-    rustReady = await initHostRustLib();
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml',
-    ).readAsStringSync();
+    await initHostRustLib();
+    yaml = vendoredSpecSync('gocycle-ebike.yaml');
   });
 
   setUp(() => ble.reset());
@@ -76,7 +73,7 @@ void main() {
             bytes,
           ) {
             seen[i].add(bytes);
-            if (rustReady) {
+            if (hostRustLibLoaded) {
               decodes[i].add(
                 codec.decodeValue(
                   specYaml: yaml,
@@ -104,7 +101,7 @@ void main() {
         );
       }
 
-      if (rustReady) {
+      if (hostRustLibLoaded) {
         for (final mine in decodes) {
           final answers = await Future.wait(mine);
           expect(answers.first, isEmpty, reason: 'the head alone is partial');

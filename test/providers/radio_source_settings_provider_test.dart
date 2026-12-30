@@ -19,23 +19,18 @@ import 'package:liberated_bread_mobile/services/repeater_source.dart';
 import 'package:liberated_bread_mobile/services/repeaterbook_client.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 ProviderContainer _container({
   InMemorySettingsStore? prefs,
   InMemorySettingsStore? secure,
 }) {
-  final container = ProviderContainer(
-    overrides: [
-      prefsSettingsStoreProvider.overrideWith(
-        (ref) async => prefs ?? InMemorySettingsStore(),
-      ),
-      settingsStoreProvider.overrideWithValue(
-        secure ?? InMemorySettingsStore(),
-      ),
-    ],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([
+    prefsSettingsStoreProvider.overrideWith(
+      (ref) async => prefs ?? InMemorySettingsStore(),
+    ),
+    settingsStoreProvider.overrideWithValue(secure ?? InMemorySettingsStore()),
+  ]);
 }
 
 void main() {

@@ -20,12 +20,11 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
 
 const _w = 20;
 const _h = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
 
 String _hex(List<int> b) =>
     b.map((x) => x.toRadixString(16).padLeft(2, '0')).join('');
@@ -34,17 +33,12 @@ void main() {
   test(
     'stored frame registers in the effect list — dump cid + slot',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -57,11 +51,7 @@ void main() {
       }
       await ble.connect(deviceId);
 
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       try {
         final cid = 912000 + (DateTime.now().millisecondsSinceEpoch % 6000);
@@ -120,15 +110,15 @@ void main() {
         // Now request the effect list and DUMP every DDP notify for ~5s.
         final notifs = <String>[];
         final sub = ble
-            .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+            .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
             .listen((b) => notifs.add(_hex(b)));
         final el = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: 'effect_list',
           params: {'sn': nextSeq().toDouble()},
         );
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, el);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, el);
         await Future<void>.delayed(const Duration(seconds: 5));
         await sub.cancel();
         // ignore: avoid_print

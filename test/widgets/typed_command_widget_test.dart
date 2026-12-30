@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/widgets/typed_command_widget.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _char = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -603,27 +604,7 @@ void main() {
   testWidgets('the outcome of a send is announced', (tester) async {
     // The status line beside the button changes silently and focus stays on
     // the button, so a failed command sounded exactly like a sent one.
-    final announced = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
-      SystemChannels.accessibility,
-      (message) async {
-        final map = (message! as Map).cast<String, Object?>();
-        if (map['type'] == 'announce') {
-          announced.add(
-            ((map['data']! as Map).cast<String, Object?>())['message']!
-                as String,
-          );
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(
-            SystemChannels.accessibility,
-            null,
-          ),
-    );
+    final announced = captureAnnouncements(tester);
 
     final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
     await tester.pumpWidget(_wrap(ble: FakeBleService(), codec: codec));

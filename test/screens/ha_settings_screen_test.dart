@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 const _registeredConfig = HaConfig(
   baseUrl: 'http://192.168.1.5:8123',
@@ -63,9 +64,7 @@ void main() {
     ) async {
       final semantics = tester.ensureSemantics();
       // Tall enough that the lazy form builds both fields at 3.1x.
-      tester.view.physicalSize = const Size(800, 4000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(800, 4000));
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpWidget(
@@ -95,9 +94,7 @@ void main() {
       'whole', (tester) async {
     // Inside an outlined field a label is one line: "Home Assistant …",
     // "Long-lived …". Above it, each wraps instead of cutting off.
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(390, 844));
     tester.platformDispatcher.textScaleFactorTestValue = 3.1;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
@@ -605,9 +602,7 @@ void main() {
     testWidgets('the form is inset from the notch side in landscape', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(667, 375);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(667, 375));
       await tester.pumpWidget(
         wrapAt(
           store: InMemorySettingsStore(),

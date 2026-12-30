@@ -17,6 +17,8 @@ import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
 import 'package:liberated_bread_mobile/services/mock_ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
+import '../helpers/container.dart';
+
 CatalogueSpec _entry(String name, int index, List<String> gatt) =>
     CatalogueSpec(
       index: index,
@@ -154,14 +156,10 @@ void main() {
 
   group('bleSystemDevicesProvider', () {
     ProviderContainer container(BleService ble, List<CatalogueSpec> specs) {
-      final c = ProviderContainer(
-        overrides: [
-          bleServiceProvider.overrideWithValue(ble),
-          specCatalogueProvider.overrideWith((ref) async => _Catalogue(specs)),
-        ],
-      );
-      addTearDown(c.dispose);
-      return c;
+      return testContainer([
+        bleServiceProvider.overrideWithValue(ble),
+        specCatalogueProvider.overrideWith((ref) async => _Catalogue(specs)),
+      ]);
     }
 
     test('asks the stack about the catalogue\'s services', () async {

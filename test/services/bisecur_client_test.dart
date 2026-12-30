@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/bisecur_client.dart';
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _mac = '54:10:EC:00:00:01';
@@ -20,11 +21,6 @@ const _password = 'correct horse battery';
 
 String _hex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join();
-
-List<int> _unhex(String text) => [
-  for (var i = 0; i < text.length; i += 2)
-    int.parse(text.substring(i, i + 2), radix: 16),
-];
 
 /// A gateway's frame, per the spec's rule. Built here, independently of the
 /// Rust builder, so the two have to agree.
@@ -54,7 +50,7 @@ List<int> _frame(int tag, int token, int command, List<int> payload) {
 
 /// A request as the gateway sees it.
 ({int tag, int command, List<int> payload}) _parse(List<int> frame) {
-  final bytes = _unhex(ascii.decode(frame));
+  final bytes = hexBytes(ascii.decode(frame));
   return (
     tag: bytes[14],
     command: bytes[19],
@@ -119,7 +115,7 @@ List<List<int>>? _healthy(({int tag, int command, List<int> payload}) r) =>
           ),
         ),
       ],
-      0x70 => [_frame(r.tag, _token, 0xF0, _unhex(_transition))],
+      0x70 => [_frame(r.tag, _token, 0xF0, hexBytes(_transition))],
       _ => null,
     };
 

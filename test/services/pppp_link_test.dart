@@ -71,8 +71,7 @@ class _Device {
 }
 
 void main() {
-  late bool native;
-  setUpAll(() async => native = await initHostRustLib());
+  useHostRustLib();
 
   Future<PpppLink> open(_Device device) => PpppLink.open(
     'ABCDEF-012345-WXYZ',
@@ -82,7 +81,7 @@ void main() {
   );
 
   test('it finds the device, opens a session and carries data', () async {
-    if (!native) return markTestSkipped('no host Rust library');
+    if (skipUnlessRust()) return;
     final device = await _Device.start();
     addTearDown(device.socket.close);
     final link = await open(device);
@@ -103,7 +102,7 @@ void main() {
   });
 
   test('finding it opens no session', () async {
-    if (!native) return markTestSkipped('no host Rust library');
+    if (skipUnlessRust()) return;
     for (final (answers, address) in [
       (true, InternetAddress.loopbackIPv4),
       (false, null),
@@ -128,7 +127,7 @@ void main() {
   test(
     'it is found where it was last, when a broadcast gets nowhere',
     () async {
-      if (!native) return markTestSkipped('no host Rust library');
+      if (skipUnlessRust()) return;
       final device = await _Device.start();
       addTearDown(device.socket.close);
       expect(
@@ -145,7 +144,7 @@ void main() {
   );
 
   test('it says whether the device was there at all', () async {
-    if (!native) return markTestSkipped('no host Rust library');
+    if (skipUnlessRust()) return;
     for (final (answers, address) in [
       (true, InternetAddress.loopbackIPv4),
       (false, null),
@@ -164,7 +163,7 @@ void main() {
   test(
     'it searches from the port it searches on, unless that is taken',
     () async {
-      if (!native) return markTestSkipped('no host Rust library');
+      if (skipUnlessRust()) return;
       for (final taken in [false, true]) {
         final asked = <(int, bool)>[];
         await PpppLink.find(
@@ -186,7 +185,7 @@ void main() {
   );
 
   test('it searches each network, and the one that means them all', () {
-    if (!native) return markTestSkipped('no host Rust library');
+    if (skipUnlessRust()) return;
     expect(
       PpppLink.searchAddresses([
         '10.69.255.255',
@@ -203,7 +202,7 @@ void main() {
   });
 
   test('the log says how a search went, and not whose device it is', () async {
-    if (!native) return markTestSkipped('no host Rust library');
+    if (skipUnlessRust()) return;
     final device = await _Device.start();
     addTearDown(device.socket.close);
     final logged = captureLog();

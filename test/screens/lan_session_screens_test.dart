@@ -4,7 +4,6 @@
 // The screens of the devices spoken to over an encrypted session, with the
 // vendored specs read by the real codec and a fake at the socket: what is
 // asked for before anything is sent, and what asks before it acts.
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,7 +26,10 @@ import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/vendored_spec.dart';
 
 final _device = NetworkDevice(
   host: '10.0.0.15',
@@ -169,26 +171,19 @@ Future<void> main() async {
     Map<String, String> held = const {},
     List<Override> overrides = const [],
   }) async {
-    tester.view.physicalSize = const Size(1200, 6000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 6000));
     final store = DeviceCredentialStore(InMemorySettingsStore());
     // The gas alarm's safety notice, read and accepted.
     SharedPreferences.setMockInitialValues({
       '${SafetyAdvisoryGate.prefsPrefix}${_device.credentialIdentity}': 'high',
     });
     final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        deviceCredentialStoreProvider.overrideWithValue(store),
-        ...overrides,
-      ],
-    );
-    addTearDown(container.dispose);
-    final yaml = File(
-      'vendor/protocol-specs/device-specs/devices/$spec',
-    ).readAsStringSync();
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      deviceCredentialStoreProvider.overrideWithValue(store),
+      ...overrides,
+    ]);
+    final yaml = vendoredSpecSync(spec);
     final controls = (await tester.runAsync(() async {
       for (final MapEntry(key: name, :value) in held.entries) {
         await store.save(_device.credentialIdentity, name, value);

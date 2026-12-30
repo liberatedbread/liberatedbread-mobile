@@ -4,8 +4,6 @@
 // A Big Ass Fans fan from its real spec through the real codec to the screen:
 // the way a scan opens it, not knowing which model it is.
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +19,9 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/until.dart';
+import '../helpers/vendored_spec.dart';
 
 class _Fan extends PlainLanControlClient {
   _Fan(super.codec, this.model);
@@ -52,28 +53,17 @@ class _Fan extends PlainLanControlClient {
 
 void main() {
   setUpAll(initHostRustLib);
-  final yaml = File(
-    'vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml',
-  ).readAsStringSync();
+  final yaml = vendoredSpecSync('big-ass-fans-i6.yaml');
   final codec = RealSpecCodec();
 
   /// The codec answers from another thread, so real time has to pass, and each
   /// answer needs a pump of its own to be heard.
-  Future<void> waitFor(WidgetTester tester, bool Function() done) async {
-    for (var i = 0; i < 1000 && !done(); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 1)),
-      );
-      await tester.pump(const Duration(milliseconds: 1));
-    }
-    expect(done(), isTrue, reason: 'gave up waiting');
-  }
+  Future<void> waitFor(WidgetTester tester, bool Function() done) =>
+      pumpUntilTrue(tester, done, every: const Duration(milliseconds: 1));
 
   Future<_Fan> open(WidgetTester tester, String model) async {
     // Tall enough that the whole list is built.
-    tester.view.physicalSize = const Size(1000, 12000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1000, 12000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final surface = (await tester.runAsync(

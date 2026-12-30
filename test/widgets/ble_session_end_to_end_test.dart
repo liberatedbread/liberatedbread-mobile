@@ -28,7 +28,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/until.dart';
 
 const _timer = '01:02:03:04:05:06';
 const _services = [
@@ -58,53 +61,44 @@ const _services = [
 ];
 
 void main() {
-  var rustReady = false;
   late String yaml;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/orbit-bhyve-ble.yaml',
     );
   });
 
   testWidgets('a B-hyve timer is set up, then opened and shut', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
-    tester.view.physicalSize = const Size(800, 4000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    if (skipUnlessRust()) return;
+    useSurface(tester, const Size(800, 4000));
 
     final radio = FakeBleService(servicesToReturn: _services);
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final settings = InMemorySettingsStore();
-    final container = ProviderContainer(
-      overrides: [
-        settingsStoreProvider.overrideWithValue(settings),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        bleServiceProvider.overrideWith(
-          (ref) => SessionBleService(
-            radio,
-            configOf: (id) =>
-                bleSessionConfigOf(ref.read(deviceCredentialStoreProvider), id),
-            onStatus: (id, status) =>
-                ref.read(bleSessionStatusProvider(id).notifier).state = status,
-          ),
+    final container = testContainer([
+      settingsStoreProvider.overrideWithValue(settings),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      bleServiceProvider.overrideWith(
+        (ref) => SessionBleService(
+          radio,
+          configOf: (id) =>
+              bleSessionConfigOf(ref.read(deviceCredentialStoreProvider), id),
+          onStatus: (id, status) =>
+              ref.read(bleSessionStatusProvider(id).notifier).state = status,
         ),
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        deviceSpecsProvider.overrideWith((ref) => {'timer.yaml': yaml}),
-        numberRegistryProvider.overrideWith(
-          (ref) => const NumberRegistry(
-            addressBlocks: [],
-            companyIds: RegistryTable.empty,
-            serviceUuids: RegistryTable.empty,
-          ),
+      ),
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      deviceSpecsProvider.overrideWith((ref) => {'timer.yaml': yaml}),
+      numberRegistryProvider.overrideWith(
+        (ref) => const NumberRegistry(
+          addressBlocks: [],
+          companyIds: RegistryTable.empty,
+          serviceUuids: RegistryTable.empty,
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+    ]);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -120,15 +114,7 @@ void main() {
         ),
       ),
     );
-    Future<void> settle(bool Function() done) async {
-      for (var i = 0; i < 100 && !done(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(done(), isTrue);
-    }
+    Future<void> settle(bool Function() done) => pumpUntilTrue(tester, done);
 
     bool shows(Finder finder) => finder.evaluate().isNotEmpty;
     Future<void> enter(String name, String value) async {

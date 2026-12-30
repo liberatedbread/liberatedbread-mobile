@@ -1,6 +1,5 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +35,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 late SharedPreferences _prefs;
 
@@ -579,26 +580,12 @@ void main() {
           (ref) async =>
               FallbackSpecCatalogue.fromParsed(ref.watch(specCodecProvider), [
                 (
-                  spec: DeviceSpecDto(
-                    nameMatchers: const [],
-                    platformFallbackTypes: const [],
-                    txtMatchGroups: const [],
-                    hiddenEntityNames: const [],
+                  spec: testDeviceSpec(
                     deviceName: 'Roomba',
                     manufacturer: manufacturer,
                     manufacturerStatus: 'active',
                     protocol: 'wifi',
-                    localNamePrefixes: const [],
-                    localNames: const [],
-                    serviceUuids: const [],
-                    companyIds: Uint16List(0),
-                    macPrefixes: const [],
-                    mdnsServiceTypes: const [],
-                    ssdpSearchTargets: const [],
-                    lanProtocols: const [],
                     defaultPort: null,
-                    entities: const [],
-                    services: const [],
                   ),
                   yaml: 'roomba-yaml',
                 ),
@@ -841,9 +828,7 @@ void main() {
     });
 
     testWidgets('a saved printer puts the device on a label', (tester) async {
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(800, 2400));
       await _seed(
         '[{"id":"aa:bb","name":"Probe One","lastSeen":"2026-07-30T12:00:00.000"}]',
       );

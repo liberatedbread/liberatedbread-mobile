@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +36,9 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/announcements.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 class _RecordingForwarder extends HaSensorForwarder {
   final Map<String, String> noted = {};
@@ -910,27 +912,7 @@ void main() {
   testWidgets('a dropped link and the reconnect after it are announced', (
     tester,
   ) async {
-    final announced = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
-      SystemChannels.accessibility,
-      (message) async {
-        final map = (message! as Map).cast<String, Object?>();
-        if (map['type'] == 'announce') {
-          announced.add(
-            ((map['data']! as Map).cast<String, Object?>())['message']!
-                as String,
-          );
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(
-            SystemChannels.accessibility,
-            null,
-          ),
-    );
+    final announced = captureAnnouncements(tester);
 
     final conn = StreamController<BleConnectionState>.broadcast();
     addTearDown(conn.close);
@@ -1423,26 +1405,11 @@ void main() {
   testWidgets('a resolved spec match lands on the saved-device record', (
     tester,
   ) async {
-    final matched = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final matched = testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       category: 'light',
-      localNamePrefixes: const [],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
-      services: const [],
-      entities: const [],
     );
     final fake = FakeBleService(
       servicesToReturn: const [
@@ -1484,26 +1451,11 @@ void main() {
       // control panel is wrapped in SafetyAdvisoryGate — and with
       // acknowledge_required and no stored acknowledgement, the controls stay
       // behind the consent step.
-      final matched = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final matched = testDeviceSpec(
         deviceName: 'Zappy IPL',
         manufacturer: 'Acme',
         manufacturerStatus: 'active',
-        protocol: 'ble',
         category: 'personal_care',
-        localNamePrefixes: const [],
-        localNames: const [],
-        serviceUuids: const [],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
-        services: const [],
-        entities: const [],
         safetyAdvisory: const SafetyAdvisoryDto(
           severity: 'danger',
           summary: 'Intense light pulses can permanently burn skin.',
@@ -1550,26 +1502,12 @@ void main() {
     'a failed connect offers "How to connect" when the catalogue names the '
     'device, and it opens the setup screen',
     (tester) async {
-      final specSpec = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final specSpec = testDeviceSpec(
         deviceName: 'Ember Mug',
         manufacturer: 'Ember',
         manufacturerStatus: 'active',
-        protocol: 'ble',
         category: 'appliance',
         localNamePrefixes: const ['Ember'],
-        localNames: const [],
-        serviceUuids: const [],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
-        services: const [],
-        entities: const [],
       );
       final codec =
           FakeSpecCodec(
@@ -1636,25 +1574,10 @@ void main() {
     tester,
   ) async {
     final codec = FakeSpecCodec(
-      spec: DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      spec: testDeviceSpec(
         deviceName: 'Unknown',
         manufacturer: 'Unknown',
         manufacturerStatus: 'active',
-        protocol: 'ble',
-        localNamePrefixes: const [],
-        localNames: const [],
-        serviceUuids: const [],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
-        services: const [],
-        entities: const [],
       ),
       scanMatches: (_) => const [],
     );
@@ -1818,9 +1741,7 @@ void main() {
     );
 
     void surface(WidgetTester tester, Size size) {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, size);
     }
 
     const landscape = Size(667, 375);
@@ -1954,9 +1875,7 @@ void main() {
       tester,
     ) async {
       Future<void> pump(double width, double scale) async {
-        tester.view.physicalSize = Size(width, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        useSurface(tester, Size(width, 800));
         await tester.pumpWidget(
           _wrap(
             FakeBleService(servicesToReturn: const [battery]),
@@ -2158,28 +2077,14 @@ void main() {
 
 /// The one catalogue entry the setup-CTA tests need: a spec that declares the
 /// Rabbit Air provisioning handler, so the profile above joins to it.
-final _rabbitAirSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _rabbitAirSpec = testDeviceSpec(
   deviceName: 'Rabbit Air Purifier',
   manufacturer: 'Rabbit Air',
   manufacturerStatus: 'active',
   protocol: 'wifi',
   category: 'fan',
   protocolHandler: 'rabbit_air_lan',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 /// The provisioning service the CTA tests install: records nothing, answers

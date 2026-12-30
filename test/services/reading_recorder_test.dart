@@ -25,12 +25,11 @@ List<int> _frame(String text) => [
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late final bool rustReady;
   final codec = RealSpecCodec();
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
 
   test('keeps the meter\'s readings in order and logs every frame', () async {
-    if (!rustReady) return markTestSkipped('host Rust library not loaded');
+    if (skipUnlessRust()) return;
     final yaml = await rootBundle.loadString(
       '$_specs/jlx-laser-distance-meter.yaml',
     );
@@ -67,7 +66,7 @@ void main() {
   });
 
   test('a scooter\'s distance counter is not kept', () async {
-    if (!rustReady) return markTestSkipped('host Rust library not loaded');
+    if (skipUnlessRust()) return;
     final yaml = await rootBundle.loadString('$_specs/exway-eskate.yaml');
     expect(recordedEntity(await codec.loadDeviceSpec(yaml)), isNull);
   });

@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart'
 import 'package:liberated_bread_mobile/services/secrets_export.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 void main() {
   late Directory temp;
@@ -33,9 +34,7 @@ void main() {
   // the export buttons at the foot — is laid out on screen, so a tap on a
   // button is not a tap into empty space below the fold.
   void tallSurface(WidgetTester tester) {
-    tester.view.physicalSize = const Size(1200, 3000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 3000));
   }
 
   tearDown(() async {

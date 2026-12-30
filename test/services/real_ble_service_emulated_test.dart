@@ -24,6 +24,7 @@ import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 
 import '../fakes/emulated_ble.dart';
+import '../helpers/until.dart';
 
 /// Short enough to keep the suite fast, long enough that an advertisement
 /// pushed from a test lands inside the window.
@@ -43,25 +44,12 @@ const _lampId = 'AA:BB:CC:DD:EE:02';
 /// as broken.
 const _lockId = 'AA:BB:CC:DD:EE:03';
 
-/// Polls [condition] until it holds, failing after [timeout].
-///
-/// Most waits in this file are fixed sleeps, and at the adapter's default
-/// zero latency those are deterministic: deliveries go out as microtasks, and
-/// timers fire in deadline order however late. The exception is a wait on a
-/// production timer that re-arms itself from when it last FIRED — load
-/// stretches that chain but not a fixed sleep — so those waits poll instead.
-Future<void> _until(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 5),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('condition not reached within $timeout');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-}
+// On waiting: most waits in this file are fixed sleeps, and at the adapter's
+// default zero latency those are deterministic: deliveries go out as
+// microtasks, and timers fire in deadline order however late. The exception
+// is a wait on a production timer that re-arms itself from when it last FIRED
+// — load stretches that chain but not a fixed sleep — so those waits poll
+// with `until` instead.
 
 /// Give [bulb] a setting: a characteristic that can be both written and read,
 /// which its command and its status are not.
@@ -851,7 +839,7 @@ void main() {
       // the previous one's startScan returns, so one ~60 ms stall on a loaded
       // runner pushed the second refresh past the sleep and left 2 starts.
       int starts() => ble.platformCalls.where((c) => c == 'startScan').length;
-      await _until(() => starts() > 2);
+      await until(() => starts() > 2);
 
       expect(starts(), greaterThan(2));
       expect(
@@ -1449,7 +1437,7 @@ void main() {
           const Duration(milliseconds: 50);
       await service.connect(_bulbId);
       final oldWalk = service.discoverServices(_bulbId);
-      await _until(
+      await until(
         () => ble.platformCalls.contains('discoverServices:$_bulbId'),
       );
 

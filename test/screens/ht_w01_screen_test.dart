@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/src/rust/api/ht_w01_api.dart';
 import 'package:liberated_bread_mobile/src/rust/protocol/ht_w01.dart';
 import 'package:liberated_bread_mobile/src/rust/protocol/readonly.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../helpers/surface.dart';
 
 class _Fake implements HtW01Client {
   final calls = <String>[];
@@ -75,10 +76,7 @@ class _Fake implements HtW01Client {
 
 void main() {
   Future<void> pump(WidgetTester tester, _Fake client) async {
-    tester.view.physicalSize = const Size(800, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 2400));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(

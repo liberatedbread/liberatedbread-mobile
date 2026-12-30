@@ -23,48 +23,40 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/until.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final codec = RealSpecCodec();
-  late final bool rustReady;
   late final String yaml;
   late final DeviceSpecDto spec;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/'
       'jlx-laser-distance-meter.yaml',
     );
-    if (rustReady) spec = await codec.loadDeviceSpec(yaml);
+    if (hostRustLibLoaded) spec = await codec.loadDeviceSpec(yaml);
   });
 
   testWidgets('a reading is listed, and listed again next time', (
     tester,
   ) async {
-    if (!rustReady) return markTestSkipped('host Rust library not loaded');
-    tester.view.physicalSize = const Size(420, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    if (skipUnlessRust()) return;
+    useSurface(tester, const Size(420, 900));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
 
-    Future<void> settleUntil(bool Function() done) async {
-      for (var i = 0; i < 500 && !done(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 10));
-      }
-      expect(
-        done(),
-        isTrue,
-        reason:
-            '${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()}',
-      );
-    }
+    Future<void> settleUntil(bool Function() done) => pumpUntilTrue(
+      tester,
+      done,
+      every: const Duration(milliseconds: 10),
+      describe: () =>
+          '${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()}',
+    );
 
     Future<FakeBleService> connect() async {
       final ble = FakeBleService(

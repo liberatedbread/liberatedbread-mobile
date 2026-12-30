@@ -15,8 +15,10 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
-import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
+import '../helpers/vendored_spec.dart';
+import '../helpers/spec_dtos.dart';
 
 DeviceSpecDto _spec(
   String name, {
@@ -28,11 +30,7 @@ DeviceSpecDto _spec(
   String? integration,
   SecurityAdvisoryDto? advisory,
   String manufacturer = 'Acme',
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: name,
   manufacturer: manufacturer,
   manufacturerStatus: 'active',
@@ -41,16 +39,10 @@ DeviceSpecDto _spec(
   integration: integration,
   securityAdvisory: advisory,
   localNamePrefixes: namePrefixes,
-  localNames: const [],
   serviceUuids: serviceUuids,
   companyIds: Uint16List.fromList(companyIds),
-  macPrefixes: const [],
   mdnsServiceTypes: mdnsTypes,
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 SetupInstructionsDto _steps(String action) => SetupInstructionsDto(
@@ -346,13 +338,10 @@ void main() {
         }
         final specs = await bundledSpecs();
         final codec = RealSpecCodec();
-        final c = ProviderContainer(
-          overrides: [
-            specCodecProvider.overrideWithValue(codec),
-            deviceSpecsProvider.overrideWith((ref) => specs),
-          ],
-        );
-        addTearDown(c.dispose);
+        final c = testContainer([
+          specCodecProvider.overrideWithValue(codec),
+          deviceSpecsProvider.overrideWith((ref) => specs),
+        ]);
 
         final listed = {
           for (final e in await c.read(blePairingGuideProvider.future))

@@ -15,13 +15,12 @@ const _speedChar = 'af0a6ec7-0006-000c-84a0-91559fc6f0de';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final codec = RealSpecCodec();
-  late final bool rustReady;
   late final String orbaYaml;
   late final String mousrYaml;
   late final String hotWheelsYaml;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     orbaYaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/artiphon-orba-2.yaml',
     );
@@ -36,10 +35,7 @@ void main() {
   test(
     'Orba play crosses the real codec as the reference BLE-MIDI sequence',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final writes = await codec.encodeCommandWrites(
         specYaml: orbaYaml,
         charUuid: _orbaChar,
@@ -75,10 +71,7 @@ void main() {
   test(
     'Orba FX write preserves its trailer across a fragment boundary',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final writes = await codec.encodeCommandWrites(
         specYaml: orbaYaml,
         charUuid: _orbaChar,
@@ -115,10 +108,7 @@ void main() {
   );
 
   test('Mousr drive vector keeps fractional float32 values', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final writes = await codec.encodeCommandWrites(
       specYaml: mousrYaml,
       charUuid: _mousrChar,
@@ -147,10 +137,7 @@ void main() {
   test(
     'Hot Wheels speed decodes as a number without inventing a unit',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final values = await codec.decodeValue(
         specYaml: hotWheelsYaml,
         charUuid: _speedChar,
@@ -168,10 +155,7 @@ void main() {
   test(
     'Hot Wheels speed reaches Home Assistant as the number it decodes to',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // A bare float32 has no transform to imply decimals; the forwarder
       // re-deriving them from scale/offset sent this 0.1446 to HA as 0.
       final values = await codec.decodeValue(

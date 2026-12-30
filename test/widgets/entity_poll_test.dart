@@ -82,20 +82,6 @@ const _decoded = <DecodedValueDto>[
   ),
 ];
 
-class _FailingWrites extends FakeBleService {
-  _FailingWrites({super.servicesToReturn, super.notifyStream});
-
-  @override
-  Future<void> writeCharacteristic(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-    List<int> value,
-  ) async {
-    throw StateError('write refused');
-  }
-}
-
 Widget _host(FakeBleService ble, FakeSpecCodec codec, List<Widget> children) =>
     ProviderScope(
       overrides: [
@@ -216,9 +202,10 @@ void main() {
   testWidgets('a request that could not be sent says so', (tester) async {
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
-    final ble = _FailingWrites(
+    final ble = FakeBleService(
       servicesToReturn: const [_notifyOnly],
       notifyStream: notify.stream,
+      writeError: StateError('write refused'),
     );
     final seen = <EntityLiveValue>[];
     await tester.pumpWidget(

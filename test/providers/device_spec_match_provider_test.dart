@@ -17,7 +17,9 @@ import 'package:liberated_bread_mobile/services/spec_pack_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _charUuid = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -28,25 +30,14 @@ final _noCompanyIds = Uint16List(0);
 
 // `final`, not `const`: DeviceSpecDto.companyIds is a Uint16List, and a typed
 // list cannot be a constant. Same reason for every other spec DTO below.
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
   serviceUuids: const [_svcUuid],
   companyIds: _noCompanyIds,
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
   services: const [
     ServiceDto(
       uuid: _svcUuid,
@@ -73,15 +64,11 @@ Future<ProviderContainer> _container(
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
-  final c = ProviderContainer(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(prefs),
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => specs),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    sharedPreferencesProvider.overrideWithValue(prefs),
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => specs),
+  ]);
 }
 
 /// The catalogue entry a parsed spec would become, so the ranking tests can
@@ -253,26 +240,15 @@ void main() {
       // services are present on the device. That is support, not
       // contradiction; the regression this pins is those devices silently
       // degrading to the raw browser.
-      final advOnly = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final advOnly = testDeviceSpec(
         deviceName: 'Thermo',
         manufacturer: 'Govee-ish',
         manufacturerStatus: 'active',
-        protocol: 'ble',
         companyIds: _noCompanyIds,
-        macPrefixes: [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: [],
-        lanProtocols: const [],
         defaultPort: null,
         localNamePrefixes: ['GVH'],
-        localNames: const [],
         // Advertisement service-data UUID, never a GATT service.
         serviceUuids: ['00008888-0000-1000-8000-00805f9b34fb'],
-        entities: <EntityDto>[],
         services: [
           const ServiceDto(
             uuid: _svcUuid,
@@ -293,26 +269,13 @@ void main() {
     });
 
     test('a name-only match survives when the spec declares no services', () {
-      final nameIsOnlyAxis = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final nameIsOnlyAxis = testDeviceSpec(
         deviceName: 'NameOnly',
         manufacturer: 'X',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
         companyIds: _noCompanyIds,
-        macPrefixes: [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: [],
-        lanProtocols: const [],
         defaultPort: null,
         localNamePrefixes: ['NAMEONLY_'],
-        localNames: const [],
-        serviceUuids: [],
-        entities: <EntityDto>[],
-        services: [],
       );
       final match = _match(nameIsOnlyAxis, byNamePrefix: true);
       expect(
@@ -396,26 +359,13 @@ void main() {
   test(
     'corroborated (name + uuid) beats uuid-only with more matched uuids',
     () async {
-      final other = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final other = testDeviceSpec(
         deviceName: 'Other',
         manufacturer: 'X',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
-        localNamePrefixes: const [],
-        localNames: const [],
         serviceUuids: const [_svcUuid],
         companyIds: _noCompanyIds,
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const <EntityDto>[],
-        services: const [],
       );
       final codec = FakeSpecCodec(
         spec: _spec,
@@ -445,49 +395,23 @@ void main() {
   test('uuid evidence beats a bare name-prefix match', () async {
     // The regression this pins: a device whose GATT matched spec A must not
     // be claimed by spec B on the strength of a short name prefix alone.
-    final byUuid = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final byUuid = testDeviceSpec(
       deviceName: 'RightOne',
       manufacturer: 'X',
       manufacturerStatus: 'active',
-      protocol: 'ble',
-      localNamePrefixes: [],
-      localNames: const [],
       companyIds: _noCompanyIds,
-      macPrefixes: [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: [],
-      lanProtocols: const [],
       defaultPort: null,
       serviceUuids: [_svcUuid],
-      entities: <EntityDto>[],
-      services: [],
     );
     // Declares no UUIDs, so its name match is not contradicted — it still
     // must rank below hard GATT evidence.
-    final byName = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final byName = testDeviceSpec(
       deviceName: 'NameGrabber',
       manufacturer: 'Y',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       companyIds: _noCompanyIds,
-      macPrefixes: [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: [],
-      lanProtocols: const [],
       defaultPort: null,
       localNamePrefixes: ['AC'],
-      localNames: const [],
-      serviceUuids: [],
-      entities: <EntityDto>[],
-      services: [],
     );
     final codec = FakeSpecCodec(
       specByYaml: {'yaml-right': byUuid, 'yaml-name': byName},
@@ -543,47 +467,21 @@ void main() {
   });
 
   test('two specs tying on evidence ask the user instead of guessing', () async {
-    final brandA = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final brandA = testDeviceSpec(
       deviceName: 'Brand A Lights',
       manufacturer: 'A',
       manufacturerStatus: 'active',
-      protocol: 'ble',
-      localNamePrefixes: [],
-      localNames: const [],
       companyIds: _noCompanyIds,
-      macPrefixes: [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: [],
-      lanProtocols: const [],
       defaultPort: null,
       serviceUuids: [_svcUuid],
-      entities: <EntityDto>[],
-      services: [],
     );
-    final brandB = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final brandB = testDeviceSpec(
       deviceName: 'Brand B Lights',
       manufacturer: 'B',
       manufacturerStatus: 'active',
-      protocol: 'ble',
-      localNamePrefixes: [],
-      localNames: const [],
       companyIds: _noCompanyIds,
-      macPrefixes: [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: [],
-      lanProtocols: const [],
       defaultPort: null,
       serviceUuids: [_svcUuid],
-      entities: <EntityDto>[],
-      services: [],
     );
     final codec = FakeSpecCodec(
       specByYaml: {'yaml-a': brandA, 'yaml-b': brandB},
@@ -620,47 +518,21 @@ void main() {
   });
 
   test('a saved user choice resolves a tie and is marked as such', () async {
-    final brandA = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final brandA = testDeviceSpec(
       deviceName: 'Brand A Lights',
       manufacturer: 'A',
       manufacturerStatus: 'active',
-      protocol: 'ble',
-      localNamePrefixes: [],
-      localNames: const [],
       companyIds: _noCompanyIds,
-      macPrefixes: [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: [],
-      lanProtocols: const [],
       defaultPort: null,
       serviceUuids: [_svcUuid],
-      entities: <EntityDto>[],
-      services: [],
     );
-    final brandB = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final brandB = testDeviceSpec(
       deviceName: 'Brand B Lights',
       manufacturer: 'B',
       manufacturerStatus: 'active',
-      protocol: 'ble',
-      localNamePrefixes: [],
-      localNames: const [],
       companyIds: _noCompanyIds,
-      macPrefixes: [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: [],
-      lanProtocols: const [],
       defaultPort: null,
       serviceUuids: [_svcUuid],
-      entities: <EntityDto>[],
-      services: [],
     );
     final codec = FakeSpecCodec(
       specByYaml: {'yaml-a': brandA, 'yaml-b': brandB},
@@ -700,26 +572,12 @@ void main() {
   test('a saved choice stands when nothing else points to it', () async {
     // The only way to have controls for a device that says nothing about
     // itself, or that another type claims. It used to be dropped in silence.
-    final other = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final other = testDeviceSpec(
       deviceName: 'Kettle',
       manufacturer: 'Acme',
       manufacturerStatus: 'active',
-      protocol: 'ble',
-      localNamePrefixes: const [],
-      localNames: const [],
       companyIds: _noCompanyIds,
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      serviceUuids: const [],
-      entities: const [],
-      services: const [],
     );
     for (final matches in [
       const <MatchResult>[],
@@ -851,72 +709,35 @@ void main() {
     () async {
       const svcA = '0000aaa0-0000-1000-8000-00805f9b34fb';
       const svcB = '0000bbb0-0000-1000-8000-00805f9b34fb';
-      final specA = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final specA = testDeviceSpec(
         deviceName: 'Alpha',
         manufacturer: 'A',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
         localNamePrefixes: const ['ALPHA_'],
-        localNames: const [],
         serviceUuids: const [svcA],
         companyIds: _noCompanyIds,
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const <EntityDto>[],
-        services: const [],
       );
-      final specB = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final specB = testDeviceSpec(
         deviceName: 'Beta',
         manufacturer: 'B',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
         localNamePrefixes: const ['BETA_'],
-        localNames: const [],
         serviceUuids: const [svcB],
         companyIds: _noCompanyIds,
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const <EntityDto>[],
-        services: const [],
       );
       // A separate, non-const instance with the same content as specB, simulating
       // the FFI round-trip. The generated `DeviceSpecDto ==` compares lists by
       // reference, so this does NOT `==` specB (what the old lookup relied on);
       // the runtime List.of keeps it a distinct instance.
-      final specBRoundTrip = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final specBRoundTrip = testDeviceSpec(
         deviceName: 'Beta',
         manufacturer: 'B',
         manufacturerStatus: 'abandoned',
-        protocol: 'ble',
         localNamePrefixes: const ['BETA_'],
-        localNames: const [],
         serviceUuids: List<String>.of(const [svcB]),
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const <EntityDto>[],
-        services: const [],
       );
 
       final codec = FakeSpecCodec(
@@ -1190,8 +1011,7 @@ void main() {
   });
 
   group('packShadowedBuiltInsProvider on the production codec', () {
-    late final bool rustReady;
-    setUpAll(() async => rustReady = await initHostRustLib());
+    useHostRustLib();
 
     String spec(String name, {String category = 'light'}) =>
         '''
@@ -1216,33 +1036,24 @@ services:
       String pack,
       Map<String, String> packs,
     ) async {
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          bundledDeviceSpecsProvider.overrideWith(
-            (ref) => {'vendor/x.yaml': spec('Widget')},
-          ),
-          cachedSpecPacksProvider.overrideWith((ref) => packs),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        bundledDeviceSpecsProvider.overrideWith(
+          (ref) => {'vendor/x.yaml': spec('Widget')},
+        ),
+        cachedSpecPacksProvider.overrideWith((ref) => packs),
+      ]);
       return c.read(packShadowedBuiltInsProvider(pack).future);
     }
 
     test('a verbatim pack copy is reported, and loaded once', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final packs = {SpecPackService.specKey('A', 'x.yaml'): spec('Widget')};
       expect(await shadowedBy('A', packs), ['Widget (Acme)']);
     });
 
     test('pack A verbatim then pack B changed: both are reported', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final packs = {
         SpecPackService.specKey('A', 'x.yaml'): spec('Widget'),
         SpecPackService.specKey('B', 'x.yaml'): spec(

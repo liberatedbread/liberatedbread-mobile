@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -72,25 +74,13 @@ const _batteryService = BleDiscoveredService(
 );
 
 /// A spec whose control characteristic declares a fixed `find_me` command.
-final _findMeSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _findMeSpec = testDeviceSpec(
   deviceName: 'Fitness Band',
   manufacturer: 'Test Co',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   localNamePrefixes: ['Band'],
-  localNames: const [],
   serviceUuids: [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: <EntityDto>[],
   services: [
     const ServiceDto(
       uuid: _svc,
@@ -171,9 +161,7 @@ void _unmountOnTeardown(WidgetTester tester) {
 /// a taller surface keeps the whole screen built and tappable without scroll
 /// choreography.
 void _useTallSurface(WidgetTester tester) {
-  tester.view.physicalSize = const Size(800, 1600);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(800, 1600));
 }
 
 void main() {
@@ -473,31 +461,6 @@ void main() {
   // and said nothing, so "closer or farther" — the whole screen — was only
   // on the display.
   group('screen reader', () {
-    List<String> captureAnnouncements(WidgetTester tester) {
-      final announced = <String>[];
-      tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(SystemChannels.accessibility, (
-            message,
-          ) async {
-            final map = (message! as Map).cast<String, Object?>();
-            if (map['type'] == 'announce') {
-              announced.add(
-                ((map['data']! as Map).cast<String, Object?>())['message']!
-                    as String,
-              );
-            }
-            return null;
-          });
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger
-            .setMockDecodedMessageHandler<Object?>(
-              SystemChannels.accessibility,
-              null,
-            ),
-      );
-      return announced;
-    }
-
     testWidgets('the proximity is spoken when it changes, not every second', (
       tester,
     ) async {
@@ -631,9 +594,7 @@ void main() {
 
   testWidgets('renders without overflow at 2x text scale', (tester) async {
     _unmountOnTeardown(tester);
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(390, 844));
 
     await tester.pumpWidget(
       ProviderScope(

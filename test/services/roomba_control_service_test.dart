@@ -1,9 +1,15 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+//
+// The robot here is a ScriptedMqttSocket on the far end of the TLS seam. The
+// fake codec carries the same MQTT framing as the Rust codec, so a whole
+// connect → subscribe → publish → parse cycle runs with no native library and
+// no socket — the same trick `kasa_control_service_test` plays with the XOR
+// cipher.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,46 +20,7 @@ import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
-
-/// A scripted robot on the other end of the TLS seam.
-///
-/// The fake codec carries the same MQTT framing as the Rust codec, so a whole
-/// connect → subscribe → publish → parse cycle runs here with no native
-/// library and no socket — the same trick `kasa_control_service_test` plays
-/// with the XOR cipher.
-class _ScriptedRobot implements RoombaTlsSocket {
-  final _out = StreamController<Uint8List>();
-  final List<List<int>> written = [];
-  var closed = false;
-
-  @override
-  Stream<Uint8List> get incoming => _out.stream;
-
-  @override
-  void add(List<int> bytes) => written.add(List.of(bytes));
-
-  @override
-  Future<void> close() async {
-    closed = true;
-    if (!_out.isClosed) await _out.close();
-  }
-
-  /// Push bytes as if the robot sent them.
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
-
-  /// Push bytes one at a time — the worst case a TLS stream can produce, and
-  /// the reason the parser reports how much it consumed.
-  Future<void> sendByteByByte(List<int> bytes) async {
-    for (final byte in bytes) {
-      _out.add(Uint8List.fromList([byte]));
-      await Future<void>.delayed(Duration.zero);
-    }
-  }
-
-  Future<void> hangUp() async {
-    if (!_out.isClosed) await _out.close();
-  }
-}
+import '../fakes/scripted_mqtt_socket.dart';
 
 /// A codec whose parse takes a real turn of the event loop, like the one in
 /// production does.
@@ -103,7 +70,7 @@ void main() {
 
   group('RoombaPasswordService', () {
     test('writes the probe and returns the whole disclosed password', () async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       String? sawHost;
       int? sawPort;
 
@@ -132,7 +99,7 @@ void main() {
     /// and a client that trims or splits one sends a credential the broker
     /// refuses without explaining why.
     test('keeps the leading colon and every separator', () async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       final service = RoombaPasswordService(
         codec: codec,
         connect: (_, _, _) async {
@@ -160,7 +127,7 @@ void main() {
           if (connects < 3) {
             throw const RoombaConnectionException('connection reset');
           }
-          final robot = _ScriptedRobot();
+          final robot = ScriptedMqttSocket();
           scheduleMicrotask(() => robot.send(_echoedReply(password)));
           return robot;
         },
@@ -220,7 +187,7 @@ void main() {
           codec: codec,
           connect: (_, _, _) async {
             connects++;
-            final robot = _ScriptedRobot();
+            final robot = ScriptedMqttSocket();
             // The documented "unsupported" reply.
             scheduleMicrotask(
               () => robot.send([0xf0, 0x05, 0xef, 0xcc, 0x3b, 0x29, 0x03]),
@@ -247,7 +214,7 @@ void main() {
       final service = RoombaPasswordService(
         codec: codec,
         connect: (_, _, _) async {
-          final robot = _ScriptedRobot();
+          final robot = ScriptedMqttSocket();
           // A COMPLETE frame that is simply too short to carry a password:
           // 0xf0, a declared payload length of 1, then that one byte. The read
           // loop finishes immediately and the length check rejects it — which
@@ -277,15 +244,15 @@ void main() {
       password: password,
     );
 
-    Future<(RoombaMqttClient, _ScriptedRobot)> connected({
+    Future<(RoombaMqttClient, ScriptedMqttSocket)> connected({
       SpecCodec? using,
     }) async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       final client = RoombaMqttClient(
         codec: using ?? codec,
         connect: (_, _, _) async {
           // CONNACK, accepted.
-          scheduleMicrotask(() => robot.send([0x20, 0x02, 0x00, 0x00]));
+          robot.connack();
           return robot;
         },
       );
@@ -465,13 +432,13 @@ void main() {
     /// contents looked right, so only the COUNT catches it — and it grows by
     /// one more copy per reconnect.
     test('reconnecting does not leave a second listener behind', () async {
-      final robots = <_ScriptedRobot>[];
+      final robots = <ScriptedMqttSocket>[];
       final client = RoombaMqttClient(
         codec: codec,
         connect: (_, _, _) async {
-          final robot = _ScriptedRobot();
+          final robot = ScriptedMqttSocket();
           robots.add(robot);
-          scheduleMicrotask(() => robot.send([0x20, 0x02, 0x00, 0x00]));
+          robot.connack();
           return robot;
         },
       );
@@ -517,7 +484,7 @@ void main() {
     /// A wrong password must not read like an unreachable robot: the fix is to
     /// redo the handshake, not to check the Wi-Fi.
     test('a refused login throws with the reason, not a timeout', () async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       final client = RoombaMqttClient(
         codec: codec,
         connect: (_, _, _) async {
@@ -600,13 +567,13 @@ void main() {
     /// Assistant takes its one slot. The next press reconnects rather than
     /// failing with "Not connected" until the user refreshes by hand.
     test('a press after the robot hung up reconnects first', () async {
-      final robots = <_ScriptedRobot>[];
+      final robots = <ScriptedMqttSocket>[];
       final client = RoombaMqttClient(
         codec: codec,
         connect: (_, _, _) async {
-          final robot = _ScriptedRobot();
+          final robot = ScriptedMqttSocket();
           robots.add(robot);
-          scheduleMicrotask(() => robot.send([0x20, 0x02, 0x00, 0x00]));
+          robot.connack();
           return robot;
         },
       );
@@ -645,7 +612,7 @@ void main() {
     /// push in the same read as the CONNACK used to be handed to the session
     /// before the client listened, and was lost.
     test('a state push riding in with the CONNACK is not lost', () async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       final push = await codec.mqttPublishPacket(
         topic: r'$aws/things/3193C60472324700/shadow/update',
         payload: utf8.encode('{"state":{"reported":{"batPct":87}}}'),

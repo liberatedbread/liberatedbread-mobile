@@ -5,8 +5,6 @@
 // the load-bearing answer — it is what keeps a hub or a printer on the plain
 // details sheet instead of a control screen with nothing on it.
 
-import 'dart:typed_data';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
@@ -15,32 +13,21 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
 DeviceSpecDto _spec(
   String name,
   String manufacturer, {
   String? protocolHandler,
-}) => DeviceSpecDto(
+}) => testDeviceSpec(
   protocolHandler: protocolHandler,
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
   deviceName: name,
   manufacturer: manufacturer,
   manufacturerStatus: 'shutdown',
   protocol: 'wifi',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
   ssdpSearchTargets: const ['urn:Belkin:service:basicevent:1'],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const [],
-  services: const [],
 );
 
 const _plugEntity = NetworkEntityDto(
@@ -56,19 +43,15 @@ ProviderContainer _container(
   FakeSpecCodec codec, {
   required List<({DeviceSpecDto spec, String yaml})> parsed,
 }) {
-  final container = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      specCatalogueProvider.overrideWith(
-        (ref) async => FallbackSpecCatalogue.fromParsed(
-          ref.watch(specCodecProvider),
-          parsed,
-        ),
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    specCatalogueProvider.overrideWith(
+      (ref) async => FallbackSpecCatalogue.fromParsed(
+        ref.watch(specCodecProvider),
+        parsed,
       ),
-    ],
-  );
-  addTearDown(container.dispose);
-  return container;
+    ),
+  ]);
 }
 
 const _request = NetworkControlRequest(
@@ -145,28 +128,25 @@ void main() {
   // (loaded after it) never reached the Wi-Fi controls or group sends.
   test("an installed pack's copy of a bundled spec wins", () async {
     final codec = FakeSpecCodec(networkEntities: (_) => const [_plugEntity]);
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            [
-              (
-                spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
-                yaml: 'bundled-yaml',
-              ),
-              (
-                spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
-                yaml: 'pack-yaml',
-              ),
-            ],
-            keys: const ['vendor/wemo.yaml', 'pack:Fixes/wemo.yaml'],
-          ),
+    final container = testContainer([
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          [
+            (
+              spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
+              yaml: 'bundled-yaml',
+            ),
+            (
+              spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
+              yaml: 'pack-yaml',
+            ),
+          ],
+          keys: const ['vendor/wemo.yaml', 'pack:Fixes/wemo.yaml'],
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+    ]);
 
     final controls = await container.read(
       networkControlsProvider(_request).future,
@@ -175,26 +155,12 @@ void main() {
   });
 
   test('the Rabbit Air spec lookup lets a pack copy win too', () {
-    DeviceSpecDto rabbit() => DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    DeviceSpecDto rabbit() => testDeviceSpec(
       deviceName: 'MinusA2',
       manufacturer: 'Rabbit Air',
       manufacturerStatus: 'active',
       protocol: 'wifi',
-      localNamePrefixes: const [],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const [],
-      services: const [],
       protocolHandler: 'rabbit_air_lan',
     );
     final catalogue = FallbackSpecCatalogue.fromParsed(FakeSpecCodec(), [

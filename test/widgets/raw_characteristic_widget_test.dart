@@ -554,7 +554,18 @@ void main() {
     addTearDown(scroll.dispose);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [bleServiceProvider.overrideWithValue(_RejectingBle())],
+        overrides: [
+          bleServiceProvider.overrideWithValue(
+            // Rejects every write, for the error path that has no keystroke
+            // behind it.
+            FakeBleService(
+              writeError: Exception(
+                'GATT write rejected: the device refused the value it '
+                'was sent (status 0x03, write not permitted)',
+              ),
+            ),
+          ),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1061,20 +1072,4 @@ void main() {
     expect(find.text('Reading...'), findsNothing);
     expect(fake.reads, hasLength(1));
   });
-}
-
-/// Rejects every write, for the error path that has no keystroke behind it.
-class _RejectingBle extends FakeBleService {
-  @override
-  Future<void> writeCharacteristic(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-    List<int> value,
-  ) async {
-    throw Exception(
-      'GATT write rejected: the device refused the value it '
-      'was sent (status 0x03, write not permitted)',
-    );
-  }
 }

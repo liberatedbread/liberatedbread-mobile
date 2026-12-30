@@ -7,7 +7,6 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/constants.dart';
@@ -43,6 +42,9 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/announcements.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 /// Resolved in [setUp] so the scan screen can read saved devices synchronously
 /// during build, the same way `main()` wires it in production.
@@ -200,27 +202,13 @@ class _DenyingFakeBleService extends FakeBleService
 }
 
 /// The one spec in the catalogue for the ranking tests below.
-final _catalogueSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _catalogueSpec = testDeviceSpec(
   deviceName: 'Example Smart Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   category: 'light',
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _scanMatch(
@@ -901,9 +889,7 @@ void main() {
     ) async {
       // Both rows have to be laid out at once to compare their positions, and
       // the docked ad bar leaves no room for the second on the default surface.
-      tester.view.physicalSize = const Size(1200, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(1200, 2400));
 
       final fake = FakeBleService(
         devicesToEmit: [
@@ -1063,9 +1049,7 @@ void main() {
       // it flipped between three bars and two, and its row jumped a group
       // each time. The manager now holds a smoothed band per device, and
       // the bars, the words and the order all read it.
-      tester.view.physicalSize = const Size(1200, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(1200, 2400));
 
       // Two devices found together either side of the boundary, then each
       // heard again on the other side of it, and back, three times over.
@@ -1220,9 +1204,7 @@ void main() {
       // surface leaves the second header unbuilt — and scrolling to it would
       // unbuild the first. A taller window is the honest fix: the ordering
       // rule under test has nothing to do with how much of it fits on screen.
-      tester.view.physicalSize = const Size(1200, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(1200, 2400));
 
       final fake = FakeBleService(
         devicesToEmit: [
@@ -1877,9 +1859,7 @@ void main() {
     ) async {
       // Two sections compared by position: both must be laid out at once, and
       // the lazy list leaves the second unbuilt on the default surface.
-      tester.view.physicalSize = const Size(1200, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(1200, 2400));
 
       final fake = FakeBleService(
         devicesToEmit: [
@@ -2057,9 +2037,7 @@ void main() {
       tester,
     ) async {
       // An iPhone-sized surface at accessibility XXXL (about 3.1x).
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 844));
       tester.platformDispatcher.textScaleFactorTestValue = 3.1;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
@@ -2122,9 +2100,7 @@ void main() {
     testWidgets('are listed as connected to the phone, with no signal '
         'reading, and open like any other row', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 844));
       final fake = _SystemFake(
         connected: [held('PAD-UUID', 'KS-Pad')],
         devicesToEmit: [_device('01', name: 'ACME_A')],
@@ -2220,30 +2196,8 @@ void main() {
   });
 
   group('spoken status', () {
-    /// Everything the screen asks the platform to announce.
-    List<String> listen(WidgetTester tester) {
-      final said = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<
-        dynamic
-      >(SystemChannels.accessibility, (message) async {
-        final map = message as Map<Object?, Object?>;
-        if (map['type'] == 'announce') {
-          said.add((map['data'] as Map<Object?, Object?>)['message'] as String);
-        }
-        return null;
-      });
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger
-            .setMockDecodedMessageHandler<dynamic>(
-              SystemChannels.accessibility,
-              null,
-            ),
-      );
-      return said;
-    }
-
     testWidgets('a failed scan is announced, with what to do', (tester) async {
-      final said = listen(tester);
+      final said = captureAnnouncements(tester);
       await tester.pumpWidget(
         _wrap(FakeBleService(scanError: StateError('boom'))),
       );
@@ -2256,7 +2210,7 @@ void main() {
 
     testWidgets('the first result and the end of the scan are announced, '
         'not every count in between', (tester) async {
-      final said = listen(tester);
+      final said = captureAnnouncements(tester);
       final fake = FakeBleService(
         devicesToEmit: [
           _device('01', name: 'ACME_A'),
@@ -2271,7 +2225,7 @@ void main() {
     });
 
     testWidgets('an empty scan says so', (tester) async {
-      final said = listen(tester);
+      final said = captureAnnouncements(tester);
       await tester.pumpWidget(_wrap(FakeBleService()));
       await tester.pumpAndSettle();
 
@@ -2279,7 +2233,7 @@ void main() {
     });
 
     testWidgets('stopping the scan is announced', (tester) async {
-      final said = listen(tester);
+      final said = captureAnnouncements(tester);
       final fake = FakeBleService(
         devicesToEmit: [_device('01', name: 'ACME_A')],
         scanHold: Completer<void>(),
@@ -2297,7 +2251,7 @@ void main() {
     testWidgets('the same failure is not repeated on every retry', (
       tester,
     ) async {
-      final said = listen(tester);
+      final said = captureAnnouncements(tester);
       await tester.pumpWidget(
         _wrap(FakeBleService(scanError: StateError('boom'))),
       );
@@ -2316,7 +2270,7 @@ void main() {
     });
 
     testWidgets('a tab nobody is on says nothing', (tester) async {
-      final said = listen(tester);
+      final said = captureAnnouncements(tester);
       final fake = FakeBleService(scanError: StateError('boom'));
       await tester.pumpWidget(_wrapActive(fake, active: true));
       await tester.pumpAndSettle();

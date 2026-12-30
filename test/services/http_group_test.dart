@@ -6,7 +6,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -26,7 +25,9 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/wrapped_socket_failure.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 const _settings = '/elgato/lights/settings';
 const _accessory = '/elgato/accessory-info';
@@ -78,15 +79,11 @@ final _codec = RealSpecCodec();
 void main() {
   late String yaml;
   late DeviceSpecDto spec;
-  var rust = false;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    rust = await initHostRustLib();
-    if (!rust) return;
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/elgato-key-light.yaml',
-    ).readAsStringSync();
+    if (!await initHostRustLib()) return;
+    yaml = vendoredSpecSync('elgato-key-light.yaml');
     spec = await _codec.loadDeviceSpec(yaml);
   });
 
@@ -104,21 +101,18 @@ void main() {
         specKey: specKeyOf(spec.deviceName, spec.manufacturer),
       ),
     );
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
-            (spec: spec, yaml: yaml),
-          ]),
-        ),
-        httpControlClientProvider.overrideWithValue(
-          HttpControlClient(httpClient: MockClient(light.answer)),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
+          (spec: spec, yaml: yaml),
+        ]),
+      ),
+      httpControlClientProvider.overrideWithValue(
+        HttpControlClient(httpClient: MockClient(light.answer)),
+      ),
+    ]);
     final members = await container.read(
       groupMembersProvider(const GroupMembersRequest(['net:light'])).future,
     );
@@ -129,7 +123,7 @@ void main() {
   }
 
   test('is asked all three, and switched', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final light = _KeyLight(const {});
     final event = await turnOff(light);
 
@@ -144,7 +138,7 @@ void main() {
     ('left waiting', const ControlTimeoutException()),
   ]) {
     test('is switched though one question is $label', () async {
-      if (!rust) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       for (final path in [_accessory, _battery]) {
         final light = _KeyLight({path: failure});
         final event = await turnOff(light);
@@ -156,7 +150,7 @@ void main() {
   }
 
   test('is not asked again when there is nobody there', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final light = _KeyLight({
       for (final path in [_settings, _accessory, _battery]) path: _nobodyThere,
     });

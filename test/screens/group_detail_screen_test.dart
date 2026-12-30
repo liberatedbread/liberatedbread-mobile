@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -35,25 +36,12 @@ const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
 final _bulbSpec = _bleSpec('Example Smart Bulb', kind: 'light');
 
 /// Something of this [kind], light or switch, that only goes on and off.
-DeviceSpecDto _bleSpec(String name, {required String kind}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _bleSpec(String name, {required String kind}) => testDeviceSpec(
   deviceName: name,
   manufacturer: 'Acme Corp',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   category: kind,
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   entities: [
     EntityDto(
       options: const [],
@@ -86,26 +74,12 @@ DeviceSpecDto _bleSpec(String name, {required String kind}) => DeviceSpecDto(
 );
 
 DeviceSpecDto _wifiSpec(String name, {required String category}) =>
-    DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    testDeviceSpec(
       deviceName: name,
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'active',
       protocol: 'wifi',
       category: category,
-      localNamePrefixes: const [],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
-      services: const [],
-      entities: const [],
     );
 
 late SharedPreferences _prefs;

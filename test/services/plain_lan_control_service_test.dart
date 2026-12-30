@@ -19,6 +19,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 /// A bulb that answers each datagram with [reply] (or nothing), and records
 /// what it heard.
@@ -49,9 +50,7 @@ PlainLanRequestDto _datagram(int port, String json) => PlainLanRequestDto(
 /// The parameters of [command] a person fills in.
 Future<List<String>> _userValues(String device, String command) async {
   final surface = await RealSpecCodec().networkEntitiesForDevice(
-    specYaml: File(
-      'vendor/protocol-specs/device-specs/devices/$device.yaml',
-    ).readAsStringSync(),
+    specYaml: vendoredSpecSync('$device.yaml'),
     ssdpTargets: const [],
   );
   return surface.entities
@@ -466,10 +465,6 @@ void main() {
   group('a device asked before it is told', () {
     setUpAll(initHostRustLib);
 
-    String spec(String name) => File(
-      'vendor/protocol-specs/device-specs/devices/$name.yaml',
-    ).readAsStringSync();
-
     /// The spec's own command, sent to [port] on this machine instead, and
     /// answered on any port rather than the device's.
     Future<PlainLanRequestDto> command(
@@ -479,7 +474,7 @@ void main() {
       Map<String, String> values = const {},
     ]) async {
       final it = await RealSpecCodec().renderNetworkPlainCommand(
-        specYaml: spec(device),
+        specYaml: vendoredSpecSync('$device.yaml'),
         commandName: name,
         values: values,
       );

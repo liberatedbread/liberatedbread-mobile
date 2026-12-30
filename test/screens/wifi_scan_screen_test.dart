@@ -39,6 +39,7 @@ import 'package:liberated_bread_mobile/widgets/ad_banner_bar.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/spec_dtos.dart';
 
 /// Emits a canned set of hosts, or an error.
 class _FakeNetworkScanService implements NetworkScanService {
@@ -73,27 +74,14 @@ class _FakeNetworkScanService implements NetworkScanService {
   Future<void> stopScan() async => stopped = true;
 }
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Hue Bridge',
   manufacturer: 'Signify',
   manufacturerStatus: 'active',
   protocol: 'wifi',
   category: 'hub',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
   mdnsServiceTypes: const ['_hue._tcp.local.'],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: 80,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _match(
@@ -710,27 +698,14 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         service,
-        spec: DeviceSpecDto(
-          nameMatchers: const [],
-          platformFallbackTypes: const [],
-          txtMatchGroups: const [],
-          hiddenEntityNames: const [],
+        spec: testDeviceSpec(
           deviceName: 'Roku External Control Protocol',
           manufacturer: 'Roku / TCL',
           manufacturerStatus: 'active',
           protocol: 'wifi',
           category: 'tv',
-          localNamePrefixes: const [],
-          localNames: const [],
-          serviceUuids: const [],
-          companyIds: Uint16List(0),
-          macPrefixes: const [],
-          mdnsServiceTypes: const [],
           ssdpSearchTargets: const ['roku:ecp'],
-          lanProtocols: const [],
           defaultPort: 8060,
-          entities: const <EntityDto>[],
-          services: const [],
         ),
       ),
     );

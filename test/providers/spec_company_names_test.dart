@@ -4,13 +4,13 @@
 // specCompanyNamesProvider on the production codec: a company ID the SIG
 // registry cannot name is named by the spec that declares it. Requires the
 // host-target Rust library; skipped without it.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_description_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _spec = '''
@@ -34,13 +34,10 @@ void main() {
       markTestSkipped('Rust lib not loaded');
       return;
     }
-    final c = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        deviceSpecsProvider.overrideWith((ref) => {'a.yaml': _spec}),
-      ],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      deviceSpecsProvider.overrideWith((ref) => {'a.yaml': _spec}),
+    ]);
 
     final names = await c.read(specCompanyNamesProvider.future);
     expect(names[0xEC88], 'Tie');

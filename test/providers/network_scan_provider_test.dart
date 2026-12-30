@@ -12,27 +12,17 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Hue Bridge',
   manufacturer: 'Signify',
   manufacturerStatus: 'active',
   protocol: 'wifi',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
   mdnsServiceTypes: const ['_hue._tcp.local.'],
   ssdpSearchTargets: const ['urn:schemas-upnp-org:device:Basic:1'],
-  lanProtocols: const [],
   defaultPort: 80,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _match(MatchConfidence confidence) => ScanMatch(
@@ -66,14 +56,10 @@ NetworkDevice _device({
 );
 
 ProviderContainer _container(FakeSpecCodec codec) {
-  final c = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => {'hue.yaml': 'dummy-yaml'}),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => {'hue.yaml': 'dummy-yaml'}),
+  ]);
 }
 
 void main() {
@@ -101,18 +87,12 @@ void main() {
           spec: _spec,
           networkMatches: (_) => [_match(MatchConfidence.strong)],
         );
-        final c = ProviderContainer(
-          overrides: [
-            specCodecProvider.overrideWithValue(codec),
-            deviceSpecsProvider.overrideWith(
-              (ref) => {
-                'hue.yaml': 'dummy-yaml',
-                'pack:p/hue.yaml': 'pack-yaml',
-              },
-            ),
-          ],
-        );
-        addTearDown(c.dispose);
+        final c = testContainer([
+          specCodecProvider.overrideWithValue(codec),
+          deviceSpecsProvider.overrideWith(
+            (ref) => {'hue.yaml': 'dummy-yaml', 'pack:p/hue.yaml': 'pack-yaml'},
+          ),
+        ]);
 
         final guess = await c.read(
           networkGuessProvider(

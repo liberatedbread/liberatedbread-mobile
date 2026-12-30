@@ -16,19 +16,16 @@ import '../helpers/host_rust_lib.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late bool rustReady;
   final service = DesktopSerialPortService();
 
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   test('is available', () {
     expect(service.availability.supported, isTrue);
   });
 
   test('lists ports, or none, without failing', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final ports = await service.listPorts();
     for (final port in ports) {
       expect(port.id, isNotEmpty);
@@ -37,7 +34,7 @@ void main() {
   });
 
   test('a port that will not open says what to do about it', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     await expectLater(
       service.open(
         const SerialPortInfo(id: '/definitely/not/a/port', name: 'nowhere'),

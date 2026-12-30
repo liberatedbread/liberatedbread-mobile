@@ -208,7 +208,6 @@ class _WemoAp {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
   late final String wemoYaml;
 
   // Adoption is the flow people debug from a console, so every step logs.
@@ -224,19 +223,11 @@ void main() {
       .map((r) => r.message);
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     wemoYaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/wemo-devices.yaml',
     );
   });
-
-  bool skipUnlessRust() {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return true;
-    }
-    return false;
-  }
 
   group('Wemo (real FFI)', () {
     test('connect returns null when the AP has no WiFiSetup service', () async {

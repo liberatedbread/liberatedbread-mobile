@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/services/acp_status_client.dart';
 import 'package:liberated_bread_mobile/src/rust/api/readonly_api.dart'
     show acpCtrApply;
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _password = 'example-owner-pw';
@@ -38,11 +39,7 @@ Uint8List _sha1(List<List<int>> parts) =>
     Uint8List.fromList(sha1.convert(parts.expand((p) => p).toList()).bytes);
 
 Uint8List _pad(BigInt v, [int len = 192]) {
-  final hex = v.toRadixString(16).padLeft(len * 2, '0');
-  return Uint8List.fromList([
-    for (var i = 0; i < hex.length; i += 2)
-      int.parse(hex.substring(i, i + 2), radix: 16),
-  ]);
+  return hexBytes(v.toRadixString(16).padLeft(len * 2, '0'));
 }
 
 BigInt _int(List<int> bytes) =>
@@ -151,11 +148,6 @@ Uint8List _pbkdf2(List<int> k, List<int> salt, int iterations) {
   }
   return Uint8List.fromList(t.sublist(0, 16));
 }
-
-List<int> _hex(String s) => [
-  for (var i = 0; i < s.length; i += 2)
-    int.parse(s.substring(i, i + 2), radix: 16),
-];
 
 List<int> _element(String name, List<int> value, {int flags = 0}) => [
   ...ascii.encode(name),
@@ -317,9 +309,9 @@ class _FakeBase {
       send(_reply(0x1A, _plist({'response': m2, 'iv': sIv})));
       await socket.flush();
 
-      clientKey = _pbkdf2(key, _hex('F072FA3F66B410A135FAE8E6D1D43D5F'), 5);
+      clientKey = _pbkdf2(key, hexBytes('F072FA3F66B410A135FAE8E6D1D43D5F'), 5);
       clientIv = Uint8List.fromList(m['iv']! as List<int>);
-      serverKey = _pbkdf2(key, _hex('BD0682C9FE79325BC73655F4174B996C'), 7);
+      serverKey = _pbkdf2(key, hexBytes('BD0682C9FE79325BC73655F4174B996C'), 7);
       serverIv = Uint8List.fromList(sIv);
 
       final (header, body) = await request();
@@ -404,7 +396,9 @@ void main() {
     // all-zero one. The legacy password key is never on the wire.
     expect(
       base.keyFields.first,
-      _hex('0e39f805c401554f0cac857d868ab5173e09c835f431657f3c9cb56d969aa507'),
+      hexBytes(
+        '0e39f805c401554f0cac857d868ab5173e09c835f431657f3c9cb56d969aa507',
+      ),
     );
     expect(base.keyFields.last, List.filled(32, 0));
   });

@@ -142,7 +142,6 @@ class _Radio extends FakeBleService {
   final StreamController<List<int>> notify;
   final StreamController<BleConnectionState> link;
   bool answers = true;
-  Object? writeError;
 
   _Radio._(this.notify, this.link)
     : super(
@@ -165,7 +164,7 @@ class _Radio extends FakeBleService {
     String charUuid,
     List<int> value,
   ) async {
-    if (writeError case final error?) throw error;
+    // A refused write ([writeError]) throws here, before any answer.
     await super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
     if (answers) notify.add(value);
   }
@@ -332,11 +331,10 @@ void main() {
   });
 
   group('the real Rust', () {
-    var ready = false;
-    setUpAll(() async => ready = await initHostRustLib());
+    useHostRustLib();
 
     test('agrees on what is a body and where state is', () {
-      if (!ready) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       expect({
         for (final c in rust.bleSessionStateChannels())
           c.serviceUuid: c.characteristicUuid,
@@ -346,7 +344,7 @@ void main() {
     });
 
     test('an Easee charger is greeted, and its silence is told', () async {
-      if (!ready) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       radio.answers = false;
       config = (handler: 1, held: const {'pin': '1234', 'serial': 'EMX00000'});
       ble = SessionBleService(

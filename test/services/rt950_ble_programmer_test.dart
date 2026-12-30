@@ -28,12 +28,11 @@ void main() {
   late EmulatedBleAdapter ble;
   late RealBleService service;
   late BaofengBleProgrammer programmer;
-  late bool rustReady;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     ble = EmulatedBleAdapter.install();
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
   });
 
   setUp(() async {
@@ -65,7 +64,7 @@ void main() {
   });
 
   test('the Pro identifies without reading a block and disconnects', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
 
     final identity = await programmer.identify(
@@ -85,7 +84,7 @@ void main() {
   });
 
   test('a plain RT-950 is refused before a memory read', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio()
       ..corruptHandshakeAt = 1;
 
@@ -97,7 +96,7 @@ void main() {
   });
 
   test('an unexpected Pro fingerprint stops before a memory read', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio()
       ..corruptHandshakeAt = 0;
 
@@ -112,7 +111,7 @@ void main() {
   test(
     'the Pro reads every mapped block, including APRS, in 0x80 chunks',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final emulated = await radio()
         ..notificationChunk = 7;
 
@@ -137,7 +136,7 @@ void main() {
     ('alternate FFE2', radtelAlternateDataCharacteristic),
   ]) {
     test('the $label data channel completes a session', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final emulated = await radio(dataCharacteristicUuid: uuid);
 
       final identity = await programmer.identify(
@@ -199,7 +198,7 @@ void main() {
   test(
     'a channel write preserves settings and excludes reserved ranges',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final emulated = await radio();
       final backup = await read(rt950ProProfile);
 
@@ -252,7 +251,7 @@ void main() {
 
   test('restore puts back the complete backup', () async {
     const profile = rt950ProProfile;
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio(modelId: profile.id);
     final backup = await read(profile);
 
@@ -286,7 +285,7 @@ void main() {
 
   test('a restore waits 0.6 s after the APRS block, as CHIRP does', () async {
     // It waited the 50 ms of every other settings block.
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
     final backup = await read(rt950ProProfile);
     final before = emulated.commands.length;
@@ -312,7 +311,7 @@ void main() {
   });
 
   test('a write sends the APRS block when it differs from the base', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
     final backup = await read(rt950ProProfile);
     final aprs = (await rust.radioWritePlan(

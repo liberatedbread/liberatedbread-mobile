@@ -19,6 +19,7 @@ import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 /// Never answers the status request, so the screen stays in its loading
 /// state and no socket is ever opened.
@@ -166,9 +167,7 @@ const _controls = NetworkControls(
 void main() {
   testWidgets('the loading state renders without overflow at 320 pt and 3x '
       'text', (tester) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 800));
 
     await tester.pumpWidget(
       ProviderScope(
@@ -235,9 +234,7 @@ void main() {
   testWidgets('Compose a label opens the composer sized to the roll', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 1600));
     await _pumpScreen(
       tester,
       results: [BrotherQlSendOk(Uint8List(32))],
@@ -267,9 +264,7 @@ void main() {
   testWidgets('an explicit media choice drives the job and composer', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 1600));
     final codec = _MediaCodec();
     await _pumpScreen(
       tester,

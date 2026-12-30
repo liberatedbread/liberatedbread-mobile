@@ -7,6 +7,8 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_radio_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
+
 const _radio = RadioTarget(
   transport: RadioTransport.ble,
   id: 'AA:BB',
@@ -16,11 +18,7 @@ const _radio = RadioTarget(
 Future<ProviderContainer> _container() async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
-  final container = ProviderContainer(
-    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([sharedPreferencesProvider.overrideWithValue(prefs)]);
 }
 
 void main() {
@@ -94,10 +92,9 @@ void main() {
         .touch(target: _radio, seenAt: DateTime(2026, 9, 1));
     first.dispose();
 
-    final second = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(second.dispose);
+    final second = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
     expect(second.read(savedRadiosProvider).single.target, _radio);
   });
 }

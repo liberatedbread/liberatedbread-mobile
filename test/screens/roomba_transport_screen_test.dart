@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 const _credentials = RoombaCredentials(
   blid: 'ABC123',
@@ -162,9 +163,7 @@ void main() {
   testWidgets('a refused keychain write shows an error and stays put', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(500, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 1800));
     await tester.pumpWidget(
       _pushed(
         _RefusingStore(null),
@@ -191,9 +190,7 @@ void main() {
   // Before the fix _busy was never set on this path, so a second tap during
   // the keychain writes ran them again and popped the route underneath.
   testWidgets('a double tap on a robot pops once', (tester) async {
-    tester.view.physicalSize = const Size(500, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 1800));
     final store = _GatedStore(_haStore().values);
     await tester.pumpWidget(_pushed(store, _haWithVacuum()));
     await tester.tap(find.text('launcher'));
@@ -213,9 +210,7 @@ void main() {
   testWidgets('the body is inset from the notch side in landscape', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(667, 375);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(667, 375));
 
     await tester.pumpWidget(
       ProviderScope(
@@ -251,9 +246,7 @@ void main() {
     tester,
   ) async {
     // Tall enough that the lazy ListView builds all three cards at once.
-    tester.view.physicalSize = const Size(500, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 1800));
     await tester.pumpWidget(_screen(credentials: _credentials));
     await tester.pumpAndSettle();
 
@@ -281,9 +274,7 @@ void main() {
     // The robot serves one client at a time, so picking a path means
     // releasing the others: whatever was pointed at Home Assistant or a
     // rest980 server has to stop being the answer for this robot.
-    tester.view.physicalSize = const Size(500, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 1800));
     final store = InMemorySettingsStore();
     final credentialStore = RoombaCredentialStore(store);
     const routed = RoombaCredentials(
@@ -324,9 +315,7 @@ void main() {
   testWidgets('a robot adopted through Home Assistant is offered only HA', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(500, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(500, 1800));
     final store = InMemorySettingsStore();
     final credentialStore = RoombaCredentialStore(store);
     await credentialStore.save(

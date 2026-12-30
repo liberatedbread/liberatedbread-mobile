@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_location_service.dart';
 import '../fakes/fake_repeater_source.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 const _hartford = GeoPoint(41.7658, -72.6734);
 
@@ -112,12 +113,7 @@ class _GatedPlanStore extends ChannelPlanStore {
 }
 
 void _useTallWindow(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1200, 4000);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(() {
-    tester.view.resetPhysicalSize();
-    tester.view.resetDevicePixelRatio();
-  });
+  useSurface(tester, const Size(1200, 4000));
 }
 
 Future<SharedPreferences> _pump(

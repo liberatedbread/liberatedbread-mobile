@@ -9,7 +9,6 @@
 // skipped without it.
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
@@ -18,8 +17,9 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
-import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
+import '../helpers/vendored_spec.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -30,13 +30,10 @@ void main() {
       return;
     }
     final specs = await bundledSpecs();
-    final c = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        deviceSpecsProvider.overrideWith((ref) => specs),
-      ],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      deviceSpecsProvider.overrideWith((ref) => specs),
+    ]);
     final catalogue = await c.read(specCatalogueProvider.future);
     final identities = await c.read(specIdentitiesProvider.future);
     expect(identities, hasLength(catalogue.specs.length));
