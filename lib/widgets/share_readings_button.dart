@@ -1,16 +1,22 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../providers/file_share_provider.dart';
 import '../services/readings_export_service.dart';
+import 'share_file.dart';
 import 'snack.dart';
 
+/// A copy made for the share sheet goes in the temporary directory, which no
+/// backup takes. On a desktop the file itself is what was asked for.
 final readingsExportServiceProvider = Provider<ReadingsExportService>(
-  (ref) => ReadingsExportService(dirResolver: getApplicationDocumentsDirectory),
+  (ref) => ReadingsExportService(
+    dirResolver: ref.watch(hasShareSheetProvider)
+        ? getTemporaryDirectory
+        : getApplicationDocumentsDirectory,
+  ),
 );
 
 /// Hands saved readings on as a CSV file: to the share sheet, or on a desktop,
@@ -43,12 +49,13 @@ class ShareReadingsButton extends ConsumerWidget {
             table(),
             replaceEarlier: hasSheet,
           );
-          if (hasSheet) {
-            await share([file], origin: origin);
-            return;
-          }
-          await Clipboard.setData(ClipboardData(text: file.file.path));
-          messenger.say('Saved to ${file.file.path} (path copied)');
+          await shareOrCopyPath(
+            file,
+            hasSheet: hasSheet,
+            share: share,
+            origin: origin,
+            messenger: messenger,
+          );
         } on Object catch (e) {
           messenger.sayError(
             e,

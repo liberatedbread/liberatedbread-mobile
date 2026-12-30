@@ -12,6 +12,7 @@ import '../providers/file_share_provider.dart'
 import '../providers/secrets_export_provider.dart';
 import '../services/secrets_export.dart';
 import '../widgets/copyable_field.dart';
+import '../widgets/share_file.dart';
 import '../widgets/snack.dart';
 
 /// Hands the user every token and password the app holds, so they can move to
@@ -221,13 +222,15 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
     setState(() => _busy = true);
     try {
       final exported = await _export.exportFile();
-      if (ref.read(hasShareSheetProvider)) {
-        await share([exported], origin: origin);
-      } else {
-        await Clipboard.setData(ClipboardData(text: exported.file.path));
-        if (!mounted) return;
-        messenger.say('Saved to ${exported.file.path} (path copied)');
-      }
+      // Closing the screen deletes the file.
+      if (!mounted) return;
+      await shareOrCopyPath(
+        exported,
+        hasSheet: ref.read(hasShareSheetProvider),
+        share: share,
+        origin: origin,
+        messenger: messenger,
+      );
     } catch (error) {
       if (!mounted) return;
       messenger.sayError(

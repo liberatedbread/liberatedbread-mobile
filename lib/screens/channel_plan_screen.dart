@@ -6,7 +6,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decimal_input.dart';
@@ -21,6 +20,7 @@ import '../providers/saved_radio_provider.dart';
 import '../services/plan_export_service.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/share_file.dart';
 import '../widgets/snack.dart';
 import 'chirp_import.dart';
 import 'radio_device_screen.dart';
@@ -433,22 +433,20 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final exporter = ref.read(planExportServiceProvider);
     final share = ref.read(fileShareProvider);
+    final hasSheet = ref.read(hasShareSheetProvider);
     // Where the share sheet points. Taken before the first await, while the
     // button is certainly still laid out: an iPad shows the sheet as a
     // popover and refuses to without an anchor.
     final origin = shareOriginOf(_exportAnchorKey.currentContext ?? context);
 
     try {
-      final exported = await exporter.exportChirpCsv(plan);
-      // Android and iOS have a share sheet; the desktop does not, so there
-      // the path plus a copy action is the whole affordance.
-      if (ref.read(hasShareSheetProvider)) {
-        await share([exported], origin: origin);
-        return;
-      }
-      await Clipboard.setData(ClipboardData(text: exported.file.path));
-      if (!mounted) return;
-      messenger.say('Saved to ${exported.file.path} (path copied)');
+      await shareOrCopyPath(
+        await exporter.exportChirpCsv(plan),
+        hasSheet: hasSheet,
+        share: share,
+        origin: origin,
+        messenger: messenger,
+      );
     } catch (error) {
       if (!mounted) return;
       messenger.sayError(
