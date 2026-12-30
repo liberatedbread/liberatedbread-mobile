@@ -32,6 +32,7 @@ import 'package:liberated_bread_mobile/services/saved_radio_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_codeplug_backup_store.dart';
+import '../fakes/fake_codeplug_decoder.dart';
 import '../fakes/fake_radio_programmer.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/surface.dart';
@@ -44,20 +45,6 @@ const _ble = RadioTarget(
   id: 'AA:BB:CC:DD:EE:01',
   name: 'Base radio',
 );
-
-/// Decodes to whatever the test says. The real decoder is native, and a
-/// widget test's fake-async zone never completes a native call.
-class _FakeDecoder implements CodeplugDecoder {
-  final DecodedChannels result;
-
-  const _FakeDecoder(this.result);
-
-  @override
-  Future<DecodedChannels> decode(
-    RadioCodeplug codeplug,
-    RadioProfile profile,
-  ) async => result;
-}
 
 /// Sends the first blocks of a write, then loses the radio — the link drop
 /// that leaves it holding part new, part old. Or loses it [at] a later stage.
@@ -227,7 +214,7 @@ Future<_Harness> _pump(
         radioProgrammerProvider.overrideWithValue(prog),
         serialRadioProgrammerProvider.overrideWithValue(prog),
         codeplugBackupStoreProvider.overrideWithValue(store),
-        codeplugDecoderProvider.overrideWithValue(_FakeDecoder(decoded)),
+        codeplugDecoderProvider.overrideWithValue(FakeCodeplugDecoder(decoded)),
         // The real check is native; one that is never expected to run
         // fails the test loudly rather than hanging it. A StateError, not
         // fail(): the screen catches Exceptions (an unreadable backup), and

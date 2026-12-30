@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/radio_programmer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_codeplug_backup_store.dart';
+import '../fakes/fake_codeplug_decoder.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/container.dart';
 import '../helpers/surface.dart';
@@ -27,24 +28,6 @@ import '../helpers/surface.dart';
 const _channels = [
   RadioChannel(name: 'ONE', rxFreqHz: 146520000, txFreqHz: 146520000),
 ];
-
-class _Decoder implements CodeplugDecoder {
-  final List<RadioChannel> channels;
-
-  /// Which model's memory each image was taken for.
-  final List<String> askedAs = [];
-
-  _Decoder(this.channels);
-
-  @override
-  Future<DecodedChannels> decode(
-    RadioCodeplug codeplug,
-    RadioProfile profile,
-  ) async {
-    askedAs.add(profile.id);
-    return DecodedChannels(channels: channels, hadGaps: false);
-  }
-}
 
 RadioCodeplug _codeplug(String modelId) => RadioCodeplug(
   modelId: modelId,
@@ -54,7 +37,7 @@ RadioCodeplug _codeplug(String modelId) => RadioCodeplug(
 
 late ProviderContainer _container;
 late FakeCodeplugBackupStore _store;
-late _Decoder _decoder;
+late FakeCodeplugDecoder _decoder;
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -69,7 +52,9 @@ Future<void> _pump(
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   _store = FakeCodeplugBackupStore(existing: backups);
-  _decoder = _Decoder(channels);
+  _decoder = FakeCodeplugDecoder(
+    DecodedChannels(channels: channels, hadGaps: false),
+  );
   _container = testContainer([
     sharedPreferencesProvider.overrideWithValue(prefs),
     prefsSettingsStoreProvider.overrideWith(
@@ -126,6 +111,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('This backup has no channels'), findsOneWidget);
     expect(_container.read(channelPlansProvider), isEmpty);
+  });
+
+  testWidgets('a plan made of a backup fits its radio', (tester) async {
+    final channel = _channels.single.copyWith(name: 'A' * 40);
+    await _pump(
+      tester,
+      backups: [_codeplug(uv5rMiniProfile.id)],
+      channels: List.filled(uv5rMiniProfile.channelCapacity + 1, channel),
+    );
+    await tester.tap(find.byTooltip('Open as a new plan'));
+    await tester.pumpAndSettle();
+    final plan = _container.read(channelPlansProvider).single;
+    expect(plan.channels, hasLength(uv5rMiniProfile.channelCapacity));
+    expect(plan.channels.first.name, 'A' * uv5rMiniProfile.nameLength);
   });
 
   testWidgets('one filed under a sibling opens as the radio it is from', (

@@ -62,7 +62,7 @@ Future<ChannelPlan?> importChirpCsv(
             '',
           ),
           radioProfileId: profile.id,
-          channels: [for (final c in added) clampChannelName(c, profile)],
+          channels: fitChannels(added, profile),
         );
       } else if (replace) {
         await plans.replaceChannels(into.id, added, profile: profile);
