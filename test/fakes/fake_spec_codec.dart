@@ -712,6 +712,13 @@ class FakeSpecCodec implements SpecCodec {
     String specYaml,
   ) async => networkCredentials;
 
+  /// Returned by [networkPinPairing].
+  NetworkPinPairingDto? pinPairing;
+
+  @override
+  Future<NetworkPinPairingDto?> networkPinPairing(String specYaml) async =>
+      pinPairing;
+
   @override
   Future<String> deriveCredentialValue({
     required String derivation,

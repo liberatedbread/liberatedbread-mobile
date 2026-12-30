@@ -596,11 +596,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MacPrefixDto dco_decode_box_autoadd_mac_prefix_dto(dynamic raw);
 
   @protected
+  NetworkActionDto dco_decode_box_autoadd_network_action_dto(dynamic raw);
+
+  @protected
   NetworkCredentialIssuanceDto
   dco_decode_box_autoadd_network_credential_issuance_dto(dynamic raw);
 
   @protected
   NetworkDeviceDto dco_decode_box_autoadd_network_device_dto(dynamic raw);
+
+  @protected
+  NetworkPinPairingDto dco_decode_box_autoadd_network_pin_pairing_dto(
+    dynamic raw,
+  );
 
   @protected
   NetworkReadingDto dco_decode_box_autoadd_network_reading_dto(dynamic raw);
@@ -1491,6 +1499,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetworkOptionDto dco_decode_network_option_dto(dynamic raw);
 
   @protected
+  NetworkPinPairingDto dco_decode_network_pin_pairing_dto(dynamic raw);
+
+  @protected
   NetworkReadBackDto dco_decode_network_read_back_dto(dynamic raw);
 
   @protected
@@ -1603,8 +1614,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MacPrefixDto? dco_decode_opt_box_autoadd_mac_prefix_dto(dynamic raw);
 
   @protected
+  NetworkActionDto? dco_decode_opt_box_autoadd_network_action_dto(dynamic raw);
+
+  @protected
   NetworkCredentialIssuanceDto?
   dco_decode_opt_box_autoadd_network_credential_issuance_dto(dynamic raw);
+
+  @protected
+  NetworkPinPairingDto? dco_decode_opt_box_autoadd_network_pin_pairing_dto(
+    dynamic raw,
+  );
 
   @protected
   NetworkReadingDto? dco_decode_opt_box_autoadd_network_reading_dto(
@@ -2669,6 +2688,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NetworkActionDto sse_decode_box_autoadd_network_action_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NetworkCredentialIssuanceDto
   sse_decode_box_autoadd_network_credential_issuance_dto(
     SseDeserializer deserializer,
@@ -2676,6 +2700,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkDeviceDto sse_decode_box_autoadd_network_device_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NetworkPinPairingDto sse_decode_box_autoadd_network_pin_pairing_dto(
     SseDeserializer deserializer,
   );
 
@@ -3862,6 +3891,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetworkOptionDto sse_decode_network_option_dto(SseDeserializer deserializer);
 
   @protected
+  NetworkPinPairingDto sse_decode_network_pin_pairing_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NetworkReadBackDto sse_decode_network_read_back_dto(
     SseDeserializer deserializer,
   );
@@ -4016,8 +4050,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NetworkActionDto? sse_decode_opt_box_autoadd_network_action_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NetworkCredentialIssuanceDto?
   sse_decode_opt_box_autoadd_network_credential_issuance_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NetworkPinPairingDto? sse_decode_opt_box_autoadd_network_pin_pairing_dto(
     SseDeserializer deserializer,
   );
 
@@ -5326,6 +5370,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_network_action_dto(
+    NetworkActionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_network_credential_issuance_dto(
     NetworkCredentialIssuanceDto self,
     SseSerializer serializer,
@@ -5334,6 +5384,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_network_device_dto(
     NetworkDeviceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_network_pin_pairing_dto(
+    NetworkPinPairingDto self,
     SseSerializer serializer,
   );
 
@@ -6910,6 +6966,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_network_pin_pairing_dto(
+    NetworkPinPairingDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_network_read_back_dto(
     NetworkReadBackDto self,
     SseSerializer serializer,
@@ -7093,8 +7155,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_network_action_dto(
+    NetworkActionDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_network_credential_issuance_dto(
     NetworkCredentialIssuanceDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_network_pin_pairing_dto(
+    NetworkPinPairingDto? self,
     SseSerializer serializer,
   );
 

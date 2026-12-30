@@ -976,6 +976,11 @@ Future<List<NetworkCredentialDto>> credentialsForDevice({
   specYaml: specYaml,
 );
 
+/// How to pair with this device by a PIN on its screen, when its spec
+/// describes the whole of it.
+Future<NetworkPinPairingDto?> networkPinPairing({required String specYaml}) =>
+    RustLib.instance.api.crateApiDeviceApiNetworkPinPairing(specYaml: specYaml);
+
 /// Apply a spec-declared credential derivation to what the person typed.
 ///
 /// `base64_sha512` — the only derivation the schema declares — is base64 of the
@@ -4373,7 +4378,8 @@ class NetworkCapabilitiesDto {
   /// Authenticated-session protocol the device's control path prefers,
   /// when the spec documents one — `ecp2` when the spec carries an `ecp2:`
   /// block (Roku's signed WebSocket session; the block's presence IS the
-  /// capability). `None` for the plain paths.
+  /// capability), `xled` for a Twinkly's login over HTTP, whose token goes
+  /// on every request after it. `None` for the plain paths.
   final String? signedSession;
 
   /// The spec's declared control port. A Roku serves control on 8060
@@ -4813,12 +4819,22 @@ class NetworkEntitySurfaceDto {
   /// name to show, not one of the roles an entity's action has.
   final List<NetworkActionDto> extraActions;
 
+  /// Opens an app a person names, on a television with no list of its own.
+  final NetworkActionDto? appLauncher;
+
+  /// What this hub does to a light whose address a person types in: `turn_on`,
+  /// `turn_off` and, where it dims, `set_brightness`, which takes two hex
+  /// digits. Empty for a hub that lists its own.
+  final List<NetworkActionDto> addressedLightActions;
+
   const NetworkEntitySurfaceDto({
     required this.entities,
     required this.hiddenNames,
     required this.stateProbes,
     required this.probeVariants,
     this.extraActions = const [],
+    this.appLauncher,
+    this.addressedLightActions = const [],
   });
 
   @override
@@ -4827,7 +4843,9 @@ class NetworkEntitySurfaceDto {
       hiddenNames.hashCode ^
       stateProbes.hashCode ^
       probeVariants.hashCode ^
-      extraActions.hashCode;
+      extraActions.hashCode ^
+      appLauncher.hashCode ^
+      addressedLightActions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4838,7 +4856,9 @@ class NetworkEntitySurfaceDto {
           hiddenNames == other.hiddenNames &&
           stateProbes == other.stateProbes &&
           probeVariants == other.probeVariants &&
-          extraActions == other.extraActions;
+          extraActions == other.extraActions &&
+          appLauncher == other.appLauncher &&
+          addressedLightActions == other.addressedLightActions;
 }
 
 /// A value the spec itself decides for one parameter of a control's command.
@@ -4902,6 +4922,57 @@ class NetworkOptionDto {
           runtimeType == other.runtimeType &&
           raw == other.raw &&
           label == other.label;
+}
+
+/// A pairing by a PIN the device shows. See
+/// [`crate::spec::credentials::PinPairing`].
+class NetworkPinPairingDto {
+  /// The name the issued credential is stored under.
+  final String credential;
+  final String startCommand;
+  final String confirmCommand;
+  final String? cancelCommand;
+
+  /// Where the credential is in the confirming command's reply.
+  final String replyPath;
+  final String pinParam;
+
+  /// What the confirming command sends back from the start command's reply:
+  /// `command` is the start command, `field` a path into that reply.
+  final List<NetworkReadBackDto> echoes;
+
+  const NetworkPinPairingDto({
+    required this.credential,
+    required this.startCommand,
+    required this.confirmCommand,
+    this.cancelCommand,
+    required this.replyPath,
+    required this.pinParam,
+    required this.echoes,
+  });
+
+  @override
+  int get hashCode =>
+      credential.hashCode ^
+      startCommand.hashCode ^
+      confirmCommand.hashCode ^
+      cancelCommand.hashCode ^
+      replyPath.hashCode ^
+      pinParam.hashCode ^
+      echoes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NetworkPinPairingDto &&
+          runtimeType == other.runtimeType &&
+          credential == other.credential &&
+          startCommand == other.startCommand &&
+          confirmCommand == other.confirmCommand &&
+          cancelCommand == other.cancelCommand &&
+          replyPath == other.replyPath &&
+          pinParam == other.pinParam &&
+          echoes == other.echoes;
 }
 
 /// A defaulted command parameter whose real value the client must read from

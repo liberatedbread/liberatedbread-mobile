@@ -241,6 +241,9 @@ const SELECT_OPTION: RoleSpec = bound_role("select_option", &["select_option", "
 /// type.
 const SUBMIT: RoleSpec = bound_role("submit", &["submit", "type"], true);
 
+/// The key that finishes what was typed.
+const ENTER: RoleSpec = bound_role("enter", &["enter"], false);
+
 /// A fan's speed as a percentage. `set_value`/`set_speed` are accepted as
 /// binding spellings; the emitted role is always `set_percentage`.
 const SET_PERCENTAGE: RoleSpec = bound_role(
@@ -294,8 +297,8 @@ const PLATFORM_ROLES: &[(&str, &[&RoleSpec])] = &[
     ("select", &[&SELECT_OPTION]),
     // `submit` types one keystroke; the optional fixed `press` is the
     // deletion key beside the field — a text entity without it simply
-    // cannot delete.
-    ("text", &[&SUBMIT, &PRESS]),
+    // cannot delete — and `enter` the key that finishes it.
+    ("text", &[&SUBMIT, &PRESS, &ENTER]),
     ("number", &[&SET_VALUE]),
     // A climate entity is a setpoint AND a machine. Both Frigidaire units bind
     // power and two mode pickers beside their temperature, and this row held
@@ -1525,6 +1528,50 @@ pub fn extra_network_actions(spec: &DeviceSpec) -> Vec<(String, NetworkAction<'_
         .collect()
 }
 
+/// The command that opens an app a person names, on a television that cannot
+/// list its own. Only where that name is all it needs, and nothing else here
+/// launches apps already.
+pub fn app_launcher(spec: &DeviceSpec) -> Option<NetworkAction<'_>> {
+    const ROLE: &str = "launch_app";
+    let (name, command) = spec.commands.get_key_value(ROLE)?;
+    if is_bound(spec, name) {
+        return None;
+    }
+    let action = qualify_network(spec, ROLE, name, command, true, Vec::new())?;
+    matches!(action.user_params[..], ["app_link" | "app_id"]).then_some(action)
+}
+
+/// What a hub can do to a light it is given the address of: on, off and,
+/// where it dims, a level as two hex digits.
+///
+/// An Insteon hub names nothing it is linked to in a form the app can read,
+/// but each device has its address on its label. Empty where an entity lists
+/// the children already.
+pub fn addressed_light_actions(spec: &DeviceSpec) -> Vec<NetworkAction<'_>> {
+    let action = |role, name: &str, takes_value| {
+        let (name, command) = spec.commands.get_key_value(name)?;
+        qualify_network(spec, role, name, command, takes_value, Vec::new()).filter(|action| {
+            action
+                .read_back
+                .iter()
+                .any(|(_, source)| *source == "instance:address")
+        })
+    };
+    let (Some(on), Some(off)) = (
+        action(TURN_ON.role, "light_on_full", false),
+        action(TURN_OFF.role, "light_off", false),
+    ) else {
+        return Vec::new();
+    };
+    if spec.entities.iter().any(|e| e.instances.is_some()) {
+        return Vec::new();
+    }
+    [on, off]
+        .into_iter()
+        .chain(action(SET_BRIGHTNESS.role, "light_on", true))
+        .collect()
+}
+
 /// The role a Yeelight cube's per-row colour resolves to.
 const SET_SEGMENTS: &str = "set_segments";
 
@@ -1941,7 +1988,9 @@ fn qualify_network<'a>(
         // commands name no bytes, so the handler's key table says which of
         // them can be sent.
         _ if protocol_handler == Some(android_tv::HANDLER_NAME) => {
-            android_tv::key_code(command_name)?;
+            if !(takes_value && command_name == android_tv::LAUNCH_COMMAND) {
+                android_tv::key_code(command_name)?;
+            }
             transport = android_tv::HANDLER_NAME;
         }
         // No handler, and none needed: the body IS the datagram (a WiZ
@@ -5235,6 +5284,55 @@ entities:
                 pair("3", "Sunset")
             ]
         );
+    }
+
+    #[test]
+    fn an_app_is_opened_by_name_only_where_that_is_all_it_takes() {
+        let launch = |params: &str| {
+            format!(
+                "  launch_app: {{description: d, transport: http, method: POST, path: '/apps/{{app_id}}', parameters: {{{params}}}}}"
+            )
+        };
+        let app_id = "app_id: {type: string, required: true}";
+        let spec = unbound_spec("tv", &launch(app_id), "  []");
+        assert_eq!(
+            app_launcher(&spec).expect("opens apps").user_params,
+            ["app_id"]
+        );
+        // A second blank, and one a picker has already.
+        let two = format!("{app_id}, name_space: {{type: integer, required: true}}");
+        assert!(app_launcher(&unbound_spec("tv", &launch(&two), "  []")).is_none());
+        let picker = "  - {name: App, platform: select, commands: {select_option: launch_app}}";
+        assert!(app_launcher(&unbound_spec("tv", &launch(app_id), picker)).is_none());
+    }
+
+    #[test]
+    fn a_hub_switches_a_light_by_its_address() {
+        let light = |name: &str, level: &str, more: &str| {
+            format!(
+                "  {name}: {{description: d, transport: http, method: GET, path: '/3?0262{{address}}{level}=I=3', parameters: {{address: {{type: string, source: 'instance:address'}}{more}}}}}\n"
+            )
+        };
+        let on_off = light("light_on_full", "0F11FF", "") + &light("light_off", "0F1300", "");
+        let dim = light(
+            "light_on",
+            "0F11{level}",
+            ", level: {type: string, required: true}",
+        );
+        let roles = |commands: &str| -> Vec<&str> {
+            addressed_light_actions(&unbound_spec("hub", commands, "  []"))
+                .iter()
+                .map(|a| a.role)
+                .collect()
+        };
+        assert_eq!(roles(&on_off), ["turn_on", "turn_off"]);
+        assert_eq!(
+            roles(&(on_off.clone() + &dim)),
+            ["turn_on", "turn_off", "set_brightness"]
+        );
+        assert!(roles(&dim).is_empty());
+        // An address from anywhere else is not one a person can type.
+        assert!(roles(&on_off.replace("instance:address", "credential:address")).is_empty());
     }
 
     #[test]
