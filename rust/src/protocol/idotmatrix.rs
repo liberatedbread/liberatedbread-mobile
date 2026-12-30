@@ -510,6 +510,7 @@ fn adler32(bytes: &[u8]) -> u32 {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     /// A minimal spec shaped like the vendored `idotmatrix.yaml`: the same
     /// characteristic layout (an unused 0xFEE9 pair carrying the only
@@ -647,10 +648,7 @@ services:
     /// encoder sent material type 0, outside the declared 12..=13 range).
     #[test]
     fn the_vendored_spec_header_defaults_reach_the_wire() {
-        let vendored = parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/idotmatrix.yaml"
-        ))
-        .unwrap();
+        let vendored = vendored_spec("idotmatrix.yaml");
         let frame = encode_framed_upload(&vendored, &tiny(), 2, 2, 1, 509).unwrap();
         assert_eq!(&frame.writes[0].bytes[13..16], &[0x00, 0x00, 0x0C]);
     }

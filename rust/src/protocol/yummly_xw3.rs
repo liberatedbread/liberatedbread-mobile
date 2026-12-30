@@ -246,6 +246,7 @@ fn probe_reply(frame: &[u8]) -> Result<Xw3ReplyDto, ProtocolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -258,11 +259,7 @@ mod tests {
     /// reading.
     #[test]
     fn the_layouts_these_tests_follow_are_still_the_specs() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/yummly-smart-thermometer.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let text = vendored_yaml("yummly-smart-thermometer.yaml");
         let folded: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
         for statement in [
             "plain int16 little-endian tenths of a degree CELSIUS at offset 6",

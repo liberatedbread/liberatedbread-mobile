@@ -519,8 +519,7 @@ pub fn refuses_wheel(service_uuids: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn one(frame: &str) -> InMotionFrameDto {
         let fed = feed(&[], &hex(frame));
@@ -538,11 +537,7 @@ mod tests {
     #[test]
     fn the_requests_are_the_specs() {
         assert_eq!(encode_read(InMotionRead::CarType), hex("aaaa1102020110"));
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/inmotion-euc.yaml"
-        );
-        let spec = parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let spec = vendored_spec("inmotion-euc.yaml");
         let commands = spec
             .services
             .iter()

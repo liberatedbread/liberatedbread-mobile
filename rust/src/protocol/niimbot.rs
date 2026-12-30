@@ -309,15 +309,11 @@ pub fn encode_print_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_spec;
 
     /// The vendored NIIMBOT spec — the catalogue the app ships.
     fn spec() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/niimbot-d110.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        crate::spec::parser::parse_device_spec(&std::fs::read_to_string(path).unwrap())
-            .expect("the NIIMBOT spec parses")
+        vendored_spec("niimbot-d110.yaml")
     }
 
     fn white(w: usize, h: usize) -> Vec<u8> {

@@ -246,22 +246,10 @@ fn state_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{values, vendored_spec};
 
     fn spec() -> DeviceSpec {
-        let raw = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../vendor/protocol-specs/device-specs/devices/yeelight-cube-lamp.yaml"),
-        )
-        .expect("the cube spec is vendored");
-        parse_device_spec(&raw).expect("the cube spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+        vendored_spec("yeelight-cube-lamp.yaml")
     }
 
     /// Every command the spec gives an `example_body` renders to exactly that,

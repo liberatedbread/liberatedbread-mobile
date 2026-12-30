@@ -885,18 +885,10 @@ pub fn decode_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec, vendored_yaml};
 
     fn spec_doc() -> serde_yaml::Value {
-        serde_yaml::from_str(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/apple-airport-acp.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap()
+        serde_yaml::from_str(&vendored_yaml("apple-airport-acp.yaml")).unwrap()
     }
 
     fn s(v: &serde_yaml::Value) -> &str {
@@ -1349,14 +1341,7 @@ mod tests {
     /// produce. Its public builders are three, and they are these.
     #[test]
     fn only_authentication_and_the_status_read_can_be_built() {
-        let spec = parse_device_spec(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/apple-airport-acp.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap();
+        let spec = vendored_spec("apple-airport-acp.yaml");
         assert!(spec.commands.contains_key("reboot"));
         assert!(spec.commands.contains_key("set_name"));
         for frame in [auth_start_message(), status_request()] {

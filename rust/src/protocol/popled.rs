@@ -553,7 +553,7 @@ pub fn device_info_text(body: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     const SPEC: &str = r#"
 device:
@@ -648,16 +648,12 @@ entities:
 
     #[test]
     fn deleting_every_stored_program_is_bound_as_advanced() {
-        for yaml in [
-            include_str!(
-                "../../../vendor/protocol-specs/device-specs/devices/autobaba-led-backpack.yaml"
-            ),
-            include_str!("../../../vendor/protocol-specs/device-specs/devices/led-space.yaml"),
-            include_str!(
-                "../../../vendor/protocol-specs/device-specs/devices/nyan-bt-image-controller.yaml"
-            ),
+        for file in [
+            "autobaba-led-backpack.yaml",
+            "led-space.yaml",
+            "nyan-bt-image-controller.yaml",
         ] {
-            let spec = parse_device_spec(yaml).expect("vendored spec parses");
+            let spec = vendored_spec(file);
             let commands: Vec<(&String, &Command)> = spec
                 .services
                 .iter()

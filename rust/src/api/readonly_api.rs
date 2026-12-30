@@ -526,18 +526,11 @@ pub fn inmotion_wheel_refusal(service_uuids: Vec<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn spec_text(file: &str) -> String {
-        std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/{file}",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap()
-    }
+    use crate::test_fixtures::vendored_yaml;
 
     #[test]
     fn each_read_only_spec_names_its_surface() {
-        let solar = read_only_surface(spec_text("solaredge-modbus-tcp.yaml"))
+        let solar = read_only_surface(vendored_yaml("solaredge-modbus-tcp.yaml"))
             .unwrap()
             .unwrap();
         assert_eq!(solar.handler, "modbus_tcp_sunspec");
@@ -550,13 +543,13 @@ mod tests {
             .unwrap();
         assert!(!refused.sent);
 
-        let yummly = read_only_surface(spec_text("yummly-smart-thermometer.yaml"))
+        let yummly = read_only_surface(vendored_yaml("yummly-smart-thermometer.yaml"))
             .unwrap()
             .unwrap();
         assert_eq!(yummly.handler, "yummly_xw2_tlv");
         assert!(yummly.safety_advisory.is_some());
 
-        let acinfinity = read_only_surface(spec_text("acinfinity-uis-controller.yaml"))
+        let acinfinity = read_only_surface(vendored_yaml("acinfinity-uis-controller.yaml"))
             .unwrap()
             .unwrap();
         assert_eq!(acinfinity.handler, "acinfinity_a5");
@@ -565,8 +558,10 @@ mod tests {
 
     #[test]
     fn a_spec_under_another_handler_has_no_read_only_surface() {
-        assert!(read_only_surface(spec_text("tplink-kasa-smart-plug.yaml"))
-            .unwrap()
-            .is_none());
+        assert!(
+            read_only_surface(vendored_yaml("tplink-kasa-smart-plug.yaml"))
+                .unwrap()
+                .is_none()
+        );
     }
 }

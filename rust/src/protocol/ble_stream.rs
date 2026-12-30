@@ -280,6 +280,7 @@ impl FrameStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::{vendored_spec, vendored_yaml};
     const FRAME: &[u8] = &[0x40, 1, 0, 0x35, 0xa0, 4, 0xda, 0];
     #[test]
     fn every_split_and_concatenation_preserves_frames() {
@@ -433,10 +434,7 @@ mod tests {
     /// `framing.test_vectors` must come out of [`FrameStream`] as frames.
     #[test]
     fn the_vendored_gocycle_envelope_is_declared_and_its_test_vectors_frame() {
-        let spec = crate::spec::parser::parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml"
-        ))
-        .unwrap();
+        let spec = vendored_spec("gocycle-ebike.yaml");
         assert!(declared(&spec));
         let vectors = spec.extensions["protocol_details"]["framing"]["test_vectors"]
             .as_sequence()
@@ -461,10 +459,7 @@ mod tests {
 
     #[test]
     fn rewording_the_prose_does_not_switch_reassembly_off() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml"
-        )
-        .replace(
+        let yaml = vendored_yaml("gocycle-ebike.yaml").replace(
             "uint16 LE, sum of all bytes after the start byte through the end of the payload, modulo 65536",
             "16-bit little-endian additive checksum",
         );

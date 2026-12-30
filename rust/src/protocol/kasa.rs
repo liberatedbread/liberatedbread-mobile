@@ -282,6 +282,7 @@ pub fn decode_frame(frame: &[u8]) -> Result<Vec<u8>, ProtocolError> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature Kasa-shaped device, so these tests exercise the rules. The
     /// real vendored spec is driven end to end in `tests/kasa_control.rs`.
@@ -357,13 +358,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     #[test]

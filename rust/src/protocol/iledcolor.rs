@@ -383,7 +383,7 @@ pub fn advertised_size(records: &[ManufacturerRecord]) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     const SPEC: &str = r#"
 device:
@@ -623,11 +623,7 @@ services:
 
     #[test]
     fn the_vendored_panel_takes_pictures_and_animations() {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/iledcolor-led-panel.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let spec = parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let spec = vendored_spec("iledcolor-led-panel.yaml");
         let rgb = vec![0u8; 32 * 16 * 3];
         encode_image(&spec, &rgb, 32, 16, 0, 512).unwrap();
         let handler = super::super::image_upload_handler_of(&spec).unwrap();

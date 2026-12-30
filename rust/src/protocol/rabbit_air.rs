@@ -310,6 +310,7 @@ pub fn time_sync_offset(reply_json: &str, local_now_secs: u32) -> Result<i64, Pr
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature Rabbit-Air-shaped device, so these tests exercise the
     /// rules. The real spec is driven end to end in `tests/rabbit_air_control.rs`.
@@ -361,13 +362,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     fn key() -> [u8; USER_KEY_LEN] {

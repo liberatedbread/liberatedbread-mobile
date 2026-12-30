@@ -353,19 +353,15 @@ pub fn decode_reply(payload: &[u8], names: &BTreeMap<u32, String>) -> PlainReply
 
 #[cfg(test)]
 mod tests {
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec, vendored_yaml};
     use std::collections::HashMap;
 
     use super::*;
     use crate::api::device_api::{network_entities_for_device, network_entities_for_state_keys};
     use crate::protocol::plain_lan::{render_request, render_state_request};
-    use crate::spec::parser::parse_device_spec;
 
     fn fan() -> DeviceSpec {
-        parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml"
-        ))
-        .unwrap()
+        vendored_spec("big-ass-fans-i6.yaml")
     }
 
     fn send(spec: &DeviceSpec, command: &str, value: &str) -> Result<Vec<u8>, ProtocolError> {
@@ -481,9 +477,7 @@ mod tests {
 
     #[test]
     fn a_model_shows_its_own_controls_once_it_has_answered() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml"
-        );
+        let yaml = &vendored_yaml("big-ass-fans-i6.yaml");
         let spec = fan();
         // As the screen asks for them, before and after the first answer.
         let first = network_entities_for_device(yaml.into(), Vec::new()).unwrap();

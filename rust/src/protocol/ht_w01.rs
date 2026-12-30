@@ -305,13 +305,10 @@ pub fn command_policy(spec: &DeviceSpec) -> Vec<ReadOnlyCommandDto> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_yaml;
 
     fn spec_text() -> String {
-        std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/vevor-vt256-thermal-imager.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap()
+        vendored_yaml("vevor-vt256-thermal-imager.yaml")
     }
 
     fn spec() -> DeviceSpec {

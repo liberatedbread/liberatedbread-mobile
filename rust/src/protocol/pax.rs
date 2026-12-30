@@ -197,15 +197,10 @@ pub fn refuses_model(service_uuids: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn vendored() -> crate::spec::types::DeviceSpec {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/pax-vape.yaml"
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("pax-vape.yaml")
     }
 
     /// The key is the spec's: both encrypted characteristics state it, and so

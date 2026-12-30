@@ -167,6 +167,7 @@ fn counter(command: &Command) -> Option<String> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_devices_dir;
     use std::sync::Arc;
 
     const SERVICE: &str = "0000f150-0000-1000-8000-00805f9b34fb";
@@ -301,10 +302,7 @@ services:
     /// is for the coverage report to say, not for a spec refresh to fail on.
     #[test]
     fn the_catalogue_is_kept_alive() {
-        let dir = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices"
-        );
+        let dir = vendored_devices_dir();
         let mut sent = 0;
         for file in std::fs::read_dir(dir).unwrap() {
             let path = file.unwrap().path();

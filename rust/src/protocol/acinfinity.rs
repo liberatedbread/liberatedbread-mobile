@@ -711,6 +711,7 @@ pub fn feed(frame_buffer: &[u8], status_buffer: &[u8], chunk: &[u8]) -> AcInfini
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -724,11 +725,7 @@ mod tests {
     /// one should fail here rather than leave these tests proving an old format.
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/acinfinity-uis-controller.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let text = vendored_yaml("acinfinity-uis-controller.yaml");
         // The spec folds the status example across lines.
         let folded: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
         for vector in [

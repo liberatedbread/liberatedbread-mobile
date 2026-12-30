@@ -318,17 +318,10 @@ pub fn parse_datagram(datagram: &[u8]) -> JuiceNetFrameDto {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{vendored_spec, vendored_yaml};
 
     fn spec_doc() -> serde_yaml::Value {
-        serde_yaml::from_str(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/enel-x-juicebox.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap()
+        serde_yaml::from_str(&vendored_yaml("enel-x-juicebox.yaml")).unwrap()
     }
 
     fn s(v: &serde_yaml::Value) -> &str {
@@ -484,14 +477,7 @@ mod tests {
     /// this module has no public way to produce either.
     #[test]
     fn the_current_writes_exist_and_nothing_here_builds_them() {
-        let spec = parse_device_spec(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/enel-x-juicebox.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap();
+        let spec = vendored_spec("enel-x-juicebox.yaml");
         for name in ["set_online_current", "set_offline_current"] {
             assert!(spec.commands.contains_key(name), "{name}");
         }

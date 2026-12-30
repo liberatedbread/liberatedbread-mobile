@@ -410,13 +410,10 @@ mod tests {
     use super::coap::read_reply;
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{vendored_spec, vendored_yaml};
 
     fn spec_text() -> String {
-        std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/philips-air-coap.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap()
+        vendored_yaml("philips-air-coap.yaml")
     }
 
     fn spec() -> DeviceSpec {
@@ -618,14 +615,7 @@ mod tests {
         for name in ["sync", STATUS_COMMAND] {
             assert!(render_control(&spec, name, &BTreeMap::new()).is_err());
         }
-        let other = parse_device_spec(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/ikea-tradfri-gateway.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap();
+        let other = vendored_spec("ikea-tradfri-gateway.yaml");
         let name = other.commands.keys().next().unwrap().clone();
         assert!(render_control(&other, &name, &BTreeMap::new()).is_err());
     }

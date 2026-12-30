@@ -944,6 +944,7 @@ mod tests {
 mod command_tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A Hisense-shaped spec: topics carrying a client id the app chose, one
     /// bare-string payload, one JSON payload, one poke with no payload.
@@ -1005,13 +1006,6 @@ commands:
         max: 100
     body: "{volume}"
 "#;
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    }
 
     fn spec() -> DeviceSpec {
         parse_device_spec(TV).expect("fixture parses")

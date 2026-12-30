@@ -8781,6 +8781,7 @@ pub fn parse_wemo_ap_list(ap_list: String) -> Vec<WemoAccessPointDto> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     const TEST_YAML: &str = r#"
 device:
@@ -12798,9 +12799,7 @@ services: []
 
     #[test]
     fn a_timer_told_in_digits_is_set_from_a_number() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/anova-precision-cooker.yaml"
-        );
+        let yaml = &vendored_yaml("anova-precision-cooker.yaml");
         let send = |value| encode_entity_value(yaml.into(), "Timer".into(), None, value);
         assert_eq!(send(90.0).unwrap().bytes, b"set timer 90\r");
         assert!(send(-1.0).is_err());

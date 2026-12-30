@@ -897,6 +897,7 @@ fn flatten(value: &serde_json::Value, prefix: String, out: &mut BTreeMap<String,
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     fn spec(transport: &str, pairing: &str, extra: &str, commands: &str) -> DeviceSpec {
         parse_device_spec(&format!(
@@ -1024,13 +1025,6 @@ commands:
     parameters:
       level: { type: "integer", min: 0, max: 255 }
 "#;
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    }
 
     #[test]
     fn a_json_datagram_renders_as_written() {

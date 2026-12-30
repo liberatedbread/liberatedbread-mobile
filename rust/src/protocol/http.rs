@@ -1239,6 +1239,7 @@ fn percent_encode(value: &str) -> String {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature ECP-shaped device, so these tests exercise the rules. The
     /// real vendored Roku file is driven end to end in `tests/roku_control.rs`.
@@ -1381,13 +1382,6 @@ commands:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     #[test]

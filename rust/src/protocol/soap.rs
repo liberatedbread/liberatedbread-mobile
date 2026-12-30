@@ -522,6 +522,7 @@ fn parse_number(raw: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature two-argument device, so the tests here exercise the rules
     /// rather than one catalogue spec. The real Wemo file is driven end to end
@@ -616,13 +617,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     /// SOAP kept its own `http_endpoints` lookup without the sunset rule the

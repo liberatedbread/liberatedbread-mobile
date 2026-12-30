@@ -825,11 +825,7 @@ mod testing {
     }
 
     pub fn spec(file: &str) -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/{file}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        crate::spec::parser::parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        crate::test_fixtures::vendored_spec(file)
     }
 
     pub fn held(values: &[(&str, &str)]) -> HashMap<String, String> {

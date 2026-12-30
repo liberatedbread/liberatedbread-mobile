@@ -357,7 +357,7 @@ fn decode_wrapped(frame: &[u8], size: usize) -> Result<YummlyFrameDto, ProtocolE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_yaml};
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -369,11 +369,7 @@ mod tests {
     /// should fail here rather than leave these tests proving an old format.
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/yummly-smart-thermometer.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let text = vendored_yaml("yummly-smart-thermometer.yaml");
         for vector in [
             "07 07 01 53 00 5e 00 00 04 01 4b 01 20",
             "07 07 01 53 00 5e 00 00 03 02 89 18",

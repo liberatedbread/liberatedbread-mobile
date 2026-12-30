@@ -353,8 +353,7 @@ pub fn open(session: &Session, frame: &[u8]) -> Result<Opened, ProtocolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn arr<const N: usize>(text: &str) -> [u8; N] {
         hex(text).try_into().unwrap()
@@ -533,11 +532,7 @@ mod tests {
     }
 
     fn vendored() -> DeviceSpec {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/fisher-price-lumalou.yaml"
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("fisher-price-lumalou.yaml")
     }
 
     /// [`SENDABLE_OPCODES`] is exactly the opcodes of the spec's commands:

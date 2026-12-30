@@ -228,15 +228,8 @@ mod tests {
         encode_command, encode_command_writes, load_device_spec, network_entities_for_device,
     };
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_yaml;
     use std::collections::{BTreeSet, HashMap};
-
-    fn spec_text(file: &str) -> String {
-        std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/{file}",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap()
-    }
 
     /// (file, handler, the names this app sends).
     const SPECS: &[(&str, &str, &[&str])] = &[
@@ -385,7 +378,7 @@ mod tests {
     #[test]
     fn only_the_listed_reads_are_sent_and_everything_else_is_refused() {
         for (file, handler, sent) in SPECS {
-            let spec = parse_device_spec(&spec_text(file)).unwrap();
+            let spec = parse_device_spec(&vendored_yaml(file)).unwrap();
             assert_eq!(spec.protocol_handler.as_deref(), Some(*handler));
             let rows = command_policy(&spec);
             assert!(!rows.is_empty(), "{file} lists its commands");
@@ -411,7 +404,7 @@ mod tests {
     #[test]
     fn the_dangerous_commands_exist_in_the_spec_and_are_refused() {
         for (file, never) in NEVER_SENT {
-            let spec = parse_device_spec(&spec_text(file)).unwrap();
+            let spec = parse_device_spec(&vendored_yaml(file)).unwrap();
             let rows = command_policy(&spec);
             for name in *never {
                 let matching: Vec<_> = rows.iter().filter(|r| r.name == *name).collect();
@@ -429,7 +422,7 @@ mod tests {
     /// the wrong characteristic does not inherit a yes.
     #[test]
     fn an_allowed_name_on_another_characteristic_is_still_refused() {
-        let spec = parse_device_spec(&spec_text("yummly-smart-thermometer.yaml")).unwrap();
+        let spec = parse_device_spec(&vendored_yaml("yummly-smart-thermometer.yaml")).unwrap();
         let handler = read_only_handler(&spec).unwrap();
         let elsewhere = "6f2f0100-a6b6-4571-8bfd-5fe8a70600f0";
         assert!(!policy_row(handler, Some(elsewhere), "get_probe_battery", None).sent);
@@ -441,7 +434,7 @@ mod tests {
     #[test]
     fn neither_surface_resolves_an_action() {
         for (file, _, _) in SPECS {
-            let yaml = spec_text(file);
+            let yaml = vendored_yaml(file);
             let ble = load_device_spec(yaml.clone()).unwrap();
             for entity in &ble.entities {
                 assert!(
@@ -467,7 +460,7 @@ mod tests {
     #[test]
     fn the_generic_encoders_refuse_every_command() {
         for (file, _, _) in SPECS {
-            let yaml = spec_text(file);
+            let yaml = vendored_yaml(file);
             let spec = parse_device_spec(&yaml).unwrap();
             let params: HashMap<String, f64> = [
                 ("port", 1.0),
@@ -512,7 +505,7 @@ mod tests {
     /// which refuses for these specs: an inverter's write cannot be rendered.
     #[test]
     fn top_level_commands_cannot_be_looked_up_for_rendering() {
-        let spec = parse_device_spec(&spec_text("solaredge-modbus-tcp.yaml")).unwrap();
+        let spec = parse_device_spec(&vendored_yaml("solaredge-modbus-tcp.yaml")).unwrap();
         for name in spec.commands.keys() {
             let error = crate::protocol::top_level_command(&spec, name)
                 .err()
@@ -525,7 +518,7 @@ mod tests {
     /// the shape of the command, that keeps a renderer from ever seeing it.
     #[test]
     fn a_doors_impulse_cannot_be_looked_up_for_rendering() {
-        let spec = parse_device_spec(&spec_text("hormann-bisecur-gateway.yaml")).unwrap();
+        let spec = parse_device_spec(&vendored_yaml("hormann-bisecur-gateway.yaml")).unwrap();
         let error = crate::protocol::top_level_command(&spec, "send_impulse")
             .expect_err("the impulse was handed to a renderer");
         assert!(error.to_string().contains("read-only"), "{error}");
@@ -533,7 +526,7 @@ mod tests {
 
     #[test]
     fn a_spec_under_no_such_handler_is_untouched() {
-        let spec = parse_device_spec(&spec_text("tplink-kasa-smart-plug.yaml")).unwrap();
+        let spec = parse_device_spec(&vendored_yaml("tplink-kasa-smart-plug.yaml")).unwrap();
         assert!(!is_read_only(&spec));
         assert!(command_policy(&spec).is_empty());
         assert!(refuse_generic_send(&spec, "anything").is_ok());

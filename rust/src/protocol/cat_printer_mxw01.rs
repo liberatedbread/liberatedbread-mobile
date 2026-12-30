@@ -298,7 +298,7 @@ fn encode_rows(rgb: &[u8], width: usize, height: usize, row_bytes: usize) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     const CONTROL: &str = "0000ae01-0000-1000-8000-00805f9b34fb";
     const NOTIFY: &str = "0000ae02-0000-1000-8000-00805f9b34fb";
@@ -306,11 +306,7 @@ mod tests {
 
     /// The real spec, since every frame here comes out of its command table.
     fn spec() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/cat-printer-mxw01.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("cat-printer-mxw01.yaml")
     }
 
     fn control(spec: &DeviceSpec) -> &Characteristic {

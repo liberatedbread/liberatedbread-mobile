@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::spec::parser::parse_device_spec;
-use crate::test_fixtures::hex as hex_bytes;
+use crate::test_fixtures::{hex as hex_bytes, vendored_yaml};
 
 fn read(yaml: &str, name: &str) -> Result<ClassicSpec, String> {
     ClassicSpec::read(&parse_device_spec(yaml).unwrap(), yaml, name)
@@ -289,17 +289,9 @@ fn what_the_spec_wants_confirmed_is_never_sent_unasked() {
     assert_eq!(plain.entities[0].state_command.as_deref(), Some("ring"));
 }
 
-fn vendored(name: &str) -> String {
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../vendor/protocol-specs/device-specs/devices/"
-    );
-    std::fs::read_to_string(format!("{dir}{name}.yaml")).unwrap()
-}
-
 #[test]
 fn an_a170_is_driven_over_its_insecure_serial_port() {
-    let yaml = vendored("quin-pillcalendar");
+    let yaml = vendored_yaml("quin-pillcalendar.yaml");
     let parsed = parse_device_spec(&yaml).unwrap();
     assert!(found_over_ble(&parsed));
     let spec = ClassicSpec::read(&parsed, &yaml, "A170").unwrap();
@@ -332,7 +324,7 @@ fn an_a170_is_driven_over_its_insecure_serial_port() {
 
 #[test]
 fn an_elm327_answers_in_text_up_to_its_prompt() {
-    let yaml = vendored("obd2-bluetooth-adapter");
+    let yaml = vendored_yaml("obd2-bluetooth-adapter.yaml");
     let parsed = parse_device_spec(&yaml).unwrap();
     // Its Low Energy relatives are driven over GATT.
     assert!(!found_over_ble(&parsed));
@@ -351,7 +343,7 @@ fn an_elm327_answers_in_text_up_to_its_prompt() {
 
 #[test]
 fn every_obd_adapter_asks_the_car_the_same_way() {
-    let yaml = vendored("obdlink-mx-plus");
+    let yaml = vendored_yaml("obdlink-mx-plus.yaml");
     let spec = read(&yaml, "OBDLink MX+ 1").unwrap();
     assert_eq!(spec.encode("read_vin", &HashMap::new()).unwrap(), b"0902\r");
     let vin = spec.commands.iter().find(|c| c.name == "read_vin").unwrap();
@@ -359,9 +351,7 @@ fn every_obd_adapter_asks_the_car_the_same_way() {
 }
 
 fn pill_box(name: &str) -> ClassicSpec {
-    let yaml =
-        include_str!("../../../vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml");
-    read(yaml, name).unwrap()
+    read(&vendored_yaml("quin-pillcalendar.yaml"), name).unwrap()
 }
 
 #[test]
@@ -472,7 +462,7 @@ fn the_model_says_how_many_alarms_there_are() {
 fn a_repeat_no_listed_model_takes_is_not_offered() {
     // A third model with slots of its own, which the editor's repeat choices
     // do not list.
-    let yaml = vendored("quin-pillcalendar")
+    let yaml = vendored_yaml("quin-pillcalendar.yaml")
         .replace(
             "    - model: \"A1310\"\n",
             "    - model: \"B200\"\n      identification:\n        local_name_prefix: \"B200\"\n    - model: \"A1310\"\n",
@@ -487,8 +477,7 @@ fn a_repeat_no_listed_model_takes_is_not_offered() {
 
 #[test]
 fn a_text_choice_is_sent_as_the_text() {
-    let yaml = include_str!("../../../vendor/protocol-specs/device-specs/devices/parrot-zik.yaml");
-    let spec = read(yaml, "").unwrap();
+    let spec = read(&vendored_yaml("parrot-zik.yaml"), "").unwrap();
     let room = spec
         .entities
         .iter()
@@ -509,9 +498,7 @@ fn a_text_choice_is_sent_as_the_text() {
 
 #[test]
 fn frames_between_flags_are_unwrapped() {
-    let yaml =
-        include_str!("../../../vendor/protocol-specs/device-specs/devices/94fifty-basketball.yaml");
-    let spec = read(yaml, "").unwrap();
+    let spec = read(&vendored_yaml("94fifty-basketball.yaml"), "").unwrap();
     assert!(spec.entities.iter().any(|e| e.name == "Power Off"));
     let mut splitter = spec.splitter();
     assert!(splitter.receive(&[0x7e, 0x83, 0x21, 0x00]).is_empty());

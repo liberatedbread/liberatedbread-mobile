@@ -406,7 +406,7 @@ pub fn advertised_size(records: &[ManufacturerRecord]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::hex;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     #[test]
     fn a_frame_escapes_its_length_and_payload_but_not_its_delimiters() {
@@ -479,11 +479,7 @@ services:
     }
 
     fn vendored() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/coolledx-led-sign.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        crate::spec::parser::parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("coolledx-led-sign.yaml")
     }
 
     /// The payload inside one frame.

@@ -219,6 +219,7 @@ fn crc8(bytes: &[u8]) -> u8 {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     /// A minimal spec shaped like the vendored `cat-printer.yaml`: the
     /// identifying UART service with TX (write) and RX (notify), the
@@ -439,10 +440,7 @@ services:
     /// apply_energy payload shipped as 0x00 against the spec's 0x01).
     #[test]
     fn every_fixed_frame_matches_the_vendored_spec_command() {
-        let vendored = parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/cat-printer.yaml"
-        ))
-        .unwrap();
+        let vendored = vendored_spec("cat-printer.yaml");
         let commands = vendored
             .services
             .iter()
