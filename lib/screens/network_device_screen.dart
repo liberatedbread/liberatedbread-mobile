@@ -18,7 +18,6 @@ import '../core/error_text.dart';
 import '../core/group_actions.dart' show isPopledPanel;
 import '../core/hex.dart';
 import '../core/log.dart';
-import '../core/tv_app_ids.dart';
 import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../models/svc_report.dart';
