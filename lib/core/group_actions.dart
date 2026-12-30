@@ -40,6 +40,7 @@ import 'entity_action_params.dart';
 import 'entity_live_value.dart';
 import 'find_device.dart' show discoveredPairKey, discoveredWritablePairs;
 import 'hex.dart';
+import 'light_color_params.dart';
 import 'pride_flags.dart';
 
 /// The Bluetooth SIG Battery Service and its Battery Level characteristic —
@@ -65,6 +66,7 @@ enum GroupOp {
   turnOn(Icons.power_settings_new, 'Turn all on'),
   turnOff(Icons.power_off_outlined, 'Turn all off'),
   setBrightness(Icons.brightness_6_outlined, 'Set brightness'),
+  setColor(Icons.palette_outlined, 'Set colour'),
   readBattery(Icons.battery_4_bar_outlined, 'Read batteries'),
   readSensors(Icons.sensors, 'Read sensors'),
 
@@ -82,6 +84,7 @@ enum GroupOp {
     turnOn => 'turn_on',
     turnOff => 'turn_off',
     setBrightness => 'set_brightness',
+    setColor => 'set_color',
     readBattery || readSensors || prideMode => '',
   };
 
@@ -171,8 +174,10 @@ Set<GroupOp> supportedGroupOps(
     if (_isSensorEntity(entity)) ops.add(GroupOp.readSensors);
   }
   if (_declaresSigBattery(spec)) ops.add(GroupOp.readBattery);
+  final colors = _colorActions(spec, matchedVariants: matchedVariants);
+  if (colors.isNotEmpty) ops.add(GroupOp.setColor);
   if (imageSurfaceForPride(spec) != null ||
-      _prideColorActions(spec, matchedVariants: matchedVariants).isNotEmpty ||
+      colors.isNotEmpty ||
       _prideRainbowEffects(spec, matchedVariants: matchedVariants).isNotEmpty) {
     ops.add(GroupOp.prideMode);
   }
@@ -230,15 +235,42 @@ bool _carriesRgb(List<String> userParams) =>
     userParams.contains('green') &&
     userParams.contains('blue');
 
+/// A colour every encoding can say, to ask of an action whether it takes one.
+const Rgb _askedColor = (r: 255, g: 0, b: 0);
+
+/// The values a BLE [action] states [color] in, or null when it does not take
+/// a colour this can spell, or cannot show this one.
+Map<String, double>? _colorParams(
+  DeviceSpecDto spec,
+  EntityActionDto action,
+  Rgb color,
+) {
+  final open = action.userParams;
+  if (_carriesRgb(open)) return _paramsFor(action, color: color);
+  final wanted = Color.fromARGB(255, color.r, color.g, color.b);
+  final values = lightColorParams(wanted, [
+    for (final p
+        in _commandOf(spec, action)?.parameters ?? const <ParameterDto>[])
+      if (open.contains(p.name)) p,
+  ]);
+  if (values.isEmpty || !open.every(values.containsKey)) return null;
+  // A hue alone has no white, and red would be a lie.
+  if (!values.containsKey('saturation') &&
+      HSVColor.fromColor(wanted).saturation < 0.5) {
+    return null;
+  }
+  return action.withFixed(values);
+}
+
 /// The `set_color` actions a colour can be written through.
-List<({EntityDto entity, EntityActionDto action})> _prideColorActions(
+List<({EntityDto entity, EntityActionDto action})> _colorActions(
   DeviceSpecDto spec, {
   List<String>? matchedVariants,
 }) => [
   for (final bound in _controlActions(spec, matchedVariants: matchedVariants))
     if (bound.entity.platform == 'light' &&
         bound.action.role == 'set_color' &&
-        _carriesRgb(bound.action.userParams))
+        _colorParams(spec, bound.action, _askedColor) != null)
       bound,
 ];
 
@@ -252,10 +284,7 @@ List<({EntityDto entity, EntityActionDto action})> _prideColorActions(
 List<({EntityDto entity, EntityActionDto action, double value})>
 _prideRainbowEffects(DeviceSpecDto spec, {List<String>? matchedVariants}) {
   final withColor = {
-    for (final bound in _prideColorActions(
-      spec,
-      matchedVariants: matchedVariants,
-    ))
+    for (final bound in _colorActions(spec, matchedVariants: matchedVariants))
       bound.entity.name,
   };
   return [
@@ -275,6 +304,25 @@ _prideRainbowEffects(DeviceSpecDto spec, {List<String>? matchedVariants}) {
 double? _rainbowValue(DeviceSpecDto spec, EntityActionDto action) {
   if (action.userParams.length != 1) return null;
   final name = action.userParams.single;
+  final p = _commandOf(
+    spec,
+    action,
+  )?.parameters.where((p) => p.name == name).firstOrNull;
+  final labels = p?.labels;
+  if (p == null || labels == null) return null;
+  final index = rainbowEffectIndex(labels);
+  if (index == null) return null;
+  final allowed = p.allowed;
+  if (allowed != null) {
+    return index < allowed.length ? allowed[index].toDouble() : null;
+  }
+  final value = (p.min ?? 0) + index;
+  final max = p.max;
+  return max == null || value <= max ? value : null;
+}
+
+/// The command [action] sends, as [spec] declares it.
+CommandDto? _commandOf(DeviceSpecDto spec, EntityActionDto action) {
   final service = normalizeUuid(action.serviceUuid);
   final characteristic = normalizeUuid(action.characteristicUuid);
   for (final s in spec.services) {
@@ -282,21 +330,7 @@ double? _rainbowValue(DeviceSpecDto spec, EntityActionDto action) {
     for (final c in s.characteristics) {
       if (normalizeUuid(c.uuid) != characteristic) continue;
       for (final command in c.commands) {
-        if (command.name != action.commandName) continue;
-        for (final p in command.parameters) {
-          if (p.name != name) continue;
-          final labels = p.labels;
-          if (labels == null) return null;
-          final index = rainbowEffectIndex(labels);
-          if (index == null) return null;
-          final allowed = p.allowed;
-          if (allowed != null) {
-            return index < allowed.length ? allowed[index].toDouble() : null;
-          }
-          final value = (p.min ?? 0) + index;
-          final max = p.max;
-          return max == null || value <= max ? value : null;
-        }
+        if (command.name == action.commandName) return command;
       }
     }
   }
@@ -305,10 +339,9 @@ double? _rainbowValue(DeviceSpecDto spec, EntityActionDto action) {
 
 /// The writes that put one [color] on a member's lights: on first, for the
 /// lights whose colour command does not itself wake them, then the colour.
-/// A light with no colour but a rainbow effect takes the rainbow instead.
-/// Empty when it has no light that takes either, or this unit lacks the
+/// Empty when it has no light that can show it, or this unit lacks the
 /// characteristic.
-List<GroupWrite> resolvePrideColorWrites({
+List<GroupWrite> resolveColorWrites({
   required DeviceSpecDto spec,
   required List<BleDiscoveredService> services,
   required Rgb color,
@@ -319,11 +352,12 @@ List<GroupWrite> resolvePrideColorWrites({
     discoveredPairKey(action.serviceUuid, action.characteristicUuid),
   );
   final writes = <GroupWrite>[];
-  for (final (:entity, :action) in _prideColorActions(
+  for (final (:entity, :action) in _colorActions(
     spec,
     matchedVariants: matchedVariants,
   )) {
-    if (!found(action)) continue;
+    final params = _colorParams(spec, action, color);
+    if (params == null || !found(action)) continue;
     for (final on in entity.actions) {
       if (on.role != 'turn_on' || on.commandName == null || !found(on)) {
         continue;
@@ -342,10 +376,31 @@ List<GroupWrite> resolvePrideColorWrites({
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: action.commandName!,
-        params: _paramsFor(action, color: color),
+        params: params,
       ),
     );
   }
+  return writes;
+}
+
+/// [resolveColorWrites], and the rainbow on a light with no colour but a
+/// rainbow effect.
+List<GroupWrite> resolvePrideColorWrites({
+  required DeviceSpecDto spec,
+  required List<BleDiscoveredService> services,
+  required Rgb color,
+  List<String>? matchedVariants,
+}) {
+  final writable = discoveredWritablePairs(services);
+  bool found(EntityActionDto action) => writable.containsKey(
+    discoveredPairKey(action.serviceUuid, action.characteristicUuid),
+  );
+  final writes = resolveColorWrites(
+    spec: spec,
+    services: services,
+    color: color,
+    matchedVariants: matchedVariants,
+  );
   for (final (:entity, :action, :value) in _prideRainbowEffects(
     spec,
     matchedVariants: matchedVariants,
@@ -583,10 +638,23 @@ List<GroupWrite> resolveGroupWrites({
   required List<BleDiscoveredService> services,
   double? brightnessPercent,
 
+  /// What [GroupOp.setColor] sets, which without one is nothing.
+  Rgb? color,
+
   /// The variants this device matched, so a family spec writes ONE dialect.
   List<String>? matchedVariants,
 }) {
   assert(op.isCommand, 'read ops resolve through resolve*Reads');
+  if (op == GroupOp.setColor) {
+    return color == null
+        ? const []
+        : resolveColorWrites(
+            spec: spec,
+            services: services,
+            color: color,
+            matchedVariants: matchedVariants,
+          );
+  }
 
   // The admission set detectAlertActions uses, from the one shared builder:
   // writable pairs, because vendor channels reuse characteristic UUIDs
@@ -907,7 +975,8 @@ Set<GroupOp> supportedNetworkGroupOps(List<NetworkEntityDto> entities) {
     if (_networkBrightnessAction(entity) != null) {
       ops.add(GroupOp.setBrightness);
     }
-    if (_networkPrideColorAction(entity) != null ||
+    if (_networkColorAction(entity) != null) ops.add(GroupOp.setColor);
+    if (_networkColorAction(entity) != null ||
         _networkRainbowEffectAction(entity) != null) {
       ops.add(GroupOp.prideMode);
     }
@@ -976,13 +1045,10 @@ Map<String, String>? networkColorValues(NetworkActionDto action, Rgb color) {
 }
 
 /// The `set_color` a group can state a colour through, or null.
-NetworkActionDto? _networkPrideColorAction(NetworkEntityDto entity) {
+NetworkActionDto? _networkColorAction(NetworkEntityDto entity) {
   if (entity.platform != 'light') return null;
   final action = _networkAction(entity, 'set_color');
-  // Asked with a colour every encoding can say; which colour turns up later is
-  // the rainbow's, and all of those have a hue.
-  return action != null &&
-          networkColorValues(action, const (r: 255, g: 0, b: 0)) != null
+  return action != null && networkColorValues(action, _askedColor) != null
       ? action
       : null;
 }
@@ -997,7 +1063,7 @@ const groupEffectParam = 'effect';
 NetworkActionDto? _networkRainbowEffectAction(NetworkEntityDto entity) {
   if (entity.platform != 'light' ||
       entity.isInstanced ||
-      _networkPrideColorAction(entity) != null) {
+      _networkColorAction(entity) != null) {
     return null;
   }
   final action = _networkAction(entity, 'set_effect');
@@ -1023,8 +1089,8 @@ GroupNetworkPlan resolveNetworkGroupPlan({
   required List<NetworkEntityDto> entities,
   double? brightnessPercent,
 
-  /// The colour this member takes in pride mode.
-  Rgb? prideColor,
+  /// The colour to set: this member's own, in pride mode.
+  Rgb? color,
 }) {
   assert(op.isCommand, 'read ops have no network resolution yet');
   final direct = <GroupNetworkSend>[];
@@ -1069,11 +1135,16 @@ GroupNetworkPlan resolveNetworkGroupPlan({
             ),
           );
         }
-      case GroupOp.prideMode:
-        final color = prideColor ?? prideColorAt(0);
-        final action = _networkPrideColorAction(entity);
-        final effect = _networkRainbowEffectAction(entity);
-        if (action == null && effect == null) break;
+      case GroupOp.setColor || GroupOp.prideMode:
+        final action = _networkColorAction(entity);
+        final values = action == null || color == null
+            ? null
+            : networkColorValues(action, color);
+        final effect = op == GroupOp.prideMode
+            ? _networkRainbowEffectAction(entity)
+            : null;
+        // Decided before the light is turned on for it.
+        if (values == null && effect == null) break;
         final on = _networkAction(entity, 'turn_on');
         // A legacy LimitlessLED colour carries the zone's ON already; a
         // separate turn_on (itself three ONs) ahead of it would add rapid ONs
@@ -1084,9 +1155,6 @@ GroupNetworkPlan resolveNetworkGroupPlan({
             GroupNetworkSend(entity: entity, action: on, values: const {}),
           );
         }
-        final values = action == null
-            ? null
-            : networkColorValues(action, color);
         if (action != null && values != null) {
           direct.add(
             GroupNetworkSend(entity: entity, action: action, values: values),

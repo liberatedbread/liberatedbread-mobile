@@ -175,6 +175,9 @@ class GroupRunEvent {
 /// group asks about it from then on.
 const _notConfirmed = 'Needs your OK. Open it first';
 
+/// Another colour would have gone out: a light told only a hue has no white.
+const _colorNotShown = 'Cannot show this colour';
+
 /// Resolves a spec for a member the app has no stored match for, from what
 /// discovery found — the same matching the device screen would do on connect.
 typedef GroupSpecResolver =
@@ -268,6 +271,7 @@ class GroupRunner {
     List<GroupMember> members, {
     Set<String> confirmed = const {},
     double? brightnessPercent,
+    Rgb? color,
     int firstPosition = 0,
     required StopSignal stop,
   }) async* {
@@ -371,6 +375,7 @@ class GroupRunner {
                 specYaml,
                 services,
                 brightnessPercent,
+                color,
                 confirmed: confirmed.contains(member.id),
               )
             : await _runReads(op, member, spec, specYaml, services);
@@ -431,7 +436,8 @@ class GroupRunner {
     DeviceSpecDto? spec,
     String? specYaml,
     List<BleDiscoveredService> services,
-    double? brightnessPercent, {
+    double? brightnessPercent,
+    Rgb? color, {
     required bool confirmed,
   }) async {
     if (spec == null || specYaml == null) {
@@ -451,14 +457,19 @@ class GroupRunner {
       specYaml,
       services,
     );
-    final writes = resolveGroupWrites(
+    List<GroupWrite> writesFor(Rgb? color) => resolveGroupWrites(
       op: op,
       spec: spec,
       services: services,
       brightnessPercent: brightnessPercent,
+      color: color,
       matchedVariants: matchedVariants,
     );
+    final writes = writesFor(color);
     if (writes.isEmpty) {
+      if (writesFor(prideColorAt(0)).isNotEmpty) {
+        return GroupRunEvent.skipped(member.id, _colorNotShown);
+      }
       // The spec promised the verb but this unit doesn't carry the
       // characteristic (family specs describe bigger variants) — say so
       // rather than silently dropping the device from the group.
@@ -852,6 +863,7 @@ class NetworkGroupRunner {
     List<NetworkGroupMember> members, {
     Set<String> confirmed = const {},
     double? brightnessPercent,
+    Rgb? color,
     int firstPosition = 0,
     required StopSignal stop,
   }) {
@@ -905,6 +917,7 @@ class NetworkGroupRunner {
               op,
               member,
               brightnessPercent,
+              op == GroupOp.prideMode ? prideColorAt(position) : color,
               position,
               memberStop,
               confirmed: confirmed.contains(member.memberId),
@@ -962,6 +975,7 @@ class NetworkGroupRunner {
     GroupOp op,
     NetworkGroupMember member,
     double? brightnessPercent,
+    Rgb? color,
     int position,
     StopSignal stop, {
     required bool confirmed,
@@ -1018,13 +1032,20 @@ class NetworkGroupRunner {
           ).isNotEmpty) {
         return skip(_notConfirmed);
       }
-      final plan = resolveNetworkGroupPlan(
+      GroupNetworkPlan planFor(Rgb? color) => resolveNetworkGroupPlan(
         op: op,
         entities: entities,
         brightnessPercent: brightnessPercent,
-        prideColor: prideColorAt(position),
+        color: color,
       );
-      if (plan.isEmpty) return skip('Not found on this device');
+      final plan = planFor(color);
+      if (plan.isEmpty) {
+        return skip(
+          planFor(prideColorAt(0)).isEmpty
+              ? 'Not found on this device'
+              : _colorNotShown,
+        );
+      }
 
       // The description, only if something in the plan rides SOAP — the
       // same rule the control screen applies: asking a Roku for setup.xml

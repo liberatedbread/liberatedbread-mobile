@@ -4,6 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/decoded_number.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
+import 'package:liberated_bread_mobile/core/pride_flags.dart' show Rgb;
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import '../helpers/spec_dtos.dart';
@@ -964,6 +965,114 @@ void main() {
         );
       },
     );
+  });
+
+  group('setting a colour', () {
+    // A light whose colour command takes [params], as its spec declares them.
+    DeviceSpecDto light(Map<String, double> params, {String? effect}) => _spec(
+      category: 'light',
+      services: [
+        ServiceDto(
+          uuid: _svc,
+          name: 'Control',
+          characteristics: [
+            CharacteristicDto(
+              uuid: _cmdChar,
+              name: 'Command',
+              canRead: false,
+              canWrite: true,
+              canNotify: false,
+              commands: [
+                CommandDto(
+                  name: 'cmd',
+                  description: 'Colour',
+                  isFixed: false,
+                  isEncodable: true,
+                  advanced: false,
+                  parameters: [
+                    for (final MapEntry(key: name, value: max)
+                        in params.entries)
+                      ParameterDto(
+                        name: name,
+                        valueType: 'uint16',
+                        min: 0,
+                        max: max,
+                        labels: effect == null ? null : [effect],
+                        userSettable: true,
+                      ),
+                  ],
+                ),
+              ],
+              formatFields: const [],
+            ),
+          ],
+        ),
+      ],
+      entities: [
+        _entity(
+          'Lamp',
+          platform: 'light',
+          actions: [
+            _action('turn_on', commandName: 'on'),
+            _action(
+              effect == null ? 'set_color' : 'set_effect',
+              userParams: params.keys.toList(),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    List<GroupWrite> set(DeviceSpecDto spec, Rgb? color) => resolveGroupWrites(
+      op: GroupOp.setColor,
+      spec: spec,
+      services: [_discovered()],
+      color: color,
+    );
+    const green = (r: 0, g: 255, b: 0);
+    const white = (r: 255, g: 255, b: 255);
+
+    test('a light is on, then the colour, in the parts it takes', () {
+      for (final (params, sent) in [
+        (
+          {'red': 255.0, 'green': 255.0, 'blue': 255.0},
+          {'red': 0.0, 'green': 255.0, 'blue': 0.0},
+        ),
+        (
+          {'hue': 360.0, 'saturation': 1000.0, 'value': 1000.0},
+          {'hue': 120.0, 'saturation': 1000.0, 'value': 1000.0},
+        ),
+      ]) {
+        final spec = light(params);
+        expect(supportedGroupOps(spec), contains(GroupOp.setColor));
+        final writes = set(spec, green);
+        expect([for (final w in writes) w.commandName], ['on', 'cmd']);
+        expect(writes.last.params, sent);
+      }
+    });
+
+    test('a light told only a hue is not turned on for white', () {
+      final spec = light({'hue': 255});
+      expect(set(spec, green), hasLength(2));
+      expect(set(spec, white), isEmpty);
+    });
+
+    test('no colour, or one it cannot be told in full, sends nothing', () {
+      expect(
+        set(light({'red': 255, 'green': 255, 'blue': 255}), null),
+        isEmpty,
+      );
+      final half = light({'hue': 360, 'mystery': 9});
+      expect(supportedGroupOps(half), isNot(contains(GroupOp.setColor)));
+      expect(set(half, green), isEmpty);
+    });
+
+    test('a light with only a rainbow has no colour to set', () {
+      final spec = light({'effect': 0}, effect: 'Rainbow');
+      expect(supportedGroupOps(spec), contains(GroupOp.prideMode));
+      expect(supportedGroupOps(spec), isNot(contains(GroupOp.setColor)));
+      expect(set(spec, green), isEmpty);
+    });
   });
 
   group('groupReadingDisplay', () {

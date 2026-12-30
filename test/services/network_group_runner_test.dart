@@ -215,6 +215,46 @@ void main() {
     });
   });
 
+  test('a light that cannot show the colour is left as it was', () async {
+    NetworkActionDto wired(String role, List<String> params) =>
+        NetworkActionDto(
+          role: role,
+          commandName: role,
+          transport: kLimitlessledTransport,
+          userParams: params,
+          readBack: const [],
+          credentials: const [],
+          instanceParams: const [],
+        );
+    final last = await lastEventOf(
+      runner(
+        FakeSpecCodec(),
+        MockClient((_) async => fail('nothing to send')),
+      ).run(
+        GroupOp.setColor,
+        [
+          _member([
+            NetworkEntityDto(
+              name: 'Zone',
+              platform: 'light',
+              stateCommand: '',
+              isInstanced: false,
+              options: const [],
+              actions: [
+                wired('turn_on', const []),
+                wired('set_color', const ['hue']),
+              ],
+            ),
+          ], category: 'light'),
+        ],
+        color: (r: 255, g: 255, b: 255),
+        stop: StopSignal(),
+      ),
+    );
+    expect(last.status, GroupDeviceStatus.skipped);
+    expect(last.detail, 'Cannot show this colour');
+  });
+
   test('a discrete off is sent and reported', () async {
     final received = <http.Request>[];
     final codec = FakeSpecCodec();
