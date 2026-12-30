@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sign out of eufyMake.** The eufyMake sign-in screen shows which account is
+  signed in and can remove it with its printers' keys. One printer can be
+  forgotten from its own screen. Not yet tried on real hardware.
 - **A menu on every device's screen.** Rename the device, put it in a group or
   forget it without going back to Saved devices. Forgetting a radio from its own
   screen can now be undone. Not yet tried on real hardware.
