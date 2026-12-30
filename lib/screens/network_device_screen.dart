@@ -58,6 +58,7 @@ import '../widgets/device_failure.dart';
 import '../widgets/led_image_widget.dart';
 import '../widgets/entity_cards/sensor_level_chip.dart';
 import '../widgets/network_light_card.dart';
+import '../widgets/network_pin_pairing_card.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/rabbit_air_controls_panel.dart';
 import '../widgets/safety_advisory_gate.dart';
@@ -602,8 +603,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   bool get _isAndroidTv => _lanHandler == kAndroidTvTransport;
 
-  /// An Android TV this app has not paired with.
+  /// A TV this app has not paired with, and has to before it answers.
   bool _tvUnpaired = false;
+
+  /// How to pair by a PIN on the TV's screen, where the spec says how.
+  NetworkPinPairingDto? _pinPairing;
 
   /// The device turned the stored key or pairing away. Asking again with the
   /// same one is pointless, so polling stops and the way to replace it shows.
@@ -617,6 +621,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   /// Whether the way to replace a saved code is open.
   bool _changingCodes = false;
+
+  bool get _awaitingPin => _pinPairing != null && _tvUnpaired;
 
   bool get _lanKeyMissing => _tvUnpaired || _missingCredentials.isNotEmpty;
 
@@ -1049,9 +1055,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// still fail visibly if it is not.
   Future<void> _refreshMissingCredentials() async {
     try {
-      final declared = await ref
-          .read(specCodecProvider)
-          .credentialsForDevice(widget.controls.specYaml);
+      final codec = ref.read(specCodecProvider);
+      final (declared, pairing) = await (
+        codec.credentialsForDevice(widget.controls.specYaml),
+        codec.networkPinPairing(widget.controls.specYaml),
+      ).wait;
       // A device that names none never opens the credential store. Most of
       // the catalogue is that device, and the store is the platform keychain.
       // A WebSocket TV is no longer a carve-out here: required_credentials
@@ -1080,7 +1088,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           _askedCredentials = asked;
           _missingCredentials = missing;
           _codesHeld = missing.length < asked.length;
-          _tvUnpaired = _isAndroidTv && !AndroidTvCredentials.paired(held);
+          _pinPairing = pairing;
+          _tvUnpaired = pairing != null
+              ? (held[pairing.credential] ?? '').isEmpty
+              : _isAndroidTv && !AndroidTvCredentials.paired(held);
         });
       }
     } catch (e) {
@@ -1198,9 +1209,20 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   );
 
   /// How to give this device the key it is missing, or another one.
-  Widget _keyCard(List<NetworkCredentialDto> asked) => _isAndroidTv
-      ? AndroidTvPairingCard(host: widget.device.host, onPaired: _savePairing)
-      : DeviceCredentialsCard(missing: asked, onSave: _saveCredential);
+  Widget _keyCard(List<NetworkCredentialDto> asked) => switch (_pinPairing) {
+    final pairing? => NetworkPinPairingCard(
+      device: widget.device,
+      controls: widget.controls,
+      pairing: pairing,
+      again: !_tvUnpaired,
+      onPaired: _savePairing,
+    ),
+    null when _isAndroidTv => AndroidTvPairingCard(
+      host: widget.device.host,
+      onPaired: _savePairing,
+    ),
+    null => DeviceCredentialsCard(missing: asked, onSave: _saveCredential),
+  };
 
   /// Begin (or restart) the background state poll. A device with no state
   /// commands — a Roku's stateless button remote — has nothing to poll and
@@ -1216,6 +1238,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // — a full rebuild every four seconds that could not change a thing.
     if (_isRabbitAir) return;
     if (_lanHandler != null && _lanKeyMissing) return;
+    if (_awaitingPin) return;
     // A purifier read is a sync and a GET on a fresh socket, and the spec
     // says nothing of how many sessions a unit tolerates; it asks less often.
     // A grill holds one conversation at a time and wants 5 to 10 s between
@@ -1253,6 +1276,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// send began after this refresh asked, so its replies describe the state
   /// before that send and are dropped, decode and all (see [_stateGen]).
   Future<void> _refreshState({bool Function()? superseded}) async {
+    // Its questions need the key as much as its buttons do, and the card
+    // asking for the PIN says why nothing is known yet.
+    if (_awaitingPin) return;
     if (_isKasa) {
       await _refreshStateKasa(superseded: superseded);
       return;
@@ -2493,8 +2519,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // is a setting on the device, and saying so beats leaving the
           // user to conclude the app is broken — discovery worked, the
           // lists loaded, only control is gated.
-          if (_controlRefused && _missingCredentials.isEmpty) ...[
-            if (_codesHeld)
+          if (_controlRefused && !_lanKeyMissing) ...[
+            if (_pinPairing != null)
+              _keyCard(const [])
+            else if (_codesHeld)
               DeviceCredentialsCard(
                 missing: _askedCredentials,
                 onSave: _saveCredential,

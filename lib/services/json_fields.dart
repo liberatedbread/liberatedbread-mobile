@@ -39,6 +39,30 @@ Map<String, dynamic>? tryJsonObject(String text) {
   return decoded is Map<String, dynamic> ? decoded : null;
 }
 
+/// The string or number [path] names in a decoded JSON document, as text.
+/// Members are joined with dots and a list entry is `[n]`: `ITEMS[0].HASHVAL`.
+/// Null where the path leads nowhere, or to something that is neither.
+String? jsonAt(Object? node, String path) {
+  var current = node;
+  for (final step in _pathStep.allMatches(path)) {
+    final index = step[1];
+    if (index != null) {
+      if (current is! List) return null;
+      current = current.elementAtOrNull(int.parse(index));
+    } else {
+      if (current is! Map) return null;
+      current = current[step[0]];
+    }
+  }
+  return switch (current) {
+    String s => s,
+    num n => '$n',
+    _ => null,
+  };
+}
+
+final _pathStep = RegExp(r'\[(\d{1,9})\]|[^.\[\]]+');
+
 /// The walk behind [jsonStateFields], for a caller that has already decoded
 /// the document and lifted the object its paths are rooted at.
 Map<String, String> flattenJsonObject(Map<dynamic, dynamic> map) {

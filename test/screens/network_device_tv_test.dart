@@ -1,0 +1,280 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+//
+// What a TV's screen has beyond its remote: pairing by a PIN.
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/models/network_device.dart';
+import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
+import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
+import 'package:liberated_bread_mobile/services/http_control_service.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/services/tls_trust.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../fakes/fake_spec_codec.dart';
+import '../fakes/in_memory_settings_store.dart';
+
+final _tv = NetworkDevice(
+  host: '10.0.0.9',
+  name: 'Lounge TV',
+  port: 7345,
+  sources: const {NetworkDiscoverySource.mdns},
+  discoveredAt: DateTime.utc(2026),
+);
+
+NetworkActionDto _action(
+  String role,
+  String command, {
+  String transport = 'http',
+  List<String> userParams = const [],
+}) => NetworkActionDto(
+  role: role,
+  commandName: command,
+  transport: transport,
+  userParams: userParams,
+  readBack: const [],
+  credentials: const [],
+  instanceParams: const [],
+);
+
+NetworkEntityDto _entity(
+  String name,
+  String platform,
+  List<NetworkActionDto> actions, {
+  String stateCommand = '',
+  String? transport,
+}) => NetworkEntityDto(
+  name: name,
+  platform: platform,
+  stateCommand: stateCommand,
+  transport: transport,
+  options: const [],
+  isInstanced: false,
+  actions: actions,
+);
+
+/// A codec that sends each command to `/<its name>` with its values as the
+/// body, so the TV below can tell them apart.
+FakeSpecCodec _codec() => FakeSpecCodec()
+  ..networkHttpRequest = (name, values) =>
+      HttpRequestDto(method: 'PUT', path: '/$name', body: jsonEncode(values));
+
+void main() {
+  late InMemorySettingsStore secrets;
+  late SharedPreferences prefs;
+  late List<({String command, Map<String, dynamic> values})> sent;
+
+  setUp(() async {
+    secrets = InMemorySettingsStore();
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    sent = [];
+  });
+
+  Future<void> open(
+    WidgetTester tester, {
+    required FakeSpecCodec codec,
+    required NetworkControls controls,
+    Object? Function(String command, Map<String, dynamic> values)? answer,
+  }) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          specCodecProvider.overrideWithValue(codec),
+          settingsStoreProvider.overrideWithValue(secrets),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          httpControlClientProvider.overrideWithValue(
+            HttpControlClient(
+              httpClient: MockClient((request) async {
+                final command = request.url.path.substring(1);
+                final values = request.body.isEmpty
+                    ? <String, dynamic>{}
+                    : jsonDecode(request.body) as Map<String, dynamic>;
+                sent.add((command: command, values: values));
+                final reply = answer?.call(command, values) ?? const {};
+                return reply is int
+                    ? http.Response('', reply)
+                    : http.Response(jsonEncode(reply), 200);
+              }),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: NetworkDeviceScreen(device: _tv, controls: controls),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  group('pairing by a PIN', () {
+    const pairing = NetworkPinPairingDto(
+      credential: 'token',
+      startCommand: 'start',
+      confirmCommand: 'confirm',
+      cancelCommand: 'cancel',
+      replyPath: 'ITEM.TOKEN',
+      pinParam: 'pin',
+      echoes: [
+        NetworkReadBackDto(param: 'req', command: 'start', field: 'ITEM.REQ'),
+      ],
+    );
+    final controls = NetworkControls(
+      specYaml: 'yaml',
+      entities: [
+        _entity('Mute', 'button', [_action('press', 'mute')]),
+        _entity(
+          'Volume',
+          'sensor',
+          const [],
+          stateCommand: 'get_volume',
+          transport: 'http',
+        ),
+      ],
+    );
+    FakeSpecCodec codec() =>
+        FakeSpecCodec(
+            networkEntities: (_) => controls.entities,
+            networkCredentials: const [
+              NetworkCredentialDto(
+                name: 'token',
+                neededBy: ['mute'],
+                mustBeAskedFor: false,
+              ),
+            ],
+          )
+          ..pinPairing = pairing
+          ..networkHttpRequest = _codec().networkHttpRequest;
+    Object started() => {
+      'STATUS': {'RESULT': 'SUCCESS'},
+      'ITEM': {'REQ': 42},
+    };
+    Object refused(String why) => {
+      'STATUS': {'RESULT': why},
+    };
+    Future<String?> held() async => (await DeviceCredentialStore(
+      secrets,
+    ).credentials(_tv.credentialIdentity))['token'];
+
+    Future<void> enter(WidgetTester tester, String pin) async {
+      await tester.enterText(find.byType(TextField), pin);
+      await tester.tap(find.text('Finish pairing'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a PIN from the screen is traded for the stored key', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, values) => switch (command) {
+          'start' => started(),
+          'confirm' when values['pin'] == '1234' => {
+            'STATUS': {'RESULT': 'SUCCESS'},
+            'ITEM': {'TOKEN': 'abc'},
+          },
+          'confirm' => refused('PAIRING_DENIED'),
+          _ => null,
+        },
+      );
+      // Nothing it would refuse is asked of a TV that has not paired.
+      expect(sent, isEmpty);
+
+      await tester.tap(find.text('Show PIN on the TV'));
+      await tester.pumpAndSettle();
+      await enter(tester, '9999');
+      expect(find.textContaining('not the PIN on the TV'), findsOneWidget);
+      expect(await held(), isNull);
+
+      await enter(tester, '1234');
+      expect(sent.map((s) => s.command), [
+        'start',
+        'confirm',
+        'confirm',
+        'get_volume',
+      ]);
+      expect(sent[2].values, {'req': '42', 'pin': '1234'});
+      expect(await held(), 'abc');
+      expect(find.textContaining('Pair with this TV'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('leaving takes the PIN off the TV', (tester) async {
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, _) => command == 'start' ? started() : null,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(sent, isEmpty);
+
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, _) => command == 'start' ? started() : null,
+      );
+      await tester.tap(find.text('Show PIN on the TV'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+
+      expect(sent.last.command, 'cancel');
+      expect(sent.last.values, {'req': '42'});
+    });
+
+    for (final (why, says) in [
+      ('BLOCKED', 'already pairing with something'),
+      ('MAX_CHALLENGES_EXCEEDED', 'Too many wrong PINs'),
+    ]) {
+      testWidgets('a TV that answers $why says so', (tester) async {
+        await open(
+          tester,
+          codec: codec(),
+          controls: controls,
+          answer: (command, _) => refused(why),
+        );
+        await tester.tap(find.text('Show PIN on the TV'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(says), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('Show PIN on the TV'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a key the TV has forgotten offers to pair again', (
+      tester,
+    ) async {
+      await DeviceCredentialStore(
+        secrets,
+      ).save(_tv.credentialIdentity, 'token', 'old');
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, _) =>
+            command == 'mute' ? refused('REQUIRES_PAIRING') : null,
+      );
+      expect(find.textContaining('Pair with this TV'), findsNothing);
+      await tester.tap(find.text('Mute'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pair with this TV again'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

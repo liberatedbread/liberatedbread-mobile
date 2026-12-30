@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Pair with a Vizio TV.** The TV shows a PIN, you type it in the app, and the
+  remote works from then on. Changing the input now works too. Not yet tried on
+  real hardware.
 - **Turn a sleeping TV on from the phone.** LG, Samsung, Hisense and Panasonic
   TVs get a Turn on key on their remote, which sends a wake signal (Wake-on-LAN);
   Philips, Sony and Vizio TVs offer it when they do not answer. The app asks for

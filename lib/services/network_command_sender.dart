@@ -617,16 +617,34 @@ class NetworkCommandSender {
   /// The plain-HTTP send: render, POST to the discovered port, done. The
   /// method and path are the whole request, and the address is the one
   /// discovery already established.
+  ///
+  /// What the command must carry back from a state reply (a Vizio's input
+  /// change names the setting's current hash) is read just before.
   Future<void> _sendHttp(
     NetworkActionDto action,
     Map<String, String> values,
   ) async {
+    final replies = <String, Object?>{};
+    for (final back in action.readBack) {
+      if (values.containsKey(back.param)) continue;
+      if (!replies.containsKey(back.command)) {
+        final reply = await readState(back.command, transport: 'http');
+        replies[back.command] = tryJsonObject(reply?.raw ?? '');
+      }
+      final value = jsonAt(replies[back.command], back.field);
+      if (value != null) values[back.param] = value;
+    }
     final request = await _codec.renderNetworkHttpCommand(
       specYaml: specYaml,
       commandName: action.commandName,
       values: values,
     );
-    await sendHttpRequest(request);
+    final reply = tryJsonObject(await sendHttpRequest(request));
+    // SmartCast's HTTP status is 200 whatever happened. This is what it says
+    // to a token it does not know, or has forgotten.
+    if (jsonAt(reply, 'STATUS.RESULT')?.toLowerCase() == 'requires_pairing') {
+      throw const ControlRefusedException();
+    }
   }
 
   /// The MQTT send: render the topic and payload from the spec, then publish

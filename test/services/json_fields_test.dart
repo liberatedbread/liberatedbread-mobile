@@ -224,4 +224,23 @@ void main() {
       });
     });
   });
+
+  test('a path names one value, through objects and lists', () {
+    final doc = {
+      'a': {
+        'b': [
+          {'c': 7},
+          'x',
+        ],
+      },
+      'client-key': 'k',
+    };
+    expect(jsonAt(doc, 'a.b[0].c'), '7');
+    expect(jsonAt(doc, 'a.b[1]'), 'x');
+    expect(jsonAt(doc, 'client-key'), 'k');
+    for (final nowhere in ['a.b', 'a.b[2]', 'a.b.c', 'a[0]', 'z.z']) {
+      expect(jsonAt(doc, nowhere), isNull, reason: nowhere);
+    }
+    expect(jsonAt(null, 'a'), isNull);
+  });
 }
