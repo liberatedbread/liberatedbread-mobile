@@ -41,6 +41,16 @@ class LabelGeometry {
     this.maxLengthDots,
   });
 
+  /// This canvas, for labels of [lengthDots].
+  LabelGeometry withLength(int lengthDots) => LabelGeometry(
+    widthDots: widthDots,
+    dpi: dpi,
+    lengthDots: lengthDots,
+    mediaName: mediaName,
+    hardwareTested: hardwareTested,
+    maxLengthDots: maxLengthDots,
+  );
+
   /// Continuous stock with no content yet still needs some length to show.
   int get defaultLengthDots => lengthDots ?? (dpi * 30 / 25.4).round();
 }
@@ -91,6 +101,10 @@ abstract class LabelPrintTarget {
   /// The kinds of label stock it can be told of; null when it takes none.
   PrintChoiceDto? get paperTypeChoice => null;
 
+  /// What to call the length of a label, where the user may fix one; null
+  /// where the printer knows it, or prints on plain paper with no labels.
+  String? get lengthLabel => null;
+
   /// Print [copies] of a black-and-white RGB888 label of [width] x [height]
   /// (the output of [SpecCodec.prepareMonoRaster], at most
   /// [LabelGeometry.widthDots] wide).
@@ -123,13 +137,19 @@ abstract class _BrotherQl extends LabelPrintTarget {
     required this.name,
     required LabelCanvasDto canvas,
     required bool hardwareTested,
+    int? maxLengthDots,
   }) : geometry = LabelGeometry(
          widthDots: canvas.widthDots,
          lengthDots: canvas.lengthDots,
          dpi: canvas.dpi,
          mediaName: canvas.mediaName,
          hardwareTested: hardwareTested,
+         maxLengthDots: maxLengthDots,
        );
+
+  @override
+  String? get lengthLabel =>
+      geometry.lengthDots == null ? 'Label length' : null;
 
   /// The job for [copies] of a label, or null when this roll cannot take it.
   Future<Uint8List?> _encode(
@@ -176,6 +196,7 @@ class BrotherQlTarget extends _BrotherQl {
     required super.name,
     required super.canvas,
     super.hardwareTested = true,
+    super.maxLengthDots,
   });
 
   /// Resolve the canvas for [params] and build the target.
@@ -187,22 +208,24 @@ class BrotherQlTarget extends _BrotherQl {
     required int port,
     required BrotherQlJobParamsDto params,
     required String name,
-  }) async => BrotherQlTarget(
-    codec: codec,
-    transport: transport,
-    specYaml: specYaml,
-    host: host,
-    port: port,
-    params: params,
-    name: name,
-    canvas: await codec.brotherQlLabelCanvas(
+  }) async {
+    final raster = await codec.rasterPrintForSpec(specYaml: specYaml);
+    return BrotherQlTarget(
+      codec: codec,
+      transport: transport,
       specYaml: specYaml,
+      host: host,
+      port: port,
       params: params,
-    ),
-    hardwareTested:
-        (await codec.rasterPrintForSpec(specYaml: specYaml))?.hardwareTested ??
-        true,
-  );
+      name: name,
+      canvas: await codec.brotherQlLabelCanvas(
+        specYaml: specYaml,
+        params: params,
+      ),
+      hardwareTested: raster?.hardwareTested ?? true,
+      maxLengthDots: raster?.maxLengthDots,
+    );
+  }
 
   @override
   Future<PrintOutcome> printMono(
@@ -245,6 +268,7 @@ class BrotherQlSppTarget extends _BrotherQl {
     required super.params,
     required super.name,
     required super.canvas,
+    super.maxLengthDots,
     // Whatever its spec says of the network path: nobody has run this one.
   }) : super(hardwareTested: false);
 
@@ -278,6 +302,9 @@ class BrotherQlSppTarget extends _BrotherQl {
         specYaml: specYaml,
         params: params,
       ),
+      maxLengthDots: (await codec.rasterPrintForSpec(
+        specYaml: specYaml,
+      ))?.maxLengthDots,
     );
   }
 
@@ -387,6 +414,9 @@ class BrotherPtTarget extends LabelPrintTarget {
 
   @override
   final LabelGeometry geometry;
+
+  @override
+  String get lengthLabel => 'Strip length';
 
   /// Every Cube takes 12 mm tape: the width assumed when the printer does
   /// not say what is loaded.
@@ -530,6 +560,11 @@ class BleRasterTarget extends LabelPrintTarget {
 
   @override
   String get id => deviceId;
+
+  /// A printer with label stock to choose from takes labels; the others print
+  /// on a plain roll, as long as what is on it.
+  @override
+  String? get lengthLabel => paperTypeChoice == null ? null : 'Label length';
 
   BleRasterTarget({
     required this.codec,
@@ -711,6 +746,9 @@ class ConnectingBleTarget extends LabelPrintTarget {
 
   @override
   PrintChoiceDto? get paperTypeChoice => inner.paperTypeChoice;
+
+  @override
+  String? get lengthLabel => inner.lengthLabel;
 
   @override
   Future<PrintOutcome> printMono(

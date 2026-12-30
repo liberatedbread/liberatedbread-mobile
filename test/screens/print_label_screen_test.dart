@@ -42,6 +42,9 @@ class _RecordingTarget extends LabelPrintTarget {
   final options = <PrintJobOptions>[];
 
   @override
+  String? lengthLabel;
+
+  @override
   String get id => 'AA:BB';
 
   @override
@@ -443,5 +446,57 @@ void main() {
     await _settleRender(tester);
     expect(find.text('Darkness'), findsNothing);
     expect(find.text('Label stock'), findsNothing);
+  });
+
+  testWidgets('a label is as long as it is said to be, next time too', (
+    tester,
+  ) async {
+    Future<_RecordingTarget> open() async {
+      await tester.pumpWidget(const SizedBox());
+      final target = _RecordingTarget()..lengthLabel = 'Label length';
+      await _pump(tester, target);
+      await tester.enterText(
+        find.byKey(const ValueKey('label-line-0')),
+        'Oats',
+      );
+      await _settleRender(tester);
+      return target;
+    }
+
+    final target = await open();
+    await _tapPrint(tester);
+    final automatic = target.prints.single.height;
+    expect(automatic, lessThan(200), reason: 'one line of text');
+
+    await _pick(tester, 'Label length', '30 mm');
+    await _settleRender(tester);
+    await _tapPrint(tester);
+    expect(target.prints.last.height, 240);
+
+    await _pick(tester, 'Label length', 'Another length');
+    final field = find.byKey(const ValueKey('label-length'));
+    await tester.enterText(field, '22.5');
+    await _settleRender(tester);
+    await _tapPrint(tester);
+    expect(target.prints.last.height, 180);
+
+    // Too long for it: said so, and not printed at the length before.
+    await tester.enterText(field, '99999');
+    await _settleRender(tester);
+    expect(find.textContaining('5 to '), findsOneWidget);
+    await _tapPrint(tester);
+    expect(target.prints, hasLength(3));
+
+    final again = await open();
+    await _tapPrint(tester);
+    expect(again.prints.single.height, 180);
+  });
+
+  testWidgets('a printer that sizes its own labels is not asked how long', (
+    tester,
+  ) async {
+    await _pump(tester, _NarrowTarget());
+    await _settleRender(tester);
+    expect(find.text('Automatic, to fit what is on it'), findsNothing);
   });
 }

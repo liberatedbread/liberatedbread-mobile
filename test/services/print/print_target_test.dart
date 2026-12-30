@@ -148,6 +148,37 @@ void main() {
       expect(codec.printJobOptions, [(density: 2, paperType: 1)]);
     });
 
+    test('a length is offered where there is label stock to size', () {
+      String? labelFor(RasterPrintDto raster) => ConnectingBleTarget(
+        BleRasterTarget(
+          codec: FakeSpecCodec(),
+          ble: FakeBleService(),
+          deviceId: 'AA:BB',
+          specYaml: 'yaml',
+          name: 'Printer',
+          raster: raster,
+        ),
+      ).lengthLabel;
+      expect(labelFor(_cat), isNull, reason: 'a plain roll');
+      expect(
+        labelFor(
+          RasterPrintDto(
+            encodable: true,
+            dpi: 203,
+            dpiAssumed: false,
+            media: const [],
+            variants: const [],
+            hardwareTested: true,
+            paperType: PrintChoiceDto(
+              allowed: Int64List.fromList([0, 1]),
+              labels: const ['gap label', 'black mark'],
+            ),
+          ),
+        ),
+        'Label length',
+      );
+    });
+
     test('a dropped link is a failed print, not an exception', () async {
       final target = BleRasterTarget(
         codec: FakeSpecCodec(),

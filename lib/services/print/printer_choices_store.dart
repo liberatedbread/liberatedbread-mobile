@@ -11,11 +11,19 @@ class PrinterChoices {
   final int? density;
   final int? paperType;
 
-  const PrinterChoices({this.density, this.paperType});
+  /// How long its labels are; null for as long as what is on them.
+  final double? lengthMm;
 
-  PrinterChoices copyWith({int? density, int? paperType}) => PrinterChoices(
+  const PrinterChoices({this.density, this.paperType, this.lengthMm});
+
+  PrinterChoices copyWith({
+    int? density,
+    int? paperType,
+    double? Function()? lengthMm,
+  }) => PrinterChoices(
     density: density ?? this.density,
     paperType: paperType ?? this.paperType,
+    lengthMm: lengthMm != null ? lengthMm() : this.lengthMm,
   );
 }
 
@@ -42,6 +50,10 @@ class PrinterChoicesStore {
           PrinterChoices(
             density: number('density'),
             paperType: number('paperType'),
+            lengthMm: switch (json['lengthMm']) {
+              final num value => value.toDouble(),
+              _ => null,
+            },
           ),
         );
       });
@@ -65,6 +77,7 @@ class PrinterChoicesStore {
           'id': entry.$1,
           'density': ?entry.$2.density,
           'paperType': ?entry.$2.paperType,
+          'lengthMm': ?entry.$2.lengthMm,
         },
       );
 }

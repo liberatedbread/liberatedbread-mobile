@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/decimal_input.dart';
 import '../core/log.dart';
 import '../core/value_format.dart';
 import '../providers/printer_choices_provider.dart';
@@ -57,6 +58,13 @@ class _Preview {
   const _Preview(this.rgb, this.width, this.height, this.image);
 }
 
+/// The lengths of die-cut label sold most for these printers.
+const _lengthPresets = [30.0, 40.0, 50.0];
+const _minLengthMm = 5.0;
+
+/// The length list's way to a length that is not in it.
+const _otherLength = -1.0;
+
 /// What the label is made of.
 enum _Mode { text, photo }
 
@@ -77,6 +85,10 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   /// How this printer is set; kept for the next label.
   late PrinterChoices _choices;
 
+  /// The label's length, typed; null while it is picked from the list.
+  TextEditingController? _length;
+  String? _lengthError;
+
   _Preview? _preview;
   bool _rendering = false;
   bool _printing = false;
@@ -95,6 +107,8 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   void initState() {
     super.initState();
     _choices = ref.read(printerChoicesStoreProvider).get(widget.target.id);
+    final length = _choices.lengthMm;
+    if (length != null && !_lengthPresets.contains(length)) _typeLength();
     final geometry = widget.target.geometry;
     // Narrow heads read along the tape: across 12 mm a line fits a word.
     final narrow = geometry.widthDots * 25.4 / geometry.dpi < 25;
@@ -121,6 +135,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       c.dispose();
     }
     _qr.dispose();
+    _length?.dispose();
     _preview?.image.dispose();
     super.dispose();
   }
@@ -135,6 +150,98 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     unawaited(
       ref.read(printerChoicesStoreProvider).set(widget.target.id, choices),
     );
+  }
+
+  /// The canvas to draw on: the printer's, at the length its labels are.
+  LabelGeometry get _geometry {
+    final geometry = widget.target.geometry;
+    final mm = widget.target.lengthLabel == null ? null : _choices.lengthMm;
+    if (mm == null) return geometry;
+    return geometry.withLength(
+      (mm * geometry.dpi / 25.4).round().clamp(1, labelFeedLimit(geometry)),
+    );
+  }
+
+  /// The longest label there is, in whole millimetres.
+  double get _maxLengthMm {
+    final geometry = widget.target.geometry;
+    return (labelFeedLimit(geometry) * 25.4 / geometry.dpi).floorToDouble();
+  }
+
+  void _typeLength() => _length ??= TextEditingController(
+    text: formatMm(_choices.lengthMm ?? _lengthPresets.first),
+  );
+
+  void _setLength(double? mm) {
+    _lengthError = null;
+    _choose(_choices.copyWith(lengthMm: () => mm));
+    _scheduleRender();
+  }
+
+  /// As it is typed, not on leaving the field: Print must not be there for
+  /// the length before this one.
+  void _lengthTyped(String text) {
+    final mm = double.tryParse(normalizeDecimalInput(text));
+    if (mm != null && mm >= _minLengthMm && mm <= _maxLengthMm) {
+      _setLength(mm);
+    } else {
+      setState(
+        () => _lengthError =
+            '${formatMm(_minLengthMm)} to ${formatMm(_maxLengthMm)} mm',
+      );
+    }
+  }
+
+  List<Widget> _lengthControls(String label) {
+    final typed = _length;
+    return [
+      const SizedBox(height: 12),
+      DropdownButtonFormField<double>(
+        initialValue: typed != null ? _otherLength : _choices.lengthMm ?? 0,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+        items: [
+          const DropdownMenuItem(
+            value: 0,
+            child: Text('Automatic, to fit what is on it'),
+          ),
+          for (final mm in _lengthPresets)
+            DropdownMenuItem(value: mm, child: Text('${formatMm(mm)} mm')),
+          const DropdownMenuItem(
+            value: _otherLength,
+            child: Text('Another length'),
+          ),
+        ],
+        onChanged: (picked) {
+          if (picked == _otherLength) {
+            _typeLength();
+            _lengthTyped(_length!.text);
+          } else {
+            _length?.dispose();
+            _length = null;
+            _setLength(picked == 0 ? null : picked);
+          }
+        },
+      ),
+      if (typed != null) ...[
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('label-length'),
+          controller: typed,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: 'Length',
+            suffixText: 'mm',
+            errorText: _lengthError,
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: _lengthTyped,
+        ),
+      ],
+    ];
   }
 
   void _syncText() {
@@ -191,12 +298,8 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       final photo = _photo;
       final isPhoto = _mode == _Mode.photo && photo != null;
       final label = await (isPhoto
-          ? renderPhoto(
-              photo,
-              widget.target.geometry,
-              alongTape: _content.alongTape,
-            )
-          : renderLabel(_content, widget.target.geometry));
+          ? renderPhoto(photo, _geometry, alongTape: _content.alongTape)
+          : renderLabel(_content, _geometry));
       final rgb = await codec.prepareMonoRaster(
         rgba: label.rgba,
         width: label.width,
@@ -240,13 +343,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     final preview = _preview;
     // _printing too: the button is disabled only once the frame rebuilds,
     // and a second tap before that is a second label.
-    if (preview == null ||
-        !_hasContent ||
-        _rendering ||
-        _renderPending ||
-        _printing) {
-      return;
-    }
+    if (preview == null || !_ready || _printing) return;
     setState(() {
       _printing = true;
       _error = null;
@@ -282,9 +379,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   /// — for sticker sheets on an office printer.
   Future<void> _printOnPaper() async {
     final preview = _preview;
-    if (preview == null || !_hasContent || _rendering || _renderPending) {
-      return;
-    }
+    if (preview == null || !_ready) return;
     try {
       await ref
           .read(osPrintServiceProvider)
@@ -303,6 +398,14 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       if (mounted) setState(() => _error = 'Could not open the print dialog.');
     }
   }
+
+  /// The preview is the label the controls describe, and it can be printed.
+  bool get _ready =>
+      _preview != null &&
+      _hasContent &&
+      !_rendering &&
+      !_renderPending &&
+      _lengthError == null;
 
   bool get _hasContent =>
       _mode == _Mode.photo ? _photo != null : !_content.isEmpty;
@@ -410,13 +513,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
           IconButton(
             tooltip: 'Print on a regular printer',
             icon: const Icon(Icons.local_printshop_outlined),
-            onPressed:
-                _preview != null &&
-                    _hasContent &&
-                    !_rendering &&
-                    !_renderPending
-                ? () => unawaited(_printOnPaper())
-                : null,
+            onPressed: _ready ? () => unawaited(_printOnPaper()) : null,
           ),
         ],
       ),
@@ -568,6 +665,8 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
               value: _content.alongTape,
               onChanged: (v) => _update((c) => c.copyWith(alongTape: v)),
             ),
+            if (widget.target.lengthLabel case final label?)
+              ..._lengthControls(label),
             if (widget.target.densityChoice case final choice?)
               _ChoiceField(
                 label: 'Darkness',
@@ -612,12 +711,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
             ],
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed:
-                  _preview != null &&
-                      _hasContent &&
-                      !_printing &&
-                      !_rendering &&
-                      !_renderPending
+              onPressed: _ready && !_printing
                   ? () => unawaited(_print())
                   : null,
               icon: _printing
