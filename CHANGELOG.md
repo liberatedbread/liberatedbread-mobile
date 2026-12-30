@@ -238,6 +238,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sony Bravia remote keys carry the TV's pre-shared key.** Every key press
+  went out without it, so a TV that asks for one refused them all, and a press
+  that worked was reported as a failure. Not yet tried on real hardware.
 - **LED space panels over Wi-Fi are sent each message whole.** The app put a
   length in front of every message and cut long ones into pieces. The maker's
   own app does neither. Not yet tried on real hardware.

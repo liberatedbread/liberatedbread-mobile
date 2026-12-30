@@ -2567,6 +2567,7 @@ pub struct NetworkEntityDto {
 }
 
 /// A rendered SOAP request, ready for Dart to POST.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct SoapRequestDto {
     /// serviceType URN — the key the control URL is resolved by from the
@@ -2579,6 +2580,10 @@ pub struct SoapRequestDto {
     pub path: Option<String>,
     /// The exact request body to send.
     pub body: String,
+    /// Headers to send beside the content type and [`Self::soap_action`]: the
+    /// stored key of a device whose spec authenticates its actions.
+    #[frb(default = "const []")]
+    pub headers: Vec<HttpHeaderDto>,
 }
 
 /// What kind of value a network entity reading is.
@@ -3305,13 +3310,16 @@ impl From<crate::protocol::http::HttpRequest> for HttpRequestDto {
             path_fallback: request.path_fallback,
             body: request.body,
             scheme: None,
-            headers: request
-                .headers
-                .into_iter()
-                .map(|(name, value)| HttpHeaderDto { name, value })
-                .collect(),
+            headers: header_dtos(request.headers),
         }
     }
+}
+
+fn header_dtos(headers: Vec<(String, String)>) -> Vec<HttpHeaderDto> {
+    headers
+        .into_iter()
+        .map(|(name, value)| HttpHeaderDto { name, value })
+        .collect()
 }
 
 /// The spec's declared URL scheme for its local HTTP API, if any.
@@ -4721,6 +4729,7 @@ impl From<crate::protocol::soap::SoapRequest> for SoapRequestDto {
             soap_action: request.soap_action,
             path: request.path,
             body: request.body,
+            headers: header_dtos(request.headers),
         }
     }
 }

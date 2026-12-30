@@ -42,6 +42,9 @@ pub struct SoapRequest {
     /// that has not fetched the description yet, not an address to prefer.
     pub path: Option<String>,
     pub body: String,
+    /// What the command's `auth:` adds, beside the content type and
+    /// `SOAPACTION` every request carries.
+    pub headers: Vec<(String, String)>,
 }
 
 /// The envelope every Wemo-generation SOAP device expects, used when the spec
@@ -132,6 +135,18 @@ pub fn render_command(
         soap_action: format!("\"{service}#{action}\""),
         path: command.path.clone(),
         body: body.trim().to_string(),
+        // Not refused without a credential, as an HTTP command is: a Bravia
+        // set to need no authentication answers the bare request.
+        headers: match super::http::with_auth_headers(
+            Vec::new(),
+            spec,
+            command,
+            command_name,
+            values,
+        ) {
+            Err(ProtocolError::ParameterMissing(_)) => Vec::new(),
+            rendered => rendered?,
+        },
     })
 }
 
@@ -220,6 +235,7 @@ pub fn render_state_request(
         // An empty argument line would leave a blank line inside the action
         // element; harmless, but the published examples do not carry one.
         body: body.replace("\n\n", "\n").trim().to_string(),
+        headers: Vec::new(),
     })
 }
 

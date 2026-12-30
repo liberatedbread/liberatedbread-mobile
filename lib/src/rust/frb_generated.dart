@@ -22905,14 +22905,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SoapRequestDto dco_decode_soap_request_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return SoapRequestDto(
       service: dco_decode_String(arr[0]),
       action: dco_decode_String(arr[1]),
       soapAction: dco_decode_String(arr[2]),
       path: dco_decode_opt_String(arr[3]),
       body: dco_decode_String(arr[4]),
+      headers: dco_decode_list_http_header_dto(arr[5]),
     );
   }
 
@@ -30883,12 +30884,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_soapAction = sse_decode_String(deserializer);
     var var_path = sse_decode_opt_String(deserializer);
     var var_body = sse_decode_String(deserializer);
+    var var_headers = sse_decode_list_http_header_dto(deserializer);
     return SoapRequestDto(
       service: var_service,
       action: var_action,
       soapAction: var_soapAction,
       path: var_path,
       body: var_body,
+      headers: var_headers,
     );
   }
 
@@ -37992,6 +37995,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.soapAction, serializer);
     sse_encode_opt_String(self.path, serializer);
     sse_encode_String(self.body, serializer);
+    sse_encode_list_http_header_dto(self.headers, serializer);
   }
 
   @protected

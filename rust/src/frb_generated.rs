@@ -24192,12 +24192,15 @@ impl SseDecode for crate::api::device_api::SoapRequestDto {
         let mut var_soapAction = <String>::sse_decode(deserializer);
         let mut var_path = <Option<String>>::sse_decode(deserializer);
         let mut var_body = <String>::sse_decode(deserializer);
+        let mut var_headers =
+            <Vec<crate::api::device_api::HttpHeaderDto>>::sse_decode(deserializer);
         return crate::api::device_api::SoapRequestDto {
             service: var_service,
             action: var_action,
             soap_action: var_soapAction,
             path: var_path,
             body: var_body,
+            headers: var_headers,
         };
     }
 }
@@ -32547,6 +32550,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::SoapRequestDto {
             self.soap_action.into_into_dart().into_dart(),
             self.path.into_into_dart().into_dart(),
             self.body.into_into_dart().into_dart(),
+            self.headers.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -38600,6 +38604,7 @@ impl SseEncode for crate::api::device_api::SoapRequestDto {
         <String>::sse_encode(self.soap_action, serializer);
         <Option<String>>::sse_encode(self.path, serializer);
         <String>::sse_encode(self.body, serializer);
+        <Vec<crate::api::device_api::HttpHeaderDto>>::sse_encode(self.headers, serializer);
     }
 }
 

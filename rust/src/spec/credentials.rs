@@ -179,13 +179,16 @@ pub fn required_credentials(spec: &DeviceSpec) -> Vec<CredentialRequirement> {
     // Sony's `{psk}`, Livisi's `{access_token}`, Insteon's label user name
     // and password. They are named on no parameter, so before this arm the
     // list came back without them, no card asked, and the request went out
-    // unauthenticated. Only HTTP commands count: that is the one transport
-    // whose renderer applies a scheme, and listing a credential nothing here
-    // would send asks a question no answer improves.
+    // unauthenticated. Only HTTP and SOAP commands count: those are the
+    // transports whose renderers apply a scheme, and listing a credential
+    // nothing here would send asks a question no answer improves.
     let schemes = super::auth::auth_schemes(spec);
     if !schemes.is_empty() {
         for (command_name, command) in &spec.commands {
-            if command.transport.as_deref() != Some(crate::protocol::http::TRANSPORT) {
+            if !matches!(
+                command.transport.as_deref(),
+                Some(crate::protocol::http::TRANSPORT | crate::protocol::soap::TRANSPORT)
+            ) {
                 continue;
             }
             // A command listing several schemes wants ONE of them ("sends

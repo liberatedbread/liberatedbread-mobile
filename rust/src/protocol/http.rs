@@ -179,7 +179,7 @@ pub fn render_command(
 ///
 /// A header the command itself declares wins over a scheme's of the same
 /// name: the command is the more specific statement.
-fn with_auth_headers(
+pub(super) fn with_auth_headers(
     mut headers: Vec<(String, String)>,
     spec: &DeviceSpec,
     command: &SpecCommand,

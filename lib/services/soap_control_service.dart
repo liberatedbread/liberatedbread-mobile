@@ -8,7 +8,8 @@ import 'package:xml/xml.dart';
 
 import '../core/local_network.dart';
 import 'bounded_http.dart';
-import 'http_control_service.dart' show decodeDeviceBody;
+import 'http_control_service.dart'
+    show ControlRefusedException, decodeDeviceBody;
 import 'spec_codec.dart' show SoapRequestDto;
 
 /// The transport half of network device control: fetch a UPnP device
@@ -153,10 +154,15 @@ class SoapControlClient {
             // them already. Charset spelling is the one the spec publishes.
             'Content-Type': 'text/xml; charset="utf-8"',
             'SOAPACTION': request.soapAction,
+            for (final header in request.headers) header.name: header.value,
           })
           ..body = request.body;
     final response = await _bounded(httpRequest, abort, request.action);
     final body = decodeDeviceBody(response);
+    // The device wants a key it was not given, or not this one.
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const ControlRefusedException();
+    }
     if (response.statusCode != 200) {
       // UPnP delivers action-level errors as HTTP 500 with a Fault body,
       // and that fault detail is the only diagnostics the device offers —
@@ -183,10 +189,13 @@ class SoapControlClient {
   /// `{child.tag: child.text}`, matching on local names because namespace
   /// prefixes vary. A Body whose child is a Fault is an error, and the fault
   /// text is worth surfacing — it is the only diagnostics the device offers.
+  /// An empty reply or an empty Body is an action that returns nothing: it is
+  /// how a Bravia accepts a key press.
   static Map<String, String> parseSoapResponse(
     String xml, {
     required String action,
   }) {
+    if (xml.trim().isEmpty) return const {};
     final XmlDocument document;
     try {
       document = XmlDocument.parse(xml);
@@ -200,9 +209,7 @@ class SoapControlClient {
       throw SoapTransportException('$action response has no Body element');
     }
     final children = body.first.childElements;
-    if (children.isEmpty) {
-      throw SoapTransportException('$action response Body is empty');
-    }
+    if (children.isEmpty) return const {};
     final first = children.first;
     if (first.localName == 'Fault') {
       throw SoapFaultException(action: action, detail: first.innerText.trim());

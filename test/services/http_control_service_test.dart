@@ -20,8 +20,6 @@ import 'package:liberated_bread_mobile/services/http_control_service.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
-import 'package:liberated_bread_mobile/src/rust/api/device_api.dart'
-    show HttpHeaderDto;
 
 import '../fakes/in_memory_settings_store.dart';
 

@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 use liberated_bread_core::api::device_api::DeviceSpecDto;
 use liberated_bread_core::codec::types::unsupported_write_kind;
 use liberated_bread_core::error::ProtocolError;
-use liberated_bread_core::protocol::{http, readonly};
+use liberated_bread_core::protocol::{http, readonly, soap};
 use liberated_bread_core::spec::bindings::{resolve_entity_actions, resolve_state_poll, POLL_ROLE};
 use liberated_bread_core::spec::credentials::required_credentials;
 use liberated_bread_core::spec::parser::parse_device_spec;
@@ -274,6 +274,55 @@ fn what_a_scheme_needs_is_reported_as_a_credential() {
     assert!(insteon.contains(&"hub_password".to_string()), "{insteon:?}");
     let livisi = names("livisi-smarthome.yaml");
     assert!(livisi.contains(&"access_token".to_string()), "{livisi:?}");
+}
+
+/// A device whose SOAP actions want a key, and one whose do not.
+const KEYED_SOAP: &str = r#"
+device:
+  name: "Keyed SOAP TV"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  category: "tv"
+  protocol: "wifi"
+  transport: "soap"
+auth_schemes:
+  key: {type: header, headers: {X-Key: "{typed_key}"}, description: "Set on the TV."}
+  cookie: {type: header, headers: {Cookie: "auth={auth_cookie}"}}
+commands:
+  press:
+    transport: "soap"
+    service: "urn:test:service:Keys:1"
+    action: "SendKey"
+    arguments: {Code: "AAA="}
+    auth: [key, cookie]
+  open:
+    transport: "soap"
+    service: "urn:test:service:Keys:1"
+    action: "Open"
+entities: []
+"#;
+
+#[test]
+fn a_soap_action_carries_the_credential_it_declares() {
+    let spec = parse_device_spec(KEYED_SOAP).expect("parses");
+    let headers = |command: &str, held: &[(&str, &str)]| {
+        soap::render_request(&spec, command, &values(held))
+            .expect("renders")
+            .headers
+    };
+    let pair = |name: &str, value: &str| vec![(name.to_string(), value.to_string())];
+    let both = [("typed_key", "0000"), ("auth_cookie", "abc")];
+    assert_eq!(headers("press", &both), pair("X-Key", "0000"));
+    assert_eq!(headers("press", &both[1..]), pair("Cookie", "auth=abc"));
+    // A set that asks for no key takes the bare request.
+    assert_eq!(headers("press", &[]), vec![]);
+    assert_eq!(headers("open", &both), vec![]);
+    assert!(soap::render_request(&spec, "press", &values(&[("typed_key", "a\r\nX: 1")])).is_err());
+
+    let asked = required_credentials(&spec);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].name, "typed_key");
+    assert!(asked[0].must_be_asked_for());
 }
 
 // ── local_access ─────────────────────────────────────────────────────────
