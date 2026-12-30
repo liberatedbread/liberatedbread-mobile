@@ -4,8 +4,6 @@
 // A Big Ass Fans fan from its real spec through the real codec to the screen:
 // the way a scan opens it, not knowing which model it is.
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/vendored_spec.dart';
 
 class _Fan extends PlainLanControlClient {
   _Fan(super.codec, this.model);
@@ -53,9 +52,7 @@ class _Fan extends PlainLanControlClient {
 
 void main() {
   setUpAll(initHostRustLib);
-  final yaml = File(
-    'vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml',
-  ).readAsStringSync();
+  final yaml = vendoredSpecSync('big-ass-fans-i6.yaml');
   final codec = RealSpecCodec();
 
   /// The codec answers from another thread, so real time has to pass, and each

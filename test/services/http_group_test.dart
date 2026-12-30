@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/wrapped_socket_failure.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 const _settings = '/elgato/lights/settings';
 const _accessory = '/elgato/accessory-info';
@@ -82,9 +83,7 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     if (!await initHostRustLib()) return;
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/elgato-key-light.yaml',
-    ).readAsStringSync();
+    yaml = vendoredSpecSync('elgato-key-light.yaml');
     spec = await _codec.loadDeviceSpec(yaml);
   });
 

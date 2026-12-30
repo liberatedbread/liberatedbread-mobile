@@ -16,7 +16,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../helpers/host_rust_lib.dart';
-import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
+import '../helpers/vendored_spec.dart';
 
 SoftApProfileDto _profile({
   String type = 'softap_http',

@@ -12,7 +12,6 @@
 // where a field dropped from the identity projection, or an axis that drifted
 // between `match_device_to_spec` and `CatalogueHandle::match_device`, is
 // caught. Requires the host-target Rust library; skipped without it.
-import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
@@ -23,24 +22,7 @@ import 'package:liberated_bread_mobile/src/rust/api/spec_handle.dart'
 
 import '../helpers/catalogue_units.dart';
 import '../helpers/host_rust_lib.dart';
-
-/// Every bundled device spec, read straight out of the asset manifest rather
-/// than through the index: the point is to compare the two paths over as much
-/// real YAML as the build carries.
-Future<Map<String, String>> bundledSpecs() async {
-  final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-  final paths =
-      manifest
-          .listAssets()
-          .where(
-            (asset) =>
-                asset.startsWith('vendor/protocol-specs/device-specs/') &&
-                asset.endsWith('.yaml'),
-          )
-          .toList()
-        ..sort();
-  return {for (final path in paths) path: await rootBundle.loadString(path)};
-}
+import '../helpers/vendored_spec.dart';
 
 /// One identity as a comparable string.
 ///

@@ -2,28 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // What a group asks about before it switches the catalogue's own devices.
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final codec = RealSpecCodec();
   useHostRustLib();
 
-  String yamlOf(String name) => File(
-    'vendor/protocol-specs/device-specs/devices/$name.yaml',
-  ).readAsStringSync();
-
   test('the slow cooker and the smart plugs are asked about', () async {
     if (skipUnlessRust()) return;
-    final wemo = yamlOf('wemo-devices');
+    final wemo = vendoredSpecSync('wemo-devices.yaml');
     final wemoKind = (await codec.loadDeviceSpec(wemo)).category;
-    final govee = await codec.loadDeviceSpec(yamlOf('govee-h5080-plug'));
+    final govee = await codec.loadDeviceSpec(
+      vendoredSpecSync('govee-h5080-plug.yaml'),
+    );
     for (final op in [GroupOp.turnOn, GroupOp.turnOff]) {
       for (final model in ['crockpot', 'controllee']) {
         final controls = (await codec.networkEntitiesForDevice(
@@ -45,7 +43,7 @@ void main() {
   test('a TV and a light are not', () async {
     if (skipUnlessRust()) return;
     for (final name in ['sony-bravia', 'elgato-key-light']) {
-      final yaml = yamlOf(name);
+      final yaml = vendoredSpecSync('$name.yaml');
       final controls = (await codec.networkEntitiesForDevice(
         specYaml: yaml,
         ssdpTargets: const [],

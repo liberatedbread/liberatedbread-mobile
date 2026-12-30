@@ -1,6 +1,5 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,11 +19,10 @@ import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/vendored_spec.dart';
 
 void main() {
-  final yaml = File(
-    'vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml',
-  ).readAsStringSync();
+  final yaml = vendoredSpecSync('quin-pillcalendar.yaml');
   late DeviceSpecDto spec;
   setUpAll(() async {
     if (await initHostRustLib()) {

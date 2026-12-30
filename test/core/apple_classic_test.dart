@@ -4,17 +4,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/apple_classic.dart';
-
-String _spec(String name) => File(
-  'vendor/protocol-specs/device-specs/devices/$name.yaml',
-).readAsStringSync();
+import '../helpers/vendored_spec.dart';
 
 void main() {
   // Against the catalogue's own files: the reader is a text scan, so what
   // pins it is the specs it has to read, not a fixture written to suit it.
   test('a Classic-only device with no way in reads as unreachable', () {
     expect(
-      appleClassicVerdict(_spec('beddit-2-sleep-tracker')),
+      appleClassicVerdict(vendoredSpecSync('beddit-2-sleep-tracker.yaml')),
       AppleClassicVerdict.unreachable,
     );
   });
@@ -29,7 +26,11 @@ void main() {
       'obdlink-mx-plus',
       'brother-ptouch-cube',
     ]) {
-      expect(appleClassicVerdict(_spec(name)), isNull, reason: name);
+      expect(
+        appleClassicVerdict(vendoredSpecSync('$name.yaml')),
+        isNull,
+        reason: name,
+      );
     }
   });
 
@@ -56,9 +57,7 @@ device:
       'obd2-bluetooth-adapter',
       'govee-h5075',
     ]) {
-      final file = File(
-        'vendor/protocol-specs/device-specs/devices/$name.yaml',
-      );
+      final file = File('$vendoredDevicesDir/$name.yaml');
       if (!file.existsSync()) continue;
       expect(
         appleClassicVerdict(file.readAsStringSync()),

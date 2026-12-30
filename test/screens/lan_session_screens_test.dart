@@ -4,7 +4,6 @@
 // The screens of the devices spoken to over an encrypted session, with the
 // vendored specs read by the real codec and a fake at the socket: what is
 // asked for before anything is sent, and what asks before it acts.
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
+import '../helpers/vendored_spec.dart';
 
 final _device = NetworkDevice(
   host: '10.0.0.15',
@@ -185,9 +185,7 @@ Future<void> main() async {
       ],
     );
     addTearDown(container.dispose);
-    final yaml = File(
-      'vendor/protocol-specs/device-specs/devices/$spec',
-    ).readAsStringSync();
+    final yaml = vendoredSpecSync(spec);
     final controls = (await tester.runAsync(() async {
       for (final MapEntry(key: name, :value) in held.entries) {
         await store.save(_device.credentialIdentity, name, value);

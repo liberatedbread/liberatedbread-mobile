@@ -28,7 +28,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/src/rust/api/device_api.dart' as rust;
 
 import '../helpers/host_rust_lib.dart';
-import 'spec_catalogue_golden_test.dart' show bundledSpecs;
+import '../helpers/vendored_spec.dart';
 
 /// Run [body] and report how long it blocked the isolate BEFORE its first
 /// await, alongside how long the whole thing took.

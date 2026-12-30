@@ -1,20 +1,18 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late String yaml;
   setUpAll(() async {
     expect(await initHostRustLib(), isTrue);
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml',
-    ).readAsStringSync();
+    yaml = vendoredSpecSync('gocycle-ebike.yaml');
   });
 
   const service = '331a36f5-2459-45ea-9d95-6142f0c4b307';

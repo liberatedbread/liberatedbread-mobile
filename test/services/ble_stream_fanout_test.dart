@@ -10,7 +10,6 @@
 // listeners there get equal but distinct copies. Unless RealBleService fans
 // one upstream listener out to its subscribers, a split frame then goes into
 // the buffer once per subscriber (head, head, tail, tail) and never decodes.
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
@@ -19,6 +18,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/emulated_ble.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 const _bikeId = 'AA:BB:CC:DD:EE:61';
 const _service = '331a36f5-2459-45ea-9d95-6142f0c4b307';
@@ -35,9 +35,7 @@ void main() {
   setUpAll(() async {
     ble = EmulatedBleAdapter.install();
     await initHostRustLib();
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml',
-    ).readAsStringSync();
+    yaml = vendoredSpecSync('gocycle-ebike.yaml');
   });
 
   setUp(() => ble.reset());

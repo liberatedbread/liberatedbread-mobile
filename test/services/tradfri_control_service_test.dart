@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/services/tradfri_control_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/lan_crypto_api.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 const _suite = 'PSK-AES128-CCM8:@SECLEVEL=0';
 const _code = 'AbCdEfGh01234567';
@@ -131,9 +132,7 @@ Future<void> main() async {
       : _opensslHasTheSuite()
       ? false
       : 'no openssl with PSK-AES128-CCM8';
-  final specYaml = File(
-    'vendor/protocol-specs/device-specs/devices/ikea-tradfri-gateway.yaml',
-  ).readAsStringSync();
+  final specYaml = vendoredSpecSync('ikea-tradfri-gateway.yaml');
 
   TradfriClient clientFor(int port) {
     final client = TradfriClient(

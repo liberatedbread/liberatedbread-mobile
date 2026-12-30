@@ -29,6 +29,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 /// One Kasa device on the wire. [sysinfo] is what it says it is, and decides
 /// what it will do.
@@ -125,9 +126,7 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     if (!await initHostRustLib()) return;
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/tplink-kasa-smart-plug.yaml',
-    ).readAsStringSync();
+    yaml = vendoredSpecSync('tplink-kasa-smart-plug.yaml');
     spec = await _codec.loadDeviceSpec(yaml);
   });
 
