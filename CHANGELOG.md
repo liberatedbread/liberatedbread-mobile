@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Temperatures in °C or °F.** Choose one under More, Temperature units, and
+  every reading is shown in it. You still set a device in its own unit, with
+  yours beside it. Not yet tried on real hardware.
 - **Share saved readings as a spreadsheet file.** Blood pressure, oximeter
   sessions and any other saved readings, as CSV, only when you ask. Not yet
   tried on real hardware.

@@ -5,7 +5,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/temperature_display.dart';
+import '../core/value_format.dart';
 import '../providers/reading_history_provider.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../services/reading_history_store.dart';
 import '../services/readings_export_service.dart';
 import 'confirm_dialog.dart';
@@ -134,26 +137,35 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
   /// The values over time, or null while there are too few to show a trend.
   Widget? _chart(String entity, List<SavedReading> readings) {
     final unit = readings.first.unit;
+    final show = ref.watch(temperatureUnitProvider);
+    final decimals = readings.map((r) => decimalsIn(r.text)).reduce(math.max);
+    ({String text, String unit})? converted(double? value) =>
+        convertedTemperature(
+          value,
+          unit,
+          show,
+          decimals: decimals,
+          name: entity,
+        );
     final values = [
       for (final reading in readings.reversed)
         // A meter switched from metres to feet has not measured a jump.
-        if (reading.unit == unit) ?reading.value,
+        if (reading.unit == unit)
+          if (reading.value case final value?)
+            double.tryParse(converted(value)?.text ?? '') ?? value,
     ];
     if (values.length < 3) return null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
       child: MeasurementTrendChart(
         title: entity,
-        unit: unit ?? '',
+        unit: converted(readings.first.value)?.unit ?? unit ?? '',
         // As finely as the list below says them.
-        decimals: readings.map((r) => _places(r.text)).reduce(math.max),
+        decimals: decimals,
         series: [MeasurementTrendSeries(label: entity, values: values)],
       ),
     );
   }
-
-  static int _places(String number) =>
-      number.contains('.') ? number.length - number.indexOf('.') - 1 : 0;
 
   Widget _row(
     BuildContext context,
@@ -162,7 +174,6 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final unit = reading.unit;
     return MergeSemantics(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(0, 6, 8, 6),
@@ -173,7 +184,12 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
           spacing: 12,
           children: [
             Text(
-              unit == null ? reading.text : '${reading.text} $unit',
+              temperatureText(
+                reading.text,
+                reading.unit,
+                ref.watch(temperatureUnitProvider),
+                name: reading.entity,
+              ),
               style: text.bodyLarge?.copyWith(
                 fontWeight: latest ? FontWeight.w700 : null,
                 fontFeatures: const [FontFeature.tabularFigures()],

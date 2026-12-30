@@ -4,7 +4,8 @@ import 'dart:async';
 import '../core/action_confirmation.dart';
 import '../core/local_network.dart';
 import '../core/unit_display.dart';
-import '../core/value_format.dart' show decimalsForStep, snapToStep;
+import '../core/temperature_display.dart';
+import '../core/value_format.dart' show decimalsForStep, decimalsIn, snapToStep;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +26,7 @@ import '../providers/roomba_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../services/android_tv_control_service.dart';
 import '../services/http_control_service.dart';
 import '../services/json_fields.dart';
@@ -112,6 +114,9 @@ class NetworkDeviceScreen extends ConsumerStatefulWidget {
 }
 
 class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
+  /// The unit the user reads temperatures in.
+  TemperatureUnit _temperatureUnit = TemperatureUnit.asReported;
+
   /// Every state change goes through here, so this is the one place that
   /// sees [_error] appear — and says it aloud. A VoiceOver or TalkBack user
   /// whose focus is on the switch they just flipped hears nothing of a line
@@ -2254,6 +2259,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _temperatureUnit = ref.watch(temperatureUnitProvider);
     final scheme = Theme.of(context).colorScheme;
     final description = _description;
 
@@ -3558,10 +3564,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                                 // Words, or a number that is not one: no
                                 // unit belongs behind either.
                                 : reading.raw)
-                          : '${_trimNumber(shown)}${unit == null ? '' : ' $unit'}',
+                          : '${_trimNumber(shown)}'
+                                '${unit == null ? '' : ' $unit'}'
+                                '${_alsoDegrees(entity, shown)}',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
-                    if (_climateNow(entity, unit) case final now?)
+                    if (_climateNow(entity) case final now?)
                       Text(now, style: Theme.of(context).textTheme.bodySmall),
                   ],
                 ),
@@ -3582,7 +3590,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             _CoarseSemanticsSlider(
               format: (v) =>
                   '${entity.name} ${_trimNumber(v)}'
-                  '${unit == null ? '' : ' $unit'}',
+                  '${unit == null ? '' : ' $unit'}'
+                  '${_alsoDegrees(entity, v)}',
               value: (shown ?? min).clamp(min, max),
               min: min,
               max: max,
@@ -3614,14 +3623,29 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     );
   }
 
+  /// A setpoint in the unit the user reads, to go after the device's own:
+  /// ' (135 °F)'. The control stays in the device's, which is what is sent.
+  String _alsoDegrees(NetworkEntityDto entity, double value) {
+    final converted = convertedTemperature(
+      value,
+      entity.unit,
+      _temperatureUnit,
+      decimals: decimalsIn(_trimNumber(value)),
+      name: entity.name,
+      deviceClass: entity.deviceClass,
+    );
+    return converted == null ? '' : ' (${converted.text} ${converted.unit})';
+  }
+
   /// What a climate device says it is doing, under the temperature it is set
   /// to: "Now 212 F · Lit". Only what it reports, and null for nothing.
-  String? _climateNow(NetworkEntityDto entity, String? unit) {
+  String? _climateNow(NetworkEntityDto entity) {
     if (entity.platform != 'climate') return null;
     final roles = _roleReadings[entity.name] ?? const {};
     final now = roles['current_temperature']?.number;
     final parts = [
-      if (now != null) 'Now ${_trimNumber(now)}${unit == null ? '' : ' $unit'}',
+      if (now != null)
+        'Now ${temperatureText(_trimNumber(now), entity.unit, _temperatureUnit)}',
       for (final (role, name) in const [
         ('hvac_mode', ''),
         ('fan_mode', 'Fan '),
@@ -4160,7 +4184,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         sensedOn == null ? 'Unknown' : wording.label(isOn: sensedOn),
       // "Not plugged in" is not a number of degrees.
       NetworkReadingKind.text => reading!.raw,
-      _ => '${reading!.raw}${unit == null ? '' : ' $unit'}',
+      _ => temperatureText(
+        reading!.raw,
+        entity.unit,
+        _temperatureUnit,
+        name: entity.name,
+        deviceClass: entity.deviceClass,
+      ),
     };
     // The BLE readings' presentation, ported: the spec's icon (or what the
     // device_class implies) and — where a healthy band is established

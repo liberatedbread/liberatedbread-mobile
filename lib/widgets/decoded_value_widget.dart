@@ -9,6 +9,7 @@ import '../core/decoded_number.dart';
 import '../core/gatt_read_policy.dart';
 import '../core/hex.dart';
 import '../core/log.dart';
+import '../core/temperature_display.dart';
 import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ha_provider.dart';
@@ -16,6 +17,7 @@ import '../providers/network_control_provider.dart'
     show deviceCredentialStoreProvider;
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
+import '../providers/temperature_unit_provider.dart';
 import '../services/ble_credentials.dart';
 import '../services/ble_service.dart';
 import '../services/ble_write_plan_runner.dart';
@@ -645,7 +647,18 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         ? named ?? number
         : '$named ($number)';
     final unit = unitOf(v);
-    if (unit != null) return '$body $unit';
+    if (unit != null) {
+      final converted = convertedTemperature(
+        decodedNumberOf(v),
+        unit,
+        ref.watch(temperatureUnitProvider),
+        decimals: decimalsIn(number),
+        name: v.name,
+      );
+      return converted == null
+          ? '$body $unit'
+          : '${converted.text} ${converted.unit}';
+    }
     // A device-setting unit is real but unknowable from here, and saying
     // nothing would imply the number is dimensionless.
     return unitFollowsDeviceSetting(v) && named == null

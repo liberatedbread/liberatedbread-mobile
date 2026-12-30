@@ -148,6 +148,10 @@ int decimalsForStep(double step) {
   return decimals;
 }
 
+/// How many fraction digits [number] is written with: 2 for "21.40".
+int decimalsIn(String number) =>
+    number.contains('.') ? number.length - number.indexOf('.') - 1 : 0;
+
 /// Beyond this a reading is showing float noise, not resolution.
 const int maxDecimalPlaces = 6;
 

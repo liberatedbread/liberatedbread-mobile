@@ -14,7 +14,9 @@ import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/read_only_ble_provider.dart';
+import 'package:liberated_bread_mobile/core/temperature_display.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/providers/temperature_unit_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/sunspec_status_screen.dart';
 import 'package:liberated_bread_mobile/services/acinfinity_ble_client.dart';
@@ -374,6 +376,12 @@ void main() {
       await tester.pump();
       expect(find.text('132.4 °F'), findsOneWidget);
       expect(find.text('275 °F'), findsOneWidget);
+      ProviderScope.containerOf(
+        tester.element(find.byType(ReadOnlyBlePanel)),
+      ).read(temperatureUnitProvider.notifier).choose(TemperatureUnit.celsius);
+      await tester.pump();
+      expect(find.text('55.8 °C'), findsOneWidget);
+      expect(find.text('135 °C'), findsOneWidget);
       expect(find.text('3 of 4'), findsOneWidget);
       expect(find.textContaining('instant-read'), findsOneWidget);
       _expectNoControls(tester);
