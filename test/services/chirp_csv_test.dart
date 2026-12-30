@@ -484,4 +484,142 @@ void main() {
     expect(encodeChirpCsv(const [channel]), isNot(contains('limit')));
     expect(encodeChirpCsv(const [channel]), isNot(contains('unlock')));
   });
+
+  group('reading one back', () {
+    const tones = [
+      ToneSetting.none,
+      ToneSetting.ctcss(1000),
+      ToneSetting.ctcss(1072),
+      ToneSetting.dcs(23),
+      ToneSetting.dcs(23, inverted: true),
+      ToneSetting.dcs(754),
+    ];
+
+    test('gives every tone combination, shift and flag that was written', () {
+      final channels = [
+        for (final tx in tones)
+          for (final rx in tones)
+            RadioChannel(
+              name: 'A "quoted", name',
+              rxFreqHz: 146940000,
+              txFreqHz: 146340000,
+              txTone: tx,
+              rxTone: rx,
+              comment: 'two\nlines',
+            ),
+        const RadioChannel(
+          name: 'Up',
+          rxFreqHz: 462625010,
+          txFreqHz: 467625010,
+          mode: ChannelMode.nfm,
+          skip: true,
+        ),
+        const RadioChannel.receiveOnly(
+          name: 'WX',
+          freqHz: 162550000,
+          rxTone: ToneSetting.ctcss(1000),
+        ).copyWith(power: PowerLevel.high),
+      ];
+      final read = decodeChirpCsv(encodeChirpCsv(channels));
+      expect(read.skipped, isEmpty);
+      expect(read.channels, channels);
+    });
+
+    // The columns a radio's own export has, Power among them.
+    const header =
+        'Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,'
+        'DtcsCode,DtcsPolarity,RxDtcsCode,CrossMode,Mode,TStep,Skip,Power,'
+        'Comment,URCALL,RPT1CALL,RPT2CALL,DVCODE';
+    String row(
+      String location,
+      String name, {
+      String frequency = '146.520000',
+      String duplex = '',
+      String offset = '0.600000',
+      String tone = '',
+      String cTone = '88.5',
+      String polarity = 'NN',
+      String cross = 'Tone->Tone',
+      String mode = 'FM',
+      String skip = '',
+    }) =>
+        '$location,$name,$frequency,$duplex,$offset,$tone,88.5,$cTone,023,'
+        '$polarity,023,$cross,$mode,5.00,$skip,5.0W,,,,,';
+
+    ChirpImport read(List<String> rows) =>
+        decodeChirpCsv([header, ...rows].join('\n'));
+
+    test('takes split and off for what they say', () {
+      final channels = read([
+        row('0', 'Split', duplex: 'split', offset: '147.000000'),
+        row('1', 'Listen', duplex: 'off', tone: 'TSQL'),
+        row('2', 'Priority', skip: 'P'),
+      ]).channels;
+      expect(channels[0].txFreqHz, 147000000);
+      expect(channels[1].rxOnly, isTrue);
+      expect(channels[1].txTone, ToneSetting.none);
+      expect(channels[1].rxTone, const ToneSetting.ctcss(885));
+      expect(channels[2].skip, isFalse);
+      expect(channels[2].power, PowerLevel.high);
+    });
+
+    test('goes by Location, not by the order of the rows', () {
+      expect(
+        read([
+          row('7', 'C'),
+          row('1', 'A'),
+          row('3', 'B'),
+        ]).channels.map((c) => c.name),
+        ['A', 'B', 'C'],
+      );
+    });
+
+    test('leaves out, and names, every row it would have to guess at', () {
+      final result = read([
+        row('0', 'Good'),
+        row('1', 'Air', mode: 'AM'),
+        row('2', 'Digital', mode: 'DMR'),
+        row('3', 'Reverse', tone: 'TSQL-R'),
+        row('4', 'OddTone', tone: 'TSQL', cTone: '101.1'),
+        row('5', 'OddCode', tone: 'DTCS', polarity: '?'),
+        row('6', 'OddCross', tone: 'Cross', cross: 'Tone->DV'),
+        row('7', 'OddShift', duplex: '+', offset: 'lots'),
+        row('8', 'OddDuplex', duplex: '~'),
+        row('9', 'NoFreq', frequency: ''),
+        '10,Short,146.520000',
+        '',
+        row('11', 'AlsoGood'),
+      ]);
+      expect(result.channels.map((c) => c.name), ['Good', 'AlsoGood']);
+      expect(result.skipped.map((s) => s.$1), [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+      ]);
+      expect(result.skipped.first.$2, contains('AM'));
+      expect(result.skipped.last.$2, 'Short: it is cut short');
+    });
+
+    test('reads Windows line ends and a byte order mark', () {
+      final csv = '\uFEFF${encodeChirpCsv([repeater])}';
+      expect(decodeChirpCsv(csv).channels, [repeater]);
+    });
+
+    test('refuses a file that is no CHIRP CSV', () {
+      for (final text in ['', 'a,b\n1,2', '$header\n1,"never closed']) {
+        expect(
+          () => decodeChirpCsv(text),
+          throwsA(isA<ChirpCsvException>()),
+          reason: text,
+        );
+      }
+    });
+  });
 }

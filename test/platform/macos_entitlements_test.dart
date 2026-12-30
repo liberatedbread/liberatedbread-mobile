@@ -121,6 +121,18 @@ void main() {
           });
         }
 
+        test('grants com.apple.security.files.user-selected.read-only', () {
+          expect(
+            entitlements['com.apple.security.files.user-selected.read-only'],
+            isTrue,
+            reason:
+                'com.apple.security.files.user-selected.read-only must be '
+                '<true/> in $path. file_selector opens an NSOpenPanel, which '
+                'the App Sandbox refuses without it, so no file can be '
+                'imported in $audience.',
+          );
+        });
+
         test('grants com.apple.security.device.serial', () {
           expect(
             entitlements['com.apple.security.device.serial'],

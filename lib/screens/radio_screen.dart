@@ -3,6 +3,8 @@
 //
 // The Radio tab: pick a radio, keep channel plans, go find channels.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -19,6 +21,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/name_prompt_dialog.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import 'channel_plan_screen.dart';
+import 'chirp_import.dart';
 import 'radio_source_settings_screen.dart';
 import 'radio_suggestion_screen.dart';
 
@@ -272,12 +275,28 @@ class _PlansHeader extends ConsumerWidget {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
           ),
+          IconButton(
+            onPressed: () => unawaited(_import(context, ref)),
+            icon: const Icon(Icons.file_open_outlined),
+            tooltip: 'Import CHIRP CSV',
+          ),
           TextButton.icon(
             onPressed: () => _newPlan(context, ref),
             icon: const Icon(Icons.add),
             label: const Text('New'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _import(BuildContext context, WidgetRef ref) async {
+    final navigator = Navigator.of(context);
+    final plan = await importChirpCsv(context, ref, profile: profile);
+    if (plan == null) return;
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChannelPlanScreen(planId: plan.id),
       ),
     );
   }

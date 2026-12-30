@@ -3,6 +3,8 @@
 //
 // A plan, slot by slot: add, reorder, edit, delete, export.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +22,7 @@ import '../services/plan_export_service.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/snack.dart';
+import 'chirp_import.dart';
 import 'radio_device_screen.dart';
 
 // Lived here before the radio backup share needed it too.
@@ -123,8 +126,17 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
                 onSelected: (action) {
                   if (action == 'export') _export(plan);
                   if (action == 'program') _programRadio(plan, profile);
+                  if (action == 'import') _import(plan, profile);
                 },
                 itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: 'import',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.file_open_outlined),
+                      title: Text('Import CHIRP CSV'),
+                    ),
+                  ),
                   PopupMenuItem(
                     value: 'export',
                     enabled: !plan.isEmpty,
@@ -147,6 +159,11 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
                 ],
               )
             else ...[
+              IconButton(
+                tooltip: 'Import CHIRP CSV',
+                icon: const Icon(Icons.file_open_outlined),
+                onPressed: () => _import(plan, profile),
+              ),
               IconButton(
                 key: _exportAnchorKey,
                 tooltip: 'Export as CHIRP CSV',
@@ -408,6 +425,9 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
       ),
     );
   }
+
+  void _import(ChannelPlan plan, RadioProfile profile) =>
+      unawaited(importChirpCsv(context, ref, profile: profile, into: plan));
 
   Future<void> _export(ChannelPlan plan) async {
     final messenger = ScaffoldMessenger.of(context);

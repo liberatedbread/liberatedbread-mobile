@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Import a CHIRP CSV.** Bring a channel list saved by CHIRP in as a new plan,
+  or into one you have. Rows the app cannot hold are left out, each with the
+  reason.
 - **Tones and scan skip in the channel editor.** Set a channel's transmit and
   receive tone (CTCSS or DCS, inverted too), and leave a channel out of
   scanning. Not yet tried on real hardware.
