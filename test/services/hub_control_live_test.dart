@@ -135,11 +135,10 @@ void main() {
   // to speak real HTTP. Plain `test()` needs no binding, and the Rust
   // library helper opens the .so by path.
   final bridge = _VirtualBridge();
-  late final bool rustReady;
   late final String specYaml;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     // The vendored fixture is the spec, verbatim — ahead of the subtree the
     // way network_control tests document.
     specYaml = await File('rust/tests/specs/hue-bridge.yaml').readAsString();
@@ -150,12 +149,7 @@ void main() {
   test(
     'discover, pair, enumerate, drive, and read it back',
     () async {
-      if (!rustReady) {
-        markTestSkipped(
-          'host Rust library not built; run scripts/ensure-rust-lib.sh',
-        );
-        return;
-      }
+      if (skipUnlessRust()) return;
 
       // ── Discovery: the bridge turns up over real mDNS, with its identity.
       // Up to three windows: multicast resolution on a shared wire can lose a

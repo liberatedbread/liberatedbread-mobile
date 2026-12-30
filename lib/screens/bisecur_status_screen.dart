@@ -12,8 +12,7 @@ import '../providers/spec_codec_provider.dart';
 import '../services/bisecur_client.dart';
 import '../services/spec_codec.dart';
 import '../src/rust/protocol/bisecur.dart';
-import '../widgets/ad_banner_bar.dart';
-import '../widgets/read_only_commands_card.dart';
+import '../widgets/read_only_status_scaffold.dart';
 
 /// Builds the client this screen reads through. A provider so a test can hand
 /// it a fake instead of a socket.
@@ -83,15 +82,11 @@ class _BiSecurStatusScreenState extends ConsumerState<BiSecurStatusScreen> {
   }
 
   Future<void> _loadSurface() async {
-    try {
-      final surface = await ref
-          .read(specCodecProvider)
-          .readOnlySurface(specYaml: widget.controls.specYaml);
-      if (mounted) setState(() => _surface = surface);
-    } on Object catch (_) {
-      // The list of refused commands is a courtesy, and the readings do not
-      // depend on it. Nothing the app can send changes if it is missing.
-    }
+    final surface = await loadReadOnlySurface(
+      ref.read(specCodecProvider),
+      widget.controls.specYaml,
+    );
+    if (mounted && surface != null) setState(() => _surface = surface);
   }
 
   Future<void> _read() async {
@@ -137,77 +132,65 @@ class _BiSecurStatusScreenState extends ConsumerState<BiSecurStatusScreen> {
     final text = Theme.of(context).textTheme;
     final readings = _readings;
     final surface = _surface;
-    return Scaffold(
-      bottomNavigationBar: DeviceAdBannerBar(
-        category: widget.category,
-        specKey: widget.specKey,
-      ),
-      appBar: AppBar(title: Text(widget.device.displayName)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            ReadOnlyNotice(advisory: surface?.safetyAdvisory),
-            const SizedBox(height: 12),
-            if (_mac == null)
-              const Text(
-                "The gateway's network announcement carried no hardware "
-                'address, and every request has to name one. Scan again from '
-                'the same network as the gateway.',
-              )
-            else ...[
-              TextField(
-                controller: _user,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(labelText: 'Gateway user'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _password,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(labelText: 'Password'),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'This gateway has no encryption, so the login crosses your '
-                'network readable to anything on it. This app does not store '
-                'the password. Give it a gateway user of its own, not the '
-                'admin account.',
-                style: text.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _reading ? null : () => unawaited(_read()),
-                icon: const Icon(Icons.refresh),
-                label: Text(_reading ? 'Reading…' : 'Read door positions'),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                readings == null
-                    ? _error!
-                    : '$_error These are the last readings.',
-                style: TextStyle(color: scheme.error),
-              ),
-            ],
-            if (readings != null && readings.isEmpty) ...[
-              const SizedBox(height: 12),
-              const Text('The gateway lists no doors.'),
-            ],
-            for (final reading in readings ?? const <BiSecurPortReading>[]) ...[
-              const SizedBox(height: 12),
-              _DoorCard(reading: reading),
-            ],
-            const SizedBox(height: 12),
-            if (surface != null)
-              ReadOnlyCommandsCard(commands: surface.commands),
-          ],
-        ),
-      ),
+    return ReadOnlyStatusScaffold(
+      device: widget.device,
+      category: widget.category,
+      specKey: widget.specKey,
+      surface: surface,
+      children: [
+        if (_mac == null)
+          const Text(
+            "The gateway's network announcement carried no hardware "
+            'address, and every request has to name one. Scan again from '
+            'the same network as the gateway.',
+          )
+        else ...[
+          TextField(
+            controller: _user,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(labelText: 'Gateway user'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(labelText: 'Password'),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'This gateway has no encryption, so the login crosses your '
+            'network readable to anything on it. This app does not store '
+            'the password. Give it a gateway user of its own, not the '
+            'admin account.',
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _reading ? null : () => unawaited(_read()),
+            icon: const Icon(Icons.refresh),
+            label: Text(_reading ? 'Reading…' : 'Read door positions'),
+          ),
+        ],
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            readings == null ? _error! : '$_error These are the last readings.',
+            style: TextStyle(color: scheme.error),
+          ),
+        ],
+        if (readings != null && readings.isEmpty) ...[
+          const SizedBox(height: 12),
+          const Text('The gateway lists no doors.'),
+        ],
+        for (final reading in readings ?? const <BiSecurPortReading>[]) ...[
+          const SizedBox(height: 12),
+          _DoorCard(reading: reading),
+        ],
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

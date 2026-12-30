@@ -52,7 +52,7 @@ while [ "$#" -gt 0 ]; do
     --debug)      profile="debug" ;;
     --print-path) print_path_only=1 ;;
     --quiet|-q)   quiet=1 ;;
-    -h|--help)    sed -n '5,40p' "${BASH_SOURCE[0]:-$0}"; exit 0 ;;
+    -h|--help)    awk 'NR > 4 && /^#/ { sub(/^# ?/, ""); print; next } NR > 4 { exit }' "${BASH_SOURCE[0]:-$0}"; exit 0 ;;
     *)
       echo "ensure-rust-lib: unknown argument '$1'" >&2
       exit 2

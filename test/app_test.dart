@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fakes/fake_ble_service.dart';
 import 'fakes/fake_classic_links.dart';
 import 'fakes/fake_serial_ports.dart';
+import 'helpers/surface.dart';
 
 late SharedPreferences _prefs;
 
@@ -41,10 +42,7 @@ void main() {
       'the app', (tester) async {
     // A tall viewport so the disclaimer's accept button is on-screen (the gate
     // is a long ListView).
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(1200, 2400));
     SharedPreferences.setMockInitialValues({});
     _prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(

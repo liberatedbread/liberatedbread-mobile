@@ -20,32 +20,21 @@
 //! These read the vendored subtree rather than a copy under `tests/specs/`,
 //! because the claim is about the files the app actually bundles.
 
+mod common;
+
+use common::vendored_yaml;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use liberated_bread_core::protocol::websocket::{self, Frame};
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::types::{DeviceSpec, SpecCommand};
 
-/// The bundled spec catalogue, derived from this crate's manifest dir so the
-/// test is location-independent — the same derivation `vendored_assets.rs`
-/// makes.
-fn vendored(file: &str) -> String {
-    let path: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the rust crate has a parent repo dir")
-        .join("vendor/protocol-specs/device-specs/devices")
-        .join(file);
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{} should be bundled: {e}", path.display()))
-}
-
 fn samsung() -> DeviceSpec {
-    parse_device_spec(&vendored("samsung-tizen-tv.yaml")).expect("the Samsung spec parses")
+    parse_device_spec(&vendored_yaml("samsung-tizen-tv.yaml")).expect("the Samsung spec parses")
 }
 
 fn lg() -> DeviceSpec {
-    parse_device_spec(&vendored("lg-webos.yaml")).expect("the LG spec parses")
+    parse_device_spec(&vendored_yaml("lg-webos.yaml")).expect("the LG spec parses")
 }
 
 /// A value for every parameter a command declares, shaped by its declared

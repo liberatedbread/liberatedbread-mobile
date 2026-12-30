@@ -428,13 +428,8 @@ pub fn decode_panel_size(notifications: &[Vec<u8>]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
     use sha2::{Digest, Sha256};
-
-    fn hex(text: &str) -> Vec<u8> {
-        text.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
-    }
 
     /// The spec's `synthetic_three_frame_vector`, whole.
     #[test]

@@ -42,6 +42,29 @@ fn foreo_pro_mode_commands_encode_from_the_vendored_spec() {
     }
 }
 
+/// The setup panel sends these two by name, and waits on their command ids.
+#[test]
+fn braun_setup_commands_encode_from_the_vendored_spec() {
+    let yaml = include_str!(
+        "../../vendor/protocol-specs/device-specs/devices/braun-silk-expert-pro5.yaml"
+    );
+    let uuid = "a0f03c00-5047-4d53-8208-4f72616c2d42";
+    for (name, expected) in [
+        ("measure_skin_tone", vec![0xC3, 5]),
+        ("start_patch_test", vec![0xC3, 11]),
+    ] {
+        let bytes = encode_command(
+            Some(yaml.to_string()),
+            Some(uuid.to_string()),
+            uuid.to_string(),
+            name.to_string(),
+            HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(bytes, expected, "{name}");
+    }
+}
+
 #[test]
 fn unknown_service_never_collapses_duplicate_characteristics() {
     let yaml = r#"

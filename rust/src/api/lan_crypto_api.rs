@@ -159,6 +159,12 @@ impl AndroidTvSession {
     pub fn press(&self, command_name: String) -> anyhow::Result<Vec<u8>> {
         Ok(held(&self.0).press(&command_name)?)
     }
+
+    /// Open the app a link or a package name belongs to.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn launch(&self, app_link: String) -> anyhow::Result<Vec<u8>> {
+        Ok(held(&self.0).launch(&app_link)?)
+    }
 }
 
 // ── IKEA TRÅDFRI ────────────────────────────────────────────────────────────
@@ -232,8 +238,11 @@ pub struct TradfriItemDto {
     pub is_on: Option<bool>,
     pub brightness: Option<u32>,
     pub mireds: Option<u32>,
+    pub has_colour: bool,
     pub percent_open: Option<u32>,
     pub battery_percent: Option<u32>,
+    /// The scene a group was last given.
+    pub current_scene: Option<u32>,
     pub model: String,
 }
 
@@ -281,6 +290,22 @@ pub fn tradfri_read_request(groups: bool, id: u32) -> TradfriRequestDto {
 }
 
 #[flutter_rust_bridge::frb(sync)]
+pub fn tradfri_list_scenes_request(group_id: u32) -> TradfriRequestDto {
+    tradfri::list_scenes(group_id).into()
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn tradfri_read_scene_request(group_id: u32, scene_id: u32) -> TradfriRequestDto {
+    tradfri::read_scene(group_id, scene_id).into()
+}
+
+/// `None` for a scene without a name.
+#[flutter_rust_bridge::frb(sync)]
+pub fn tradfri_read_scene_name(payload: Vec<u8>) -> anyhow::Result<Option<String>> {
+    Ok(tradfri::read_scene_name(&payload)?)
+}
+
+#[flutter_rust_bridge::frb(sync)]
 pub fn tradfri_read_ids(payload: Vec<u8>) -> anyhow::Result<Vec<u32>> {
     Ok(tradfri::read_ids(&payload)?)
 }
@@ -302,8 +327,10 @@ pub fn tradfri_read_item(payload: Vec<u8>, id: u32, group: bool) -> anyhow::Resu
         is_on: item.on,
         brightness: item.brightness,
         mireds: item.mireds,
+        has_colour: item.has_colour,
         percent_open: item.percent_open,
         battery_percent: item.battery_percent,
+        current_scene: item.current_scene,
         model: item.model,
     })
 }
@@ -318,6 +345,18 @@ pub fn tradfri_render_control(
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
     let values: BTreeMap<String, String> = values.into_iter().collect();
     Ok(tradfri::render_control(&spec, &command_name, id, &values)?.into())
+}
+
+/// Render the spec's command to open the gateway for new accessories, or to
+/// restart it. Any other is an error.
+pub fn tradfri_render_gateway_action(
+    spec_yaml: String,
+    command_name: String,
+    values: HashMap<String, String>,
+) -> anyhow::Result<TradfriRequestDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let values: BTreeMap<String, String> = values.into_iter().collect();
+    Ok(tradfri::render_gateway_action(&spec, &command_name, &values)?.into())
 }
 
 /// One DTLS session with a gateway.

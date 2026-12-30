@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/sunspec_client.dart';
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _commonReply =
@@ -18,11 +19,6 @@ const _commonReply =
 const _inverterReply =
     '0002000000530103500067003204E201A101A101A0FFFE0FA20FA50F9E090609080905FFFF21CA00001389FFFE21FC0000FF6A000026DEFFFE00BC614E00000497FFFE1D4CFFFF226C0000800011A080008000FFFE00040000';
 const _meterPowerReply = '00060000000D01030AC4A0C4A080008000FFFF';
-
-Uint8List _hex(String text) => Uint8List.fromList([
-  for (var i = 0; i < text.length; i += 2)
-    int.parse(text.substring(i, i + 2), radix: 16),
-]);
 
 /// Sets a reply's transaction id to the one the request carried.
 Uint8List _answering(List<int> request, Uint8List reply) {
@@ -79,10 +75,10 @@ class _FakeTransport implements SunSpecTransport {
 }
 
 Object? _healthySite(int start, List<int> request) => switch (start) {
-  40000 => _answering(request, _hex(_commonReply)),
-  40069 => _answering(request, _hex(_inverterReply)),
+  40000 => _answering(request, hexBytes(_commonReply)),
+  40069 => _answering(request, hexBytes(_inverterReply)),
   40121 => _answering(request, _meterCommonReply()),
-  40206 => _answering(request, _hex(_meterPowerReply)),
+  40206 => _answering(request, hexBytes(_meterPowerReply)),
   _ => null,
 };
 
@@ -119,14 +115,14 @@ void main() {
   test('the first request is the spec example frame', () async {
     final transport = _FakeTransport(_healthySite);
     await _client(transport).read();
-    expect(transport.requests.first, _hex('00010000000601039C400045'));
+    expect(transport.requests.first, hexBytes('00010000000601039C400045'));
   });
 
   test('only function 03 goes on the wire, whatever happens', () async {
     for (final site in <Object? Function(int, List<int>)>[
       _healthySite,
       (_, _) => null,
-      (_, _) => _hex('DEADBEEF'),
+      (_, _) => hexBytes('DEADBEEF'),
     ]) {
       final transport = _FakeTransport(site);
       final client = _client(transport);
@@ -143,7 +139,7 @@ void main() {
   });
 
   test('a device that answers garbage is an error and not a reading', () async {
-    final client = _client(_FakeTransport((_, _) => _hex('DEADBEEFCAFE')));
+    final client = _client(_FakeTransport((_, _) => hexBytes('DEADBEEFCAFE')));
     await expectLater(
       client.read(),
       throwsA(
@@ -191,7 +187,7 @@ void main() {
   test('a Modbus exception names what the device said', () async {
     final client = _client(
       _FakeTransport(
-        (_, request) => _answering(request, _hex('000500000003018302')),
+        (_, request) => _answering(request, hexBytes('000500000003018302')),
       ),
     );
     await expectLater(
@@ -207,7 +203,7 @@ void main() {
   });
 
   test('another vendor is not read with SolarEdge addresses', () async {
-    final other = _hex(_commonReply);
+    final other = hexBytes(_commonReply);
     other[17] = 0x58; // "SolarEdge" no longer.
     final transport = _FakeTransport(
       (start, request) => _answering(request, other),
@@ -248,7 +244,7 @@ void main() {
     final client = _client(
       _FakeTransport(
         (start, request) =>
-            start == 40121 ? _hex('00') : _healthySite(start, request),
+            start == 40121 ? hexBytes('00') : _healthySite(start, request),
       ),
     );
     final reading = await client.read();
@@ -272,7 +268,7 @@ void main() {
     var bad = false;
     final transport = _FakeTransport((start, request) {
       if (start == 40069 && bad) {
-        final reply = _answering(request, _hex(_inverterReply));
+        final reply = _answering(request, hexBytes(_inverterReply));
         // I_AC_Energy_WH reads 0: "not accumulated".
         reply.setRange(9 + 48, 9 + 52, [0, 0, 0, 0]);
         return reply;
@@ -287,7 +283,7 @@ void main() {
 
   test('a stale reply from another transaction is refused', () async {
     final client = _client(
-      _FakeTransport((start, _) => _hex(_inverterReply)..[1] = 0x77),
+      _FakeTransport((start, _) => hexBytes(_inverterReply)..[1] = 0x77),
     );
     await expectLater(client.read(), throwsA(isA<SunSpecException>()));
   });
@@ -318,7 +314,7 @@ void main() {
       server.listen((socket) {
         socket.listen((request) async {
           seen.add(request);
-          final reply = _answering(request, _hex(_meterPowerReply));
+          final reply = _answering(request, hexBytes(_meterPowerReply));
           socket.add(reply.sublist(0, 4));
           await socket.flush();
           await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -332,13 +328,13 @@ void main() {
         server.port,
         const Duration(seconds: 2),
       );
-      final request = _hex('00060000000601039D0E0005');
+      final request = hexBytes('00060000000601039D0E0005');
       final reply = await transport.exchange(
         request,
         const Duration(seconds: 2),
       );
       await transport.close();
-      expect(reply, _hex(_meterPowerReply));
+      expect(reply, hexBytes(_meterPowerReply));
       expect(seen.single, request);
     });
 

@@ -14,6 +14,7 @@ import '../src/rust/protocol/ht_w01.dart';
 import '../src/rust/protocol/readonly.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/read_only_commands_card.dart';
+import '../widgets/saved_record_actions.dart';
 
 /// Builds the client this screen drives. A provider so a test can hand it a
 /// fake instead of a socket and the Rust codec.
@@ -165,7 +166,13 @@ class _HtW01ScreenState extends ConsumerState<HtW01Screen> {
         category: widget.category,
         specKey: widget.specKey,
       ),
-      appBar: AppBar(title: Text(widget.device.displayName)),
+      appBar: AppBar(
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
+        actions: [DeviceMenuButton(savedNetwork(widget.device))],
+      ),
       body: SafeArea(
         child: ListView(
           // The emissivity field's number pad has no Return key on iOS;

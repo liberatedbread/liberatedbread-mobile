@@ -13,6 +13,7 @@ import '../services/device_group_store.dart';
 import '../services/group_runner.dart';
 import '../services/health_history_store.dart';
 import '../services/hub_credential_store.dart';
+import '../services/hue_bridge_vocabulary.dart';
 import '../services/reading_history_store.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
@@ -22,16 +23,19 @@ import '../services/direct_att/direct_att_router.dart';
 import '../services/rabbit_air_key_store.dart';
 import '../services/roomba_credential_store.dart';
 import '../services/tls_trust.dart';
+import '../services/wake_on_lan_service.dart';
 import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'panel_resolution_cache_provider.dart';
 import 'ble_session_provider.dart' show bleSessionVariants, mayNeedBleSession;
+import 'hub_control_provider.dart';
 import 'network_control_provider.dart';
 import 'saved_device_provider.dart';
 import 'saved_network_device_provider.dart';
 import 'scan_match_provider.dart';
 import 'spec_choice_provider.dart';
 import 'spec_codec_provider.dart';
+import 'temperature_unit_provider.dart';
 
 /// Categories that never take part in grouping: `reference` specs document a
 /// protocol rather than a device, `vehicle` covers OBD dongles — serial bridges
@@ -324,6 +328,7 @@ Future<({bool secretMoved})> relinkDevice({
           ? newName
           : (existing?.name ?? old?.name ?? ''),
       lastSeen: now ?? DateTime.now(),
+      label: existing?.label ?? old?.label,
       category: existing?.category ?? old?.category,
       specKey: existing?.specKey ?? old?.specKey,
       advertised: existing?.advertised ?? old?.advertised,
@@ -673,11 +678,19 @@ final groupMembersProvider = FutureProvider.autoDispose
       };
       final networkIds = <String>[];
       final controlsFutures = <Future<NetworkControls?>?>[];
+      final pairings = <String, Future<HubCredentials?>>{};
       for (final id in request.deviceIds) {
         if (!isNetworkMemberId(id)) continue;
         final device = savedNetworkById[networkDeviceIdOf(id)];
         if (device == null || !isGroupable(device.category)) continue;
         networkIds.add(id);
+        if (advertisedHueBridgeId(device.txt['bridgeid']) case final bridge?) {
+          // A keychain that will not answer is no pairing, and no reason to
+          // lose the rest of the group.
+          pairings[id] = ref
+              .watch(hubCredentialsProvider(bridge).future)
+              .then<HubCredentials?>((found) => found, onError: (_) => null);
+        }
         final parts = parseSpecKey(device.specKey);
         controlsFutures.add(
           parts != null
@@ -719,6 +732,7 @@ final groupMembersProvider = FutureProvider.autoDispose
           GroupMember(
             id: id,
             name: device.name,
+            title: device.title,
             category: device.category,
             spec: resolved == null
                 ? null
@@ -736,16 +750,26 @@ final groupMembersProvider = FutureProvider.autoDispose
         // contract), leaving a member whose row and runner both report the
         // honest "no spec matched" rather than dropping the device.
         final controls = await controlsFutures[i];
+        final paired = await pairings[id];
         network.add(
           NetworkGroupMember(
             memberId: id,
             name: device.name,
+            title: device.title,
             category: device.category,
             record: device,
             specYaml: controls?.specYaml,
             capabilities: controls?.capabilities,
             entities: controls?.entities ?? const [],
             stateProbes: controls?.stateProbes ?? const [],
+            hub: controls?.isHub ?? false
+                ? (
+                    bridgeId: advertisedHueBridgeId(device.txt['bridgeid']),
+                    supplied: paired == null
+                        ? const {}
+                        : HueBridgeVocabulary.suppliedBy(paired),
+                  )
+                : null,
           ),
         );
       }
@@ -766,9 +790,12 @@ final networkGroupRunnerProvider = Provider<NetworkGroupRunner>((ref) {
         () => ref
             .read(deviceCredentialStoreProvider)
             .credentials(device.credentialIdentity),
+    hubClient: ref.watch(hubHttpClientProvider),
+    hubCredentials: ref.watch(hubCredentialStoreProvider),
     recordVariants: (record, variants) => ref
         .read(savedNetworkDevicesProvider.notifier)
         .recordVariants(record.id, variants),
+    wake: ref.watch(wakeOnLanClientProvider),
   );
 });
 
@@ -796,6 +823,7 @@ final groupRunnerProvider = Provider<GroupRunner>((ref) {
     },
     rememberedSize: (deviceId) =>
         ref.read(panelResolutionCacheProvider).get(deviceId),
+    temperatureUnit: () => ref.read(temperatureUnitProvider),
     // Only for a device that could have them: a keychain that will not answer
     // must not hold up every other lamp.
     knownVariants: (deviceId, spec) async => mayNeedBleSession(spec)

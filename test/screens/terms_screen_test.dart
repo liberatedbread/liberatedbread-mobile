@@ -7,12 +7,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/screens/terms_screen.dart';
+import '../helpers/surface.dart';
 
 void main() {
   testWidgets('renders without overflow at 320 pt and 3x text', (tester) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 800));
 
     await tester.pumpWidget(
       MaterialApp(

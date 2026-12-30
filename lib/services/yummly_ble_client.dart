@@ -80,9 +80,8 @@ abstract interface class YummlyClient {
 /// writes the spec's connect sequence needs and none of them changes anything
 /// on the dock. The request that drops a probe into its bootloader has no
 /// encoder.
-class YummlyBleClient implements YummlyClient {
-  final ReadOnlyBleSession _session;
-
+class YummlyBleClient extends ReadOnlyBleClient<YummlyReading>
+    implements YummlyClient {
   /// How long to wait for the challenge ping before answering regardless, as
   /// the spec's setup steps say to.
   final Duration pingWait;
@@ -97,16 +96,13 @@ class YummlyBleClient implements YummlyClient {
   /// How long without a temperature before the reading is marked stale.
   final Duration staleAfter;
 
-  final _output = StreamController<YummlyReading>.broadcast();
   final _ping = Completer<void>();
   YummlyReading _reading = const YummlyReading();
   Uint8List? _probeAddress;
-  Future<void> _queue = Future<void>.value();
   Timer? _answerTimer;
   Timer? _staleTimer;
   bool _sawValidFrame = false;
   bool _sawGarbage = false;
-  bool _started = false;
 
   YummlyBleClient({
     required BleService ble,
@@ -115,36 +111,31 @@ class YummlyBleClient implements YummlyClient {
     this.requestGap = const Duration(seconds: 1),
     this.answerWait = const Duration(seconds: 15),
     this.staleAfter = const Duration(seconds: 10),
-  }) : _session = ReadOnlyBleSession(
-         ble: ble,
-         deviceId: deviceId,
-         serviceUuid: _service,
-         writeUuid: _request,
-         notifyUuid: _notify,
+  }) : super(
+         ReadOnlyBleSession(
+           ble: ble,
+           deviceId: deviceId,
+           serviceUuid: _service,
+           writeUuid: _request,
+           notifyUuid: _notify,
+         ),
+         'Yummly',
        );
 
   @override
-  Stream<YummlyReading> watch() {
-    if (!_started) {
-      _started = true;
-      unawaited(_run());
-    }
-    return _output.stream;
-  }
-
-  Future<void> _run() async {
+  Future<void> run() async {
     try {
-      await _session.open(
+      await session.open(
         onBytes: _onBytes,
-        onError: _fail,
+        onError: fail,
         missingService:
             'This dock does not carry the T1 service. The T3 and P3 generation '
             'has never been run by anyone this project knows of, so this app '
             'does not read it.',
       );
-      if (_session.isClosed) return;
+      if (session.isClosed) return;
       _answerTimer = Timer(answerWait, () {
-        _fail(
+        fail(
           ReadOnlyBleException(
             _sawGarbage
                 ? 'The dock answered, but not with frames this app can read.'
@@ -154,16 +145,16 @@ class YummlyBleClient implements YummlyClient {
         );
       });
       await _ping.future.timeout(pingWait, onTimeout: () {});
-      if (_session.isClosed) return;
-      await _session.write(await yummlyEncodeChallengeReply(selector: 0));
+      if (session.isClosed) return;
+      await session.write(await yummlyEncodeChallengeReply(selector: 0));
       for (final kind in const [
         YummlyReadKind.dockFirmware,
         YummlyReadKind.dockBattery,
         YummlyReadKind.probeMac,
       ]) {
         await Future<void>.delayed(requestGap);
-        if (_session.isClosed) return;
-        await _session.write(await yummlyEncodeRead(kind: kind));
+        if (session.isClosed) return;
+        await session.write(await yummlyEncodeRead(kind: kind));
       }
       for (final kind in const [
         YummlyReadKind.probeName,
@@ -171,23 +162,23 @@ class YummlyBleClient implements YummlyClient {
       ]) {
         await Future<void>.delayed(requestGap);
         final address = _probeAddress;
-        if (_session.isClosed || address == null) return;
-        await _session.write(
+        if (session.isClosed || address == null) return;
+        await session.write(
           await yummlyEncodeRead(kind: kind, probeAddressReversed: address),
         );
       }
     } on Object catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   void _onBytes(List<int> bytes) {
     final copy = List<int>.of(bytes);
-    _queue = _queue.then((_) => _decode(copy)).catchError(_fail);
+    enqueue(() => _decode(copy));
   }
 
   Future<void> _decode(List<int> bytes) async {
-    if (_session.isClosed) return;
+    if (session.isClosed) return;
     final YummlyFrameDto frame;
     try {
       frame = await yummlyDecodeFrame(frame: bytes);
@@ -198,7 +189,7 @@ class YummlyBleClient implements YummlyClient {
       _sawGarbage = true;
       return;
     }
-    if (_session.isClosed) return;
+    if (session.isClosed) return;
     _sawValidFrame = true;
     _answerTimer?.cancel();
     final address = frame.probeAddressReversed;
@@ -235,22 +226,15 @@ class YummlyBleClient implements YummlyClient {
       case YummlyFrameKind.other:
         return;
     }
-    if (!_output.isClosed) _output.add(_reading);
+    emit(_reading);
   }
 
   void _armStale() {
     _staleTimer?.cancel();
     _staleTimer = Timer(staleAfter, () {
       _reading = _reading.copyWith(stale: true);
-      if (!_output.isClosed) _output.add(_reading);
+      emit(_reading);
     });
-  }
-
-  void _fail(Object error) {
-    if (_session.isClosed) return;
-    Log.ble.warning('Yummly session failed', error: error);
-    if (!_output.isClosed) _output.addError(error);
-    unawaited(close());
   }
 
   /// Whether the dock has said anything this client understood.
@@ -258,10 +242,8 @@ class YummlyBleClient implements YummlyClient {
   bool get sawValidFrame => _sawValidFrame;
 
   @override
-  Future<void> close() async {
+  void cancelPending() {
     _answerTimer?.cancel();
     _staleTimer?.cancel();
-    await _session.close();
-    if (!_output.isClosed) await _output.close();
   }
 }

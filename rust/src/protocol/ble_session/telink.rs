@@ -743,7 +743,9 @@ mod tests {
         assert_eq!(session.states().len(), 1);
         session.on_notify(STATUS, &report);
         let mut forged = node.report();
-        forged[19] ^= 1;
+        // A tag byte, not a payload one: the tag is two bytes and the key is
+        // random, so a payload flip gets through about once in 65,536 runs.
+        forged[5] ^= 1;
         session.on_notify(STATUS, &forged);
         session.on_notify(STATUS, &[]);
         assert!(session.states().is_empty());

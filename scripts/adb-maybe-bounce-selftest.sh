@@ -54,12 +54,8 @@ exit 99
 STUB
 chmod +x "$WORK/adb"
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
-check_eq() { # label expected actual
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: expected '$2', got '$3'"; fi
-}
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 
 # export each NAME=value argument (in the caller's subshell).
 export_all() { local kv; for kv in "$@"; do export "${kv?}"; done; }
@@ -246,5 +242,4 @@ printf 'R58M123\tdevice\n' > "$STUB_STATE/after-bounce"
 check_eq "device tests: unattended with no phone still exits 2, no bounce" \
   "2 0 0" "$(runner LB_ADB_BOUNCE=ask)"
 
-if [[ "$status" -eq 0 ]]; then echo "adb-maybe-bounce selftest: all passed"; fi
-exit "$status"
+selftest_finish adb-maybe-bounce

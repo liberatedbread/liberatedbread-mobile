@@ -15,6 +15,26 @@ import 'classic_spp_service.dart';
 /// ios/Runner/Info.plist: iOS opens a session for nothing else.
 const brotherAccessoryProtocol = 'com.brother.ptcbp';
 
+/// Whether ios/Runner/Info.plist declares [brotherAccessoryProtocol].
+///
+/// It does not yet. Brother asks an App Store app that declares its
+/// protocol to hold a Brother-issued PPID (Product Plan ID) and to give it
+/// in the App Review notes, and we have none. Until one arrives the key is
+/// out of the plist, iOS would open no session, and an iPhone is told so in
+/// words ([brotherClassicNotOnIos]) instead of being shown a sheet that
+/// could never find the printer. Set this to true in the commit that puts
+/// the key back; test/platform/ios_external_accessory_test.dart holds the
+/// two together, and docs/APP_STORE_SUBMISSION.md ("Brother MFi: not
+/// declared yet") lists the rest.
+const brotherAccessoryDeclared = false;
+
+/// What an iPhone or iPad says of Brother's Bluetooth Classic printers while
+/// [brotherAccessoryDeclared] is false. It names no other platform: App
+/// Review reads a mention of one as a Guideline 2.3.10 matter.
+const brotherClassicNotOnIos =
+    'Brother label printers that use Bluetooth Classic are not available on '
+    'iPhone or iPad yet.';
+
 /// What an accessory's device id starts with, so it can never be mistaken
 /// for a BLE identifier (a MAC, or a CoreBluetooth UUID).
 const externalAccessoryIdPrefix = 'ea:';

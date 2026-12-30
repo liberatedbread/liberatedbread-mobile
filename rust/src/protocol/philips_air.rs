@@ -39,6 +39,8 @@ use md5::{Digest as _, Md5};
 use sha2::Sha256;
 
 use super::coap::{self, CoapOption, Message, MessageType};
+use super::malformed;
+use crate::codec::types::hex_to_bytes;
 use crate::error::ProtocolError;
 use crate::spec::types::{DeviceSpec, SpecCommand};
 
@@ -70,10 +72,6 @@ const DIGEST_LEN: usize = 64;
 /// Largest envelope this will try to read. A full classic status is about
 /// 1.4 KB of hex; a datagram is at most 64 KB anyway.
 const MAX_ENVELOPE_LEN: usize = 64 * 1024;
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
-}
 
 // ── Counter ─────────────────────────────────────────────────────────────────
 
@@ -149,21 +147,6 @@ pub fn encode_envelope(counter: u32, plaintext: &str) -> String {
     format!("{counter_hex}{cipher_hex}{trailer}")
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    text.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| {
-            let s = std::str::from_utf8(pair).ok()?;
-            u8::from_str_radix(s, 16).ok()
-        })
-        .collect()
-}
-
 /// Unwrap a device envelope to its JSON text: check the trailer, derive the
 /// key from the envelope's own counter, decrypt, strip PKCS#7.
 pub fn decode_envelope(envelope: &str) -> Result<String, ProtocolError> {
@@ -188,7 +171,7 @@ pub fn decode_envelope(envelope: &str) -> Result<String, ProtocolError> {
             "the envelope's SHA-256 trailer does not match its contents",
         ));
     }
-    let ciphertext = unhex(cipher_hex).ok_or_else(|| malformed("ciphertext is not hex"))?;
+    let ciphertext = hex_to_bytes(cipher_hex).ok_or_else(|| malformed("ciphertext is not hex"))?;
     let (key, iv) = key_and_iv(&counter_hex.to_ascii_uppercase());
     let plaintext = cbc::Decryptor::<Aes128>::new(&key.into(), &iv.into())
         .decrypt_padded_vec::<Pkcs7>(&ciphertext)
@@ -222,11 +205,7 @@ pub fn render_control(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<String, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     if !is_control_command(command) {
         return Err(ProtocolError::UnsupportedCommandEncoding(format!(
@@ -254,14 +233,9 @@ pub fn render_control(
                 ),
             });
         }
-        Ok(Some(
-            match crate::protocol::http::declared_type(parameter.value_type.as_deref()) {
-                crate::protocol::http::DeclaredType::String => {
-                    crate::protocol::kasa::json_escape(&value)
-                }
-                _ => crate::protocol::http::typed_json(Some(parameter), name, &value)?.to_string(),
-            },
-        ))
+        Ok(Some(crate::protocol::kasa::json_fragment(
+            parameter, name, &value,
+        )?))
     })?;
     // The template is the spec's; a body that no longer parses, or that is
     // not a desired-state write, is not sent.
@@ -410,13 +384,10 @@ mod tests {
     use super::coap::read_reply;
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{vendored_spec, vendored_yaml};
 
     fn spec_text() -> String {
-        std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/philips-air-coap.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap()
+        vendored_yaml("philips-air-coap.yaml")
     }
 
     fn spec() -> DeviceSpec {
@@ -618,14 +589,7 @@ mod tests {
         for name in ["sync", STATUS_COMMAND] {
             assert!(render_control(&spec, name, &BTreeMap::new()).is_err());
         }
-        let other = parse_device_spec(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/ikea-tradfri-gateway.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap();
+        let other = vendored_spec("ikea-tradfri-gateway.yaml");
         let name = other.commands.keys().next().unwrap().clone();
         assert!(render_control(&other, &name, &BTreeMap::new()).is_err());
     }

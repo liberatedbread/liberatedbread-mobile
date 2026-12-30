@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../core/error_text.dart';
 import '../core/hex.dart';
 import '../core/log.dart';
@@ -10,14 +12,8 @@ import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
 
 /// A read-only BLE device could not be read.
-class ReadOnlyBleException implements UserFacingException {
-  @override
-  final String message;
-
-  const ReadOnlyBleException(this.message);
-
-  @override
-  String toString() => message;
+class ReadOnlyBleException extends MessageException {
+  const ReadOnlyBleException(super.message);
 }
 
 /// The GATT half of a read-only handler: connect, confirm the service, hold
@@ -159,5 +155,76 @@ class ReadOnlyBleSession {
     } on Object catch (e) {
       Log.ble.debug('read-only session disconnect failed', error: e);
     }
+  }
+}
+
+/// What every read-only handler's client is around its own protocol: one
+/// [ReadOnlyBleSession], a stream of readings that starts the session when
+/// first asked for, one way to fail, and one way to let go.
+///
+/// A client supplies [run] and its frame handling and keeps its own timers.
+/// Shared here so the four clients cannot come to disagree on the parts that
+/// are not protocol: that a failure after close is silence, that
+/// notifications are handled one at a time in the order they came, and that
+/// the output closes last.
+abstract class ReadOnlyBleClient<R> {
+  @protected
+  final ReadOnlyBleSession session;
+
+  /// The device family, for the log line a failed session leaves.
+  final String _label;
+
+  final _output = StreamController<R>.broadcast();
+  Future<void> _queue = Future<void>.value();
+  bool _started = false;
+
+  ReadOnlyBleClient(this.session, this._label);
+
+  /// Readings as they arrive, with a [ReadOnlyBleException] on the stream when
+  /// the session cannot go on. Listening starts the session; closing ends it.
+  Stream<R> watch() {
+    if (!_started) {
+      _started = true;
+      unawaited(run());
+    }
+    return _output.stream;
+  }
+
+  /// Open the session and do the handler's connect sequence. Called once.
+  @protected
+  Future<void> run();
+
+  /// Cancel this client's timers and anything else it has waiting. Called by
+  /// [close] before the session is let go, so nothing fires into a closed one.
+  @protected
+  void cancelPending();
+
+  @protected
+  void emit(R reading) {
+    if (!_output.isClosed) _output.add(reading);
+  }
+
+  /// End the session with [error] on the stream. Says nothing once closed:
+  /// what a closing link throws on its way down is not news.
+  @protected
+  void fail(Object error) {
+    if (session.isClosed) return;
+    Log.ble.warning('$_label session failed', error: error);
+    if (!_output.isClosed) _output.addError(error);
+    unawaited(close());
+  }
+
+  /// Run [task] after every task queued before it, so two notifications are
+  /// never half-handled at once. A task that throws ends the session.
+  @protected
+  void enqueue(Future<void> Function() task) {
+    _queue = _queue.then((_) => task()).catchError(fail);
+  }
+
+  @mustCallSuper
+  Future<void> close() async {
+    cancelPending();
+    await session.close();
+    if (!_output.isClosed) await _output.close();
   }
 }

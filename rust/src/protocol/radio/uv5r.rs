@@ -37,8 +37,8 @@ use super::codeplug::{
     decode_bcd, decode_power, decode_tone, encode_bcd, encode_tone, power_bits,
     unlisted_power_records, ChannelRecord, Power, POWER_MASK, TWO_POWER_LEVELS,
 };
+use super::read_reply_payload;
 pub use super::Block;
-use super::{read_reply_len, REPLY_HEADER_LEN};
 use crate::error::ProtocolError;
 
 // ── The conversation ────────────────────────────────────────────────────────
@@ -388,21 +388,7 @@ pub fn read_command(addr: u16, len: u8) -> [u8; 4] {
 
 /// The data from a read's answer, after checking it answers this read.
 pub fn parse_read_reply(reply: &[u8], addr: u16, len: u8) -> Result<Vec<u8>, ProtocolError> {
-    if reply.len() != read_reply_len(len) {
-        return Err(ProtocolError::MalformedReply(format!(
-            "a read of {len} bytes at 0x{addr:04X} is answered with {} bytes, not {}",
-            read_reply_len(len),
-            reply.len()
-        )));
-    }
-    let [hi, lo] = addr.to_be_bytes();
-    if reply[..REPLY_HEADER_LEN] != [CMD_DATA, hi, lo, len] {
-        return Err(ProtocolError::MalformedReply(format!(
-            "the radio answered a read at 0x{addr:04X} with the header {:02X?}",
-            &reply[..REPLY_HEADER_LEN]
-        )));
-    }
-    Ok(reply[REPLY_HEADER_LEN..].to_vec())
+    read_reply_payload(reply, CMD_DATA, addr, len, "read").map(<[u8]>::to_vec)
 }
 
 /// A write: exactly [`WRITE_BLOCK_LEN`] bytes, which is all the radio takes.

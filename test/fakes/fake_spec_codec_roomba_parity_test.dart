@@ -95,19 +95,13 @@ void main() {
   });
 
   group('FakeSpecCodec agrees with protocol::roomba', () {
-    late bool rustReady;
     final real = RealSpecCodec();
 
-    setUpAll(() async {
-      rustReady = await initHostRustLib();
-    });
+    useHostRustLib();
 
     _replies.forEach((label, reply) {
       test(label, () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         final want = await _outcome(
           () => real.roombaParsePasswordReply(reply: reply),
         );

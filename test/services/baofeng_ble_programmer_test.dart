@@ -38,12 +38,11 @@ void main() {
   late EmulatedBleAdapter ble;
   late RealBleService service;
   late BaofengBleProgrammer programmer;
-  late bool rustReady;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     ble = EmulatedBleAdapter.install();
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
   });
 
   setUp(() async {
@@ -79,7 +78,7 @@ void main() {
   });
 
   test('refuses a radio it cannot drive rather than trying', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     await radio();
     await expectLater(
       programmer
@@ -96,7 +95,7 @@ void main() {
   test(
     'identify runs the ident and handshake, reads nothing, and lets go',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final emulated = await radio();
 
       final identity = await programmer.identify(
@@ -122,7 +121,7 @@ void main() {
   );
 
   test('identify refuses a model it cannot drive', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     await radio();
     await expectLater(
       programmer.identify(deviceId: _deviceId, profile: uv5rProfile),
@@ -131,7 +130,7 @@ void main() {
   });
 
   test('reads a whole codeplug back byte for byte', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
 
     final codeplug = await read(uv5rMiniProfile);
@@ -146,7 +145,7 @@ void main() {
   });
 
   test('the conversation runs in the documented order', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
     await read(uv5rMiniProfile);
 
@@ -159,7 +158,7 @@ void main() {
   });
 
   test('reassembles replies that arrive in pieces', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     // A 0x44-byte reply at the BLE minimum MTU arrives in three
     // notifications. This is the case the inbox exists for, and the smaller
     // the chunk the more of them there are.
@@ -176,7 +175,7 @@ void main() {
   });
 
   test('reports progress from zero to one', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     await radio();
 
     final events = await programmer
@@ -204,7 +203,7 @@ void main() {
   });
 
   test('disconnects when the session ends', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
     await read(uv5rMiniProfile);
     expect(
@@ -215,7 +214,7 @@ void main() {
   });
 
   test('disconnects when a read fails part way through', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final emulated = await radio();
     emulated.goSilentAt = 0x1000;
 
@@ -235,7 +234,7 @@ void main() {
   test(
     'a slipped read reply is a protocol error, not a raw Rust one',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // The parse failure was awaited bare inside the body stream, so an
       // AnyhowException reached the screen as the generic "did not finish".
       final emulated = await radio();
@@ -258,7 +257,7 @@ void main() {
   test(
     'a radio that ignores the ident is reported as not in programming mode',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // A peripheral with the right service that answers nothing: the shape of
       // a radio that is on but not in programming mode.
       ble.add(
@@ -308,7 +307,7 @@ void main() {
 
   group('the ident', () {
     test('a UV-5G Mini on v0.01 firmware answers the second magic', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // v0.05 answers only PROGRAMGMRS5RMIU and v0.01 only PROGRAMCOLORPROU.
       // With one magic per model, one of the two could never be programmed.
       final emulated = await radio(modelId: 'uv-5g-mini', answersIdent: 1);
@@ -321,7 +320,7 @@ void main() {
     });
 
     test('a UV-5G Mini on v0.05 firmware acks the first magic', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final emulated = await radio(modelId: 'uv-5g-mini');
 
       await programmer.identify(deviceId: _deviceId, profile: uv5gMiniProfile);
@@ -331,7 +330,7 @@ void main() {
     });
 
     test('a UV-32 gets through the handshake on its 7-byte M reply', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // Waiting for 15 bytes after M from a radio that sends 7 timed out
       // every session before a single block was read.
       final emulated = await radio(modelId: 'uv-32');
@@ -353,7 +352,7 @@ void main() {
       late RadioCodeplug whole;
 
       setUp(() async {
-        if (!rustReady) return;
+        if (!hostRustLibLoaded) return;
         fake = FakeBleService();
         offline = BaofengBleProgrammer(fake, timing: _fast);
         final model = (await rust.radioModels()).singleWhere(
@@ -375,13 +374,13 @@ void main() {
       );
 
       test('is refused by the preflight', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         await expectLater(offline.checkCanWrite(uv32Profile), refused);
         await offline.checkCanWrite(uv5rMiniProfile);
       });
 
       test('a restore never connects', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         await expectLater(
           offline
               .restoreCodeplug(
@@ -396,7 +395,7 @@ void main() {
       });
 
       test('a channel write never connects', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         await expectLater(
           offline
               .writeChannels(
@@ -415,7 +414,7 @@ void main() {
     test(
       'writes every block and the radio ends up holding the plan',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final emulated = await radio();
         final base = await read(uv5rMiniProfile);
 
@@ -466,7 +465,7 @@ void main() {
         // Regression: the driver built its own DTO list and called the codec
         // itself, a copy of the encoder the demo programmer uses, so a change
         // to one left the demo showing bytes this radio would never be sent.
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         await radio();
         final encoder = _SpyEncoder();
         programmer = BaofengBleProgrammer(
@@ -498,7 +497,7 @@ void main() {
     test(
       'uses the larger block size the tunnel expects',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final emulated = await radio();
         final base = await read(uv5rMiniProfile);
         emulated.commands.clear();
@@ -540,7 +539,7 @@ void main() {
     test(
       'a refused block stops the write and says what happened',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final emulated = await radio();
         final base = await read(uv5rMiniProfile);
         emulated.failWriteAt = 0x0080;
@@ -570,7 +569,7 @@ void main() {
     test(
       'a radio that stops answering mid-write says to restore the backup',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final emulated = await radio();
         final base = await read(uv5rMiniProfile);
         emulated.goSilentAt = 0x1000;
@@ -610,7 +609,7 @@ void main() {
       late BaofengBleProgrammer stalling;
 
       setUp(() async {
-        if (!rustReady) return;
+        if (!hostRustLibLoaded) return;
         emulated = await radio();
         stalling = BaofengBleProgrammer(
           EmulatedRadioBleService(emulated),
@@ -619,7 +618,7 @@ void main() {
       });
 
       test('during a read is a plain timeout', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         emulated.hangSendsFrom = 0x1000;
 
         Object? error;
@@ -651,9 +650,7 @@ void main() {
       test(
         'during a write says the radio may be partly written',
         () async {
-          if (!rustReady) {
-            return markTestSkipped('host Rust library unavailable');
-          }
+          if (skipUnlessRust()) return;
           final base = await stalling.readWhole(
             deviceId: _deviceId,
             profile: uv5rMiniProfile,
@@ -707,7 +704,7 @@ void main() {
       ('an image with channels and no settings', RadioCodeplug.settingsStart),
     ]) {
       test('$what never connects', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final fake = FakeBleService();
         final offline = BaofengBleProgrammer(fake, timing: _fast);
         final model = (await rust.radioModels()).singleWhere(
@@ -756,7 +753,7 @@ void main() {
     test(
       'an image of the wrong size is refused before anything is sent',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final emulated = await radio();
         emulated.commands.clear();
 
@@ -785,7 +782,7 @@ void main() {
     test(
       'restore puts back exactly what was backed up',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final emulated = await radio();
         final backup = await read(uv5rMiniProfile);
 

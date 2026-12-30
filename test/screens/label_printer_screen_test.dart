@@ -12,13 +12,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/label_printer_screen.dart';
 import 'package:liberated_bread_mobile/services/brother_ql_print_service.dart';
 import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 /// Never answers the status request, so the screen stays in its loading
 /// state and no socket is ever opened.
@@ -123,9 +126,12 @@ Future<void> _pumpScreen(
   required List<BrotherQlSendResult> results,
   FakeSpecCodec? codec,
 }) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
         specCodecProvider.overrideWithValue(codec ?? _StatusCodec(_ready)),
         brotherQlPrintServiceProvider.overrideWithValue(
           _ScriptedPrinter(results),
@@ -166,9 +172,7 @@ const _controls = NetworkControls(
 void main() {
   testWidgets('the loading state renders without overflow at 320 pt and 3x '
       'text', (tester) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 800));
 
     await tester.pumpWidget(
       ProviderScope(
@@ -235,9 +239,7 @@ void main() {
   testWidgets('Compose a label opens the composer sized to the roll', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 1600));
     await _pumpScreen(
       tester,
       results: [BrotherQlSendOk(Uint8List(32))],
@@ -267,9 +269,7 @@ void main() {
   testWidgets('an explicit media choice drives the job and composer', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 1600));
     final codec = _MediaCodec();
     await _pumpScreen(
       tester,

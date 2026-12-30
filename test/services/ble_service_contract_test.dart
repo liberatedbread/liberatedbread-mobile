@@ -71,13 +71,12 @@ void main() {
 
   // Last: once loaded, the core stays for the rest of the file.
   group('with the Rust core', () {
-    var ready = false;
-    setUpAll(() async => ready = await initHostRustLib());
+    useHostRustLib();
 
     bleServiceContract(
       'the simulated service',
       () async => _MockRig(),
-      skip: () => ready ? null : 'Rust lib not loaded',
+      skip: () => hostRustLibLoaded ? null : 'Rust lib not loaded',
     );
   });
 }

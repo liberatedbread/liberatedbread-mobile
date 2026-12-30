@@ -420,13 +420,7 @@ pub fn bind(spec: &mut DeviceSpec) {
 mod tests {
     use super::super::plain_lan::settle;
     use super::*;
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     const STATUS_REPORT: &str = "0000005e005301ffffffffffff2a0100fd060102104709600900000000";
 

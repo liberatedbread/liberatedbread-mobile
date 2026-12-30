@@ -1,6 +1,5 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +35,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 late SharedPreferences _prefs;
 
@@ -323,6 +324,81 @@ void main() {
     });
   });
 
+  group('rename', () {
+    Future<void> seedAll() async {
+      SharedPreferences.setMockInitialValues({
+        'saved_devices_v1':
+            '[{"id":"aa","name":"LED-1","lastSeen":"2026-07-30T12:00:00.000"}]',
+        'saved_network_devices_v1':
+            '[{"id":"n1","name":"Smart Plug","host":"10.0.0.5",'
+            '"lastSeen":"2026-07-30T12:00:00.000"}]',
+        'saved_radios_v1':
+            '[{"transport":"ble","id":"bb","name":"UV-5R Mini",'
+            '"lastSeen":"2026-07-30T12:00:00.000"}]',
+      });
+      _prefs = await SharedPreferences.getInstance();
+    }
+
+    for (final own in ['LED-1', 'Smart Plug', 'UV-5R Mini']) {
+      testWidgets('names "$own", and gives its own name back', (tester) async {
+        useSurface(tester, const Size(800, 1600));
+        await seedAll();
+        await tester.pumpWidget(_wrap());
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Rename $own'));
+        await tester.pumpAndSettle();
+        expect(find.text("Use the device's own name"), findsNothing);
+        await tester.enterText(find.byType(TextField), ' Kitchen ');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Kitchen'), findsOneWidget);
+        expect(find.text(own), findsOneWidget, reason: 'kept underneath');
+        expect(find.byTooltip('Forget Kitchen'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Rename Kitchen'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Use the device's own name"));
+        await tester.pumpAndSettle();
+        expect(find.text('Kitchen'), findsNothing);
+        expect(find.byTooltip('Rename $own'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a cancelled rename changes nothing', (tester) async {
+      await seedAll();
+      await tester.pumpWidget(_wrap());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Rename LED-1'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Kitchen');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('LED-1'), findsOneWidget);
+      expect(find.text('Kitchen'), findsNothing);
+    });
+
+    testWidgets('Undo brings a forgotten device back under its new name', (
+      tester,
+    ) async {
+      await _seed(
+        '[{"id":"aa","name":"LED-1","label":"Kitchen",'
+        '"lastSeen":"2026-07-30T12:00:00.000"}]',
+      );
+      await tester.pumpWidget(_wrap());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Forget Kitchen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+      expect(find.text('Removed Kitchen'), findsOneWidget);
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Forget Kitchen'), findsOneWidget);
+    });
+  });
+
   testWidgets('a saved Wi-Fi device that cannot be opened says why', (
     tester,
   ) async {
@@ -579,26 +655,12 @@ void main() {
           (ref) async =>
               FallbackSpecCatalogue.fromParsed(ref.watch(specCodecProvider), [
                 (
-                  spec: DeviceSpecDto(
-                    nameMatchers: const [],
-                    platformFallbackTypes: const [],
-                    txtMatchGroups: const [],
-                    hiddenEntityNames: const [],
+                  spec: testDeviceSpec(
                     deviceName: 'Roomba',
                     manufacturer: manufacturer,
                     manufacturerStatus: 'active',
                     protocol: 'wifi',
-                    localNamePrefixes: const [],
-                    localNames: const [],
-                    serviceUuids: const [],
-                    companyIds: Uint16List(0),
-                    macPrefixes: const [],
-                    mdnsServiceTypes: const [],
-                    ssdpSearchTargets: const [],
-                    lanProtocols: const [],
                     defaultPort: null,
-                    entities: const [],
-                    services: const [],
                   ),
                   yaml: 'roomba-yaml',
                 ),
@@ -630,7 +692,9 @@ void main() {
       await tester.pumpWidget(wrapRoomba(store: store));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('How to reach this robot'));
+      await tester.tap(find.byTooltip('More for Dusty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('How to reach this robot'));
       await tester.pumpAndSettle();
 
       expect(find.byType(RoombaTransportScreen), findsOneWidget);
@@ -649,7 +713,9 @@ void main() {
       await tester.pumpWidget(wrapRoomba(store: InMemorySettingsStore()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('How to reach this robot'));
+      await tester.tap(find.byTooltip('More for Dusty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('How to reach this robot'));
       await tester.pumpAndSettle();
 
       expect(find.byType(RoombaTransportScreen), findsNothing);
@@ -680,7 +746,9 @@ void main() {
       await tester.pumpWidget(wrapRoomba(store: store));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('How to reach this robot'));
+      await tester.tap(find.byTooltip('More for Dusty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('How to reach this robot'));
       await tester.pumpAndSettle();
 
       expect(find.byType(RoombaTransportScreen), findsOneWidget);
@@ -701,7 +769,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('How to reach this robot'), findsOneWidget);
+      await tester.tap(find.byTooltip('More for Dusty'));
+      await tester.pumpAndSettle();
+      expect(find.text('How to reach this robot'), findsOneWidget);
     });
 
     testWidgets('a device that is not a robot has no such action', (
@@ -717,6 +787,8 @@ void main() {
       await tester.pumpWidget(wrapRoomba(store: InMemorySettingsStore()));
       await tester.pumpAndSettle();
 
+      // Rename alone, so no menu for it to be hiding in.
+      expect(find.byTooltip('Rename Desk Lamp'), findsOneWidget);
       expect(find.byTooltip('How to reach this robot'), findsNothing);
     });
   });
@@ -841,16 +913,17 @@ void main() {
     });
 
     testWidgets('a saved printer puts the device on a label', (tester) async {
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(800, 2400));
       await _seed(
         '[{"id":"aa:bb","name":"Probe One","lastSeen":"2026-07-30T12:00:00.000"}]',
       );
       await tester.pumpWidget(_wrap(printers: [printer]));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Print a label for Probe One'));
+      // Beside Rename, so the two share a menu.
+      await tester.tap(find.byTooltip('More for Probe One'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Print a label for Probe One'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 

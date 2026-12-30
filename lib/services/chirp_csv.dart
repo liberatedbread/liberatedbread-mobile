@@ -1,7 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// Writing a plan as a file CHIRP can open.
+// Writing a plan as a file CHIRP can open, and reading one CHIRP wrote.
 //
 // The column names, value spellings and number formats below were read off
 // CHIRP's own generic-CSV driver rather than remembered: `Memory.CSV_FORMAT`
@@ -11,6 +11,10 @@
 // whole reason this file is written from the format rather than from the
 // implementation.
 
+import 'dart:math' show max;
+
+import '../core/error_text.dart';
+import '../core/frequency.dart';
 import '../models/radio_channel.dart';
 import '../models/radio_profile.dart';
 
@@ -77,11 +81,11 @@ String chirpFrequency(int hz) {
 String encodeChirpCsv(List<RadioChannel> channels, {RadioProfile? profile}) {
   final first = profile?.firstPlanSlot ?? 1;
   final buffer = StringBuffer()
-    ..write(_csvRow(chirpCsvHeader))
+    ..write(csvRow(chirpCsvHeader))
     ..write(_lineEnding);
   for (var i = 0; i < channels.length; i++) {
     buffer
-      ..write(_csvRow(chirpRow(channels[i], location: first + i)))
+      ..write(csvRow(chirpRow(channels[i], location: first + i)))
       ..write(_lineEnding);
   }
   return buffer.toString();
@@ -230,7 +234,7 @@ String _formatTone(int tenthHz) =>
 /// RFC 4180 quoting, which is also what Python's csv writer emits: quote only
 /// when the cell contains a separator, a quote or a line break, and double an
 /// embedded quote.
-String _csvRow(List<String> cells) =>
+String csvRow(List<String> cells) =>
     [for (final cell in cells) _csvCell(cell)].join(',');
 
 String _csvCell(String value) {
@@ -241,4 +245,244 @@ String _csvCell(String value) {
     return value;
   }
   return '"${value.replaceAll('"', '""')}"';
+}
+
+/// A file that is no CHIRP CSV at all, as opposed to one with a bad row.
+class ChirpCsvException extends MessageException {
+  const ChirpCsvException(super.message);
+}
+
+/// What a CHIRP CSV held.
+typedef ChirpImport = ({
+  /// In the order of their `Location`.
+  List<RadioChannel> channels,
+
+  /// The rows left out: each one's number, counting the header as 1 as a
+  /// spreadsheet does, and why.
+  List<(int row, String reason)> skipped,
+});
+
+/// The columns that say what a channel does. A row that stops before one of
+/// them is left out rather than read as having the cell empty, which for a
+/// tone or a duplex would mean something.
+const List<String> _meaningfulColumns = [
+  'Frequency',
+  'Duplex',
+  'Offset',
+  'Tone',
+  'rToneFreq',
+  'cToneFreq',
+  'DtcsCode',
+  'DtcsPolarity',
+  'RxDtcsCode',
+  'CrossMode',
+  'Mode',
+  'Skip',
+];
+
+/// Read a CHIRP generic CSV: the opposite of [encodeChirpCsv].
+///
+/// A row that says something a [RadioChannel] cannot hold is left out and
+/// reported. It is never read as nearly the same channel: a lost tone or a
+/// guessed offset is a channel that does not work, or that transmits
+/// somewhere it should not.
+ChirpImport decodeChirpCsv(String text) {
+  final rows = _csvRows(text);
+  final header = [
+    for (final cell in rows.isEmpty ? const <String>[] : rows.first)
+      cell.trim(),
+  ];
+  if (!header.contains('Frequency')) {
+    throw const ChirpCsvException(
+      'This is not a CHIRP CSV: it has no Frequency column.',
+    );
+  }
+  final needed = _meaningfulColumns.map(header.indexOf).reduce(max);
+  final read = <(int location, int row, RadioChannel channel)>[];
+  final skipped = <(int, String)>[];
+  for (final (i, cells) in rows.indexed.skip(1)) {
+    if (cells.every((cell) => cell.trim().isEmpty)) continue;
+    String cell(String column) {
+      final at = header.indexOf(column);
+      return at < 0 || at >= cells.length ? '' : cells[at].trim();
+    }
+
+    try {
+      if (cells.length <= needed) throw const _RowProblem('it is cut short');
+      read.add((
+        int.tryParse(cell('Location')) ?? i,
+        i,
+        _channelOf(cell, name: cell('Name'), comment: cell('Comment')),
+      ));
+    } on _RowProblem catch (problem) {
+      final name = cell('Name');
+      skipped.add((i + 1, '${name.isEmpty ? '' : '$name: '}${problem.reason}'));
+    }
+  }
+  read.sort(
+    (a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : a.$1.compareTo(b.$1),
+  );
+  return (
+    channels: [for (final (_, _, channel) in read) channel],
+    skipped: skipped,
+  );
+}
+
+class _RowProblem implements Exception {
+  final String reason;
+  const _RowProblem(this.reason);
+}
+
+RadioChannel _channelOf(
+  String Function(String column) cell, {
+  required String name,
+  required String comment,
+}) {
+  int frequency(String column) {
+    final hz = parseMegahertzToHz(cell(column));
+    if (hz != null && hz > 0) return hz;
+    throw _RowProblem('its $column "${cell(column)}" is not a frequency');
+  }
+
+  final rx = frequency('Frequency');
+  final duplex = cell('Duplex');
+  final tx = switch (duplex) {
+    '' || 'off' => rx,
+    '+' => rx + frequency('Offset'),
+    '-' => rx - frequency('Offset'),
+    // The one case where the Offset cell is the frequency itself.
+    'split' => frequency('Offset'),
+    _ => throw _RowProblem('duplex "$duplex" is not one this app knows'),
+  };
+  if (tx <= 0) throw const _RowProblem('its offset is below 0 MHz');
+  final (txTone, rxTone) = _tonesOf(cell);
+  return RadioChannel(
+    name: name,
+    rxFreqHz: rx,
+    txFreqHz: tx,
+    rxOnly: duplex == 'off',
+    // Nothing to send it on.
+    txTone: duplex == 'off' ? ToneSetting.none : txTone,
+    rxTone: rxTone,
+    mode: switch (cell('Mode')) {
+      '' || 'FM' => ChannelMode.fm,
+      'NFM' => ChannelMode.nfm,
+      final mode => throw _RowProblem('$mode channels are not supported'),
+    },
+    comment: comment,
+    // 'P' is a priority scan, which is a scan.
+    skip: switch (cell('Skip')) {
+      '' || 'P' => false,
+      'S' => true,
+      final skip => throw _RowProblem('skip "$skip" is not one CHIRP uses'),
+    },
+  );
+}
+
+/// The transmit and receive tone of a row: [_toneCells] read backwards.
+(ToneSetting tx, ToneSetting rx) _tonesOf(String Function(String column) cell) {
+  ToneSetting ctcss(String column) {
+    // 100.0 is read as a frequency is, digit by digit: here in units of
+    // 0.000001 Hz, so a tenth is 100000 of them.
+    final units = parseMegahertzToHz(cell(column));
+    if (units != null && units % 100000 == 0) {
+      final tenths = units ~/ 100000;
+      if (ctcssTonesTenthHz.contains(tenths)) return ToneSetting.ctcss(tenths);
+    }
+    throw _RowProblem('its $column "${cell(column)}" is not a CTCSS tone');
+  }
+
+  ToneSetting dcs(String column, {required int direction}) {
+    final code = int.tryParse(cell(column));
+    if (code == null || !dcsCodes.contains(code)) {
+      throw _RowProblem('its $column "${cell(column)}" is not a DCS code');
+    }
+    final polarity = cell('DtcsPolarity');
+    if (!RegExp(r'^[NR]{2}$').hasMatch(polarity)) {
+      throw _RowProblem('its DtcsPolarity "$polarity" cannot be read');
+    }
+    return ToneSetting.dcs(code, inverted: polarity[direction] == 'R');
+  }
+
+  final mode = cell('Tone');
+  switch (mode) {
+    case '':
+      return (ToneSetting.none, ToneSetting.none);
+    case 'Tone':
+      return (ctcss('rToneFreq'), ToneSetting.none);
+    case 'TSQL':
+      final tone = ctcss('cToneFreq');
+      return (tone, tone);
+    case 'DTCS':
+      return (dcs('DtcsCode', direction: 0), dcs('DtcsCode', direction: 1));
+    case 'Cross':
+      final cross = cell('CrossMode');
+      if (cross.split('->') case [final tx, final rx]) {
+        return (
+          switch (tx) {
+            '' => ToneSetting.none,
+            'Tone' => ctcss('rToneFreq'),
+            'DTCS' => dcs('DtcsCode', direction: 0),
+            _ => throw _RowProblem('cross mode "$cross" is not supported'),
+          },
+          switch (rx) {
+            '' => ToneSetting.none,
+            'Tone' => ctcss('cToneFreq'),
+            'DTCS' => dcs('RxDtcsCode', direction: 1),
+            _ => throw _RowProblem('cross mode "$cross" is not supported'),
+          },
+        );
+      }
+      throw _RowProblem('cross mode "$cross" is not supported');
+    default:
+      // TSQL-R and DTCS-R among them, which open the squelch when the tone
+      // is NOT there. No channel here can say that.
+      throw _RowProblem('tone mode "$mode" is not supported');
+  }
+}
+
+/// RFC 4180, with either line ending and an optional byte order mark.
+List<List<String>> _csvRows(String text) {
+  final rows = <List<String>>[];
+  var row = <String>[];
+  final cell = StringBuffer();
+  var quoted = false;
+  void endCell() {
+    row.add(cell.toString());
+    cell.clear();
+  }
+
+  for (var i = text.startsWith('\uFEFF') ? 1 : 0; i < text.length; i++) {
+    final char = text[i];
+    if (quoted) {
+      if (char != '"') {
+        cell.write(char);
+      } else if (i + 1 < text.length && text[i + 1] == '"') {
+        cell.write('"');
+        i++;
+      } else {
+        quoted = false;
+      }
+    } else if (char == '"' && cell.isEmpty) {
+      quoted = true;
+    } else if (char == ',') {
+      endCell();
+    } else if (char == '\n') {
+      endCell();
+      rows.add(row);
+      row = [];
+    } else if (char != '\r') {
+      cell.write(char);
+    }
+  }
+  if (quoted) {
+    throw const ChirpCsvException(
+      'This CSV is damaged: a quoted cell never ends.',
+    );
+  }
+  if (cell.isNotEmpty || row.isNotEmpty) {
+    endCell();
+    rows.add(row);
+  }
+  return rows;
 }

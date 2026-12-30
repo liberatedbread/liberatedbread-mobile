@@ -174,7 +174,7 @@ class DeviceListTile extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onForget;
 
-  /// A second trailing action, drawn before Forget. Used for a per-device
+  /// A second trailing action, before Forget. Used for a per-device
   /// setting that has nowhere else to live — a Roomba's transport choice,
   /// which decides who holds the robot's single client slot.
   final VoidCallback? onConfigure;
@@ -184,8 +184,11 @@ class DeviceListTile extends StatelessWidget {
   final IconData configureIcon;
 
   /// Print an asset label for this device (name, address, QR code) on a
-  /// saved label printer. Drawn before [onConfigure] when set.
+  /// saved label printer.
   final VoidCallback? onPrintLabel;
+
+  /// Give the device a name of the user's own.
+  final VoidCallback? onRename;
 
   /// What the spec catalogue makes of this device, when it makes anything.
   final String? badge;
@@ -236,6 +239,7 @@ class DeviceListTile extends StatelessWidget {
     this.configureTooltip,
     this.configureIcon = Icons.tune,
     this.onPrintLabel,
+    this.onRename,
     this.badge,
     this.badgeIsClaim = false,
     this.description,
@@ -262,6 +266,18 @@ class DeviceListTile extends StatelessWidget {
     // Unconnectable devices stay visible but recede, so the list still reflects
     // what's on air without inviting a tap that would do nothing.
     final tint = enabled ? scheme.onSurface : scheme.onSurfaceVariant;
+    final secondary = [
+      if (onRename case final run?)
+        (icon: Icons.edit_outlined, label: 'Rename $title', run: run),
+      if (onPrintLabel case final run?)
+        (
+          icon: Icons.label_outline,
+          label: 'Print a label for $title',
+          run: run,
+        ),
+      if (onConfigure case final run?)
+        (icon: configureIcon, label: configureTooltip!, run: run),
+    ];
 
     return Material(
       color: scheme.surfaceContainerLow,
@@ -386,19 +402,30 @@ class DeviceListTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onPrintLabel != null)
+              // One is a button; more would leave the name no room.
+              if (secondary.length == 1)
                 IconButton(
-                  icon: const Icon(Icons.label_outline),
+                  icon: Icon(secondary.single.icon),
                   iconSize: 18,
-                  tooltip: 'Print a label for $title',
-                  onPressed: onPrintLabel,
-                ),
-              if (onConfigure != null)
-                IconButton(
-                  icon: Icon(configureIcon),
-                  iconSize: 18,
-                  tooltip: configureTooltip,
-                  onPressed: onConfigure,
+                  tooltip: secondary.single.label,
+                  onPressed: secondary.single.run,
+                )
+              else if (secondary.isNotEmpty)
+                PopupMenuButton<VoidCallback>(
+                  tooltip: 'More for $title',
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  onSelected: (run) => run(),
+                  itemBuilder: (_) => [
+                    for (final action in secondary)
+                      PopupMenuItem(
+                        value: action.run,
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(action.icon),
+                          title: Text(action.label),
+                        ),
+                      ),
+                  ],
                 ),
               if (onForget != null)
                 // A bin, not a cross: at the end of a row a cross reads as

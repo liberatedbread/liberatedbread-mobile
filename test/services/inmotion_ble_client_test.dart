@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/services/read_only_ble_session.dart';
 import 'package:liberated_bread_mobile/src/rust/protocol/inmotion.dart';
 
 import '../fakes/fake_ble_service.dart';
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _v2 = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
@@ -21,30 +22,25 @@ const _write = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const _legacy = '0000ffe0-0000-1000-8000-00805f9b34fb';
 const _legacyWrite = '0000ffe5-0000-1000-8000-00805f9b34fb';
 
-List<int> _hex(String text) => [
-  for (var i = 0; i < text.length; i += 2)
-    int.parse(text.substring(i, i + 2), radix: 16),
-];
-
 // The spec's frames (payload_formats examples and test_vectors).
-final _carTypeV11 = _hex('aaaa110882010206010201009c');
-final _versionsV11Early = _hex(
+final _carTypeV11 = hexBytes('aaaa110882010206010201009c');
+final _versionsV11Early = hexBytes(
   'aaaa111d820622080004030f000602214000010110000602230d00010107000001f3',
 );
-final _realtimeV11Early = _hex(
+final _realtimeV11Early = hexBytes(
   'aaaa143184e61eeb0561094a11ae04a004df01402958cbb000ce004a010000d4ff7c1564'
   '1900000000492b00000000000000000000c6',
 );
-final _totals = _hex(
+final _totals = hexBytes(
   'aaaa141991e86c000066191c002db2040064e60000974d050000c7df01a4',
 );
 
 /// The four requests, byte for byte the spec's v2_request_* commands.
 final _requests = {
-  'car type': _hex('aaaa1102020110'),
-  'versions': _hex('aaaa1102020617'),
-  'real-time': _hex('aaaa14010411'),
-  'totals': _hex('aaaa14011104'),
+  'car type': hexBytes('aaaa1102020110'),
+  'versions': hexBytes('aaaa1102020617'),
+  'real-time': hexBytes('aaaa14010411'),
+  'totals': hexBytes('aaaa14011104'),
 };
 
 enum _Answers { properly, garbage, nothing }
@@ -114,11 +110,7 @@ class _Wheel extends FakeBleService {
 }
 
 void main() {
-  late bool rustReady;
-
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   InMotionBleClient client(_Wheel wheel) => InMotionBleClient(
     ble: wheel,
@@ -128,7 +120,7 @@ void main() {
   );
 
   test('a V11 is identified and its telemetry read', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wheel = _Wheel();
     final reader = client(wheel);
     final reading = await reader
@@ -163,7 +155,7 @@ void main() {
   test(
     'a legacy wheel is refused before anything is subscribed or written',
     () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final wheel = _Wheel(services: const [_legacy, _legacyWrite]);
       await expectLater(
         client(wheel).watch(),
@@ -175,7 +167,7 @@ void main() {
   );
 
   test('a wheel that answers garbage is reported', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wheel = _Wheel(answers: _Answers.garbage);
     await expectLater(
       client(wheel).watch(),
@@ -194,7 +186,7 @@ void main() {
   });
 
   test('a wheel that answers nothing is reported', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wheel = _Wheel(answers: _Answers.nothing);
     await expectLater(
       client(wheel).watch(),
@@ -209,10 +201,10 @@ void main() {
   });
 
   test('a model whose layout the spec does not state is not decoded', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     // Series 9, type 9: code 99, which the spec does not list. Its checksum
     // is right, so the frame is read and the model refused, not dropped.
-    final body = _hex('11088201020909020100');
+    final body = hexBytes('11088201020909020100');
     final frame = [0xAA, 0xAA, ...body, body.fold<int>(0, (a, b) => a ^ b)];
     final wheel = _Wheel(carType: frame);
     await expectLater(

@@ -318,17 +318,10 @@ pub fn parse_datagram(datagram: &[u8]) -> JuiceNetFrameDto {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{vendored_spec, vendored_yaml};
 
     fn spec_doc() -> serde_yaml::Value {
-        serde_yaml::from_str(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/enel-x-juicebox.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap()
+        serde_yaml::from_str(&vendored_yaml("enel-x-juicebox.yaml")).unwrap()
     }
 
     fn s(v: &serde_yaml::Value) -> &str {
@@ -480,21 +473,11 @@ mod tests {
         );
     }
 
-    /// The spec's two writes are the CMD lines; both exist in the spec and
-    /// this module has no public way to produce either.
+    /// The spec's writes are the CMD lines. This module has no public way to
+    /// produce one, and the spec is held read-only whatever it names them.
     #[test]
-    fn the_current_writes_exist_and_nothing_here_builds_them() {
-        let spec = parse_device_spec(
-            &std::fs::read_to_string(format!(
-                "{}/../vendor/protocol-specs/device-specs/devices/enel-x-juicebox.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap(),
-        )
-        .unwrap();
-        for name in ["set_online_current", "set_offline_current"] {
-            assert!(spec.commands.contains_key(name), "{name}");
-        }
+    fn the_spec_is_read_only_and_nothing_here_builds_a_write() {
+        let spec = vendored_spec("enel-x-juicebox.yaml");
         assert!(crate::protocol::readonly::is_read_only(&spec));
     }
 }

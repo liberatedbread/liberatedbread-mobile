@@ -19,6 +19,7 @@
 //! produce are the challenge reply and the named reads in [`YummlyRead`];
 //! 0xac, the request that drops a probe into its bootloader, cannot be built.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -126,10 +127,6 @@ impl YummlyFrameDto {
             status: None,
         }
     }
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 /// `02 aa <code>`: the brand id rotated right by `selector` (0..=2) within
@@ -357,6 +354,7 @@ fn decode_wrapped(frame: &[u8], size: usize) -> Result<YummlyFrameDto, ProtocolE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::{assert_vendored_prints, hex};
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -364,39 +362,28 @@ mod tests {
             .collect()
     }
 
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
-
     /// The frames below are copied by hand; a spec refresh that changes one
     /// should fail here rather than leave these tests proving an old format.
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/yummly-smart-thermometer.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
-        for vector in [
-            "07 07 01 53 00 5e 00 00 04 01 4b 01 20",
-            "07 07 01 53 00 5e 00 00 03 02 89 18",
-            "05 04 31 2e 35 33",
-            "02 15 2d",
-            "07 07 01 53 00 5e 00 00 0b 22 59 75 6d 6d 6c 79 20 50 31 00",
-            "07 07 01 53 00 5e 00 00 02 03 33",
-            "07 07 00 00 00 00 00 00 02 1e 05",
-            "07 07 01 53 00 5e 00 00 01 23",
-            "07 20 01 53 00 5e 00 00",
-            "02 aa 02",
-            "4b0120",
-            "80a5f0",
-            "26b2",
-        ] {
-            assert!(text.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "yummly-smart-thermometer.yaml",
+            &[
+                "07 07 01 53 00 5e 00 00 04 01 4b 01 20",
+                "07 07 01 53 00 5e 00 00 03 02 89 18",
+                "05 04 31 2e 35 33",
+                "02 15 2d",
+                "07 07 01 53 00 5e 00 00 0b 22 59 75 6d 6d 6c 79 20 50 31 00",
+                "07 07 01 53 00 5e 00 00 02 03 33",
+                "07 07 00 00 00 00 00 00 02 1e 05",
+                "07 07 01 53 00 5e 00 00 01 23",
+                "07 20 01 53 00 5e 00 00",
+                "02 aa 02",
+                "4b0120",
+                "80a5f0",
+                "26b2",
+            ],
+        );
     }
 
     /// `xw2_auth_challenge.vectors` and `reply_frame_example`.

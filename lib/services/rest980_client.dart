@@ -194,10 +194,6 @@ class Rest980Client {
 }
 
 /// A rest980 request failed, with a message meant to be shown as-is.
-class Rest980Exception implements UserFacingException {
-  @override
-  final String message;
-  const Rest980Exception(this.message);
-  @override
-  String toString() => message;
+class Rest980Exception extends MessageException {
+  const Rest980Exception(super.message);
 }

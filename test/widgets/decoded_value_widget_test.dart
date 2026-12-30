@@ -19,6 +19,7 @@ import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 const _statusChar = CharacteristicDto(
   uuid: '0000fff2-0000-1000-8000-00805f9b34fb',
@@ -125,20 +126,17 @@ void main() {
     'a command that takes several writes sends them all, in order',
     () async {
       final ble = FakeBleService();
-      final container = ProviderContainer(
-        overrides: [
-          bleServiceProvider.overrideWithValue(ble),
-          specCodecProvider.overrideWithValue(
-            FakeSpecCodec(
-              encodedWrites: [
-                Uint8List.fromList([1, 2]),
-                Uint8List.fromList([3]),
-              ],
-            ),
+      final container = testContainer([
+        bleServiceProvider.overrideWithValue(ble),
+        specCodecProvider.overrideWithValue(
+          FakeSpecCodec(
+            encodedWrites: [
+              Uint8List.fromList([1, 2]),
+              Uint8List.fromList([3]),
+            ],
           ),
-        ],
-      );
-      addTearDown(container.dispose);
+        ),
+      ]);
       var encoded = 0;
       await sendServiceCommand(
         container,

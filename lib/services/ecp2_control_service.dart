@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'http_control_service.dart' show ControlRefusedException;
+import 'json_fields.dart';
 import 'spec_codec.dart' show HttpRequestDto;
 import 'ws_connect_deadline.dart';
 
@@ -159,13 +160,8 @@ class Ecp2Session {
 
   void _onFrame(dynamic data) {
     if (data is! String) return;
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(data);
-    } on FormatException {
-      return;
-    }
-    if (decoded is! Map<String, dynamic>) return;
+    final decoded = tryJsonObject(data);
+    if (decoded == null) return;
     final challenge = decoded['param-challenge'];
     if (decoded['notify'] == 'authenticate' && challenge is String) {
       if (!_challenge.isCompleted) _challenge.complete(challenge);

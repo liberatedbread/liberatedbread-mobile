@@ -7,7 +7,8 @@ import 'package:flutter/painting.dart';
 import '../services/spec_codec.dart';
 
 /// The values [color] gives the parameters of a colour command, for the ones
-/// that spell a colour: `red`/`green`/`blue`, or `hue`/`saturation`/`value`.
+/// that spell a colour: `red`/`green`/`blue`, `hue`/`saturation`/`value`, or
+/// the `x` and `y` of [cieXy].
 ///
 /// [level], from 0 to 1, is how bright the colour should be where the command
 /// has a `value` of its own; null leaves it as bright as [color] is.
@@ -17,7 +18,9 @@ Map<String, double> lightColorParams(
   double? level,
 }) {
   final hsv = HSVColor.fromColor(color);
-  final hasHue = parameters.any((p) => p.name == 'hue');
+  final names = {for (final p in parameters) p.name};
+  final hasHue = names.contains('hue');
+  final xy = names.containsAll({'x', 'y'}) ? cieXy(color) : null;
   double part(ParameterDto p, double of) {
     final min = p.min ?? 0;
     return (min + of * ((p.max ?? 255) - min)).roundToDouble();
@@ -32,11 +35,30 @@ Map<String, double> lightColorParams(
       'hue' => _wireHue(hsv.hue, p.max ?? 360),
       'saturation' when hasHue => part(p, hsv.saturation),
       'value' when hasHue => part(p, level ?? hsv.value),
+      'x' when xy != null => part(p, xy.x),
+      'y' when xy != null => part(p, xy.y),
       _ => null,
     };
     if (value != null) values[p.name] = value;
   }
   return values;
+}
+
+/// [color] as CIE 1931 chromaticity, by the standard sRGB conversion. It says
+/// nothing of how bright: a dark red is red, and black, which has no colour,
+/// is white.
+({double x, double y}) cieXy(Color color) {
+  double linear(double c) =>
+      c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+  final dark = color.r == 0 && color.g == 0 && color.b == 0;
+  final r = dark ? 1.0 : linear(color.r);
+  final g = dark ? 1.0 : linear(color.g);
+  final b = dark ? 1.0 : linear(color.b);
+  final x = 0.4124 * r + 0.3576 * g + 0.1805 * b;
+  final y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  final z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+  final sum = x + y + z;
+  return (x: x / sum, y: y / sum);
 }
 
 /// [hue] in degrees as a command whose hue runs to [max] takes it.

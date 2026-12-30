@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/log.dart';
-import '../../core/mono_text.dart';
 import '../../core/web_link.dart';
+import '../copyable_field.dart';
 
 /// How to make a printer available to every app, for this platform.
 ///
@@ -106,7 +106,6 @@ class AddSystemPrinterSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final platform = defaultTargetPlatform;
 
     Widget para(String s) => Padding(
@@ -186,32 +185,7 @@ class AddSystemPrinterSheet extends StatelessWidget {
                 'ask for your password):',
               ),
             )
-            ..add(
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SelectableText(
-                        'sudo $command',
-                        style: text.bodySmall?.monospaced,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Copy command',
-                      icon: const Icon(Icons.copy),
-                      onPressed: () => unawaited(
-                        Clipboard.setData(ClipboardData(text: 'sudo $command')),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
+            ..add(CopyableCommand(command: 'sudo $command'))
             ..add(const SizedBox(height: 10))
             ..add(
               Wrap(

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
 import '../core/group_actions.dart';
+import '../core/pride_flags.dart' show Rgb;
 import '../core/stop_signal.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/device_spec_match_provider.dart';
@@ -16,6 +17,8 @@ import '../services/group_runner.dart';
 
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/light_swatches.dart';
 import 'group_edit_screen.dart';
 import 'groups_screen.dart' show GroupTile;
 
@@ -70,6 +73,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     GroupOp op, {
     Set<String> confirmed = const {},
     double? brightnessPercent,
+    Rgb? color,
   }) async {
     // Rows derive "queued" from `_running` plus the absence of an event —
     // not from pre-seeded entries — so a member list that changes mid-run
@@ -118,6 +122,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
               members.ble,
               confirmed: confirmed,
               brightnessPercent: brightnessPercent,
+              color: color,
               stop: _stop,
             ),
       );
@@ -131,6 +136,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
               members.network,
               confirmed: confirmed,
               brightnessPercent: brightnessPercent,
+              color: color,
               firstPosition: members.ble.length,
               stop: _stop,
             ),
@@ -144,8 +150,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Future<void> _askAndRun(GroupMembers members, GroupOp op) async {
     final toConfirm = {
       for (final m in members.ble)
-        m.id: (m.name, m.toConfirm(op, groupKind: widget.category)),
-      for (final m in members.network) m.memberId: (m.name, m.toConfirm(op)),
+        m.id: (m.title, m.toConfirm(op, groupKind: widget.category)),
+      for (final m in members.network) m.memberId: (m.title, m.toConfirm(op)),
     }..removeWhere((_, member) => member.$2.isEmpty);
     if (toConfirm.isNotEmpty) {
       final agreed = await confirmAction(
@@ -210,6 +216,39 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
     if (apply == true && mounted) {
       await _run(members, GroupOp.setBrightness, brightnessPercent: percent);
     }
+  }
+
+  Future<void> _pickColor(GroupMembers members) async {
+    final picked = await showDialog<Color>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Set colour'),
+        // Given a width, because a dialog asks its content how wide it would
+        // like to be and the grid fits itself to what it gets.
+        content: SizedBox(
+          width: double.maxFinite,
+          child: LightColorPicker(
+            current: null,
+            enabled: true,
+            onPick: (color) => Navigator.pop(context, color),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    int channel(double of) => (of * 255).round();
+    await _run(
+      members,
+      GroupOp.setColor,
+      color: (r: channel(picked.r), g: channel(picked.g), b: channel(picked.b)),
+    );
   }
 
   @override
@@ -281,6 +320,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                     running: _running,
                     onRun: (op) => _askAndRun(members, op),
                     onBrightness: () => _pickBrightness(members),
+                    onColor: () => _pickColor(members),
                     onCancel: () => _stop.stop(),
                   ),
                   const SizedBox(height: 20),
@@ -361,6 +401,7 @@ class _OpButtons extends StatelessWidget {
   final bool running;
   final void Function(GroupOp op) onRun;
   final VoidCallback onBrightness;
+  final VoidCallback onColor;
   final VoidCallback onCancel;
 
   const _OpButtons({
@@ -368,6 +409,7 @@ class _OpButtons extends StatelessWidget {
     required this.running,
     required this.onRun,
     required this.onBrightness,
+    required this.onColor,
     required this.onCancel,
   });
 
@@ -425,6 +467,7 @@ class _OpButtons extends StatelessWidget {
             opButton(GroupOp.turnOn),
             opButton(GroupOp.turnOff),
             opButton(GroupOp.setBrightness, custom: onBrightness),
+            opButton(GroupOp.setColor, custom: onColor),
             opButton(GroupOp.readBattery),
             opButton(GroupOp.readSensors),
             opButton(GroupOp.prideMode),
@@ -501,7 +544,7 @@ class _MemberRow extends StatelessWidget {
 
     return GroupTile(
       icon: category?.icon ?? unknownDeviceIcon,
-      title: _displayName(member.name),
+      title: _displayName(member.title),
       subtitle: subtitle,
       onTap: null,
       trailing: _StatusGlyph(status: status),
@@ -527,8 +570,10 @@ class _NetworkMemberRow extends StatelessWidget {
   String _preRunSummary() {
     if (member.specYaml == null) return 'No spec matched this device';
     final ops = member.ops;
+    if (member.hubBlocked case final why?) return why;
     if (ops.isEmpty) return 'No group operations in its spec';
     return [
+      if (member.hub != null) everyLightOnBridge,
       for (final op in GroupOp.values.where(ops.contains)) op.label,
     ].join(' · ');
   }
@@ -552,7 +597,7 @@ class _NetworkMemberRow extends StatelessWidget {
 
     return GroupTile(
       icon: category?.icon ?? Icons.router_outlined,
-      title: _displayName(member.name),
+      title: _displayName(member.title),
       subtitle: subtitle,
       onTap: null,
       trailing: _StatusGlyph(status: status),
@@ -611,34 +656,14 @@ class _ResolveError extends StatelessWidget {
   const _ResolveError({required this.onRetry});
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Could not work out the members of this group.',
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => EmptyState(
+    body: 'Could not work out the members of this group.',
+    action: OutlinedButton.icon(
+      onPressed: onRetry,
+      icon: const Icon(Icons.refresh),
+      label: const Text('Try again'),
+    ),
+  );
 }
 
 class _EmptyMembers extends StatelessWidget {
@@ -649,21 +674,10 @@ class _EmptyMembers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (waiting) return const Center(child: CircularProgressIndicator());
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Text(
+    return const EmptyState(
+      body:
           'No devices in this group. Its members may have been forgotten '
           'from the Saved tab.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
-        ),
-      ),
     );
   }
 }

@@ -4,10 +4,10 @@ import 'dart:async';
 import '../core/action_confirmation.dart';
 import '../core/local_network.dart';
 import '../core/unit_display.dart';
-import '../core/value_format.dart' show decimalsForStep, snapToStep;
+import '../core/temperature_display.dart';
+import '../core/value_format.dart' show decimalsForStep, decimalsIn, snapToStep;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
@@ -16,8 +16,9 @@ import '../core/entity_keys.dart';
 import '../core/sensor_reading_level.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart' show isPopledPanel;
+import '../core/hex.dart';
 import '../core/log.dart';
-import '../core/decimal_input.dart';
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../models/svc_report.dart';
 import '../providers/ha_provider.dart';
@@ -26,12 +27,15 @@ import '../providers/roomba_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../services/android_tv_control_service.dart';
+import '../services/device_credential_store.dart';
 import '../services/http_control_service.dart';
-import '../services/json_fields.dart';
 import '../services/mqtt_session.dart' show MqttMessage;
+import '../services/json_fields.dart';
 import '../services/kasa_control_service.dart';
 import '../services/lan_session.dart';
+import '../services/light_effect_list.dart';
 import '../services/network_command_sender.dart';
 import '../services/popled_udp_image_link.dart';
 import '../services/plain_lan_control_service.dart';
@@ -43,7 +47,13 @@ import '../services/roomba_control_service.dart';
 import '../services/roomba_controller.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
+import '../services/wake_on_lan_service.dart';
 import '../services/tuya_control_service.dart';
+import '../widgets/announce.dart';
+import '../widgets/app_launcher_card.dart';
+import '../widgets/saved_record_actions.dart';
+import '../widgets/small_spinner.dart';
+import '../widgets/snack.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/binary_sensor_card.dart' show binarySensorWording;
@@ -55,11 +65,16 @@ import '../widgets/device_failure.dart';
 import '../widgets/led_image_widget.dart';
 import '../widgets/entity_cards/sensor_level_chip.dart';
 import '../widgets/network_light_card.dart';
+import '../widgets/number_dialog.dart';
+import '../widgets/network_pin_pairing_card.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/rabbit_air_controls_panel.dart';
 import '../widgets/safety_advisory_gate.dart';
+import '../widgets/hub_child_light_card.dart';
+import '../widgets/linked_light_dialog.dart';
 import '../widgets/local_access_notice.dart';
 import '../widgets/unclaimed_actions.dart';
+import '../widgets/wake_mac_dialog.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'roomba_identity.dart';
 
@@ -110,6 +125,9 @@ class NetworkDeviceScreen extends ConsumerStatefulWidget {
 }
 
 class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
+  /// The unit the user reads temperatures in.
+  TemperatureUnit _temperatureUnit = TemperatureUnit.asReported;
+
   /// Every state change goes through here, so this is the one place that
   /// sees [_error] appear — and says it aloud. A VoiceOver or TalkBack user
   /// whose focus is on the switch they just flipped hears nothing of a line
@@ -120,15 +138,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final before = _error;
     super.setState(fn);
     final after = _error;
-    if (after != null && after != before) {
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          after,
-          Directionality.of(context),
-        ),
-      );
-    }
+    if (after != null && after != before) announce(context, after);
   }
 
   SoapDeviceDescription? _description;
@@ -244,6 +254,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// and the growing backoff between attempts. Without this a transient drop
   /// froze every pushed reading until the screen was reopened.
   Timer? _mqttRetry;
+
+  bool _waking = false;
+  String? _typedMac;
   Duration _mqttBackoff = Duration.zero;
   bool _polling = false;
 
@@ -279,6 +292,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// reverts what the first just set. One SOAP write in flight per screen
   /// is the read-back design's actual precondition.
   String? _soapSending;
+
+  /// The last of the sends to [_linkedLights], each waiting for the one before.
+  Future<void> _lightSends = Future.value();
 
   bool _loading = true;
 
@@ -363,9 +379,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     super.dispose();
   }
 
+  /// Where a pairing is kept. Read up front, because the device can answer
+  /// after the screen has closed, and a key it issued then is still the key.
+  late final DeviceCredentialStore _pairedInto;
+
   @override
   void initState() {
     super.initState();
+    _pairedInto = ref.read(deviceCredentialStoreProvider);
     _sender = ref.read(networkCommandSenderFactoryProvider)(
       device: widget.device,
       specYaml: widget.controls.specYaml,
@@ -603,8 +624,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   bool get _isAndroidTv => _lanHandler == kAndroidTvTransport;
 
-  /// An Android TV this app has not paired with.
+  /// A TV this app has not paired with, and has to before it answers.
   bool _tvUnpaired = false;
+
+  /// How to pair by a PIN on the TV's screen, where the spec says how.
+  NetworkPinPairingDto? _pinPairing;
 
   /// The device turned the stored key or pairing away. Asking again with the
   /// same one is pointless, so polling stops and the way to replace it shows.
@@ -612,6 +636,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   /// What the spec has a person type in, held or not.
   List<NetworkCredentialDto> _askedCredentials = const [];
+
+  /// Whether any of [_askedCredentials] is held, so could be changed.
+  bool _codesHeld = false;
+
+  /// Whether the way to replace a saved code is open.
+  bool _changingCodes = false;
+
+  bool get _awaitingPin => _pinPairing != null && _tvUnpaired;
 
   bool get _lanKeyMissing => _tvUnpaired || _missingCredentials.isNotEmpty;
 
@@ -889,6 +921,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       if (mounted) setState(() => _loading = false);
       _startStatePoll();
       unawaited(_refreshQuerySources());
+      unawaited(_fetchEffects());
+      unawaited(_refreshVolume());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -997,29 +1031,17 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   Future<void> _resetCertificate() async {
     if (_resettingCertificate) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget the saved certificate?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget the saved certificate?',
+      message:
           'Do this only if the device was reset, replaced or had a firmware '
           'update you trust. If the change is unexpected, cancel and check '
           'what is answering at this address. Forgetting lets the app pin the '
           'certificate it sees next.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Forget & retry'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Forget & retry',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _resettingCertificate = true);
     try {
       await ref
@@ -1056,9 +1078,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// still fail visibly if it is not.
   Future<void> _refreshMissingCredentials() async {
     try {
-      final declared = await ref
-          .read(specCodecProvider)
-          .credentialsForDevice(widget.controls.specYaml);
+      final codec = ref.read(specCodecProvider);
+      final (declared, pairing) = await (
+        codec.credentialsForDevice(widget.controls.specYaml),
+        codec.networkPinPairing(widget.controls.specYaml),
+      ).wait;
       // A device that names none never opens the credential store. Most of
       // the catalogue is that device, and the store is the platform keychain.
       // A WebSocket TV is no longer a carve-out here: required_credentials
@@ -1086,7 +1110,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         setState(() {
           _askedCredentials = asked;
           _missingCredentials = missing;
-          _tvUnpaired = _isAndroidTv && !AndroidTvCredentials.paired(held);
+          _codesHeld = missing.length < asked.length;
+          _pinPairing = pairing;
+          _tvUnpaired = pairing != null
+              ? (held[pairing.credential] ?? '').isEmpty
+              : _isAndroidTv && !AndroidTvCredentials.paired(held);
         });
       }
     } catch (e) {
@@ -1103,7 +1131,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // A declared derivation means the person typed the human-readable secret
     // (Dyson's sticker Wi-Fi password) and the wire value is computed from it;
     // storing what was typed would hand the broker the wrong password forever.
-    final derivation = _missingCredentials
+    final derivation = _askedCredentials
         .where((c) => c.name == name)
         .map((c) => c.derivation)
         .firstOrNull;
@@ -1125,6 +1153,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   /// The sender holds what it read; this is the moment that changed.
   Future<void> _credentialsChanged() async {
+    if (mounted) {
+      setState(() {
+        _changingCodes = false;
+        _controlRefused = false;
+      });
+    }
     _sender.refreshCredentials();
     await _sender.resetLanSession();
     await _refreshMissingCredentials();
@@ -1132,17 +1166,87 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   }
 
   Future<void> _savePairing(Map<String, String> credentials) async {
-    final store = ref.read(deviceCredentialStoreProvider);
+    final store = _pairedInto;
     for (final MapEntry(key: name, :value) in credentials.entries) {
       await store.save(_credentialIdentity, name, value);
     }
     if (mounted) await _credentialsChanged();
   }
 
+  /// Forget what was typed in for this device. Only that: a token its pairing
+  /// issued is kept, since typing cannot bring it back.
+  Future<void> _forgetCodes() async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget the saved codes?',
+      message:
+          'This phone forgets them. The device does not change, and you '
+          'will need to type them again to control it.',
+      confirmLabel: 'Forget',
+    );
+    if (!confirmed || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final store = ref.read(deviceCredentialStoreProvider);
+      for (final code in _askedCredentials) {
+        await store.forgetOne(_credentialIdentity, code.name);
+      }
+    } catch (e) {
+      messenger.sayError(
+        e,
+        context: 'forget saved codes',
+        fallback: 'Could not forget the saved codes.',
+      );
+    }
+    if (mounted) await _credentialsChanged();
+  }
+
+  /// The quiet way to replace or drop a saved code: mistyped, or changed on
+  /// the device since. The saved one is never shown.
+  Widget _savedCodesRow() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (_changingCodes)
+        DeviceCredentialsCard(
+          missing: _askedCredentials,
+          onSave: _saveCredential,
+          title: 'Change saved codes',
+          message: 'What you enter replaces the one saved on this phone.',
+        ),
+      Wrap(
+        spacing: 8,
+        children: [
+          if (!_changingCodes)
+            TextButton.icon(
+              onPressed: () => setState(() => _changingCodes = true),
+              icon: const Icon(Icons.key_outlined),
+              label: const Text('Change saved codes'),
+            ),
+          TextButton.icon(
+            onPressed: () => unawaited(_forgetCodes()),
+            icon: const Icon(Icons.key_off_outlined),
+            label: const Text('Forget saved codes'),
+          ),
+        ],
+      ),
+    ],
+  );
+
   /// How to give this device the key it is missing, or another one.
-  Widget _keyCard(List<NetworkCredentialDto> asked) => _isAndroidTv
-      ? AndroidTvPairingCard(host: widget.device.host, onPaired: _savePairing)
-      : DeviceCredentialsCard(missing: asked, onSave: _saveCredential);
+  Widget _keyCard(List<NetworkCredentialDto> asked) => switch (_pinPairing) {
+    final pairing? => NetworkPinPairingCard(
+      device: widget.device,
+      controls: widget.controls,
+      pairing: pairing,
+      again: !_tvUnpaired,
+      onPaired: _savePairing,
+    ),
+    null when _isAndroidTv => AndroidTvPairingCard(
+      host: widget.device.host,
+      onPaired: _savePairing,
+    ),
+    null => DeviceCredentialsCard(missing: asked, onSave: _saveCredential),
+  };
 
   /// Begin (or restart) the background state poll. A device with no state
   /// commands — a Roku's stateless button remote — has nothing to poll and
@@ -1158,6 +1262,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // — a full rebuild every four seconds that could not change a thing.
     if (_isRabbitAir) return;
     if (_lanHandler != null && _lanKeyMissing) return;
+    if (_awaitingPin) return;
     // A purifier read is a sync and a GET on a fresh socket, and the spec
     // says nothing of how many sessions a unit tolerates; it asks less often.
     // A grill holds one conversation at a time and wants 5 to 10 s between
@@ -1195,6 +1300,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// send began after this refresh asked, so its replies describe the state
   /// before that send and are dropped, decode and all (see [_stateGen]).
   Future<void> _refreshState({bool Function()? superseded}) async {
+    // Its questions need the key as much as its buttons do, and the card
+    // asking for the PIN says why nothing is known yet.
+    if (_awaitingPin) return;
     if (_isKasa) {
       await _refreshStateKasa(superseded: superseded);
       return;
@@ -1985,6 +2093,47 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     return readQuerySource(body, source);
   }
 
+  /// Read a WebSocket TV's volume, which it answers only when asked. A TV
+  /// that would put up its pairing prompt is not asked, and one that does not
+  /// answer leaves the card saying Unknown: a reading is not worth an error.
+  Future<void> _refreshVolume() async {
+    for (final entity in _entities) {
+      final source = entity.stateSource;
+      final uri = source?.socketUri;
+      if (entity.platform != 'number' || source == null || uri == null) {
+        continue;
+      }
+      try {
+        if (!await _sender.canAskWebsocket()) return;
+        final gen = _stateGen;
+        final reply = await _sender.askWebsocket(uri);
+        final field = source.valueAttribute;
+        // The spec does not say how the reply is laid out. Older sets put the
+        // number at the top and newer ones under `volumeStatus`.
+        final raw =
+            jsonAt(reply, field) ?? jsonAt(reply, 'volumeStatus.$field');
+        final number = double.tryParse(raw ?? '');
+        if (raw == null || number == null || !mounted || gen != _stateGen) {
+          continue;
+        }
+        setState(() {
+          _pendingSetpoints.remove(entity.name);
+          _readings[entity.name] = NetworkReadingDto(
+            kind: NetworkReadingKind.number,
+            number: number,
+            raw: raw,
+          );
+        });
+      } catch (e) {
+        Log.net.debug('no volume from ${widget.device.host}: $e');
+      }
+    }
+  }
+
+  static bool _movesVolume(NetworkEntityDto entity) =>
+      entity.platform == 'number' && entity.stateSource != null ||
+      const {'volume_up', 'volume_down', 'mute'}.contains(entity.key);
+
   Future<void> _fetchQuerySources() async {
     for (final entity in _entities) {
       final options = entity.optionsSource;
@@ -2011,6 +2160,31 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       }
     }
     if (mounted) setState(() {});
+  }
+
+  /// What the device calls its effects, for a light whose spec can only say
+  /// they are numbered. Asked for once a load and not with every poll: these
+  /// are small controllers.
+  List<({double value, String label})> _effects = const [];
+
+  Future<void> _fetchEffects() async {
+    final unnamed = _entities.any(
+      (e) =>
+          e.platform == 'light' &&
+          e.options.isEmpty &&
+          e.actions.any(
+            (a) => a.role == 'set_effect' && a.max == null && a.choices.isEmpty,
+          ),
+    );
+    if (!unnamed) return;
+    final names = await fetchEffectNames(
+      codec: ref.read(specCodecProvider),
+      specYaml: widget.controls.specYaml,
+      sender: _sender,
+    );
+    if (names != null && mounted) {
+      setState(() => _effects = effectChoices(names));
+    }
   }
 
   /// Send one action, with its read-back values fetched fresh first.
@@ -2128,9 +2302,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (_stateCommands.isNotEmpty) await _refreshState();
         // A launch changes which option is current, and nothing else reports
         // that — re-read the selection the device now names.
-        if (entity.stateSource != null || _listsWait) {
+        final met = _listsWait;
+        if (entity.optionsSource != null && entity.stateSource != null || met) {
           await _refreshQuerySources();
         }
+        if (_movesVolume(entity) || met) unawaited(_refreshVolume());
       } catch (e) {
         if (!mounted) return true;
         setState(() {
@@ -2170,7 +2346,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         _error = friendlyErrorText(
           e,
           context: 'device control',
-          fallback: 'The device did not accept that. Try again.',
+          fallback: action.role == 'launch_app' && e is HttpNotFoundException
+              ? 'The TV did not find that app. It may not be installed.'
+              : 'The device did not accept that. Try again.',
         );
       });
       return false;
@@ -2272,6 +2450,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _temperatureUnit = ref.watch(temperatureUnitProvider);
     final scheme = Theme.of(context).colorScheme;
     final description = _description;
 
@@ -2286,13 +2465,17 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(description?.friendlyName ?? widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: description?.friendlyName ?? widget.device.displayName,
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loading ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
+          DeviceMenuButton(savedNetwork(widget.device)),
         ],
       ),
       body: SafeArea(
@@ -2321,11 +2504,20 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final error = _error;
+    // With nothing to press yet the failure is the page, so it leads it.
+    final hasControls = _ready && !_loading;
     final failure = error == null
         ? null
         : DeviceFailure(
             error,
             actions: [
+              if (_wakes &&
+                  !_controlRefused &&
+                  !(hasControls && _wakeKeyInRemote))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _wakeButton(),
+                ),
               _setupHelpButton(),
               if (_lanKeyRefused && !_lanKeyMissing)
                 Padding(
@@ -2340,11 +2532,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                         ? null
                         : () => unawaited(_resetCertificate()),
                     icon: _resettingCertificate
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SmallSpinner(size: 18)
                         : const Icon(Icons.key_off_outlined),
                     label: Text(
                       _resettingCertificate
@@ -2355,8 +2543,6 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
             ],
           );
-    // With nothing to press yet the failure is the page, so it leads it.
-    final hasControls = _ready && !_loading;
     final list = ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
       children: [
@@ -2432,8 +2618,20 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // is a setting on the device, and saying so beats leaving the
           // user to conclude the app is broken — discovery worked, the
           // lists loaded, only control is gated.
-          if (_controlRefused) ...[
-            _controlGateNote(),
+          if (_controlRefused && !_lanKeyMissing) ...[
+            if (_pinPairing != null)
+              _keyCard(const [])
+            else if (_codesHeld)
+              DeviceCredentialsCard(
+                missing: _askedCredentials,
+                onSave: _saveCredential,
+                title: 'The device refused the saved code',
+                message:
+                    'It may be mistyped, or changed on the device since. '
+                    'Enter it again.',
+              )
+            else
+              _controlGateNote(),
             const SizedBox(height: 12),
           ],
           // Readings and plain controls first, in the order the spec
@@ -2526,10 +2724,21 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               _entityCard(entity),
               const SizedBox(height: 12),
             ],
+          if (widget.controls.addressedLightActions.isNotEmpty)
+            ..._linkedLights(),
+          if (widget.controls.appLauncher case final launch?) ...[
+            _appLauncher(launch),
+            const SizedBox(height: 12),
+          ],
+          if (widget.controls.extraActions.isNotEmpty) ...[
+            _moreCommands(),
+            const SizedBox(height: 12),
+          ],
           if (_hiddenNames.isNotEmpty) ...[
             _hiddenControlsNote(),
             const SizedBox(height: 12),
           ],
+          if (_codesHeld && _missingCredentials.isEmpty) _savedCodesRow(),
           const SizedBox(height: 16),
           _deviceInfo(description),
         ],
@@ -2577,6 +2786,176 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// unknown, nowhere when the device says nothing is focused.
   Iterable<NetworkEntityDto> get _textEntities =>
       _drawableEntities.where((entity) => entity.platform == 'text');
+
+  /// The lights behind a hub that cannot say what it is linked to. What they
+  /// are doing is never shown: the hub's answer is that it sent the command.
+  List<Widget> _linkedLights() {
+    ref.watch(savedNetworkDevicesProvider);
+    final saved = ref
+        .read(savedNetworkDevicesProvider.notifier)
+        .savedRecordOf(widget.device);
+    // Nowhere to keep one.
+    if (saved == null) return const [];
+    final lights = saved.linkedLights;
+    final text = Theme.of(context).textTheme;
+    return [
+      _cardTitle('Devices'),
+      const SizedBox(height: 4),
+      Text(
+        'The hub does not list the devices linked to it. Add each one by the '
+        'address on its label.',
+        style: text.bodySmall,
+      ),
+      const SizedBox(height: 8),
+      for (final light in lights) ...[
+        _linkedLightCard(light, () => _editLinkedLight(lights, light)),
+        const SizedBox(height: 12),
+      ],
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton.icon(
+          onPressed: () => unawaited(_editLinkedLight(lights, null)),
+          icon: const Icon(Icons.add),
+          label: const Text('Add a device'),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  Widget _linkedLightCard(LinkedLight light, VoidCallback onEdit) {
+    final actions = widget.controls.addressedLightActions;
+    final entity = NetworkEntityDto(
+      name: light.name,
+      stateCommand: '',
+      options: const [],
+      isInstanced: false,
+      actions: actions,
+    );
+    void send(String role, [String? value]) {
+      final action = _actionFor(entity, role);
+      if (action == null) return;
+      // One at a time: the hub has a single buffer for what it is doing.
+      _lightSends = _lightSends.then((_) async {
+        if (!mounted) return;
+        await _send(
+          entity,
+          action,
+          value: value,
+          values: {
+            for (final param in action.instanceParams)
+              param.param: light.address,
+          },
+        );
+      });
+    }
+
+    return HubChildLightCard(
+      key: ValueKey('linked-${light.address}'),
+      label: light.name,
+      isOn: null,
+      brightness: null,
+      brightnessMax: 100,
+      busy: _sending.contains(light.name),
+      onToggle: (on) => send(on ? 'turn_on' : 'turn_off'),
+      onBrightness: _actionFor(entity, 'set_brightness') == null
+          ? null
+          : (percent) => send(
+              'set_brightness',
+              bytesToHex([(percent * 255 / 100).round()]).toUpperCase(),
+            ),
+      onEdit: onEdit,
+    );
+  }
+
+  Future<void> _editLinkedLight(
+    List<LinkedLight> lights,
+    LinkedLight? editing,
+  ) async {
+    final saved = ref.read(savedNetworkDevicesProvider.notifier);
+    final others = [
+      for (final light in lights)
+        if (light != editing) light,
+    ];
+    final answer = await askLinkedLight(
+      context,
+      editing: editing,
+      taken: {for (final light in others) light.address},
+    );
+    if (answer == null) return;
+    final light = answer.light;
+    final at = editing == null ? lights.length : lights.indexOf(editing);
+    await saved.recordLinkedLights(saved.savedIdOf(widget.device), [
+      ...others.take(at),
+      ?light,
+      ...others.skip(at),
+    ]);
+  }
+
+  Widget _appLauncher(NetworkActionDto launch) {
+    const name = 'Open an app';
+    final common = commonTvApps[launch.userParams.first] ?? const [];
+    ref.watch(savedNetworkDevicesProvider);
+    final saved = ref.read(savedNetworkDevicesProvider.notifier);
+    return AppLauncherCard(
+      common: common,
+      recent: saved.savedRecordOf(widget.device)?.recentApps ?? const [],
+      busy: _sending.contains(name),
+      onOpen: (app) async {
+        final opened = await _send(
+          NetworkEntityDto(
+            name: name,
+            stateCommand: '',
+            options: const [],
+            isInstanced: false,
+            actions: [launch],
+          ),
+          launch,
+          value: app,
+        );
+        if (opened && mounted && !common.any((known) => known.value == app)) {
+          await saved.recordApp(saved.savedIdOf(widget.device), app);
+        }
+        return opened;
+      },
+    );
+  }
+
+  /// What the device takes that none of its controls send, closed until asked
+  /// for: a TV's digits, a charger's Pause. Open where it is all there is.
+  Widget _moreCommands() {
+    final actions = widget.controls.extraActions;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        initiallyExpanded: _drawableEntities.isEmpty,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text('More commands (${actions.length})'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'The app sends these but cannot show whether the device did them.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          _unclaimedActions(
+            NetworkEntityDto(
+              name: widget.device.displayName,
+              stateCommand: '',
+              options: const [],
+              isInstanced: false,
+              actions: actions,
+            ),
+            const {},
+          ),
+        ],
+      ),
+    );
+  }
 
   /// The hide rule's honest half: the spec declares controls this app cannot
   /// offer yet (a transport it does not speak, a binding it cannot resolve),
@@ -2702,6 +3081,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // `color_temperature`, Yeelight's `color_temp`.
           initialColorTemperature:
               (roles['color_temperature'] ?? roles['color_temp'])?.number,
+          effects: _effects,
+          initialEffect: roles['effect']?.number,
           supportsSegments:
               widget.device.txt['support']?.contains('set_segment_rgb') ??
               false,
@@ -2727,10 +3108,22 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   Widget _textCard(NetworkEntityDto entity) {
     final submit = _actionFor(entity, 'submit');
     final backspace = _actionFor(entity, 'press');
+    final enter = _actionFor(entity, 'enter');
     final controller = _textControllers.putIfAbsent(
       entity.name,
       TextEditingController.new,
     );
+    // A TV that takes the whole text at once gets it at once: relayed letter
+    // by letter it would have nothing to undo a slip with.
+    final whole = submit?.transport == NetworkCommandSender.websocketTransport;
+    final busy = _sending.contains(entity.name);
+    Future<void> sendWhole() async {
+      final typed = controller.text;
+      if (submit == null || typed.isEmpty || busy) return;
+      final sent = await _send(entity, submit, value: typed);
+      if (sent && mounted && controller.text == typed) controller.clear();
+    }
+
     final icon = entityIconFor(icon: entity.icon);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
@@ -2760,11 +3153,27 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                     border: OutlineInputBorder(),
                     hintText: 'Type to the focused field on the device',
                   ),
-                  onChanged: submit == null
+                  textInputAction: whole ? TextInputAction.send : null,
+                  onSubmitted: whole ? (_) => unawaited(sendWhole()) : null,
+                  onChanged: submit == null || whole
                       ? null
                       : (value) => _onTyped(entity, submit, backspace, value),
                 ),
               ),
+              if (whole)
+                IconButton(
+                  tooltip: 'Send',
+                  icon: busy ? const SmallSpinner() : const Icon(Icons.send),
+                  onPressed: busy ? null : () => unawaited(sendWhole()),
+                ),
+              if (enter != null)
+                IconButton(
+                  tooltip: 'Enter',
+                  icon: const Icon(Icons.keyboard_return),
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_send(entity, enter)),
+                ),
               if (backspace != null)
                 IconButton(
                   tooltip: 'Backspace',
@@ -2777,10 +3186,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           ),
           // `press` is the deletion key drawn above, claimed whether or not
           // the spec bound one — the field and its backspace are this card's.
-          _unclaimedActions(entity, const {'submit', 'press'}),
+          _unclaimedActions(entity, const {'submit', 'press', 'enter'}),
           const SizedBox(height: 4),
           Text(
-            'Types into whatever field is focused on the device.',
+            whole
+                ? 'Select a text field on the TV first.'
+                : 'Types into whatever field is focused on the device.',
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
@@ -2955,6 +3366,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
+          if (_wakeKeyInRemote)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: _wakeButton(),
+              ),
+            ),
           if (power.isNotEmpty) labeledRow(power, alignment: WrapAlignment.end),
           if (nav.isNotEmpty) labeledRow(nav),
           if (up != null ||
@@ -3101,13 +3520,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       onPressed: (busy || action == null)
           ? null
           : () => unawaited(_send(entity, action)),
-      icon: busy
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(icon),
+      icon: busy ? const SmallSpinner(size: 16) : Icon(icon),
     );
   }
 
@@ -3140,6 +3553,77 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     );
   }
 
+  late final bool _wakes = wakesOverLan(
+    category: widget.category,
+    specYaml: widget.controls.specYaml,
+  );
+
+  /// Beside the off key, for a TV with no key of its own that only turns on.
+  bool get _wakeKeyInRemote =>
+      _wakes &&
+      _buttons.isNotEmpty &&
+      !_entities.any(
+        (entity) =>
+            entity.key == 'power_on' ||
+            // The Power switch's, not a Mute switch's.
+            (entity.key ?? 'power') == 'power' &&
+                entity.actions.any((action) => action.role == 'turn_on'),
+      );
+
+  Widget _wakeButton() => FilledButton.tonalIcon(
+    onPressed: _waking ? null : () => unawaited(_wake()),
+    icon: _waking
+        ? const SmallSpinner(size: 16)
+        : const Icon(Icons.power_settings_new),
+    label: const Text('Turn on'),
+  );
+
+  /// Ask the TV to turn on, by the MAC address saved for it or one typed now.
+  /// [ask] to type one whether or not there is one already.
+  Future<void> _wake({bool ask = false}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = ref.read(savedNetworkDevicesProvider.notifier);
+    final device = widget.device;
+    var mac =
+        _typedMac ??
+        saved.savedRecordOf(device)?.macToWake ??
+        device.advertisedMac;
+    if (ask || mac == null) {
+      mac = await askWakeMac(context, current: mac);
+      if (mac == null || !mounted) return;
+      _typedMac = mac;
+      await saved.recordWakeMac(saved.savedIdOf(device), mac);
+      if (!mounted) return;
+    }
+    setState(() => _waking = true);
+    try {
+      await ref.read(wakeOnLanClientProvider).wake(mac, lastHost: device.host);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Wake signal sent. $wakeHint'),
+          duration: const Duration(seconds: 10),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Change address',
+            onPressed: () {
+              if (mounted) unawaited(_wake(ask: true));
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.sayError(
+        e,
+        fallback: 'Could not send the wake signal. Check the Wi-Fi.',
+        context: 'wake on LAN',
+        log: Log.net,
+      );
+    } finally {
+      if (mounted) setState(() => _waking = false);
+    }
+  }
+
   Widget _remoteButton(NetworkEntityDto entity) {
     final action = _actionFor(entity, 'press');
     final busy = _sending.contains(entity.name);
@@ -3155,13 +3639,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     }
     return FilledButton.tonalIcon(
       onPressed: onPressed,
-      icon: busy
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(icon),
+      icon: busy ? const SmallSpinner(size: 16) : Icon(icon),
       label: label,
     );
   }
@@ -3336,11 +3814,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
               ),
               if (busy)
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner(size: 24)
               // No reading — never bound, or bound and not answered yet —
               // gets the pair of buttons either way: a Switch has to show a
               // position, and the only one it could show is Off, which a
@@ -3432,11 +3906,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             ),
           ),
           if (busy)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+            const SmallSpinner(size: 24)
           else if (isOn == null)
             ..._onOffButtons(
               child.label,
@@ -3491,12 +3961,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           Row(
             children: [
               Expanded(child: _cardTitle(entity.name)),
-              if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+              if (busy) const SmallSpinner(),
             ],
           ),
           if (reading?.kind == NetworkReadingKind.unknownOption)
@@ -3539,6 +4004,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             TextButton(
               onPressed: () => unawaited(_refreshQuerySources(asked: true)),
               child: const Text('Get the list'),
+            ),
+          if (entity.optionsSource == null && options.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'This device did not list any choices.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ),
           const SizedBox(height: 8),
           Wrap(
@@ -3601,20 +4074,18 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                                 // Words, or a number that is not one: no
                                 // unit belongs behind either.
                                 : reading.raw)
-                          : '${_trimNumber(shown)}${unit == null ? '' : ' $unit'}',
+                          : '${_trimNumber(shown)}'
+                                '${unit == null ? '' : ' $unit'}'
+                                '${_alsoDegrees(entity, shown)}',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
-                    if (_climateNow(entity, unit) case final now?)
+                    if (_climateNow(entity) case final now?)
                       Text(now, style: Theme.of(context).textTheme.bodySmall),
                   ],
                 ),
               ),
               if (busy)
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner(size: 24)
               else if (action != null && !hasRange)
                 IconButton(
                   tooltip: 'Set ${entity.name}',
@@ -3629,7 +4100,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             _CoarseSemanticsSlider(
               format: (v) =>
                   '${entity.name} ${_trimNumber(v)}'
-                  '${unit == null ? '' : ' $unit'}',
+                  '${unit == null ? '' : ' $unit'}'
+                  '${_alsoDegrees(entity, v)}',
               value: (shown ?? min).clamp(min, max),
               min: min,
               max: max,
@@ -3661,14 +4133,29 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     );
   }
 
+  /// A setpoint in the unit the user reads, to go after the device's own:
+  /// ' (135 °F)'. The control stays in the device's, which is what is sent.
+  String _alsoDegrees(NetworkEntityDto entity, double value) {
+    final converted = convertedTemperature(
+      value,
+      entity.unit,
+      _temperatureUnit,
+      decimals: decimalsIn(_trimNumber(value)),
+      name: entity.name,
+      deviceClass: entity.deviceClass,
+    );
+    return converted == null ? '' : ' (${converted.text} ${converted.unit})';
+  }
+
   /// What a climate device says it is doing, under the temperature it is set
   /// to: "Now 212 F · Lit". Only what it reports, and null for nothing.
-  String? _climateNow(NetworkEntityDto entity, String? unit) {
+  String? _climateNow(NetworkEntityDto entity) {
     if (entity.platform != 'climate') return null;
     final roles = _roleReadings[entity.name] ?? const {};
     final now = roles['current_temperature']?.number;
     final parts = [
-      if (now != null) 'Now ${_trimNumber(now)}${unit == null ? '' : ' $unit'}',
+      if (now != null)
+        'Now ${temperatureText(_trimNumber(now), entity.unit, _temperatureUnit)}',
       for (final (role, name) in const [
         ('hvac_mode', ''),
         ('fan_mode', 'Fan '),
@@ -3750,7 +4237,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     if (step == null || !step.isFinite || step <= 0) return unstepped(value);
     final snapped = snapToStep(value, min, max, step);
     final stepDecimals = decimalsForStep(step);
-    final originDecimals = decimalsForStep(min.abs());
+    final originDecimals = decimalsForStep(min);
     final decimals = stepDecimals > originDecimals
         ? stepDecimals
         : originDecimals;
@@ -3774,56 +4261,33 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   ) async {
     final min = entity.setpointMin;
     final max = entity.setpointMax;
-    final entered = await showDialog<String>(
-      context: context,
-      builder: (context) => _NumberEntryDialog(
-        title: 'Set ${entity.name}',
-        initial: switch (_readings[entity.name]?.number) {
-          // Finite only: an "Infinity" pre-fill is a value the dialog would
-          // then refuse, so offer an empty field instead.
-          final double n when n.isFinite => _exactNumber(n),
-          _ => '',
-        },
-        unit: displayUnit(entity.unit),
-        // Unrounded too: a 0.5-1.5 range read "Between 1 and 2", and the 2
-        // it invited was then refused.
-        helperText: switch ((min, max)) {
-          (final double lo, final double hi) =>
-            'Between ${_exactNumber(lo)} and ${_exactNumber(hi)}',
-          (final double lo, null) => 'At least ${_exactNumber(lo)}',
-          _ => null,
-        },
-      ),
-    );
-    if (entered == null || entered.isEmpty || !mounted) return;
-    // A decimal comma read as the point: on an iOS decimal pad in many
-    // locales it is the only separator there is.
-    final value = double.tryParse(normalizeDecimalInput(entered));
-    // Not finite is refused too: "Infinity" and "NaN" parse, NaN slips past
-    // every bound comparison, and neither is a value any device accepts.
-    if (value == null ||
-        !value.isFinite ||
-        (min != null && value < min) ||
-        (max != null && value > max)) {
-      final unit = displayUnit(entity.unit);
-      final suffix = unit == null ? '' : ' $unit';
-      // The range, not just a refusal: the helper text that named it went
-      // away with the dialog.
-      final allowed = switch ((min, max)) {
-        (final double lo, final double hi) =>
-          ' Enter a number between ${_exactNumber(lo)} and '
-              '${_exactNumber(hi)}$suffix.',
-        (final double lo, null) =>
-          ' Enter a number of at least ${_exactNumber(lo)}$suffix.',
-        (null, final double hi) =>
-          ' Enter a number of at most ${_exactNumber(hi)}$suffix.',
+    // Unrounded: a 0.5-1.5 range read "Between 1 and 2", and the 2 it invited
+    // was then refused.
+    final limits = switch ((min, max)) {
+      (final double lo, final double hi) =>
+        'Between ${_exactNumber(lo)} and ${_exactNumber(hi)}',
+      (final double lo, null) => 'At least ${_exactNumber(lo)}',
+      (null, final double hi) => 'At most ${_exactNumber(hi)}',
+      _ => null,
+    };
+    final value = await promptForNumber(
+      context,
+      title: 'Set ${entity.name}',
+      initial: switch (_readings[entity.name]?.number) {
+        // Finite only: an "Infinity" pre-fill is a value the dialog would
+        // then refuse, so offer an empty field instead.
+        final double n when n.isFinite => _exactNumber(n),
         _ => '',
-      };
-      setState(
-        () => _error = 'That is not a value the device accepts.$allowed',
-      );
-      return;
-    }
+      },
+      unit: displayUnit(entity.unit),
+      helperText: limits,
+      problem: (value) =>
+          (min != null && value < min) || (max != null && value > max)
+          ? '$limits.'
+          : null,
+      confirmLabel: 'Send',
+    );
+    if (value == null || !mounted) return;
     // What was typed, unrounded: 21.5 stays 21.5, not '22', and 21.25 stays
     // 21.25 rather than the slider's one-decimal '21.3'.
     await _send(entity, action, value: _exactNumber(value));
@@ -3908,11 +4372,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               const SizedBox(width: 8),
               Expanded(child: _cardTitle(entity.name)),
               if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner()
               else if (status != null)
                 Text(status.label ?? status.raw, style: text.bodyMedium),
             ],
@@ -4100,11 +4560,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
               ),
               if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner()
               // As [_switchCard]: no reading, no Switch to misreport it.
               else if (turnOn != null &&
                   turnOff != null &&
@@ -4215,7 +4671,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         sensedOn == null ? 'Unknown' : wording.label(isOn: sensedOn),
       // "Not plugged in" is not a number of degrees.
       NetworkReadingKind.text => reading!.raw,
-      _ => '${reading!.raw}${unit == null ? '' : ' $unit'}',
+      _ => temperatureText(
+        reading!.raw,
+        entity.unit,
+        _temperatureUnit,
+        name: entity.name,
+        deviceClass: entity.deviceClass,
+      ),
     };
     // The BLE readings' presentation, ported: the spec's icon (or what the
     // device_class implies) and — where a healthy band is established
@@ -4323,78 +4785,6 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               ],
             ),
           ),
-      ],
-    );
-  }
-}
-
-/// The free-text entry for a number entity without a range.
-///
-/// Owns its [TextEditingController]. It used to be created by the caller
-/// and disposed the moment `showDialog` returned — while the dialog's exit
-/// animation was still running, so the TextField still in the tree rebuilt
-/// against a disposed controller ("A TextEditingController was used after
-/// being disposed"). Tying the controller to this State means it outlives
-/// the route's teardown, which is the one lifetime that is always right.
-class _NumberEntryDialog extends StatefulWidget {
-  final String title;
-  final String initial;
-  final String? unit;
-  final String? helperText;
-
-  const _NumberEntryDialog({
-    required this.title,
-    required this.initial,
-    required this.unit,
-    required this.helperText,
-  });
-
-  @override
-  State<_NumberEntryDialog> createState() => _NumberEntryDialogState();
-}
-
-class _NumberEntryDialogState extends State<_NumberEntryDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initial,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        // Signed and decimal: this dialog is the only path for a number
-        // entity without a range, and its own helper text promises "at
-        // least -5". iOS maps a plain TextInputType.number to the digits-
-        // only number pad, which has neither a minus nor a decimal key.
-        keyboardType: const TextInputType.numberWithOptions(
-          signed: true,
-          decimal: true,
-        ),
-        textInputAction: TextInputAction.done,
-        autofocus: true,
-        decoration: InputDecoration(
-          suffixText: widget.unit,
-          helperText: widget.helperText,
-        ),
-        onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('Send'),
-        ),
       ],
     );
   }

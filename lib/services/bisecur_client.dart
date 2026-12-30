@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -10,73 +9,15 @@ import '../core/error_text.dart';
 import '../core/log.dart';
 import '../src/rust/api/readonly_api.dart';
 import '../src/rust/protocol/bisecur.dart';
+import 'tcp_byte_transport.dart';
 
 /// A BiSecur gateway could not be read. Never carries the password.
-class BiSecurException implements UserFacingException {
-  @override
-  final String message;
-
-  const BiSecurException(this.message);
-
-  @override
-  String toString() => message;
+class BiSecurException extends MessageException {
+  const BiSecurException(super.message);
 }
 
 /// One TCP connection's bytes. The frames are Rust's; a fake answers in tests.
-abstract interface class BiSecurTransport {
-  Future<void> open(String host, int port, Duration timeout);
-  Future<void> write(List<int> bytes);
-
-  /// The next bytes to arrive. Throws [TimeoutException] when none do, and
-  /// [SocketException] when the gateway has closed the connection.
-  Future<List<int>> read(Duration timeout);
-  Future<void> close();
-}
-
-class SocketBiSecurTransport implements BiSecurTransport {
-  Socket? _socket;
-  StreamIterator<Uint8List>? _incoming;
-  Future<bool>? _pending;
-
-  @override
-  Future<void> open(String host, int port, Duration timeout) async {
-    // ignore: close_sinks — held in _socket and destroyed by close().
-    final socket = await Socket.connect(host, port, timeout: timeout);
-    // Held before anything can throw, so close() always has it to destroy.
-    _socket = socket;
-    socket.setOption(SocketOption.tcpNoDelay, true);
-    _incoming = StreamIterator(socket);
-  }
-
-  @override
-  Future<void> write(List<int> bytes) async {
-    final socket = _socket;
-    if (socket == null) throw StateError('not open');
-    socket.add(bytes);
-    await socket.flush();
-  }
-
-  @override
-  Future<List<int>> read(Duration timeout) async {
-    final incoming = _incoming;
-    if (incoming == null) throw StateError('not open');
-    // A read that timed out is still waiting on the iterator, which allows
-    // only one moveNext at a time, so the next read picks that one up.
-    final pending = _pending ??= incoming.moveNext();
-    final more = await pending.timeout(timeout);
-    _pending = null;
-    if (!more) throw const SocketException('the gateway closed the socket');
-    return incoming.current;
-  }
-
-  @override
-  Future<void> close() async {
-    _socket?.destroy();
-    _socket = null;
-    _incoming = null;
-    _pending = null;
-  }
-}
+typedef BiSecurTransport = TcpByteTransport;
 
 /// One port's reading.
 @immutable
@@ -140,7 +81,9 @@ class BiSecurGatewayClient implements BiSecurClient {
     this.timeout = const Duration(seconds: 8),
     this.commandGap = const Duration(milliseconds: 150),
     this.positionGap = const Duration(milliseconds: 2100),
-  }) : transportFactory = transportFactory ?? SocketBiSecurTransport.new;
+  }) : transportFactory =
+           transportFactory ??
+           (() => SocketByteTransport('the gateway closed the socket'));
 
   /// 1..254. 0xFF is the gateway's own tag on a stale-session LOGOUT.
   int _nextTag() => _tag = (_tag % 254) + 1;

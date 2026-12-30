@@ -215,32 +215,92 @@ class SwatchButton extends StatelessWidget {
   }
 }
 
-/// The way to a colour the swatches do not have.
-class CustomColorButton extends StatelessWidget {
+/// Any colour: the preset swatches with [current]'s marked, and the way to
+/// one they do not have.
+class LightColorPicker extends StatelessWidget {
+  /// Null when the colour is not known.
   final Color? current;
   final bool enabled;
   final ValueChanged<Color> onPick;
 
-  const CustomColorButton({
+  /// A light with a palette of its own takes nothing else.
+  final List<Color> swatches;
+
+  const LightColorPicker({
     super.key,
     required this.current,
     required this.enabled,
     required this.onPick,
+    this.swatches = lightSwatches,
+  });
+
+  Future<void> _pickAny(BuildContext context) async {
+    final picked = await pickColor(
+      context,
+      initial: current ?? const Color(0xFFFF0000),
+    );
+    // The card may have gone while the dialog was up.
+    if (picked != null && context.mounted) onPick(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = current;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LightSwatchGrid(
+          selected: color == null
+              ? null
+              : nearestLightSwatch(color, swatches: swatches),
+          enabled: enabled,
+          onPick: onPick,
+          swatches: swatches,
+        ),
+        if (identical(swatches, lightSwatches))
+          TextButton.icon(
+            key: const ValueKey('light-custom-color'),
+            icon: const Icon(Icons.colorize_outlined, size: 18),
+            label: const Text('Any colour'),
+            onPressed: enabled ? () => _pickAny(context) : null,
+          ),
+      ],
+    );
+  }
+}
+
+/// The frame of a light card's slider row: what the slider sets on the left,
+/// its current value on the right.
+///
+/// Only the frame is shared. Each card builds its own [slider], because what
+/// a drag commits — and what a screen reader is told — differs per card.
+class LightSliderRow extends StatelessWidget {
+  final IconData icon;
+  final String valueLabel;
+  final Widget slider;
+
+  const LightSliderRow({
+    super.key,
+    required this.icon,
+    required this.valueLabel,
+    required this.slider,
   });
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-    key: const ValueKey('light-custom-color'),
-    icon: const Icon(Icons.colorize_outlined, size: 18),
-    label: const Text('Any colour'),
-    onPressed: enabled
-        ? () async {
-            final picked = await pickColor(
-              context,
-              initial: current ?? const Color(0xFFFF0000),
-            );
-            if (picked != null) onPick(picked);
-          }
-        : null,
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+        Expanded(child: slider),
+        Text(
+          valueLabel,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
 }

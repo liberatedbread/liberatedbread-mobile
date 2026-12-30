@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/material.dart';
 
+import 'light_swatches.dart';
+import 'small_spinner.dart';
+
 /// One light behind a hub: its owner-given name, an on/off switch, and a
 /// brightness slider in the device's own range.
 ///
@@ -32,6 +35,9 @@ class HubChildLightCard extends StatefulWidget {
   final ValueChanged<bool>? onToggle;
   final ValueChanged<double>? onBrightness;
 
+  /// Changes what the owner entered for it. Null for a light the hub lists.
+  final VoidCallback? onEdit;
+
   const HubChildLightCard({
     super.key,
     required this.label,
@@ -42,6 +48,7 @@ class HubChildLightCard extends StatefulWidget {
     this.busy = false,
     this.onToggle,
     this.onBrightness,
+    this.onEdit,
   });
 
   @override
@@ -120,11 +127,7 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                   ),
                 ),
                 if (widget.busy)
-                  const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                  const SmallSpinner(size: 24)
                 else if (isOn == null) ...[
                   // On first, as everywhere else in the app.
                   FilledButton.tonal(
@@ -154,40 +157,34 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
             ),
             if (widget.onBrightness != null) ...[
               const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(
-                    Icons.brightness_6,
-                    size: 18,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      semanticFormatterCallback: (v) =>
-                          '${widget.label} brightness ${v.round()}',
-                      min: widget.brightnessMin,
-                      max: widget.brightnessMax,
-                      value: _sliderValue,
-                      label: '${_sliderValue.round()}',
-                      onChanged: widget.busy
-                          ? null
-                          : (value) => setState(() => _dragging = value),
-                      onChangeEnd: widget.busy
-                          ? null
-                          : (value) => widget.onBrightness?.call(
-                              value.roundToDouble(),
-                            ),
-                    ),
-                  ),
-                  Text(
-                    '${_sliderValue.round()}',
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              LightSliderRow(
+                icon: Icons.brightness_6,
+                valueLabel: '${_sliderValue.round()}',
+                slider: Slider(
+                  semanticFormatterCallback: (v) =>
+                      '${widget.label} brightness ${v.round()}',
+                  min: widget.brightnessMin,
+                  max: widget.brightnessMax,
+                  value: _sliderValue,
+                  label: '${_sliderValue.round()}',
+                  onChanged: widget.busy
+                      ? null
+                      : (value) => setState(() => _dragging = value),
+                  onChangeEnd: widget.busy
+                      ? null
+                      : (value) =>
+                            widget.onBrightness?.call(value.roundToDouble()),
+                ),
               ),
             ],
+            if (widget.onEdit case final onEdit?)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: onEdit,
+                  child: Text('Edit', semanticsLabel: 'Edit ${widget.label}'),
+                ),
+              ),
           ],
         ),
       ),

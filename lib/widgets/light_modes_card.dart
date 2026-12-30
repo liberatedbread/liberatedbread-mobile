@@ -8,9 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/light_modes.dart';
+import '../core/phone_clock_params.dart';
 import '../core/value_format.dart';
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart';
+import 'filter_menu.dart';
+import 'light_swatches.dart';
 
 /// The parts of an LED app past power, colour and brightness: its scenes and
 /// effects, music modes, white light, clock and timers.
@@ -36,6 +39,7 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
   final Map<String, Map<String, double>> _picked = {};
   final Map<String, _TimerDraft> _timers = {};
   final Map<String, double> _warmth = {};
+  final Map<String, Color> _colors = {};
   bool _sending = false;
   String? _error;
 
@@ -178,6 +182,12 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
     _ => humanizeName(p.name),
   };
 
+  /// Side by side, so that Brighter sits next to Dimmer.
+  List<LightMode> _buttons(LightModeGroup group) => [
+    for (final mode in widget.modes)
+      if (mode.group == group && mode.shape == LightModeShape.button) mode,
+  ];
+
   Widget _control(LightMode mode) {
     switch (mode.shape) {
       case LightModeShape.button:
@@ -218,23 +228,12 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DropdownMenu<double>(
+            FilterMenu(
               key: ValueKey('light-mode:${mode.command.name}'),
-              label: Text(mode.label),
-              initialSelection: value,
-              enabled: !_sending,
-              expandedInsets: EdgeInsets.zero,
-              menuHeight: 320,
-              // 213 effects are found by typing, not by scrolling.
-              enableFilter: mode.choices.length > 20,
-              requestFocusOnTap: mode.choices.length > 20,
-              dropdownMenuEntries: [
-                for (final c in mode.choices)
-                  DropdownMenuEntry(value: c.value, label: c.label),
-              ],
-              onSelected: (v) {
-                if (v != null) _pick(mode, mode.picker!, v);
-              },
+              label: mode.label,
+              value: value,
+              choices: mode.choices,
+              onPick: _sending ? null : (v) => _pick(mode, mode.picker!, v),
             ),
             ..._sliders(mode),
           ],
@@ -287,6 +286,22 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
             mode,
             kelvinParams(mode.command, _warmth[mode.key] ?? kelvin),
           ),
+        );
+      case LightModeShape.color:
+        final color = _colors[mode.key];
+        void pick(Color picked) {
+          setState(() => _colors[mode.key] = picked);
+          unawaited(_send(mode, colorModeParams(mode.command, picked)));
+        }
+        return Column(
+          key: ValueKey('light-mode:${mode.command.name}'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // A heading, or a screen reader has only a second "Red" to go by.
+            Semantics(header: true, child: Text(mode.label)),
+            const SizedBox(height: 8),
+            LightColorPicker(current: color, enabled: !_sending, onPick: pick),
+          ],
         );
       case LightModeShape.clock:
         return Column(
@@ -448,8 +463,18 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
                 childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_buttons(group) case final buttons
+                      when buttons.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [for (final mode in buttons) _control(mode)],
+                      ),
+                    ),
                   for (final mode in widget.modes)
-                    if (mode.group == group)
+                    if (mode.group == group &&
+                        mode.shape != LightModeShape.button)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: _control(mode),

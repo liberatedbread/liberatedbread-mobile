@@ -353,15 +353,7 @@ pub fn open(session: &Session, frame: &[u8]) -> Result<Opened, ProtocolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        let text: String = text.split_whitespace().collect();
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn arr<const N: usize>(text: &str) -> [u8; N] {
         hex(text).try_into().unwrap()
@@ -540,11 +532,7 @@ mod tests {
     }
 
     fn vendored() -> DeviceSpec {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/fisher-price-lumalou.yaml"
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("fisher-price-lumalou.yaml")
     }
 
     /// [`SENDABLE_OPCODES`] is exactly the opcodes of the spec's commands:
@@ -586,9 +574,10 @@ mod tests {
     #[test]
     fn binding_states_the_scheme_and_leaves_the_subscribe() {
         let spec = vendored();
-        let tx = spec.services[0]
-            .characteristics
+        let tx = spec
+            .services
             .iter()
+            .flat_map(|s| &s.characteristics)
             .find(|c| c.uuid == TX_UUID)
             .unwrap();
         assert!(tx.encryption.is_none());
@@ -596,8 +585,15 @@ mod tests {
             crate::codec::types::framing_scheme_name(tx).as_deref(),
             Some(SCHEME)
         );
-        assert_eq!(spec.initialization.len(), 1);
-        assert!(spec.initialization[0].subscribe);
-        assert_eq!(spec.initialization[0].characteristic, RX_UUID);
+        // Only subscribes survive binding, however many the spec lists, and
+        // the one that opens the session is among them.
+        assert!(spec
+            .initialization
+            .iter()
+            .all(|step| step.subscribe && step.write.is_none() && !step.read));
+        assert!(spec
+            .initialization
+            .iter()
+            .any(|step| step.characteristic == RX_UUID));
     }
 }

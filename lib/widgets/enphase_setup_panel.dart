@@ -12,6 +12,7 @@ import '../models/iot_device.dart';
 import '../providers/enphase_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../services/enphase_ble_client.dart';
+import 'small_spinner.dart';
 
 class EnphaseSetupPanel extends ConsumerStatefulWidget {
   final IoTDevice device;
@@ -179,11 +180,7 @@ class _EnphaseSetupPanelState extends ConsumerState<EnphaseSetupPanel> {
         FilledButton.icon(
           onPressed: _busy ? null : () => unawaited(_unlockAndRead()),
           icon: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const SmallSpinner(size: 18)
               : const Icon(Icons.lock_open),
           label: Text(
             _busy

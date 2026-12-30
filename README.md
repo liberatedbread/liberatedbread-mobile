@@ -81,7 +81,8 @@ rendering the HTTP/SOAP requests that drive Wi-Fi/LAN devices.
 - YAML-driven device specs for custom IoT protocols
 - Spec-driven typed device controls (buttons, sliders, decoded values —
   generated straight from the YAML)
-- Downloadable remote spec packs — new device support without an app update
+- Downloadable remote spec packs — more device definitions, as data read by
+  the built-in engine
 - Find Device view — hot/cold locator with live signal strength, a rough
   distance guess, and one-tap beep/flash buttons on devices that support them
 - Home Assistant companion mode (forward BLE sensor readings to HA)
@@ -90,8 +91,8 @@ rendering the HTTP/SOAP requests that drive Wi-Fi/LAN devices.
 - Program handheld radios: channel plans built from repeaters and GMRS
   channels near you or near a US ZIP or Canadian postal code, written over the radio's own Bluetooth (the UV-5R Mini
   family, and the Radtel RT-950 Pro, not yet confirmed on a real radio) or a USB programming cable (the UV-5R family, not yet confirmed on a
-  real radio), with a backup read before every write, and CHIRP export for
-  everything else
+  real radio), with a backup read before every write that also opens as a new
+  plan, and CHIRP import and export for everything else
 - Mock mode for demos, and for development without the hardware
 - Material Design 3 with light/dark themes
 
@@ -347,7 +348,7 @@ Linting:
 
 ```bash
 flutter analyze --fatal-infos
-cd rust && cargo clippy --all-targets -- -D warnings
+cd rust && cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
 Tests are not optional. They're a feature.
@@ -360,8 +361,9 @@ See [docs/BUILD_AND_TEST.md](docs/BUILD_AND_TEST.md) for the full testing guide.
 
 ## FRB bindings
 
-The Rust core is wired through `flutter_rust_bridge` 2.9.0. Generated bindings
-live in `lib/src/rust/` and `rust/src/frb_generated.rs` — both are committed
+The Rust core is wired through `flutter_rust_bridge` (version pinned as
+`FRB_VERSION` in `.github/workflows/ci.yml`). Generated bindings live in
+`lib/src/rust/` and `rust/src/frb_generated.rs` — both are committed
 (same reproducibility argument as `pubspec.lock`). CI fails if the bindings
 are out of sync with the Rust API.
 
@@ -394,16 +396,10 @@ flutter test --exclude-tags=netdisco,live_ble,live_radio,live_wifi,hardware
 ./scripts/ensure-rust-lib.sh   # or build it yourself, ahead of time
 ```
 
-That is not a convenience. These suites `markTestSkipped` when the library will
-not load, so *no* build and a *stale* build both used to report green — the
-first with a quietly smaller suite, the second by testing the previous version
-of the Rust code. Set `LIBERATED_BREAD_NO_RUST_BUILD=1` to opt out, or point
-`LIBERATED_BREAD_RUST_LIB` at an artifact you built yourself.
-
-No `LD_LIBRARY_PATH` is needed, and on macOS the `DYLD_*` equivalents do not
-work at all — the Flutter SDK's `dart` binary uses the hardened runtime, which
-strips them. The helper loads `rust/target/debug/<lib>` by relative path
-instead, so building is the whole requirement.
+Why the helper builds it for you, how to opt out
+(`LIBERATED_BREAD_NO_RUST_BUILD`, `LIBERATED_BREAD_RUST_LIB`) and why no
+`LD_LIBRARY_PATH` is involved are in
+[docs/BUILD_AND_TEST.md — FRB-backed tests](docs/BUILD_AND_TEST.md#frb-backed-tests).
 
 ## Project Structure
 

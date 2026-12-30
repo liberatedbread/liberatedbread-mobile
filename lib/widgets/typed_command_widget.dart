@@ -5,17 +5,19 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/phone_clock_params.dart';
 import '../core/value_format.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import 'announce.dart';
 import 'ask_first.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
+import 'snack.dart';
 
 /// The [ParameterDto.source] of a value read off the phone's own clock.
 @visibleForTesting
@@ -215,6 +217,9 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
   /// Whether the defaulted parameters are on screen. See [_defaulted].
   bool _showDefaulted = false;
 
+  /// Whether the fields of a clock are on screen beside its one button.
+  bool _byHand = false;
+
   /// User-owned parameters still sitting at the placeholder [_seed] gave
   /// them — the bottom of the range — rather than a value anyone chose.
   ///
@@ -341,6 +346,17 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     }
   }
 
+  /// Send the time as it is now, not as it was when the button was drawn.
+  Future<void> _sendPhoneTime() async {
+    final now = clockFill(widget.command, clock.now());
+    if (now == null || _inFlight) return;
+    setState(() {
+      _values.addAll(now);
+      _placeholder.removeAll(now.keys);
+    });
+    await _send();
+  }
+
   bool get _usesStoredKey => widget.command.parameters.any(
     (p) => p.source?.startsWith('credential:') ?? false,
   );
@@ -357,8 +373,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _status = text;
         _failed = true;
       });
-      _showSnack(text);
-      _announce(text);
+      showSnack(context, text);
+      announce(context, text);
       return;
     }
     // Advanced commands ask once before their first send, showing the spec's
@@ -412,8 +428,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _status = text;
         _failed = true;
       });
-      _showSnack(text);
-      _announce(text);
+      showSnack(context, text);
+      announce(context, text);
       return;
     }
     setState(() {
@@ -456,8 +472,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _placeholder.clear();
         });
         final sent = 'Sent ${humanizeName(widget.command.name)}';
-        _showSnack(sent);
-        _announce(sent);
+        showSnack(context, sent);
+        announce(context, sent);
       }
     } catch (e) {
       if (mounted) {
@@ -471,29 +487,10 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _status = text;
           _failed = true;
         });
-        _showSnack(text);
-        _announce(text, assertive: true);
+        showSnack(context, text);
+        announce(context, text, assertive: true);
       }
     }
-  }
-
-  /// Say a send's outcome to a screen reader. The status line beside the
-  /// button changes silently, and focus is on the button that was pressed,
-  /// so without this a failed command sounded exactly like a sent one.
-  void _announce(String message, {bool assertive = false}) {
-    if (!mounted) return;
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-        assertiveness: assertive
-            ? Assertiveness.assertive
-            : Assertiveness.polite,
-      ),
-    );
   }
 
   /// Parameters the user has to set before this command can be sent: ones
@@ -505,12 +502,6 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       if (_placeholder.contains(p.name) && _isSendable(p.name)) p,
   ];
 
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
-  }
-
   @override
   Widget build(BuildContext context) {
     // Theme roles, not Colors.* literals: grey and green fail contrast on the
@@ -520,6 +511,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     final command = widget.command;
     final label = humanizeName(command.name);
     final untouched = _untouched;
+    final isClock = clockFill(command, clock.now()) != null;
+    final fields = !isClock || _byHand;
     final onSend = _sending || untouched.isNotEmpty ? null : _send;
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -549,7 +542,18 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
             // Spec-filled parameters are excluded here exactly as in
             // initState, and by the same one-word question, so the controls on
             // screen and the values in `_values` cannot disagree.
-            if (untouched.isNotEmpty)
+            if (isClock) ...[
+              FilledButton.tonalIcon(
+                onPressed: _sending ? null : _sendPhoneTime,
+                icon: const Icon(Icons.schedule, size: 18),
+                label: const Text("Set to this phone's time"),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _byHand = !_byHand),
+                child: Text(_byHand ? 'Hide the fields' : 'Set by hand'),
+              ),
+            ],
+            if (fields && untouched.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
@@ -561,9 +565,10 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
                   ),
                 ),
               ),
-            for (final p in command.parameters)
-              if (p.userSettable) _buildParam(p),
-            if (_defaulted.isNotEmpty) ...[
+            if (fields)
+              for (final p in command.parameters)
+                if (p.userSettable) _buildParam(p),
+            if (fields && _defaulted.isNotEmpty) ...[
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
@@ -603,16 +608,17 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
                           ),
                         ),
                 ),
-                command.isFixed
-                    ? ElevatedButton(
-                        onPressed: onSend,
-                        child: Text(_sending ? 'Sending...' : label),
-                      )
-                    : ElevatedButton.icon(
-                        onPressed: onSend,
-                        icon: const Icon(Icons.send, size: 16),
-                        label: Text(_sending ? 'Sending...' : 'Send'),
-                      ),
+                if (fields)
+                  command.isFixed
+                      ? ElevatedButton(
+                          onPressed: onSend,
+                          child: Text(_sending ? 'Sending...' : label),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: onSend,
+                          icon: const Icon(Icons.send, size: 16),
+                          label: Text(_sending ? 'Sending...' : 'Send'),
+                        ),
               ],
             ),
           ],

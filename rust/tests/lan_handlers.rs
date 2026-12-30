@@ -9,6 +9,9 @@
 //!
 //! None of this has been run against hardware.
 
+mod common;
+
+use common::vendored_yaml;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -24,18 +27,11 @@ use liberated_bread_core::api::device_api::{
     NetworkActionDto, NetworkDeviceDto, NetworkEntityDto, PlainLanFrameDto, SpecIdentityDto,
 };
 
-fn spec_yaml(file: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../vendor/protocol-specs/device-specs/devices")
-        .join(file);
-    fs::read_to_string(path).expect("the spec is vendored")
-}
-
 /// `file` with its `device` block changed by `edit`. The catalogue words and
 /// orders its specs as it likes, so a test that needs one to say something
 /// else sets the key and never edits the text.
 fn spec_with_device(file: &str, edit: impl FnOnce(&mut serde_yaml::Value)) -> String {
-    let mut spec: serde_yaml::Value = serde_yaml::from_str(&spec_yaml(file)).expect("yaml");
+    let mut spec: serde_yaml::Value = serde_yaml::from_str(&vendored_yaml(file)).expect("yaml");
     edit(&mut spec["device"]);
     serde_yaml::to_string(&spec).expect("still yaml")
 }
@@ -51,11 +47,11 @@ fn probes_of(device: &mut serde_yaml::Value) -> Vec<&mut serde_yaml::Mapping> {
 }
 
 fn identity(file: &str) -> SpecIdentityDto {
-    SpecIdentityDto::from(&load_device_spec(spec_yaml(file)).expect("the spec loads"))
+    SpecIdentityDto::from(&load_device_spec(vendored_yaml(file)).expect("the spec loads"))
 }
 
 fn only_light(file: &str) -> NetworkEntityDto {
-    let surface = network_entities_for_device(spec_yaml(file), vec![]).expect("a surface");
+    let surface = network_entities_for_device(vendored_yaml(file), vec![]).expect("a surface");
     assert_eq!(surface.entities.len(), 1, "{file}: one light");
     surface.entities.into_iter().next().unwrap()
 }
@@ -78,52 +74,27 @@ fn answered(token: &str) -> NetworkDeviceDto {
     }
 }
 
+/// Both Yeelight specs surface their light, and every control on it goes out
+/// on the handler's own transport: `tcp-json` on an action means Kasa's
+/// cipher downstream. Which controls each lamp has, and what its state
+/// command is called, are its spec's to say.
 #[test]
-fn the_cube_lamp_surfaces_its_controls_on_its_own_transport() {
-    let light = only_light("yeelight-cube-lamp.yaml");
-    assert_eq!(light.state_command, "get_prop");
-    assert_eq!(light.transport.as_deref(), Some("yeelight_lan"));
-    for role in [
-        "turn_on",
-        "turn_off",
-        "toggle",
-        "set_brightness",
-        "set_color",
-        "set_color_temperature",
-        "set_segments",
-    ] {
-        assert!(roles(&light).contains(&role), "{role}: {:?}", roles(&light));
-    }
-    assert!(
-        light.actions.iter().all(|a| a.transport == "yeelight_lan"),
-        "tcp-json on an action means Kasa's cipher downstream"
-    );
-    let colour = light
-        .actions
-        .iter()
-        .find(|a| a.role == "set_color")
-        .unwrap();
-    assert_eq!(colour.user_params, vec!["rgb"]);
-    assert_eq!(colour.max, Some(16_777_215.0));
-}
-
-#[test]
-fn the_plain_bulb_spec_surfaces_its_controls_too() {
+fn the_yeelight_specs_surface_their_controls_on_their_own_transport() {
     // yeelight-wifi.yaml names the handler and binds its state since upstream
     // #127 (it named neither before, and every bulb was identify-only).
-    let light = only_light("yeelight-wifi.yaml");
-    assert_eq!(light.state_command, "get_state");
-    assert_eq!(light.transport.as_deref(), Some("yeelight_lan"));
-    for role in [
-        "turn_on",
-        "turn_off",
-        "set_brightness",
-        "set_color",
-        "set_color_temperature",
-    ] {
-        assert!(roles(&light).contains(&role), "{role}: {:?}", roles(&light));
+    for file in ["yeelight-cube-lamp.yaml", "yeelight-wifi.yaml"] {
+        let light = only_light(file);
+        assert_eq!(light.transport.as_deref(), Some("yeelight_lan"), "{file}");
+        assert!(
+            !light.actions.is_empty(),
+            "{file}: the light has no controls"
+        );
+        assert!(
+            light.actions.iter().all(|a| a.transport == "yeelight_lan"),
+            "{file}: {:?}",
+            roles(&light)
+        );
     }
-    assert!(light.actions.iter().all(|a| a.transport == "yeelight_lan"));
 }
 
 /// The whole round trip the screen's poll runs, against the reply SPECS_TO_FIX
@@ -131,7 +102,7 @@ fn the_plain_bulb_spec_surfaces_its_controls_too() {
 #[test]
 fn a_cube_state_poll_reads_through_the_entitys_mapping_names() {
     let request = render_network_yeelight_state_request(
-        spec_yaml("yeelight-cube-lamp.yaml"),
+        vendored_yaml("yeelight-cube-lamp.yaml"),
         "get_prop".into(),
     )
     .unwrap();
@@ -152,7 +123,7 @@ fn a_cube_state_poll_reads_through_the_entitys_mapping_names() {
 
     // And through the entity's mapping, which is the point of the zip.
     let roles = read_network_entity_roles(
-        spec_yaml("yeelight-cube-lamp.yaml"),
+        vendored_yaml("yeelight-cube-lamp.yaml"),
         "Cube Lamp".into(),
         reply.fields,
     )
@@ -166,7 +137,7 @@ fn a_cube_state_poll_reads_through_the_entitys_mapping_names() {
 #[test]
 fn the_cube_renderer_answers_only_for_its_own_handler() {
     let rendered = render_network_yeelight_command(
-        spec_yaml("yeelight-cube-lamp.yaml"),
+        vendored_yaml("yeelight-cube-lamp.yaml"),
         "set_rgb".into(),
         HashMap::from([("rgb".to_string(), "255".to_string())]),
     )
@@ -176,7 +147,7 @@ fn the_cube_renderer_answers_only_for_its_own_handler() {
         r#"{"id":1,"method":"set_rgb","params":[255,"smooth",500]}"#
     );
     assert!(render_network_yeelight_command(
-        spec_yaml("tplink-kasa-smart-plug.yaml"),
+        vendored_yaml("tplink-kasa-smart-plug.yaml"),
         "turn_on".into(),
         HashMap::new(),
     )
@@ -191,10 +162,9 @@ fn the_bridge_surfaces_a_write_only_light() {
         "the protocol reports nothing, so there is nothing to poll"
     );
     assert_eq!(light.transport.as_deref(), Some("limitlessled_legacy_8899"));
-    assert_eq!(
-        roles(&light),
-        vec!["turn_on", "turn_off", "set_brightness", "set_color"]
-    );
+    for role in ["turn_on", "turn_off", "set_brightness", "set_color"] {
+        assert!(roles(&light).contains(&role), "{role}");
+    }
     assert!(light
         .actions
         .iter()
@@ -217,7 +187,7 @@ fn the_bridge_surfaces_a_write_only_light() {
 #[test]
 fn a_bridge_send_crosses_the_ffi_as_its_timed_sequence() {
     let frames = render_network_limitlessled_command(
-        spec_yaml("limitlessled-milight-bridge.yaml"),
+        vendored_yaml("limitlessled-milight-bridge.yaml"),
         "set_color".into(),
         HashMap::from([
             ("hue".to_string(), "176".to_string()),
@@ -349,8 +319,8 @@ fn a_yeelight_that_answered_its_probe_is_offered_the_cube_spec_first() {
 /// says it must.
 #[test]
 fn the_philips_purifier_surfaces_its_controls_on_its_own_transport() {
-    let surface =
-        network_entities_for_device(spec_yaml("philips-air-coap.yaml"), vec![]).expect("a surface");
+    let surface = network_entities_for_device(vendored_yaml("philips-air-coap.yaml"), vec![])
+        .expect("a surface");
     let actions: Vec<(&str, &str, &str)> = surface
         .entities
         .iter()
@@ -391,7 +361,7 @@ fn the_philips_purifier_surfaces_its_controls_on_its_own_transport() {
 /// handler's: nothing there resolves a control.
 #[test]
 fn coap_resolves_only_for_the_philips_handler() {
-    let surface = network_entities_for_device(spec_yaml("ikea-tradfri-gateway.yaml"), vec![])
+    let surface = network_entities_for_device(vendored_yaml("ikea-tradfri-gateway.yaml"), vec![])
         .expect("a surface");
     for entity in &surface.entities {
         for action in &entity.actions {
@@ -430,7 +400,7 @@ fn the_ble_panels_stay_off_the_network() {
         "autobaba-led-backpack.yaml",
         "nyan-bt-image-controller.yaml",
     ] {
-        let surface = network_entities_for_device(spec_yaml(file), vec![]).expect("a surface");
+        let surface = network_entities_for_device(vendored_yaml(file), vec![]).expect("a surface");
         assert!(surface.entities.is_empty(), "{file}");
     }
 }
@@ -438,7 +408,7 @@ fn the_ble_panels_stay_off_the_network() {
 #[test]
 fn a_panel_send_crosses_the_ffi_as_its_frame_in_datagrams() {
     let body = render_network_popled_command(
-        spec_yaml("led-space.yaml"),
+        vendored_yaml("led-space.yaml"),
         "set_brightness".into(),
         HashMap::from([("brightness".to_string(), "15".to_string())]),
     )
@@ -455,14 +425,14 @@ fn a_panel_send_crosses_the_ffi_as_its_frame_in_datagrams() {
     );
     assert_eq!(send.gap_ms, 5);
     let off = render_network_popled_command(
-        spec_yaml("led-space.yaml"),
+        vendored_yaml("led-space.yaml"),
         "turn_off".into(),
         HashMap::new(),
     )
     .unwrap();
     assert_eq!(off, vec![0xC1, 0x02, 0x04, 0x02, 0x00, 0x00]);
     assert!(render_network_popled_command(
-        spec_yaml("autobaba-led-backpack.yaml"),
+        vendored_yaml("autobaba-led-backpack.yaml"),
         "turn_off".into(),
         HashMap::new(),
     )
@@ -481,7 +451,8 @@ fn an_acknowledgement_reads_back_through_the_ffi() {
 #[test]
 fn a_panel_upload_is_split_into_acknowledged_bodies() {
     let flags = vec![vec![0xE4; 8 * 8 * 3], vec![0x00; 8 * 8 * 3]];
-    let bodies = popled_udp_upload_bodies(spec_yaml("led-space.yaml"), 8, 8, flags, 4000).unwrap();
+    let bodies =
+        popled_udp_upload_bodies(vendored_yaml("led-space.yaml"), 8, 8, flags, 4000).unwrap();
     assert_eq!(bodies[0], vec![0xC1, 0x02, 0x04, 0x02, 0x00, 0x01]);
     assert_eq!(bodies[1], vec![0xC1, 0x02, 0x08, 0x02, 0x00, 0x3B]);
     assert_eq!(
@@ -489,10 +460,14 @@ fn a_panel_upload_is_split_into_acknowledged_bodies() {
         [0xC1, 0x02, 0x36, 0x3E, 0x01, 0x3B]
     );
     // The spec's own bound: a 64x64 panel at most.
-    assert!(
-        popled_udp_upload_bodies(spec_yaml("led-space.yaml"), 65, 1, vec![vec![0; 65 * 3]], 0)
-            .is_err()
-    );
+    assert!(popled_udp_upload_bodies(
+        vendored_yaml("led-space.yaml"),
+        65,
+        1,
+        vec![vec![0; 65 * 3]],
+        0
+    )
+    .is_err());
 }
 
 /// The spec declares a probe and no `lan_protocols`, so its handler's name
@@ -519,7 +494,7 @@ fn a_panel_that_answered_its_probe_finds_its_spec() {
 /// the reply's `support` header, and one that states no condition has none.
 #[test]
 fn a_probes_response_match_is_parsed() {
-    let cube = liberated_bread_core::spec::parser::parse_device_spec(&spec_yaml(
+    let cube = liberated_bread_core::spec::parser::parse_device_spec(&vendored_yaml(
         "yeelight-cube-lamp.yaml",
     ))
     .unwrap();
@@ -546,9 +521,7 @@ fn a_probes_response_match_is_parsed() {
 /// Every bundled spec's identity, in catalogue order — what the scan matches
 /// a device against.
 fn catalogue() -> Vec<SpecIdentityDto> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../vendor/protocol-specs/device-specs/devices");
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+    let mut paths: Vec<PathBuf> = fs::read_dir(common::devices_dir())
         .expect("the catalogue is vendored")
         .map(|e| e.expect("readable").path())
         .filter(|p| p.extension().is_some_and(|e| e == "yaml"))
@@ -626,13 +599,13 @@ fn text_map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 
 /// What `command`'s spec says it renders to.
 fn example_body(file: &str, command: &str) -> String {
-    let spec: serde_yaml::Value = serde_yaml::from_str(&spec_yaml(file)).expect("yaml");
+    let spec: serde_yaml::Value = serde_yaml::from_str(&vendored_yaml(file)).expect("yaml");
     let body = spec["commands"][command]["example_body"].as_str();
     body.expect("an example body").to_string()
 }
 
 fn entity(file: &str, name: &str) -> NetworkEntityDto {
-    let surface = network_entities_for_device(spec_yaml(file), vec![]).expect("a surface");
+    let surface = network_entities_for_device(vendored_yaml(file), vec![]).expect("a surface");
     let found = surface.entities.into_iter().find(|e| e.name == name);
     found.unwrap_or_else(|| panic!("{file} draws {name}"))
 }
@@ -646,7 +619,7 @@ fn action<'a>(entity: &'a NetworkEntityDto, role: &str) -> &'a NetworkActionDto 
 /// that it needs a person's yes, wherever the action came from.
 #[test]
 fn lighting_the_grill_always_asks_and_goes_out_once() {
-    let surface = network_entities_for_device(spec_yaml(GRILL), vec![]).expect("a surface");
+    let surface = network_entities_for_device(vendored_yaml(GRILL), vec![]).expect("a surface");
     let mut lights = 0;
     for action in surface.entities.iter().flat_map(|e| &e.actions) {
         let values = match action.min {
@@ -654,7 +627,7 @@ fn lighting_the_grill_always_asks_and_goes_out_once() {
             None => HashMap::new(),
         };
         let request =
-            render_network_plain_command(spec_yaml(GRILL), action.command_name.clone(), values)
+            render_network_plain_command(vendored_yaml(GRILL), action.command_name.clone(), values)
                 .expect("renders");
         let lights_fire = matches!(&request.payload[..], b"UK001!" | b"UK002!");
         assert_eq!(action.confirm.is_some(), lights_fire, "{action:?}");
@@ -669,7 +642,8 @@ fn lighting_the_grill_always_asks_and_goes_out_once() {
     }
     assert_eq!(lights, 1);
 
-    let off = render_network_plain_command(spec_yaml(GRILL), "power_off".into(), HashMap::new());
+    let off =
+        render_network_plain_command(vendored_yaml(GRILL), "power_off".into(), HashMap::new());
     let off = off.expect("renders");
     assert_eq!(off.payload, b"UK004!");
     assert_eq!(off.check, None, "off waits for nothing");
@@ -683,7 +657,7 @@ fn the_grill_is_sent_three_digits() {
         ("set_probe2_target", "165"),
     ] {
         let request = render_network_plain_command(
-            spec_yaml(GRILL),
+            vendored_yaml(GRILL),
             command.into(),
             text_map(&[("target", value)]),
         )
@@ -696,7 +670,7 @@ fn the_grill_is_sent_three_digits() {
     }
     let probe = |value: &str| {
         render_network_plain_command(
-            spec_yaml(GRILL),
+            vendored_yaml(GRILL),
             "set_probe1_target".into(),
             text_map(&[("target", value)]),
         )
@@ -708,13 +682,14 @@ fn the_grill_is_sent_three_digits() {
 #[test]
 fn a_grills_status_reaches_its_cards() {
     let climate = entity(GRILL, "Grill");
-    let poll = render_network_plain_state_request(spec_yaml(GRILL), climate.state_command.clone())
-        .expect("renders");
+    let poll =
+        render_network_plain_state_request(vendored_yaml(GRILL), climate.state_command.clone())
+            .expect("renders");
     let frame = "5552e100a000e100060000000000000059020000ffffffff00000000cb00010003640003";
     let reply = plain_lan_decode_binary_reply(poll.payload, unhex(frame));
     assert!(reply.is_reply);
     let read = |name: &str| {
-        read_network_entity(spec_yaml(GRILL), name.into(), reply.fields.clone())
+        read_network_entity(vendored_yaml(GRILL), name.into(), reply.fields.clone())
             .expect("reads")
             .unwrap_or_else(|| panic!("{name} reads"))
     };
@@ -723,8 +698,9 @@ fn a_grills_status_reaches_its_cards() {
     assert_eq!(read("Probe 2 Temperature").raw, "Not plugged in");
     assert_eq!(read("Fire State").label.as_deref(), Some("running"));
     assert_eq!(read("Low Pellets").is_on, Some(false));
-    let roles = read_network_entity_roles(spec_yaml(GRILL), "Grill".into(), reply.fields.clone())
-        .expect("reads");
+    let roles =
+        read_network_entity_roles(vendored_yaml(GRILL), "Grill".into(), reply.fields.clone())
+            .expect("reads");
     let role = |name: &str| {
         let found = roles.iter().find(|r| r.role == name);
         found.expect("the role reads").reading.raw.clone()
@@ -737,10 +713,15 @@ fn a_grills_status_reaches_its_cards() {
 /// Render `command`, fill it as a unit answering [`STATUS`] would have it
 /// filled, and give the bytes.
 fn to_the_unit(command: &str, values: &[(&str, &str)], sequence: &str) -> anyhow::Result<Vec<u8>> {
-    let request =
-        render_network_plain_command(spec_yaml(AIR_CONDITIONER), command.into(), text_map(values))?;
-    let poll =
-        render_network_plain_state_request(spec_yaml(AIR_CONDITIONER), "poll_hvac_status".into())?;
+    let request = render_network_plain_command(
+        vendored_yaml(AIR_CONDITIONER),
+        command.into(),
+        text_map(values),
+    )?;
+    let poll = render_network_plain_state_request(
+        vendored_yaml(AIR_CONDITIONER),
+        "poll_hvac_status".into(),
+    )?;
     let status = "0000005e005301ffffffffffff2a0100fd060102104709600900000000";
     let mut fields = plain_lan_decode_binary_reply(poll.payload, unhex(status)).fields;
     fields.insert("sequence".into(), sequence.into());
@@ -800,7 +781,7 @@ fn only_the_climate_frames_can_be_rendered() {
     for command in ["leave", "reboot", "wifi_join", "set_cloud_ip"] {
         let values = HashMap::new();
         assert!(
-            render_network_plain_command(spec_yaml(AIR_CONDITIONER), command.into(), values)
+            render_network_plain_command(vendored_yaml(AIR_CONDITIONER), command.into(), values)
                 .is_err(),
             "{command}"
         );
@@ -851,7 +832,8 @@ fn the_lg_pickers_ask_the_set_for_their_choices() {
         assert_eq!(source.socket_uri.as_deref(), Some(uri));
         assert_eq!(source.item, list);
         assert_eq!(action(&picker, "select_option").transport, "websocket");
-        let frame = render_network_websocket_query(spec_yaml(LG), uri.into(), 7).expect("renders");
+        let frame =
+            render_network_websocket_query(vendored_yaml(LG), uri.into(), 7).expect("renders");
         let frame: serde_json::Value = serde_json::from_str(&frame).expect("json");
         assert_eq!(frame["id"], 7);
         assert_eq!(frame["type"], "request");

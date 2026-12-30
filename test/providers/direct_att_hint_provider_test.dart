@@ -22,32 +22,20 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
 const _meterId = '18:7A:93:12:DE:94';
 const _meterKey = 'Laser Distance Meter|Johnson';
 const _bulbKey = 'Example Smart Bulb|Acme';
 
 DeviceSpecDto _spec(String name, String manufacturer, {bool? bluezRawAtt}) =>
-    DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    testDeviceSpec(
       deviceName: name,
       manufacturer: manufacturer,
       manufacturerStatus: 'active',
-      protocol: 'ble',
       localNamePrefixes: [name],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
-      services: const [],
       bluezRawAtt: bluezRawAtt,
     );
 
@@ -88,17 +76,13 @@ void main() {
       specByYaml: {'meter-yaml': _meter, 'bulb-yaml': _bulb},
       scanMatches: scanMatches,
     );
-    final c = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(codec),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {'meter.yaml': 'meter-yaml', 'bulb.yaml': 'bulb-yaml'},
-        ),
-      ],
-    );
-    addTearDown(c.dispose);
-    return c;
+    return testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(codec),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {'meter.yaml': 'meter-yaml', 'bulb.yaml': 'bulb-yaml'},
+      ),
+    ]);
   }
 
   Map<String, Object?> savedDevice({String name = 'Meter', String? specKey}) =>

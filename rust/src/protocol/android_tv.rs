@@ -21,6 +21,7 @@ use rsa::traits::PublicKeyParts;
 use rsa::PrivateKey;
 use sha2::{Digest, Sha256};
 
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 use crate::spec::types::{DeviceSpec, SpecCommand};
 
@@ -152,22 +153,14 @@ pub fn bind_handler(spec: &mut DeviceSpec) {
 
 // ── Protobuf, as much as is needed ──────────────────────────────────────────
 
-fn put_varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
 fn put_uint(out: &mut Vec<u8>, field: u32, value: u64) {
-    put_varint(out, u64::from(field) << 3);
-    put_varint(out, value);
+    push_varint(out, u64::from(field) << 3);
+    push_varint(out, value);
 }
 
 fn put_bytes(out: &mut Vec<u8>, field: u32, value: &[u8]) {
-    put_varint(out, u64::from(field) << 3 | 2);
-    put_varint(out, value.len() as u64);
+    push_varint(out, u64::from(field) << 3 | 2);
+    push_varint(out, value.len() as u64);
     out.extend_from_slice(value);
 }
 
@@ -283,7 +276,7 @@ impl Deframer {
 
 fn framed(message: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(message.len() + 3);
-    put_varint(&mut out, message.len() as u64);
+    push_varint(&mut out, message.len() as u64);
     out.extend_from_slice(message);
     out
 }
@@ -709,11 +702,18 @@ impl Pairing {
 
 // ── The remote session (port 6466) ──────────────────────────────────────────
 
-/// `code1` bits: PING, KEY, IME, POWER and VOLUME. IME is what makes the
-/// television report the app in front. No voice and no app links, since
-/// nothing here sends either.
+/// `code1` bits: PING, KEY, IME, POWER, VOLUME and APP_LINK. IME is what makes
+/// the television report the app in front. No voice, since nothing here sends
+/// it.
 const FEATURE_KEY: u64 = 2;
-const WANTED_FEATURES: u64 = 1 | FEATURE_KEY | 4 | 32 | 64;
+const FEATURE_APP_LINK: u64 = 512;
+const WANTED_FEATURES: u64 = 1 | FEATURE_KEY | 4 | 32 | 64 | FEATURE_APP_LINK;
+
+/// The command that opens an app, which [`RemoteSession::launch`] sends.
+pub const LAUNCH_COMMAND: &str = "launch_app";
+
+/// Longer than any deep link worth typing.
+const MAX_APP_LINK: usize = 2048;
 
 /// `RemoteDirection.SHORT`: a press and its release.
 const SHORT: u64 = 3;
@@ -817,16 +817,7 @@ impl RemoteSession {
             uuid: super::TOP_LEVEL_COMMANDS.to_string(),
             command: command_name.to_string(),
         })?;
-        if !self.ready {
-            return Err(ProtocolError::UnsupportedCommandEncoding(
-                "the session is not open yet".to_string(),
-            ));
-        }
-        if self.features.is_some_and(|f| f & FEATURE_KEY == 0) {
-            return Err(ProtocolError::UnsupportedCommandEncoding(
-                "this television takes no remote keys".to_string(),
-            ));
-        }
+        self.takes(FEATURE_KEY, "this television takes no remote keys")?;
         let mut key = Vec::new();
         put_uint(&mut key, 1, u64::from(code));
         put_uint(&mut key, 2, SHORT);
@@ -834,11 +825,41 @@ impl RemoteSession {
         put_bytes(&mut message, 10, &key);
         Ok(framed(&message))
     }
+
+    /// Open the app registered for a link, or named by its package.
+    pub fn launch(&self, app_link: &str) -> Result<Vec<u8>, ProtocolError> {
+        let link = app_link.trim();
+        if link.is_empty() || link.len() > MAX_APP_LINK || link.chars().any(char::is_control) {
+            return Err(ProtocolError::ParameterValueInvalid {
+                name: "app_link".to_string(),
+                value: String::new(),
+                reason: "it is not an app link or a package name".to_string(),
+            });
+        }
+        self.takes(FEATURE_APP_LINK, "this television opens no app links")?;
+        let mut request = Vec::new();
+        put_bytes(&mut request, 1, link.as_bytes());
+        let mut message = Vec::new();
+        put_bytes(&mut message, 90, &request);
+        Ok(framed(&message))
+    }
+
+    fn takes(&self, feature: u64, otherwise: &str) -> Result<(), ProtocolError> {
+        let why = if !self.ready {
+            "the session is not open yet"
+        } else if self.features.is_some_and(|f| f & feature == 0) {
+            otherwise
+        } else {
+            return Ok(());
+        };
+        Err(ProtocolError::UnsupportedCommandEncoding(why.to_string()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
 
     // Throwaway certificates made with `openssl req -x509` for these tests.
     const CLIENT: &str = include_str!("../../../test/fixtures/android_tv_tls/client.crt");
@@ -860,9 +881,9 @@ mod tests {
         "0b7311afe0686489329fa2abbb4e6c74848c2b8120cab992b7e600db033b1005";
 
     const CONFIGURE: &str = "1d0a1b08ee0412160a03426f78120441636d6518012201312a0170320136";
-    const CONFIGURE_REPLY: &str = "1d0a1b0866121718012201312a0961747672656d6f74653205312e302e30";
+    const CONFIGURE_REPLY: &str = "1e0a1c08e604121718012201312a0961747672656d6f74653205312e302e30";
     const SET_ACTIVE: &str = "021200";
-    const SET_ACTIVE_REPLY: &str = "0412020866";
+    const SET_ACTIVE_REPLY: &str = "05120308e604";
     const STARTED: &str = "05c202020801";
     const STOPPED: &str = "03c20200";
     const APP: &str = "18a201150a130803620f636f6d2e6578616d706c652e617070";
@@ -871,13 +892,6 @@ mod tests {
     const PONG: &str = "054a0308ac02";
     const HDMI_1: &str = "07520508f3011003";
     const ERROR: &str = "041a020801";
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
 
     fn pairing() -> Pairing {
         Pairing::new(CLIENT, &certificate_der(SERVER).unwrap()).unwrap()
@@ -951,8 +965,33 @@ mod tests {
         assert!(step.ready);
         assert_eq!(session.receive(&hex(PING)).unwrap().send, hex(PONG));
         assert_eq!(session.press("press_input_hdmi1").unwrap(), hex(HDMI_1));
-        assert!(session.press("launch_app").is_err());
+        assert!(session.press(LAUNCH_COMMAND).is_err());
         assert!(session.receive(&hex(ERROR)).unwrap().complained);
+    }
+
+    #[test]
+    fn an_app_link_is_one_message_whatever_its_length() {
+        let mut session = RemoteSession::new();
+        assert!(session.launch("plex://").is_err());
+        session.receive(&hex(CONFIGURE)).unwrap();
+        session.receive(&hex(SET_ACTIVE)).unwrap();
+        assert_eq!(
+            session.launch(" plex:// ").unwrap(),
+            hex("0cd205090a07706c65783a2f2f")
+        );
+        // Past 127 bytes every length takes two.
+        let long = "a".repeat(200);
+        let want = [hex("cf01d205cb010ac801"), long.clone().into_bytes()].concat();
+        assert_eq!(session.launch(&long).unwrap()[..], want[..]);
+        for bad in ["", "  ", "plex://\nx", &"a".repeat(MAX_APP_LINK + 1)] {
+            assert!(session.launch(bad).is_err());
+        }
+        // A television that never offered to open links is not sent one.
+        let mut session = RemoteSession::new();
+        session.receive(&hex("060a04086e1200")).unwrap();
+        session.receive(&hex(SET_ACTIVE)).unwrap();
+        assert!(session.press("press_home").is_ok());
+        assert!(session.launch("plex://").is_err());
     }
 
     #[test]
@@ -1055,7 +1094,7 @@ entities:
         assert_eq!(spec.protocol_handler.as_deref(), Some(HANDLER_NAME));
         let home = crate::spec::bindings::resolve_network_actions(&spec, &spec.entities[0]);
         assert_eq!(home[0].transport, HANDLER_NAME);
-        // A command this module has no key for draws nothing.
+        // Opening an app is no key: it needs to be told which.
         assert!(
             crate::spec::bindings::resolve_network_actions(&spec, &spec.entities[1]).is_empty()
         );

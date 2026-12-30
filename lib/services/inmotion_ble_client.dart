@@ -59,9 +59,8 @@ abstract interface class InMotionClient {
 /// depends on them), then real-time and total statistics in turn. A legacy
 /// wheel is refused once its services show it. A model whose real-time
 /// layout the spec does not state is reported, not guessed at.
-class InMotionBleClient implements InMotionClient {
-  final ReadOnlyBleSession _session;
-
+class InMotionBleClient extends ReadOnlyBleClient<InMotionReading>
+    implements InMotionClient {
   /// How long the wheel gets to say what model it is.
   final Duration answerWait;
 
@@ -71,9 +70,7 @@ class InMotionBleClient implements InMotionClient {
   /// How long without real-time data before the reading is marked stale.
   final Duration staleAfter;
 
-  final _output = StreamController<InMotionReading>.broadcast();
   Uint8List _buffer = Uint8List(0);
-  Future<void> _queue = Future<void>.value();
   InMotionModelDto? _model;
   InMotionLayout? _layout;
   InMotionReading? _reading;
@@ -84,7 +81,6 @@ class InMotionBleClient implements InMotionClient {
   Timer? _answerTimer;
   Timer? _pollTimer;
   Timer? _staleTimer;
-  bool _started = false;
 
   InMotionBleClient({
     required BleService ble,
@@ -92,37 +88,32 @@ class InMotionBleClient implements InMotionClient {
     this.answerWait = const Duration(seconds: 10),
     this.tick = const Duration(milliseconds: 250),
     this.staleAfter = const Duration(seconds: 5),
-  }) : _session = ReadOnlyBleSession(
-         ble: ble,
-         deviceId: deviceId,
-         serviceUuid: _service,
-         writeUuid: _write,
-         notifyUuid: _notify,
+  }) : super(
+         ReadOnlyBleSession(
+           ble: ble,
+           deviceId: deviceId,
+           serviceUuid: _service,
+           writeUuid: _write,
+           notifyUuid: _notify,
+         ),
+         'InMotion',
        );
 
   @override
-  Stream<InMotionReading> watch() {
-    if (!_started) {
-      _started = true;
-      unawaited(_run());
-    }
-    return _output.stream;
-  }
-
-  Future<void> _run() async {
+  Future<void> run() async {
     try {
-      await _session.open(
+      await session.open(
         onBytes: _onBytes,
-        onError: _fail,
+        onError: fail,
         missingService: 'This wheel does not carry the InMotion V2 service.',
         vet: (services) => inmotionWheelRefusal(
           serviceUuids: [for (final s in services) s.uuid],
         ),
       );
-      if (_session.isClosed) return;
+      if (session.isClosed) return;
       _answerTimer = Timer(answerWait, () {
         if (_layout != null) return;
-        _fail(
+        fail(
           ReadOnlyBleException(
             _model != null
                 ? 'The wheel said what it is but not its board versions, so '
@@ -136,14 +127,14 @@ class InMotionBleClient implements InMotionClient {
       await _poll();
       _pollTimer = Timer.periodic(tick, (_) => unawaited(_poll()));
     } on Object catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   /// The one request this tick: car type until it is known, the versions
   /// once, then real-time and total statistics in turn.
   Future<void> _poll() async {
-    if (_session.isClosed) return;
+    if (session.isClosed) return;
     final InMotionRead read;
     if (_model == null) {
       read = InMotionRead.carType;
@@ -155,7 +146,7 @@ class InMotionBleClient implements InMotionClient {
       read = _turn++ % 5 == 4 ? InMotionRead.totalStats : InMotionRead.realTime;
     }
     try {
-      await _session.write(await inmotionEncodeRead(read: read));
+      await session.write(await inmotionEncodeRead(read: read));
     } on Object catch (e) {
       Log.ble.debug('InMotion request not written', error: e);
     }
@@ -163,11 +154,11 @@ class InMotionBleClient implements InMotionClient {
 
   void _onBytes(List<int> bytes) {
     final copy = List<int>.of(bytes);
-    _queue = _queue.then((_) => _assemble(copy)).catchError(_fail);
+    enqueue(() => _assemble(copy));
   }
 
   Future<void> _assemble(List<int> chunk) async {
-    if (_session.isClosed) return;
+    if (session.isClosed) return;
     final fed = await inmotionFeed(buffer: _buffer, chunk: chunk);
     _buffer = fed.buffer;
     _dropped += fed.dropped;
@@ -188,7 +179,7 @@ class InMotionBleClient implements InMotionClient {
         if (layout != null) {
           _settle(layout);
         } else if (model.code != 61) {
-          _fail(
+          fail(
             ReadOnlyBleException(
               'This wheel reports model ${model.code}'
               '${model.name == null ? '' : ' (${model.name})'}, whose '
@@ -250,22 +241,13 @@ class InMotionBleClient implements InMotionClient {
 
   void _publish() {
     final reading = _reading;
-    if (reading != null && !_output.isClosed) _output.add(reading);
-  }
-
-  void _fail(Object error) {
-    if (_session.isClosed) return;
-    Log.ble.warning('InMotion session failed', error: error);
-    if (!_output.isClosed) _output.addError(error);
-    unawaited(close());
+    if (reading != null) emit(reading);
   }
 
   @override
-  Future<void> close() async {
+  void cancelPending() {
     _answerTimer?.cancel();
     _pollTimer?.cancel();
     _staleTimer?.cancel();
-    await _session.close();
-    if (!_output.isClosed) await _output.close();
   }
 }

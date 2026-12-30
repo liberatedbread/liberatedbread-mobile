@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:convert';
 
 import '../core/device_category.dart';
 import '../core/error_text.dart';
@@ -11,18 +10,24 @@ import '../core/local_network.dart';
 import '../core/log.dart';
 import '../core/pride_flags.dart';
 import '../core/stop_signal.dart';
+import '../core/temperature_display.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/network_device.dart';
 import '../widgets/led_image_widget.dart' show maxInitialFixedCanvas;
 import 'ble_connect_within.dart';
 import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
+import 'light_effect_list.dart';
+import 'hub_credential_store.dart';
+import 'hub_http_client.dart';
+import 'hue_bridge_vocabulary.dart';
 import 'network_command_sender.dart';
 import 'panel_size_query.dart';
 import 'saved_network_device_store.dart';
 import 'session_ble_service.dart';
 import 'soap_control_service.dart';
 import 'spec_codec.dart';
+import 'wake_on_lan_service.dart';
 
 /// One device taking part in a group run. [spec]/[specYaml] come from the
 /// saved match when the app has one; a member without them still runs — the
@@ -30,7 +35,12 @@ import 'spec_codec.dart';
 /// path needs no spec at all.
 class GroupMember {
   final String id;
+
+  /// The device's own name, which its spec is matched by.
   final String name;
+
+  /// What it is called on screen.
+  final String title;
 
   /// The kind recorded for it, which can be known when [spec] is not.
   final String? category;
@@ -48,10 +58,12 @@ class GroupMember {
   GroupMember({
     required this.id,
     required this.name,
+    String? title,
     this.category,
     this.spec,
     this.specYaml,
-  }) : specOps = spec == null ? const {} : supportedGroupOps(spec);
+  }) : title = title ?? name,
+       specOps = spec == null ? const {} : supportedGroupOps(spec);
 
   /// What a group's [op] would switch here that needs a yes first
   /// ([switchesToConfirm]).
@@ -67,6 +79,17 @@ class GroupMember {
   }
 }
 
+/// What a group is told of a hub it has in it: which bridge the sighting said
+/// it was, null when it did not say, and the names of what a stored pairing
+/// with it can fill in, none being no pairing. The secrets are read when a run
+/// needs them.
+typedef HubGroupPairing = ({String? bridgeId, Set<String> supplied});
+
+const _hubNotPaired = 'Pair this bridge first';
+
+/// A pairing is filed under the bridge's id, which only some scans hear.
+const _hubNotNamed = 'Scan for this bridge again first';
+
 /// One Wi-Fi device taking part in a group run — the network counterpart of
 /// [GroupMember]. Everything a run needs is resolved before it starts:
 /// [record] carries the cached address, [specYaml]/[entities] the resolved
@@ -81,6 +104,9 @@ class NetworkGroupMember {
   /// is keyed in [DeviceGroup.deviceIds] and in [GroupRunEvent.deviceId].
   final String memberId;
   final String name;
+
+  /// What it is called on screen.
+  final String title;
   final String? category;
   final SavedNetworkDevice record;
   final String? specYaml;
@@ -97,30 +123,54 @@ class NetworkGroupMember {
   /// run that leaves it out is not the same exchange, whatever the wiring
   /// comment says.
   final NetworkCapabilitiesDto? capabilities;
+
+  /// Set for a hub, whose place in a group is every light behind it.
+  final HubGroupPairing? hub;
   final Set<GroupOp> ops;
+
+  /// Why a hub has no part in a run, or null when it has one.
+  String? get hubBlocked => switch (hub) {
+    null => null,
+    (bridgeId: null, supplied: _) => _hubNotNamed,
+    (bridgeId: _, :final supplied) => supplied.isEmpty ? _hubNotPaired : null,
+  };
 
   NetworkGroupMember({
     required this.memberId,
     required this.name,
+    String? title,
     required this.record,
     this.category,
     this.specYaml,
     this.capabilities,
     this.entities = const [],
     this.stateProbes = const [],
-  }) : ops = DeviceCategory.parse(category) == DeviceCategory.lock
+    this.hub,
+  }) : title = title ?? name,
+       ops = DeviceCategory.parse(category) == DeviceCategory.lock
            ? const <GroupOp>{}
            : {
-               ...supportedNetworkGroupOps(entities),
+               ...supportedNetworkGroupOps(
+                 entities,
+                 suppliedCredentials: hub?.supplied ?? const {},
+               ),
                // A Wi-Fi popled panel shows pride as a picture, which no
                // entity states: its light has no colour to set.
                if (isPopledPanel(capabilities)) GroupOp.prideMode,
+               if (record.macToWake != null &&
+                   wakesOverLan(category: category, specYaml: specYaml))
+                 GroupOp.turnOn,
              };
 
   /// [GroupMember.toConfirm] for a Wi-Fi member. Nothing for one the run leaves
   /// out ([ops]), like a lock.
   List<String> toConfirm(GroupOp op) => ops.contains(op)
-      ? networkSwitchesToConfirm(op, entities, category: category)
+      ? networkSwitchesToConfirm(
+          op,
+          entities,
+          category: category,
+          suppliedCredentials: hub?.supplied ?? const {},
+        )
       : const [];
 }
 
@@ -158,12 +208,35 @@ class GroupRunEvent {
     this.detail,
     this.readings = const [],
   });
+
+  /// The member was left alone, and [detail] says why.
+  const GroupRunEvent.skipped(this.deviceId, String this.detail)
+    : status = GroupDeviceStatus.skipped,
+      readings = const [];
+
+  /// The member was tried and it did not work; [detail] says how.
+  const GroupRunEvent.failed(this.deviceId, String this.detail)
+    : status = GroupDeviceStatus.failed,
+      readings = const [];
 }
 
 /// Why a run left a member alone that it was not told it may switch: the device
 /// is not what the question took it for. Opening it records what it is, and the
 /// group asks about it from then on.
 const _notConfirmed = 'Needs your OK. Open it first';
+
+/// Another colour would have gone out: a light told only a hue has no white.
+const _colorNotShown = 'Cannot show this colour';
+
+/// What picking a bridge for a group picks.
+const everyLightOnBridge = 'Every light on this bridge';
+
+/// What [NetworkGroupRunner._sendDirect] got done, and what of it failed.
+typedef _DirectResult = ({
+  int sent,
+  int tried,
+  List<(Object, StackTrace)> failed,
+});
 
 /// Resolves a spec for a member the app has no stored match for, from what
 /// discovery found — the same matching the device screen would do on connect.
@@ -231,6 +304,9 @@ class GroupRunner {
   final Future<List<String>?> Function(String deviceId, DeviceSpecDto spec)?
   _knownVariants;
 
+  /// The unit the user reads temperatures in. Null in a fixture.
+  final TemperatureUnit Function()? _temperatureUnit;
+
   /// How long [queryPanelSize] listens; a test shortens it.
   final Duration panelQueryListen;
 
@@ -240,6 +316,7 @@ class GroupRunner {
     this._resolveSpec,
     this._rememberedSize,
     this._knownVariants,
+    this._temperatureUnit,
     this.connectTimeout = defaultConnectTimeout,
     this.connectRetryPause = const Duration(seconds: 2),
     this.uploadTimeout = prideUploadTimeout,
@@ -258,6 +335,7 @@ class GroupRunner {
     List<GroupMember> members, {
     Set<String> confirmed = const {},
     double? brightnessPercent,
+    Rgb? color,
     int firstPosition = 0,
     required StopSignal stop,
   }) async* {
@@ -268,11 +346,7 @@ class GroupRunner {
 
     for (final (index, member) in members.indexed) {
       if (stop.stopped) {
-        yield GroupRunEvent(
-          deviceId: member.id,
-          status: GroupDeviceStatus.skipped,
-          detail: 'Cancelled',
-        );
+        yield GroupRunEvent.skipped(member.id, 'Cancelled');
         continue;
       }
 
@@ -282,10 +356,9 @@ class GroupRunner {
       // stored match may still resolve one after discovery.
       final knownSpec = member.spec;
       if (op.isCommand && knownSpec != null && !member.specOps.contains(op)) {
-        yield GroupRunEvent(
-          deviceId: member.id,
-          status: GroupDeviceStatus.skipped,
-          detail: "Not supported by this device's spec",
+        yield GroupRunEvent.skipped(
+          member.id,
+          "Not supported by this device's spec",
         );
         continue;
       }
@@ -366,14 +439,14 @@ class GroupRunner {
                 specYaml,
                 services,
                 brightnessPercent,
+                color,
                 confirmed: confirmed.contains(member.id),
               )
             : await _runReads(op, member, spec, specYaml, services);
       } catch (e) {
-        result = GroupRunEvent(
-          deviceId: member.id,
-          status: GroupDeviceStatus.failed,
-          detail: friendlyErrorText(
+        result = GroupRunEvent.failed(
+          member.id,
+          friendlyErrorText(
             e,
             context: 'group ${op.name} on ${member.id}',
             fallback: 'Could not reach this device.',
@@ -427,22 +500,15 @@ class GroupRunner {
     DeviceSpecDto? spec,
     String? specYaml,
     List<BleDiscoveredService> services,
-    double? brightnessPercent, {
+    double? brightnessPercent,
+    Rgb? color, {
     required bool confirmed,
   }) async {
     if (spec == null || specYaml == null) {
-      return GroupRunEvent(
-        deviceId: member.id,
-        status: GroupDeviceStatus.skipped,
-        detail: 'No spec matched this device',
-      );
+      return GroupRunEvent.skipped(member.id, 'No spec matched this device');
     }
     if (!confirmed && switchesToConfirm(op, spec).isNotEmpty) {
-      return GroupRunEvent(
-        deviceId: member.id,
-        status: GroupDeviceStatus.skipped,
-        detail: _notConfirmed,
-      );
+      return GroupRunEvent.skipped(member.id, _notConfirmed);
     }
     // Which model this member actually is, judged on what it advertised —
     // the same narrowing the device screen and the treadmill card apply. A
@@ -455,25 +521,25 @@ class GroupRunner {
       specYaml,
       services,
     );
-    final writes = resolveGroupWrites(
+    List<GroupWrite> writesFor(Rgb? color) => resolveGroupWrites(
       op: op,
       spec: spec,
       services: services,
       brightnessPercent: brightnessPercent,
+      color: color,
       matchedVariants: matchedVariants,
     );
+    final writes = writesFor(color);
     if (writes.isEmpty) {
+      if (writesFor(anyLightColor).isNotEmpty) {
+        return GroupRunEvent.skipped(member.id, _colorNotShown);
+      }
       // The spec promised the verb but this unit doesn't carry the
       // characteristic (family specs describe bigger variants) — say so
       // rather than silently dropping the device from the group.
-      return GroupRunEvent(
-        deviceId: member.id,
-        status: GroupDeviceStatus.skipped,
-        detail:
-            supportedGroupOps(
-              spec,
-              matchedVariants: matchedVariants,
-            ).contains(op)
+      return GroupRunEvent.skipped(
+        member.id,
+        supportedGroupOps(spec, matchedVariants: matchedVariants).contains(op)
             ? 'Not found on this device'
             : "Not supported by this device's spec",
       );
@@ -551,11 +617,8 @@ class GroupRunner {
     int position,
     StopSignal stop,
   ) async {
-    GroupRunEvent skip(String detail) => GroupRunEvent(
-      deviceId: member.id,
-      status: GroupDeviceStatus.skipped,
-      detail: detail,
-    );
+    GroupRunEvent skip(String detail) =>
+        GroupRunEvent.skipped(member.id, detail);
     if (spec == null || specYaml == null) {
       return skip('No spec matched this device');
     }
@@ -597,13 +660,7 @@ class GroupRunner {
     StopSignal stop,
   ) async {
     final (:width, :height) = await _prideCanvas(member, spec, specYaml);
-    var mtu = 23;
-    try {
-      mtu = await _ble.mtu(member.id).timeout(ioTimeout);
-    } on Object {
-      // Sizing for the floor is always safe, just slower.
-    }
-    final payload = writePayloadForMtu(mtu);
+    final payload = await writePayloadFor(_ble, member.id, timeout: ioTimeout);
 
     final ImageWritePlanDto plan;
     final String detail;
@@ -741,18 +798,16 @@ class GroupRunner {
           matchedVariants: matchedVariants,
         );
         if (reads.isEmpty) {
-          return GroupRunEvent(
-            deviceId: member.id,
-            status: GroupDeviceStatus.skipped,
-            detail: 'No battery reading on this device',
+          return GroupRunEvent.skipped(
+            member.id,
+            'No battery reading on this device',
           );
         }
       case GroupOp.readSensors:
         if (spec == null || specYaml == null) {
-          return GroupRunEvent(
-            deviceId: member.id,
-            status: GroupDeviceStatus.skipped,
-            detail: 'No spec matched this device',
+          return GroupRunEvent.skipped(
+            member.id,
+            'No spec matched this device',
           );
         }
         reads = resolveSensorReads(
@@ -761,10 +816,9 @@ class GroupRunner {
           matchedVariants: matchedVariants,
         );
         if (reads.isEmpty) {
-          return GroupRunEvent(
-            deviceId: member.id,
-            status: GroupDeviceStatus.skipped,
-            detail: 'No readable sensors on this device',
+          return GroupRunEvent.skipped(
+            member.id,
+            'No readable sensors on this device',
           );
         }
       default:
@@ -788,7 +842,11 @@ class GroupRunner {
           charUuid: read.charUuid,
           bytes: bytes,
         );
-        final display = groupReadingDisplay(read, decoded);
+        final display = groupReadingDisplay(
+          read,
+          decoded,
+          show: _temperatureUnit?.call() ?? TemperatureUnit.asReported,
+        );
         readings.add(
           GroupReading(label: read.label, value: display ?? 'Unavailable'),
         );
@@ -859,13 +917,27 @@ class NetworkGroupRunner {
   final Future<void> Function(SavedNetworkDevice record, List<String> variants)?
   _recordVariants;
 
+  final WakeOnLanClient _wake;
+
+  /// The pinned client a hub is spoken to with, and the pairings it is spoken
+  /// to under. Null in a fixture with no hub in it.
+  final HubHttpClient? _hubClient;
+  final HubCredentialStore? _hubCredentials;
+
+  /// Between two writes to one hub, which passes them on over a radio that
+  /// takes about ten a second.
+  static const hubWritePause = Duration(milliseconds: 100);
+
   NetworkGroupRunner({
     required this._codec,
     required this._soap,
     required this._senderFor,
     this._credentialsFor,
     this._recordVariants,
-  });
+    this._hubClient,
+    this._hubCredentials,
+    WakeOnLanClient? wake,
+  }) : _wake = wake ?? WakeOnLanClient();
 
   /// [firstPosition] and [confirmed] as on [GroupRunner.run].
   Stream<GroupRunEvent> run(
@@ -873,6 +945,7 @@ class NetworkGroupRunner {
     List<NetworkGroupMember> members, {
     Set<String> confirmed = const {},
     double? brightnessPercent,
+    Rgb? color,
     int firstPosition = 0,
     required StopSignal stop,
   }) {
@@ -885,13 +958,7 @@ class NetworkGroupRunner {
         final position = firstPosition + next;
         final member = members[next++];
         if (stop.stopped) {
-          controller.add(
-            GroupRunEvent(
-              deviceId: member.memberId,
-              status: GroupDeviceStatus.skipped,
-              detail: 'Cancelled',
-            ),
-          );
+          controller.add(GroupRunEvent.skipped(member.memberId, 'Cancelled'));
           continue;
         }
         live++;
@@ -920,10 +987,9 @@ class NetworkGroupRunner {
 
         final deadline = Timer(memberTimeout, () {
           report(
-            GroupRunEvent(
-              deviceId: member.memberId,
-              status: GroupDeviceStatus.failed,
-              detail: 'The device did not answer in time.',
+            GroupRunEvent.failed(
+              member.memberId,
+              'The device did not answer in time.',
             ),
           );
           memberStop.stop();
@@ -933,6 +999,7 @@ class NetworkGroupRunner {
               op,
               member,
               brightnessPercent,
+              op == GroupOp.prideMode ? prideColorAt(position) : color,
               position,
               memberStop,
               confirmed: confirmed.contains(member.memberId),
@@ -951,10 +1018,9 @@ class NetworkGroupRunner {
                   stackTrace: st,
                 );
                 report(
-                  GroupRunEvent(
-                    deviceId: member.memberId,
-                    status: GroupDeviceStatus.failed,
-                    detail: friendlyErrorText(
+                  GroupRunEvent.failed(
+                    member.memberId,
+                    friendlyErrorText(
                       e,
                       fallback: 'Something went wrong driving this device.',
                       log: Log.net,
@@ -991,15 +1057,13 @@ class NetworkGroupRunner {
     GroupOp op,
     NetworkGroupMember member,
     double? brightnessPercent,
+    Rgb? color,
     int position,
     StopSignal stop, {
     required bool confirmed,
   }) async {
-    GroupRunEvent skip(String detail) => GroupRunEvent(
-      deviceId: member.memberId,
-      status: GroupDeviceStatus.skipped,
-      detail: detail,
-    );
+    GroupRunEvent skip(String detail) =>
+        GroupRunEvent.skipped(member.memberId, detail);
 
     if (!op.isCommand) {
       // Battery/sensor sweeps are BLE ops today; a Wi-Fi member sits those
@@ -1008,11 +1072,35 @@ class NetworkGroupRunner {
     }
     final specYaml = member.specYaml;
     if (specYaml == null) return skip('No spec matched this device');
+    if (member.hub case final hub?) {
+      return _runHub(
+        op,
+        member,
+        hub.bridgeId,
+        specYaml,
+        brightnessPercent,
+        color,
+        stop,
+        confirmed: confirmed,
+      );
+    }
     if (!member.ops.contains(op)) {
       return skip("Not supported by this device's spec");
     }
     if (op == GroupOp.prideMode && isPopledPanel(member.capabilities)) {
       return _runPopledPride(member, specYaml, position, stop);
+    }
+    final mac = member.record.macToWake;
+    if (op == GroupOp.turnOn &&
+        mac != null &&
+        !supportedNetworkGroupOps(member.entities).contains(op)) {
+      // Nothing its spec lists turns it on, only this.
+      await _wake.wake(mac, lastHost: member.record.host);
+      return GroupRunEvent(
+        deviceId: member.memberId,
+        status: GroupDeviceStatus.ok,
+        detail: 'Wake signal sent',
+      );
     }
 
     final device = member.record.toNetworkDevice();
@@ -1050,13 +1138,20 @@ class NetworkGroupRunner {
           ).isNotEmpty) {
         return skip(_notConfirmed);
       }
-      final plan = resolveNetworkGroupPlan(
+      GroupNetworkPlan planFor(Rgb? color) => resolveNetworkGroupPlan(
         op: op,
         entities: entities,
         brightnessPercent: brightnessPercent,
-        prideColor: prideColorAt(position),
+        color: color,
       );
-      if (plan.isEmpty) return skip('Not found on this device');
+      final plan = planFor(color);
+      if (plan.isEmpty) {
+        return skip(
+          planFor(anyLightColor).isEmpty
+              ? 'Not found on this device'
+              : _colorNotShown,
+        );
+      }
 
       // The description, only if something in the plan rides SOAP — the
       // same rule the control screen applies: asking a Roku for setup.xml
@@ -1080,41 +1175,25 @@ class NetworkGroupRunner {
         );
       }
 
-      var sent = 0;
-      // Of the things one entity stands for, like the outlets of a strip.
-      var childrenTried = 0;
-      final childrenFailed = <(Object, StackTrace)>[];
-      for (final send in plan.direct) {
-        if (stop.stopped) break;
-        final children = await _children(send, specYaml, sender, replies);
-        for (final child in children) {
-          if (stop.stopped) break;
-          if (children.length > 1) childrenTried++;
-          try {
-            await sender.sendAction(send.action, {
-              ...send.values,
-              ...child,
-            }, description: description);
-            sent++;
-          } catch (e, st) {
-            // One outlet's failure must not leave the rest of them on.
-            if (children.length == 1) rethrow;
-            Log.net.debug('one part of ${member.memberId} failed: $e');
-            childrenFailed.add((e, st));
-          }
-        }
-      }
-      if (childrenFailed.firstOrNull case (
-        final error,
-        final trace,
-      ) when sent == 0) {
-        Error.throwWithStackTrace(error, trace);
-      }
+      final direct = await _sendDirect(
+        member,
+        plan.direct,
+        stop,
+        children: (send) => _children(send, specYaml, sender, replies),
+        send: (action, values) =>
+            sender.sendAction(action, values, description: description),
+      );
+      var sent = direct.sent;
 
       var effectsMissing = 0;
       for (final effect in plan.rainbowEffects) {
         if (stop.stopped) break;
-        final index = await _rainbowIndex(specYaml, sender);
+        final names = await fetchEffectNames(
+          codec: _codec,
+          specYaml: specYaml,
+          sender: sender,
+        );
+        final index = names == null ? null : rainbowEffectIndex(names);
         if (index == null) {
           effectsMissing++;
           continue;
@@ -1148,23 +1227,14 @@ class NetworkGroupRunner {
         }
       }
 
-      if (childrenFailed.firstOrNull case (final error, _)) {
-        return GroupRunEvent(
-          deviceId: member.memberId,
-          status: GroupDeviceStatus.failed,
-          detail:
-              '${childrenFailed.length} of its $childrenTried parts did not '
-              'do this. ${_failureText(error, op, member)}',
-        );
-      }
+      if (_partsFailed(direct, op, member) case final failed?) return failed;
       // A strip whose rainbow could not be found got, at most, switched on:
       // "1 command sent" would read as the rainbow showing, and "Cancelled"
       // as the user's doing.
       if (effectsMissing > 0) {
-        return GroupRunEvent(
-          deviceId: member.memberId,
-          status: GroupDeviceStatus.failed,
-          detail: 'Could not find a rainbow effect on this device',
+        return GroupRunEvent.failed(
+          member.memberId,
+          'Could not find a rainbow effect on this device',
         );
       }
       if (sent > 0) {
@@ -1182,15 +1252,170 @@ class NetworkGroupRunner {
       if (!stop.stopped) return skip('Not found on this device');
       return skip('Cancelled');
     } catch (e) {
-      return GroupRunEvent(
-        deviceId: member.memberId,
-        status: GroupDeviceStatus.failed,
-        detail: _failureText(e, op, member),
-      );
+      return GroupRunEvent.failed(member.memberId, _failureText(e, op, member));
     } finally {
       await sender.close();
     }
   }
+
+  /// Every light behind a paired hub, one write each.
+  Future<GroupRunEvent> _runHub(
+    GroupOp op,
+    NetworkGroupMember member,
+    String? bridgeId,
+    String specYaml,
+    double? brightnessPercent,
+    Rgb? color,
+    StopSignal stop, {
+    required bool confirmed,
+  }) async {
+    GroupRunEvent skip(String detail) =>
+        GroupRunEvent.skipped(member.memberId, detail);
+    final client = _hubClient;
+    final host = member.record.host;
+    try {
+      if (bridgeId == null) return skip(_hubNotNamed);
+      final paired = await _hubCredentials?.credentials(bridgeId);
+      if (paired == null || client == null) return skip(_hubNotPaired);
+      final supplied = HueBridgeVocabulary.suppliedBy(paired);
+      if (!confirmed &&
+          networkSwitchesToConfirm(
+            op,
+            member.entities,
+            category: member.category,
+            suppliedCredentials: supplied,
+          ).isNotEmpty) {
+        return skip(_notConfirmed);
+      }
+      final plan = resolveNetworkGroupPlan(
+        op: op,
+        entities: member.entities,
+        brightnessPercent: brightnessPercent,
+        color: color,
+        suppliedCredentials: supplied,
+      );
+      if (plan.direct.isEmpty) {
+        return skip("Not supported by this device's spec");
+      }
+      // An address can have come to belong to another bridge, and this one's
+      // key is not for it.
+      if (await HueBridgeVocabulary.confirmedBridgeId(client, host) !=
+          bridgeId) {
+        throw HubTlsException('another bridge answered for $bridgeId');
+      }
+
+      final replies = <String, String>{};
+      var first = true;
+      final result = await _sendDirect(
+        member,
+        plan.direct,
+        stop,
+        children: (send) async {
+          final command = send.entity.stateCommand;
+          final reply = replies[command] ??= await client.send(
+            host,
+            bridgeId,
+            await _codec.renderNetworkHttpStateRequest(
+              specYaml: specYaml,
+              stateCommand: command,
+              values: HueBridgeVocabulary.credentialValues(
+                send.entity.actions,
+                paired,
+              ),
+            ),
+          );
+          return _childValues(send, specYaml, reply);
+        },
+        send: (action, values) async {
+          if (!first) await Future<void>.delayed(hubWritePause);
+          first = false;
+          final request = await _codec.renderNetworkHttpCommand(
+            specYaml: specYaml,
+            commandName: action.commandName,
+            values: {
+              ...HueBridgeVocabulary.credentialValues([action], paired),
+              ...values,
+            },
+          );
+          await client.send(host, bridgeId, request);
+        },
+      );
+      if (_partsFailed(result, op, member) case final failed?) return failed;
+      if (result.sent == 0) {
+        return skip(
+          stop.stopped ? 'Cancelled' : 'No lights on this bridge yet',
+        );
+      }
+      return GroupRunEvent(
+        deviceId: member.memberId,
+        status: GroupDeviceStatus.ok,
+        detail: stop.stopped
+            ? '${result.sent} commands sent'
+            : 'Sent to every light on this bridge',
+      );
+    } catch (e) {
+      return GroupRunEvent.failed(member.memberId, _failureText(e, op, member));
+    }
+  }
+
+  /// Send each of [sends] to every one of the things it stands for.
+  Future<_DirectResult> _sendDirect(
+    NetworkGroupMember member,
+    List<GroupNetworkSend> sends,
+    StopSignal stop, {
+    required Future<List<Map<String, String>>> Function(GroupNetworkSend send)
+    children,
+    required Future<void> Function(
+      NetworkActionDto action,
+      Map<String, String> values,
+    )
+    send,
+  }) async {
+    var sent = 0;
+    // Of the things one entity stands for, like the outlets of a strip.
+    var tried = 0;
+    final failed = <(Object, StackTrace)>[];
+    for (final each in sends) {
+      if (stop.stopped) break;
+      final targets = await children(each);
+      for (final target in targets) {
+        if (stop.stopped) break;
+        if (targets.length > 1) tried++;
+        try {
+          await send(each.action, {...each.values, ...target});
+          sent++;
+        } catch (e, st) {
+          // One outlet's failure must not leave the rest of them on.
+          if (targets.length == 1 || _hubGone(e)) rethrow;
+          Log.net.debug('one part of ${member.memberId} failed: $e');
+          failed.add((e, st));
+        }
+      }
+    }
+    if (failed.firstOrNull case (final error, final trace) when sent == 0) {
+      Error.throwWithStackTrace(error, trace);
+    }
+    return (sent: sent, tried: tried, failed: failed);
+  }
+
+  /// Nothing more sent to this hub could arrive, and each try takes its time.
+  static bool _hubGone(Object error) =>
+      error is HubUnreachableException ||
+      error is HubAuthException ||
+      error is HubTlsException;
+
+  static GroupRunEvent? _partsFailed(
+    _DirectResult result,
+    GroupOp op,
+    NetworkGroupMember member,
+  ) => switch (result.failed.firstOrNull) {
+    null => null,
+    (final error, _) => GroupRunEvent.failed(
+      member.memberId,
+      '${result.failed.length} of its ${result.tried} parts did not '
+      'do this. ${_failureText(error, op, member)}',
+    ),
+  };
 
   static String _failureText(
     Object error,
@@ -1199,7 +1424,13 @@ class NetworkGroupRunner {
   ) => friendlyErrorText(
     error,
     context: 'group ${op.name} on ${member.memberId}',
-    fallback: 'Could not reach this device.',
+    fallback: switch (error) {
+      HubAuthException() =>
+        'The bridge no longer recognises this app. Pair again.',
+      HubTlsException() =>
+        'This may not be the bridge you paired with. Open it to see more.',
+      _ => 'Could not reach this device.',
+    },
     log: Log.net,
   );
 
@@ -1284,6 +1515,14 @@ class NetworkGroupRunner {
           transport: send.action.transport,
         ))?.raw;
     if (reply == null) return const [];
+    return _childValues(send, specYaml, reply);
+  }
+
+  Future<List<Map<String, String>>> _childValues(
+    GroupNetworkSend send,
+    String specYaml,
+    String reply,
+  ) async {
     final children = await _codec.listNetworkInstances(
       specYaml: specYaml,
       entityName: send.entity.name,
@@ -1291,7 +1530,7 @@ class NetworkGroupRunner {
     );
     return [
       for (final child in children)
-        {for (final param in params) param.param: child.id},
+        {for (final param in send.action.instanceParams) param.param: child.id},
     ];
   }
 
@@ -1340,11 +1579,7 @@ class NetworkGroupRunner {
         Log.net.debug('no panel size from ${device.host}: $e');
       }
       if (stop.stopped) {
-        return GroupRunEvent(
-          deviceId: member.memberId,
-          status: GroupDeviceStatus.skipped,
-          detail: 'Cancelled',
-        );
+        return GroupRunEvent.skipped(member.memberId, 'Cancelled');
       }
       final bodies = await _codec.popledUdpUploadBodies(
         specYaml: specYaml,
@@ -1381,32 +1616,6 @@ class NetworkGroupRunner {
       await sender.close();
     }
   }
-
-  /// Ask the device which of its effects is the rainbow. Numbered by the build
-  /// it runs, so never assumed; a device that will not say gets no effect.
-  Future<int?> _rainbowIndex(
-    String specYaml,
-    NetworkCommandSender sender,
-  ) async {
-    try {
-      final request = await _codec.renderNetworkHttpStateRequest(
-        specYaml: specYaml,
-        stateCommand: _effectListPath,
-        values: await sender.currentCredentials(),
-      );
-      final names = jsonDecode(await sender.sendHttpRequest(request));
-      return names is List
-          ? rainbowEffectIndex([for (final n in names) '$n'])
-          : null;
-    } catch (e) {
-      Log.net.debug('could not list effects: $e');
-      return null;
-    }
-  }
-
-  /// Where the one catalogue device with an effect list keeps it (WLED). An
-  /// action declares what it writes and not where its choices are listed.
-  static const _effectListPath = '/json/eff';
 
   bool _needsDescription(GroupNetworkPlan plan) {
     // Asked of the sender, which owns the list. This was a fourth copy of it

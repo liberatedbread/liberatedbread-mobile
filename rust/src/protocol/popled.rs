@@ -45,7 +45,7 @@
 //! loss, and a multi-frame GIF animates with no connection held.
 
 use super::image_upload::{check_payload, declared_max_chunk_size, validate_rgb_canvas};
-use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
+use super::{chunked_writes, EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, Command, DeviceSpec};
 
@@ -382,12 +382,8 @@ fn upload_plan(
     plan.packets = bodies.len() as u32;
     for (i, body) in bodies.iter().enumerate() {
         let seq = (frame_index as usize + i + 1) as u16;
-        for part in frame(seq, body).chunks(write_size) {
-            plan.writes.push(EncodedWrite {
-                characteristic_uuid: write.uuid.clone(),
-                bytes: part.to_vec(),
-            });
-        }
+        plan.writes
+            .extend(chunked_writes(&write.uuid, &frame(seq, body), write_size));
         // The panel's acknowledgement for this frame, from its length field
         // on: some panels answer with `aa 55 7e 7c` where others say
         // `aa 55 ff ff`, and the rest is the same either way.
@@ -553,6 +549,7 @@ pub fn device_info_text(body: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     const SPEC: &str = r#"
 device:
@@ -603,12 +600,6 @@ entities:
         parse_device_spec(SPEC).expect("test spec parses")
     }
 
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
-    }
-
     fn sum_is_right(frame: &[u8]) -> bool {
         let (rest, sum) = frame.split_at(frame.len() - 2);
         rest.iter()
@@ -653,16 +644,12 @@ entities:
 
     #[test]
     fn deleting_every_stored_program_is_bound_as_advanced() {
-        for yaml in [
-            include_str!(
-                "../../../vendor/protocol-specs/device-specs/devices/autobaba-led-backpack.yaml"
-            ),
-            include_str!("../../../vendor/protocol-specs/device-specs/devices/led-space.yaml"),
-            include_str!(
-                "../../../vendor/protocol-specs/device-specs/devices/nyan-bt-image-controller.yaml"
-            ),
+        for file in [
+            "autobaba-led-backpack.yaml",
+            "led-space.yaml",
+            "nyan-bt-image-controller.yaml",
         ] {
-            let spec = parse_device_spec(yaml).expect("vendored spec parses");
+            let spec = vendored_spec(file);
             let commands: Vec<(&String, &Command)> = spec
                 .services
                 .iter()

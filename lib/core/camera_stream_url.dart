@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'value_format.dart' show capitalizeFirst;
 
 /// What kind of picture a spec's camera stream is, as far as drawing it goes.
 ///
@@ -99,8 +100,7 @@ class CameraUrlField {
 
   static String _sentence(String snake) {
     final words = snake.replaceAll('_', ' ').trim();
-    if (words.isEmpty) return 'Value';
-    return words[0].toUpperCase() + words.substring(1);
+    return words.isEmpty ? 'Value' : capitalizeFirst(words);
   }
 
   @override

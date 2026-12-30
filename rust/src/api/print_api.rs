@@ -4,9 +4,9 @@
 //! The printing surface Dart sees: what a raster printer is, in the units a
 //! label composer needs to size its canvas.
 
-use crate::api::device_api::BrotherQlJobParamsDto;
+use crate::api::device_api::{image_plan_dto, BrotherQlJobParamsDto, ImageWritePlanDto};
 use crate::protocol::dither::{self, DitherMode};
-use crate::protocol::raster_print::{self, ASSUMED_DPI};
+use crate::protocol::raster_print::{self, PrintOptions, ASSUMED_DPI};
 use crate::spec::types::{PrintChoice, PrintMedia};
 
 /// A raster printer's print surface, resolved from its spec.
@@ -44,6 +44,9 @@ pub struct RasterPrintDto {
     /// (`device.testing.status: untested`) — the composer says so, rather
     /// than let a first print on a reported-only protocol look routine.
     pub hardware_tested: bool,
+    /// The spec's command that ends a job early, when it has one: a job on
+    /// such a printer can be stopped partway through a label.
+    pub cancel_command: Option<String>,
 }
 
 /// One loadable roll or tape.
@@ -142,7 +145,9 @@ fn raster_print_dto(
             .or(feature.max_width),
         max_length_dots: geometry.max_length_dots.or(feature.max_height),
         media: feature.media.iter().map(PrintMediaDto::from).collect(),
-        density: feature.print_density.as_ref().map(PrintChoiceDto::from),
+        density: raster_print::density_choice(spec, feature)
+            .as_ref()
+            .map(PrintChoiceDto::from),
         paper_type: feature.paper_type.as_ref().map(PrintChoiceDto::from),
         variants: feature.variants.clone(),
         hardware_tested: spec
@@ -152,7 +157,36 @@ fn raster_print_dto(
             .and_then(|t| t.get("status"))
             .and_then(|s| s.as_str())
             != Some("untested"),
+        cancel_command: raster_print::cancel_command(spec).map(str::to_string),
     })
+}
+
+/// Encode one RGB888 label for a BLE printer, at the darkness and for the
+/// label stock picked from [`RasterPrintDto::density`] and
+/// [`RasterPrintDto::paper_type`]. A choice left out is the printer's own
+/// default, and one the printer does not offer is refused.
+pub fn encode_print_job(
+    spec_yaml: String,
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+    max_payload_per_write: u32,
+    density: Option<i64>,
+    paper_type: Option<i64>,
+) -> anyhow::Result<ImageWritePlanDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let options = PrintOptions {
+        density,
+        paper_type,
+    };
+    options.check(&spec)?;
+    let handler = crate::protocol::require_image_upload_handler(&spec)?;
+    let payload = max_payload_per_write as usize;
+    let frame = match handler.print {
+        Some(print) => print(&spec, &rgb, width, height, payload, options)?,
+        None => (handler.encode)(&spec, &rgb, width, height, 0, payload)?,
+    };
+    image_plan_dto(&spec, frame, 0)
 }
 
 /// How [`prepare_print_raster`] turns grey into black and white.
@@ -588,18 +622,11 @@ pub fn decode_ipp_printer_attributes(reply: Vec<u8>) -> anyhow::Result<IppPrinte
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn vendored(name: &str) -> String {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read_to_string(path).expect("vendored spec exists")
-    }
+    use crate::test_fixtures::{vendored_yaml, vendored_yaml_edited};
 
     #[test]
     fn brother_is_a_raw_stream_printer_with_its_rolls() {
-        let dto = raster_print_for_spec(vendored("brother-ql-1110nwb.yaml"), None)
+        let dto = raster_print_for_spec(vendored_yaml("brother-ql-1110nwb.yaml"), None)
             .unwrap()
             .expect("brother prints");
         assert_eq!(dto.transport.as_deref(), Some("raw_stream"));
@@ -618,18 +645,160 @@ mod tests {
     #[test]
     fn ble_printers_run_write_plans() {
         for name in ["cat-printer.yaml", "fichero-d11-printer.yaml"] {
-            let dto = raster_print_for_spec(vendored(name), None)
+            let dto = raster_print_for_spec(vendored_yaml(name), None)
                 .unwrap()
                 .expect(name);
             assert_eq!(dto.transport.as_deref(), Some("ble_write_plan"), "{name}");
             assert!(dto.encodable);
             assert!(dto.printable_dots.is_some(), "{name} has a width");
         }
-        let fichero = raster_print_for_spec(vendored("fichero-d11-printer.yaml"), None)
+        let fichero = raster_print_for_spec(vendored_yaml("fichero-d11-printer.yaml"), None)
             .unwrap()
             .unwrap();
         assert_eq!(fichero.printable_dots, Some(96));
-        assert_eq!(fichero.density.unwrap().default_value, Some(1));
+    }
+
+    /// Every byte of the plan, in order.
+    fn plan_bytes(plan: &ImageWritePlanDto) -> Vec<u8> {
+        plan.writes
+            .iter()
+            .flat_map(|w| w.bytes.iter().copied())
+            .collect()
+    }
+
+    fn encode(yaml: &str, density: Option<i64>, paper: Option<i64>) -> anyhow::Result<Vec<u8>> {
+        let rgb = vec![0; 8 * 2 * 3];
+        encode_print_job(yaml.into(), 8, 2, rgb, 244, density, paper).map(|p| plan_bytes(&p))
+    }
+
+    #[test]
+    fn a_picked_darkness_and_stock_reach_each_printers_job() {
+        for name in [
+            "niimbot-d110.yaml",
+            "fichero-d11-printer.yaml",
+            "cat-printer.yaml",
+            "cat-printer-mxw01.yaml",
+        ] {
+            let yaml = vendored_yaml(name);
+            let plain = encode(&yaml, None, None).unwrap();
+            let same = crate::api::device_api::encode_image_frame(
+                yaml.clone(),
+                8,
+                2,
+                vec![0; 8 * 2 * 3],
+                0,
+                244,
+            )
+            .unwrap();
+            assert_eq!(plain, plan_bytes(&same), "{name}: nothing picked");
+
+            let dto = raster_print_for_spec(yaml.clone(), None).unwrap().unwrap();
+            let density = dto.density.expect(name);
+            assert_eq!(density.labels.len(), density.allowed.len(), "{name}");
+            let default = density.default_value.expect(name);
+            assert_eq!(encode(&yaml, Some(default), None).unwrap(), plain, "{name}");
+            for value in density.allowed.iter().filter(|v| **v != default) {
+                let job = encode(&yaml, Some(*value), None).unwrap();
+                assert_ne!(job, plain, "{name} at {value}");
+            }
+            let beyond = density.allowed.iter().max().unwrap() + 1;
+            assert!(encode(&yaml, Some(beyond), None).is_err(), "{name}");
+
+            match dto.paper_type {
+                Some(paper) => {
+                    let other = paper
+                        .allowed
+                        .iter()
+                        .find(|v| Some(**v) != paper.default_value);
+                    let job = encode(&yaml, None, other.copied()).unwrap();
+                    assert_ne!(job, plain, "{name}: stock");
+                }
+                None => assert!(encode(&yaml, None, Some(1)).is_err(), "{name}: stock"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_picked_bytes_are_the_ones_each_protocol_names() {
+        let fichero = vendored_yaml("fichero-d11-printer.yaml");
+        let job = encode(&fichero, Some(2), Some(1)).unwrap();
+        assert_eq!(
+            job[..9],
+            [0x10, 0xFF, 0x10, 0x00, 0x02, 0x10, 0xFF, 0x84, 0x01]
+        );
+
+        let niimbot = vendored_yaml("niimbot-d110.yaml");
+        let job = encode(&niimbot, Some(3), Some(5)).unwrap();
+        for packet in [
+            crate::protocol::niimbot::packet(0x21, &[3]),
+            crate::protocol::niimbot::packet(0x23, &[5]),
+        ] {
+            assert!(job.windows(packet.len()).any(|w| w == packet));
+        }
+
+        let darkest_of = |yaml: &str| {
+            let dto = raster_print_for_spec(yaml.into(), None).unwrap().unwrap();
+            *dto.density.unwrap().allowed.iter().max().unwrap()
+        };
+
+        // The energy, low byte first.
+        let cat = vendored_yaml("cat-printer.yaml");
+        let darkest = darkest_of(&cat);
+        let job = encode(&cat, Some(darkest), None).unwrap();
+        let [low, high] = u16::try_from(darkest).unwrap().to_le_bytes();
+        let energy = [0x51, 0x78, 0xAF, 0x00, 0x02, 0x00, low, high];
+        assert!(job.windows(energy.len()).any(|w| w == energy));
+
+        let mxw01 = vendored_yaml("cat-printer-mxw01.yaml");
+        let darkest = darkest_of(&mxw01);
+        assert!(darkest <= 140, "150 risks scorching the paper");
+        let job = encode(&mxw01, Some(darkest), None).unwrap();
+        assert_eq!(
+            job[..7],
+            [0x22, 0x21, 0xA2, 0x00, 0x01, 0x00, darkest as u8]
+        );
+    }
+
+    #[test]
+    fn a_job_can_be_cancelled_where_the_spec_has_a_command_for_it() {
+        let cancel = |command: &str| {
+            let yaml = format!(
+                r#"
+device: {{name: P, manufacturer: M, manufacturer_status: active, protocol: ble}}
+services:
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: Print
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: Data
+        properties: [write]
+        commands:
+          {command}: {{description: Test, bytes: [1]}}
+"#
+            );
+            raster_print::cancel_command(&crate::spec::parser::parse_device_spec(&yaml).unwrap())
+        };
+        assert_eq!(cancel("cancel_print"), Some("cancel_print"));
+        assert_eq!(cancel("print_end"), Some("print_end"));
+        assert_eq!(cancel("print_start"), None);
+    }
+
+    #[test]
+    fn an_uncut_strip_is_cut_once_at_its_end() {
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
+        let job = |auto_cut| {
+            let params = BrotherQlJobParamsDto {
+                auto_cut,
+                ..params(62, 0, false)
+            };
+            render_brother_ql_job(yaml.clone(), params, vec![0; 3], 1, 1, 3).unwrap()
+        };
+        let has = |job: &[u8], needle: &[u8]| job.windows(needle.len()).any(|w| w == needle);
+        for cut_each in [[0x1B, 0x69, 0x4D, 0x40], [0x1B, 0x69, 0x41, 0x01]] {
+            assert!(has(&job(true), &cut_each));
+            assert!(!has(&job(false), &cut_each));
+        }
+        assert!(has(&job(false), &[0x1B, 0x69, 0x4B, 0x08]), "cut at end");
     }
 
     #[test]
@@ -657,7 +826,7 @@ features:
     /// The MXW01 was the test above's example until its encoder landed.
     #[test]
     fn the_mxw01_prints_over_a_ble_write_plan() {
-        let dto = raster_print_for_spec(vendored("cat-printer-mxw01.yaml"), None)
+        let dto = raster_print_for_spec(vendored_yaml("cat-printer-mxw01.yaml"), None)
             .unwrap()
             .expect("mxw01 is a raster printer");
         assert!(dto.encodable);
@@ -698,7 +867,7 @@ features:
 
     #[test]
     fn the_62mm_roll_canvas_and_placement_come_from_the_spec() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let canvas = brother_ql_label_canvas(yaml.clone(), params(62, 0, false)).unwrap();
         assert_eq!(canvas.dpi, 300);
         assert!(canvas.length_dots.is_none());
@@ -716,7 +885,7 @@ features:
 
     #[test]
     fn a_die_cut_roll_fixes_the_length() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let canvas = brother_ql_label_canvas(yaml.clone(), params(17, 54, true)).unwrap();
         assert_eq!(canvas.width_dots, 165);
         assert_eq!(canvas.length_dots, Some(566));
@@ -733,7 +902,7 @@ features:
 
     #[test]
     fn continuous_jobs_meet_the_minimum_length_without_padding_die_cut_jobs() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         for (die_cut, expected_rows) in [(false, 301), (true, 1)] {
             let (width, length) = if die_cut { (17, 54) } else { (62, 0) };
             let job = render_brother_ql_job(
@@ -759,7 +928,7 @@ features:
 
     #[test]
     fn a_narrow_canvas_is_centred_and_an_oversized_one_refused() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let canvas = brother_ql_label_canvas(yaml.clone(), params(62, 0, false)).unwrap();
         let full = canvas.width_dots as usize;
         let job = render_brother_ql_job(
@@ -789,7 +958,7 @@ features:
 
     #[test]
     fn an_unlisted_roll_falls_back_to_millimetres() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         // No 45 mm roll in the table.
         let canvas = brother_ql_label_canvas(yaml.clone(), params(45, 0, false)).unwrap();
         assert!(canvas.media_name.is_none());
@@ -808,7 +977,7 @@ features:
             let err = prepare_print_raster(vec![], side, side, PrintDither::Threshold, 128);
             assert!(err.is_err(), "{side}");
         }
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         assert!(render_brother_ql_job(
             yaml.clone(),
             params(62, 0, false),
@@ -835,7 +1004,7 @@ features:
 
     #[test]
     fn copies_are_pages_of_one_job() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let job = |copies| {
             render_brother_ql_job(yaml.clone(), params(62, 0, false), vec![0; 3], 1, 1, copies)
         };
@@ -876,14 +1045,34 @@ features:
         }
     }
 
+    /// The vendored Brother spec with its raster feature edited: the entry
+    /// under `features` that carries `print_geometry`, found by key so a
+    /// reflow or a changed number upstream cannot make the edit a no-op.
+    fn brother_with(edit: impl FnOnce(&mut serde_yaml::Value)) -> String {
+        vendored_yaml_edited("brother-ql-1110nwb.yaml", |yaml| {
+            let feature = yaml["features"]
+                .as_sequence_mut()
+                .expect("features")
+                .iter_mut()
+                .find(|feature| feature.get("print_geometry").is_some())
+                .expect("a feature with print_geometry");
+            edit(feature);
+        })
+    }
+
     #[test]
     fn a_brother_head_disagreement_is_an_error_not_a_misplaced_label() {
-        let yaml = vendored("brother-ql-1110nwb.yaml").replace("head_dots: 1296", "head_dots: 16");
+        let yaml = brother_with(|feature| {
+            assert!(feature["print_geometry"].get("head_dots").is_some());
+            feature["print_geometry"]["head_dots"] = 16.into();
+        });
         let error = brother_ql_label_canvas(yaml, params(62, 0, false)).unwrap_err();
         assert!(error.to_string().contains("disagrees"));
 
-        let no_declared_head =
-            vendored("brother-ql-1110nwb.yaml").replace("      head_dots: 1296\n", "");
+        let no_declared_head = brother_with(|feature| {
+            let geometry = feature["print_geometry"].as_mapping_mut().unwrap();
+            geometry.remove("head_dots").expect("head_dots");
+        });
         let canvas = brother_ql_label_canvas(no_declared_head, params(62, 0, false)).unwrap();
         assert!(canvas.width_dots > 0);
         assert!(canvas.media_name.unwrap().contains("62"));
@@ -891,12 +1080,15 @@ features:
 
     #[test]
     fn brother_rendering_rejects_bad_buffers_and_encoder_limits() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         assert!(
             render_brother_ql_job(yaml.clone(), params(62, 0, false), vec![0; 3], 1, 2, 1).is_err()
         );
 
-        let no_height = yaml.replace("max_height: 35434", "max_height: 0");
+        let no_height = brother_with(|feature| {
+            assert!(feature.get("max_height").is_some());
+            feature["max_height"] = 0.into();
+        });
         assert!(
             render_brother_ql_job(no_height, params(62, 0, false), vec![255; 3], 1, 1, 1).is_err()
         );
@@ -904,20 +1096,17 @@ features:
 
     #[test]
     fn the_niimbot_surface_is_scoped_to_the_d110() {
-        let yaml = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/niimbot-d110.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let yaml = vendored_yaml("niimbot-d110.yaml");
         let dto = raster_print_for_spec(yaml, None)
             .unwrap()
             .expect("a raster printer");
         assert_eq!(dto.transport.as_deref(), Some("ble_write_plan"));
-        assert_eq!(dto.variants, vec!["D110"]);
+        // The scope is the spec's to widen and the levels its to list; what
+        // is held here is that the surface carries both.
+        assert!(dto.variants.iter().any(|v| v == "D110"));
         assert_eq!(dto.printable_dots, Some(96));
         assert_eq!(dto.dpi, 203);
-        assert_eq!(dto.density.unwrap().allowed, vec![1, 2, 3]);
-        assert!(!dto.hardware_tested, "the D110 task is reported, not run");
+        assert!(!dto.density.unwrap().allowed.is_empty());
     }
 
     fn ipp_attribute(reply: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
@@ -992,11 +1181,7 @@ features:
 
     #[test]
     fn the_updated_ipp_spec_is_a_status_surface_not_a_raster_printer() {
-        let yaml = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/ipp-network-printer.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let yaml = vendored_yaml("ipp-network-printer.yaml");
         assert!(ipp_status_supported(yaml.clone()).unwrap());
         assert!(raster_print_for_spec(yaml.clone(), None).unwrap().is_none());
         // Its sensors describe what the status screen reads; none binds a

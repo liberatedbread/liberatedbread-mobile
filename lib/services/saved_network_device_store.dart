@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
+import '../models/saved_record.dart';
 import 'prefs_json_list.dart';
 
 /// A network device the user has opened controls for and wants to keep — the
@@ -25,9 +27,12 @@ import 'prefs_json_list.dart';
 ///    scanned this session, and a lease change makes them stale, not wrong:
 ///    the run fails honestly ("could not reach") and the next scan heals
 ///    them.
-class SavedNetworkDevice {
+class SavedNetworkDevice with SavedRecord {
   final String id;
+  @override
   final String name;
+  @override
+  final String? label;
   final DateTime lastSeen;
 
   /// The matched spec's `device.category` wire string ("tv", "light", …),
@@ -47,6 +52,16 @@ class SavedNetworkDevice {
   /// a plug nobody has open is offered its family's bulb controls. Empty
   /// until it has answered once.
   final List<String> variants;
+
+  /// The MAC address a person typed for turning this device on over the
+  /// network ([macToWake]).
+  final String? wakeMac;
+
+  /// What was typed and opened under "Open an app", newest first.
+  final List<String> recentApps;
+
+  /// The lights entered for a hub that cannot list its own.
+  final List<LinkedLight> linkedLights;
 
   /// Last-known address and discovery answers — the cache half. See the
   /// class doc: refreshed on sight, trusted until then.
@@ -101,6 +116,7 @@ class SavedNetworkDevice {
     required this.name,
     required this.lastSeen,
     required this.host,
+    this.label,
     this.hostname,
     this.port,
     this.ssdpPort,
@@ -115,16 +131,35 @@ class SavedNetworkDevice {
     this.category,
     this.specKey,
     this.variants = const [],
+    this.wakeMac,
+    this.recentApps = const [],
+    this.linkedLights = const [],
     this.credentialIdentity,
     this.credentialIdentities = const {},
   });
 
-  /// This record with [variants] in place of what it had.
-  SavedNetworkDevice withVariants(List<String> variants) => SavedNetworkDevice(
+  /// The address a wake signal goes to: the typed one, else what the device
+  /// published about itself.
+  String? get macToWake => wakeMac ?? toNetworkDevice().advertisedMac;
+
+  /// This record as the user calls it, or under its own name when null.
+  SavedNetworkDevice withLabel(String? label) =>
+      copyWith(label: () => deviceLabel(label));
+
+  /// This record with what is given in place of what it had. [label] is a
+  /// function because null is a value it can be given.
+  SavedNetworkDevice copyWith({
+    List<String>? variants,
+    String? wakeMac,
+    List<String>? recentApps,
+    List<LinkedLight>? linkedLights,
+    String? Function()? label,
+  }) => SavedNetworkDevice(
     id: id,
     name: name,
     lastSeen: lastSeen,
     host: host,
+    label: label == null ? this.label : label(),
     hostname: hostname,
     port: port,
     ssdpPort: ssdpPort,
@@ -138,7 +173,10 @@ class SavedNetworkDevice {
     txt: txt,
     category: category,
     specKey: specKey,
-    variants: variants,
+    variants: variants ?? this.variants,
+    wakeMac: wakeMac ?? this.wakeMac,
+    recentApps: recentApps ?? this.recentApps,
+    linkedLights: linkedLights ?? this.linkedLights,
     credentialIdentity: credentialIdentity,
     credentialIdentities: credentialIdentities,
   );
@@ -189,6 +227,7 @@ class SavedNetworkDevice {
     'name': name,
     'lastSeen': lastSeen.toIso8601String(),
     'host': host,
+    if (label != null) 'label': label,
     if (hostname != null) 'hostname': hostname,
     if (port != null) 'port': port,
     if (ssdpPort != null) 'ssdpPort': ssdpPort,
@@ -205,6 +244,10 @@ class SavedNetworkDevice {
     if (category != null) 'category': category,
     if (specKey != null) 'specKey': specKey,
     if (variants.isNotEmpty) 'variants': variants,
+    if (wakeMac != null) 'wakeMac': wakeMac,
+    if (recentApps.isNotEmpty) 'recentApps': recentApps,
+    if (linkedLights.isNotEmpty)
+      'linkedLights': [for (final light in linkedLights) light.toJson()],
     if (credentialIdentity != null) 'credentialIdentity': credentialIdentity,
     if (credentialIdentities.isNotEmpty)
       'credentialIdentities': [...credentialIdentities],
@@ -217,19 +260,10 @@ class SavedNetworkDevice {
     final id = json['id'];
     final name = json['name'];
     final host = json['host'];
-    final lastSeen = json['lastSeen'];
     if (id is! String || id.isEmpty || name is! String) return null;
     if (host is! String || host.isEmpty) return null;
-    final parsed = lastSeen is String ? DateTime.tryParse(lastSeen) : null;
-    final category = json['category'];
-    final specKey = json['specKey'];
-    final hostname = json['hostname'];
     final port = json['port'];
     final ssdpPort = json['ssdpPort'];
-    final descriptionPath = json['ssdpDescriptionPath'];
-    final targets = json['ssdpTargets'];
-    final server = json['server'];
-    final pictogram = json['pictogram'];
     final rawTxt = json['txt'];
     final txt = rawTxt is Map
         ? {
@@ -241,49 +275,44 @@ class SavedNetworkDevice {
     return SavedNetworkDevice(
       id: id,
       name: name,
-      lastSeen: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
+      lastSeen:
+          jsonDateTime(json['lastSeen']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
       host: host,
-      hostname: hostname is String && hostname.isNotEmpty ? hostname : null,
+      label: deviceLabel(json['label']),
+      hostname: jsonNonEmptyString(json['hostname']),
       port: port is int ? port : null,
       ssdpPort: ssdpPort is int ? ssdpPort : null,
-      ssdpDescriptionPath:
-          descriptionPath is String && descriptionPath.isNotEmpty
-          ? descriptionPath
-          : null,
-      ssdpTargets: _strings(targets),
-      serviceTypes: _strings(json['serviceTypes']),
-      answeredLanProtocols: _strings(json['answeredLanProtocols']),
-      server: server is String && server.isNotEmpty ? server : null,
-      pictogram: pictogram is String && pictogram.isNotEmpty ? pictogram : null,
+      ssdpDescriptionPath: jsonNonEmptyString(json['ssdpDescriptionPath']),
+      ssdpTargets: jsonStringList(json['ssdpTargets']),
+      serviceTypes: jsonStringList(json['serviceTypes']),
+      answeredLanProtocols: jsonStringList(json['answeredLanProtocols']),
+      server: jsonNonEmptyString(json['server']),
+      pictogram: jsonNonEmptyString(json['pictogram']),
       // Unknown names are dropped rather than failing the record: a build
       // that has heard of a source this one has not must not make the device
       // unreadable here.
       sources: {
-        for (final name in _strings(json['sources']))
+        for (final name in jsonStringList(json['sources']))
           for (final source in NetworkDiscoverySource.values)
             if (source.name == name) source,
       },
       txt: txt,
-      category: category is String && category.isNotEmpty ? category : null,
-      specKey: specKey is String && specKey.isNotEmpty ? specKey : null,
-      variants: _strings(json['variants']),
-      credentialIdentity:
-          json['credentialIdentity'] is String &&
-              (json['credentialIdentity'] as String).isNotEmpty
-          ? json['credentialIdentity'] as String
-          : null,
-      credentialIdentities: _strings(json['credentialIdentities']).toSet(),
+      category: jsonNonEmptyString(json['category']),
+      specKey: jsonNonEmptyString(json['specKey']),
+      variants: jsonStringList(json['variants']),
+      wakeMac: jsonNonEmptyString(json['wakeMac']),
+      recentApps: jsonStringList(json['recentApps']),
+      linkedLights: [
+        if (json['linkedLights'] case final List<dynamic> lights)
+          for (final light in lights) ?LinkedLight.fromJson(light),
+      ],
+      credentialIdentity: jsonNonEmptyString(json['credentialIdentity']),
+      credentialIdentities: jsonStringList(
+        json['credentialIdentities'],
+      ).toSet(),
     );
   }
-
-  /// The non-empty strings in a decoded JSON list, or nothing at all when the
-  /// value is not a list — the same tolerance [fromJson] applies everywhere.
-  static List<String> _strings(Object? value) => value is List
-      ? [
-          for (final entry in value)
-            if (entry is String && entry.isNotEmpty) entry,
-        ]
-      : const [];
 
   /// Identity equality, like every saved record: two snapshots of the same
   /// device are the same device.

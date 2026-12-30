@@ -88,9 +88,8 @@ export LB_EMULATOR_BOOT_TIMEOUT=3 LB_EMULATOR_POLL_SECS=1
 # shellcheck source=android-emulator-boot.sh
 source scripts/android-emulator-boot.sh
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 
 # Fresh stub state; $1 is the launch behaviour.
 reset_state() {
@@ -109,10 +108,6 @@ run_boot() {
 run_auto() { run_boot auto_fallback_emulator; }
 
 launched() { [[ -f "$STUB_STATE/launches" ]]; }
-
-check_eq() { # label expected actual
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: expected '$2', got '$3'"; fi
-}
 
 # 1. This AVD is still booting (offline, console up) when the script runs.
 reset_state in-use
@@ -203,5 +198,4 @@ else
   fail "auto mode did not report the offline phone, or launched anyway"
 fi
 
-if [[ "$status" -eq 0 ]]; then echo "android-emulator-boot selftest: all passed"; fi
-exit "$status"
+selftest_finish android-emulator-boot

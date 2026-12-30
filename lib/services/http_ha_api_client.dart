@@ -178,11 +178,14 @@ class HttpHaApiClient implements HaApiClient {
     return HaNetworkException('Could not reach ${url.host}: $detail');
   }
 
-  Future<http.Response> _get(Uri url, String token) async {
+  /// Run one request under the timeout, with whatever stopped it turned
+  /// into this client's exceptions.
+  Future<http.Response> _guarded(
+    Uri url,
+    Future<http.Response> Function() send,
+  ) async {
     try {
-      return await _client
-          .get(url, headers: {'Authorization': 'Bearer $token'})
-          .timeout(_timeout);
+      return await send().timeout(_timeout);
     } on SocketException catch (e) {
       throw _unreachable(url, e, e.message);
     } on TimeoutException {
@@ -191,6 +194,11 @@ class HttpHaApiClient implements HaApiClient {
       throw _unreachable(url, e, e.message);
     }
   }
+
+  Future<http.Response> _get(Uri url, String token) => _guarded(
+    url,
+    () => _client.get(url, headers: {'Authorization': 'Bearer $token'}),
+  );
 
   Future<http.Response> _postWebhook(
     String baseUrl,
@@ -208,19 +216,7 @@ class HttpHaApiClient implements HaApiClient {
     Uri url, {
     required Map<String, String> headers,
     required String body,
-  }) async {
-    try {
-      return await _client
-          .post(url, headers: headers, body: body)
-          .timeout(_timeout);
-    } on SocketException catch (e) {
-      throw _unreachable(url, e, e.message);
-    } on TimeoutException {
-      throw HaNetworkException('Connection to ${url.host} timed out');
-    } on http.ClientException catch (e) {
-      throw _unreachable(url, e, e.message);
-    }
-  }
+  }) => _guarded(url, () => _client.post(url, headers: headers, body: body));
 
   static void _throwForStatus(http.Response response) {
     final status = response.statusCode;

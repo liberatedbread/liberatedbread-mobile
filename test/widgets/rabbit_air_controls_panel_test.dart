@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/providers/app_settings_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/screens/rabbit_air_setup_screen.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_control_service.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_control_transport.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
@@ -486,6 +487,49 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.enableSuggestions, isFalse);
     expect(field.autocorrect, isFalse);
+  });
+
+  testWidgets('a purifier with no key can be set up here to get one', (
+    tester,
+  ) async {
+    final transport = _FakeTransport()..key = null;
+    await _pumpPanel(tester, transport: transport, codec: _codec());
+    // Both ways to a key, and what the second one costs.
+    expect(find.text('Enter user key'), findsOneWidget);
+    expect(find.textContaining('replaces the old one'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Set up over Bluetooth'));
+    await tester.tap(find.text('Set up over Bluetooth'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RabbitAirSetupScreen), findsOneWidget);
+    expect(find.textContaining('makes the key'), findsOneWidget);
+
+    // Setup stored a key; the panel controls the purifier with it on return.
+    transport.key = newKey;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('This purifier needs its user key'), findsNothing);
+    expect(transport.clockKeys, [newKey]);
+  });
+
+  testWidgets('setting it up again replaces a key that stopped working', (
+    tester,
+  ) async {
+    // The panel holds on to the key it opened with, so coming back has to
+    // read the stored one again.
+    final transport = _FakeTransport()..pollError = StateError('no reply');
+    await _pumpPanel(tester, transport: transport, codec: _codec());
+    await tester.ensureVisible(find.text('Set up over Bluetooth'));
+    await tester.tap(find.text('Set up over Bluetooth'));
+    await tester.pumpAndSettle();
+
+    transport
+      ..key = newKey
+      ..pollError = null;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(transport.clockKeys.last, newKey);
+    expect(find.textContaining('Could not reach the purifier'), findsNothing);
   });
 
   testWidgets('a keychain refusal is a snackbar, not an unhandled error', (

@@ -5,10 +5,133 @@ gets back to its commit. The Apple account side (certificates, profiles, App
 Store Connect, export compliance, listing copy) is in
 [APP_STORE_SUBMISSION.md](APP_STORE_SUBMISSION.md); this page does not repeat it.
 
+## Before you press submit
+
+Everything here needs a person: a store console, the website, a phone, or
+a decision only the account holder can make. No script does any of it, and
+the guided scripts only ask whether it is done. The list comes from the
+pre-submission audit of 2026-12-30. Where it says *confirm*, the audit worked
+from memory or from a search summary, not from the store's own page, so read
+what the console shows and believe that.
+
+Decided by the owner on 2026-12-30, and written into the runbooks, so
+nothing here waits on them:
+
+- **Encryption answer (iOS):** `ITSAppUsesNonExemptEncryption` stays
+  `false`; the reasoning and the list of schemes are in
+  [Apple runbook Step 6](APP_STORE_SUBMISSION.md#step-6--export-compliance-questionnaire-when-app-store-connect-asks).
+- **Brother MFi (iOS):** the accessory protocol is out of the build until
+  Brother issues a PPID
+  ([Apple runbook](APP_STORE_SUBMISSION.md#brother-mfi-not-declared-yet)).
+- **Version:** whatever the release script sets, which is the next patch
+  after the highest tag unless it is given `--new-tag X.Y.Z`
+  ([Versions, tags, build numbers](#versions-tags-build-numbers)).
+- **Health readings** stay in both store builds, so Play's Health apps
+  declaration is filled in ([below](#google-play-the-first-time)) and
+  Apple's age-rating answers are the ones in Apple runbook Step 9.
+- **Public betas** on both stores come before store review
+  ([Public betas](#public-betas)).
+
+Still to decide:
+
+- [ ] **Vendor sign-ins.** Whether to give App Review a throwaway iRobot,
+      eufyMake or Casambi account, and whether to declare the email address
+      and account id in Play's Data safety form
+      ([below](#google-play-the-first-time)). We hold no written permission
+      from the three makers; [Review](#review) has the prepared answer.
+
+Not blocking, but nobody else can do it:
+
+- [ ] Apply to Brother for the PPID
+      ([Apple runbook](APP_STORE_SUBMISSION.md#brother-mfi-not-declared-yet)).
+      Brother's label printers over Bluetooth Classic stay off iPhone and
+      iPad until it arrives.
+
+Website (`liberatedbread.com`, a separate repository; state as fetched on
+2026-12-30):
+
+- [ ] Remove the "Under construction" footer badge from every page. Both
+      stores treat placeholder pages as unfinished (App Review Guideline
+      2.1(a)).
+- [ ] The support URL has a visible way to reach you. `/about/` carried the
+      support address on that date and the home page did not, so the listings
+      below use `/about/`.
+- [ ] `/privacy/` says everything in the [Websites](#websites) list. On that
+      date it had nothing on the microphone, the camera or photos, said "the
+      US state or states" with no Canadian provinces, and said Send report
+      "also opens your mail app" (the mail app is offered only when the send
+      fails). Confirm it still names the iRobot, eufyMake and Casambi
+      sign-ins and what goes to eufyMake's service, add a dated line under
+      Changes, and deploy before submitting.
+- [ ] Put the two beta links on the site once they exist: a "Join the iPhone
+      beta" button to the TestFlight public link and a "Join the Android
+      beta" button to Play's open-testing opt-in link
+      ([Public betas](#public-betas)). Keep the word "beta" to those buttons
+      and out of both store listings.
+
+The build:
+
+- [ ] `ci.yml` is green for the exact release commit
+      ([Step 1](#1-finalize-and-gate-the-source)). A run that is red only
+      because the iOS job was cancelled with no steps ("The job was not
+      acquired by Runner of type hosted") needs a re-run, not a fix:
+      `gh run rerun <run-id> --failed`, then wait until the iOS job has
+      really run. A re-run updates the same run, so the scripts' CI gate then
+      passes.
+- [ ] On the release Mac, `xcodebuild -version` prints Xcode 26 or later
+      (confirm on Apple's *Upcoming Requirements* page what uploads need
+      today).
+- [ ] [Step 6](#6-validate-the-exact-store-artifacts) passes on a real
+      iPhone and a real Android phone, from the TestFlight and Internal
+      testing installs. This has not happened yet for iOS: the 0.0.4 upload
+      skipped the phone preflight, and the last paragraph of the Apple
+      runbook still says real-device validation is outstanding. Replace that
+      paragraph with the date, phone and build once it passes, not before.
+- [ ] Record the review video while doing it ([Review](#review)).
+
+Store text and art:
+
+- [ ] Write each store's "What's new" by hand when the script opens
+      `notes-appstore.txt` and `notes-play.txt`. The CHANGELOG section they
+      start from is many times over both limits and says "Not yet tried on
+      real hardware" wherever that is true; none of that wording, and no
+      "early", "preview" or "beta", belongs in a store. The script points out
+      "tried" and "untested" but cannot write the summary.
+- [ ] Recapture the screenshots on the release commit. Those in
+      `assets/promo/screenshots/` are from 2026-12-18, before 0.0.4 and all
+      of the screens added since (`assets/promo/README.md`; Apple runbook
+      Step 8 for the iPhone and iPad sets). The caption "No account. No cloud
+      relay." in `tool/branding/generate_promo.py` says more than the
+      description does ("no account required, no cloud relay of ours");
+      change it when regenerating.
+- [ ] Paste the [Play listing copy](#play-listing-copy) and the App Store
+      description (Apple runbook, the paste-ready copy) after reading them:
+      both carry the health disclaimer now.
+
+Consoles:
+
+- [ ] Play Console: every item under
+      [Google Play, the first time](#google-play-the-first-time), the Health
+      apps declaration among them. Android has never been uploaded, so all
+      of it is outstanding.
+- [ ] App Store Connect: the age-rating questionnaire, the France territory
+      (Apple runbook Step 6), the Digital Services Act trader status and App
+      Review Information (Apple runbook Step 9 A). Leave "Sign-in required"
+      unticked.
+- [ ] Open the two public betas and leave the build in them for real-device
+      use before either store review: an external TestFlight group with a
+      public link, and Play's Open testing track
+      ([Public betas](#public-betas)).
+
 ## Versions, tags, build numbers
 
 - **Version**: the `X.Y.Z` in `pubspec.yaml`'s `version:` line. That is the
-  only place it lives.
+  only place it lives, and the release script is what sets it: the next
+  patch after the highest tag, or the one given with `--new-tag X.Y.Z`
+  ([the guided scripts](#the-guided-scripts)). No runbook names the version
+  being released; where one says `X.Y.Z`, read it from `pubspec.yaml` at
+  the tag. It must be above every existing tag, and it becomes the public
+  version in both stores.
 - **Tag**: `vX.Y.Z`, on the commit you ship. Never move a tag once a build from
   it has been uploaded.
 - **Build number**: both stores need it to rise on every upload.
@@ -21,10 +144,10 @@ Store Connect, export compliance, listing copy) is in
 
 | Stamp | Means |
 | --- | --- |
-| `v0.1.0` | built from the tag |
-| `v0.1.0-3-g1a2b3c4` | three commits after `v0.1.0`, at commit `1a2b3c4` |
+| `vX.Y.Z` | built from the tag |
+| `vX.Y.Z-3-g1a2b3c4` | three commits after `vX.Y.Z`, at commit `1a2b3c4` |
 | `…-dirty` | built with uncommitted changes, so no commit fully describes it |
-| `1a2b3c4` | a bare commit: no tag reachable. Cut `v0.1.0` before the first store upload |
+| `1a2b3c4` | a bare commit: no tag reachable. Cut a tag before a store upload |
 | `dev build` | not built by `release.sh`, e.g. a `flutter run` or a CI smoke build |
 
 The stamp appears at the top of Diagnostics, on line one of **Copy for a bug
@@ -44,13 +167,16 @@ anywhere else:
 
 - **Android AAB:** open [Play Console](https://play.google.com/console) →
   **Liberated Bread** → **Testing** → **Internal testing** → **Releases**, and
-  upload `build/app/outputs/bundle/release/app-release.aab` there. After testing,
-  promote that release to **Production** in the same console.
+  upload `build/app/outputs/bundle/release/app-release.aab` there. After
+  that check, promote the release to **Open testing** for the
+  [public beta](#public-betas), and from there to **Production**, all in the
+  same console and all the same bundle.
 - **iOS IPA:** on the release Mac, upload `build/ios/ipa/*.ipa` with
   **Transporter**. It arrives in [App Store
   Connect](https://appstoreconnect.apple.com/) → **Apps** → **Liberated Bread**
-  as a build. **TestFlight** is where that build is beta-tested; it is not the
-  public release. To publish it, select the same build in the app's **App Store
+  as a build. **TestFlight** is where that build is beta-tested, first by the
+  internal group and then through the [public link](#public-betas); it is not
+  the public release. To publish it, select the same build in the app's **App Store
   version**, submit that version to App Review, then release the approved
   version. Step 7 below and Apple runbook Step 9 walk through those screens.
 - **Source tag and notes:** `git push origin "$TAG"` publishes the tag to GitHub;
@@ -70,8 +196,8 @@ the store links and numbers as they appear so nobody has to reconstruct which
 binary was tested and published later:
 
 ```text
-VERSION=0.1.0
-TAG=v0.1.0
+VERSION=<X.Y.Z, from pubspec.yaml at the tag>
+TAG=v<X.Y.Z>
 RELEASE_SHA=<full commit SHA>
 CI_RUN_URL=<green CI run for that exact SHA>
 ANDROID_VERSION_CODE=<from release.sh / Play Console>
@@ -79,7 +205,9 @@ IOS_BUILD_NUMBER=<from release.sh / App Store Connect>
 AAB_SHA256=<artifact hash>
 IPA_SHA256=<artifact hash>
 PLAY_INTERNAL_RELEASE_URL=<internal-track release>
+PLAY_OPEN_TESTING_LINK=<public opt-in link, for the website>
 TESTFLIGHT_BUILD_URL=<processed TestFlight build>
+TESTFLIGHT_PUBLIC_LINK=<public link, for the website>
 APP_STORE_VERSION_URL=<version submitted to App Review>
 PRODUCTION_RELEASE_DATE=<YYYY-MM-DD, after actual publication>
 ```
@@ -100,7 +228,7 @@ CI-green tip of `origin/main`) or **build an existing tag**, for example one the
 other platform's script already cut. `--new-tag` and `--from-tag vX.Y.Z` answer
 that question up front. Then each script:
 
-- does Step 1.1 when you give it a new version (`--new-tag 0.2.0`, or the
+- does Step 1.1 when you give it a new version (`--new-tag X.Y.Z`, or the
   "release a new version" answer when it asks), or when `origin/main` is not
   ready to tag. In a scratch worktree of `origin/main` it sets
   `pubspec.yaml`'s version, moves every entry
@@ -236,8 +364,8 @@ different commit stops the run: that would be two builds of one version.
 
 ### By hand
 
-This is the release manager's end-to-end checklist. The examples ship `0.1.0`;
-substitute the version actually in `pubspec.yaml`. A store build must use
+This is the release manager's end-to-end checklist. The examples read the
+version from `pubspec.yaml` and write it as `X.Y.Z`. A store build must use
 **neither** `LB_RELEASE_UNTAGGED=1` nor `LB_RELEASE_DIRTY=1`.
 
 ### 1. Finalize and gate the source
@@ -250,12 +378,15 @@ substitute the version actually in `pubspec.yaml`. A store build must use
 2. Finish the one-time gates before building:
    - the required [websites](#websites) resolve and the support page has a
      visible contact method;
-   - Android's upload key is backed up, and the Play listing, Data safety, ads,
-     location declaration and content rating below are complete;
+   - Android's upload key is backed up, and the Play listing, Health apps
+     declaration, Data safety, ads, location declaration, content rating and
+     the other App content forms below are complete;
    - Apple runbook Steps 1–4 are done, including a distribution profile that
      carries multicast, and the Step 6–9 metadata has been reviewed;
    - the privacy policy, App Privacy answers and `PrivacyInfo.xcprivacy` still
-     describe the app's actual outbound connections.
+     describe the app's actual outbound connections;
+   - every box under [Before you press submit](#before-you-press-submit) that
+     can be ticked before a build exists is ticked.
 3. Commit those changes and push the release commit to `main`. Record its full
    SHA and require the CI run for **that SHA**, not an older green `main`, to
    complete successfully:
@@ -283,7 +414,10 @@ green commit, not a dirty working copy or a moving branch. Run
 ```bash
 git fetch origin main --tags
 test "$(git rev-parse origin/main)" = "$RELEASE_SHA"  # main has not moved
-export VERSION="0.1.0"
+# The version is the release commit's own, not one typed here.
+export VERSION="$(git show "$RELEASE_SHA:pubspec.yaml" |
+  sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p')"
+test -n "$VERSION"
 export TAG="v$VERSION"
 export RELEASE_DIR="$PWD/../liberatedbread-release-$VERSION"
 test -z "$(git tag --list "$TAG")"       # never reuse a release tag
@@ -462,8 +596,8 @@ git push origin "$TAG"
    If the build says compliance information is missing, answer the export-
    compliance questions in Apple runbook Step 6.
 3. Add the processed build to an internal tester group. On the iPhone, open the
-   tester invitation in **TestFlight** and install that build. External tester
-   groups can require Beta App Review; they are not needed for this preflight.
+   tester invitation in **TestFlight** and install that build. The external
+   group and its public link come after Step 6 ([Public betas](#public-betas)).
 
 An AAB is not an APK, and an App Store distribution IPA is not an ad-hoc IPA;
 neither can be installed directly with the usual phone installer. These closed
@@ -499,13 +633,106 @@ On each phone, using the Internal testing / TestFlight install:
 Do not substitute a debug build, a simulator, or a different commit for these
 checks. Any failure stops submission and publication.
 
+### Public betas
+
+Every release has a public beta on both stores before it goes to store
+review. More people on more devices find more, and a build that has been
+used on real hardware loses less time to App Review. It is the same binary
+throughout: what the beta testers ran is what gets promoted, never a
+rebuild.
+
+The guided scripts do not work the beta tracks. They upload to Internal
+testing and TestFlight's internal group (Step 5) and later submit that same
+build (Step 7); in between, when the script reaches "Submit and publish", it
+says so and can be stopped there, to be re-run with `--from-tag vX.Y.Z` once
+the beta has run. Everything below is done in the two consoles.
+
+The numbers and labels here were read on Apple's and Google's help pages on
+2026-12-30. Where one was not found there it says *at the time of writing*;
+believe the console.
+
+#### iPhone and iPad: TestFlight with a public link
+
+1. App Store Connect → **Apps** → **Liberated Bread** → **TestFlight**.
+   Next to **External Testing**, add a group (for example "Public beta").
+2. Fill in **Test Information** before adding a build, since TestFlight App
+   Review reads it: a feedback email and the contact for the reviewer, and,
+   in the fields the dialog had at the time of writing, a short description
+   of the beta and the review notes from [Review](#review), the same ones
+   the App Store submission uses, with the link to the device video. No
+   sign-in is required.
+3. Add the internally checked build (Step 6) to the group and write **What
+   to Test**: what changed, and that the app needs the tester's own
+   Bluetooth or Wi-Fi devices. It may say plainly that this is a beta; the
+   App Store listing may not (Apple runbook, *First-launch Terms gate*).
+4. Submit it. The first build of a version sent to external testers has a
+   full TestFlight App Review. Later builds of the same version might not
+   need one, so a fix within a version reaches testers faster than a new
+   version does. One build of a version can be in review at a time. A build
+   marked **Missing Compliance** cannot be submitted: answer Apple runbook
+   Step 6 first.
+5. Open the group's **Testers** tab and choose **Create Public Link**,
+   open to anyone. Testing through it starts once the build is approved.
+   The link takes at most 10,000
+   testers, which is also TestFlight's limit of external testers for an
+   app; a lower limit can be set, and the link can be switched off at any
+   time. It looks like `https://testflight.apple.com/join/…`. Record it as
+   `TESTFLIGHT_PUBLIC_LINK`.
+6. Put the link on the website as a "Join the iPhone beta" button
+   ([Before you press submit](#before-you-press-submit)). The site is a
+   separate repository.
+7. A build can be tested for 90 days and then stops opening. Keep the beta
+   alive by adding a newer build to the group before that; the testers on
+   the link get it as an update.
+8. When the build has had real-device use and its feedback and crash
+   reports are clean, select **that same build** on the App Store version
+   and send it to App Review (Step 7, Apple runbook Step 9). The public
+   link stays open for the next version.
+
+#### Android: Play's Open testing track
+
+1. Finish every form under
+   [Google Play, the first time](#google-play-the-first-time) first, with
+   the listing, since an open test is visible on Google Play: Google's page
+   says a new app's open test can be found by searching the store, and to
+   have the app and its listing ready for that.
+2. Play Console → **Testing** → **Open testing**. Choose the countries,
+   then **Promote release** from the Internal testing release that passed
+   Step 6, so that the open test carries the same AAB and versionCode. Do
+   not upload a second bundle. (`python3 scripts/play_publish.py promote
+   --version-code N --from internal --to beta` asks the API for the same
+   thing; `beta` is its name for Open testing. Like the rest of that
+   script it has not been run against the live service.) Leave the number
+   of testers unlimited (a limit, if set, must be at least 1,000).
+3. Send the release for review. Open-testing releases are reviewed like
+   production ones *at the time of writing*, so allow for the same wait as a
+   first production review.
+4. The opt-in link is shown on the track's page only once the app's
+   status is **Published**, that is, after this first review. Each tester
+   opts in through it. Record it as `PLAY_OPEN_TESTING_LINK` and put it on
+   the website as a "Join the Android beta" button.
+5. This developer account is about ten years old, so Play's rule that a
+   personal account created after 13 November 2023 must first run a closed
+   test with 12 testers for 14 days does not apply to it.
+6. When the release has had real-device use and Android vitals are clean,
+   promote **the same release** to Production (Step 7). The guided script
+   promotes that versionCode from Internal testing, which is the bundle the
+   open test has been serving.
+
+Testers on an open test can send private feedback but cannot leave public
+reviews, so a rough beta does not cost the listing its rating.
+
 ### 7. Submit and publish
+
+Both halves start from the build that has been through its
+[public beta](#public-betas).
 
 #### Google Play
 
-1. In Play Console, open the tested **Internal testing** release and choose
+1. In Play Console, open the tested **Open testing** release and choose
    **Promote release** → **Production**. This carries forward the same AAB; do
-   not rebuild it or substitute an APK.
+   not rebuild it or substitute an APK. (The guided script promotes the same
+   versionCode from Internal testing, which comes to the same bundle.)
 2. Check the release notes and store forms, review the Production release, and
    start its rollout. Use a staged rollout when available.
 
@@ -601,14 +828,112 @@ lost upload key. Back the upload key up off every build machine anyway.
 
 ## Google Play, the first time
 
+Android has not been uploaded yet, so every form here is still to do. Play
+Console will not send a release for review while an **App content** task is
+unanswered, so none of these can be skipped by accident; what can go wrong is
+a wrong answer. Work down the list in Play Console → **Policy** → **App
+content** (the menu has moved between releases of the console; search for the
+form's name if it is not there), then the store listing.
+
+Items marked *confirm* were not read on Google's own pages for the audit of
+2026-12-30. Answer what the console asks, in its wording.
+
+- [ ] **Play App Signing** is enrolled and the upload key is backed up
+      ([Android signing](#android-signing)).
+- [ ] **Privacy policy**: `https://liberatedbread.com/privacy/`.
+- [ ] **App access**: all functionality is available without special access.
+      The app has no login of its own. The iRobot, eufyMake and Casambi forms
+      are optional sign-ins to the user's own account with that device
+      maker, not a way in to the app. If the form has a notes field, add the
+      no-hardware sentences from [Review](#review).
+- [ ] **Ads**: answer *yes*. The banner is a promotion of ours whose link is
+      an affiliate one, and declaring "no ads" while shipping it is a policy
+      violation. It is not an ad network: `lib/services/ad_banner_service.dart`
+      fetches one JSON file from `liberatedbread.com`, and `pubspec.yaml`
+      links no advertising SDK.
+- [ ] **Advertising ID**: *no*. Nothing in the app reads it, and the source
+      manifest has no `com.google.android.gms.permission.AD_ID`. A plugin can
+      merge one in, so read the permission list `verify_aab.py` prints for
+      the bundle you upload before answering. *Confirm* that the console
+      still asks every app.
+- [ ] **Content rating**: answer the IARC questionnaire truthfully. No
+      violence, sexual content, gambling or user-to-user communication. If
+      it asks about health or medical information, the app shows readings
+      and reference ranges from the user's own devices. Accept the rating
+      that results.
+- [ ] **Target audience and content**: adults (18 and over; 13 and over is
+      the youngest that fits). Never a group under 13: the app is not
+      directed at children and has an ad.
+- [ ] **Health apps declaration**: fill it in. It is required for every
+      app on a closed, open or production track, whether or not it has
+      health features (Google's help answer 14738291, read 2026-12-30), and this app has them: it
+      reads blood pressure cuffs, pulse oximeters, glucose meters,
+      thermometers, scales and heart-rate straps over the standard Bluetooth
+      profiles, keeps blood-pressure, oximeter, weight, body-temperature and
+      breath-alcohol history on the phone, and shows reference ranges. Answer:
+  - *Medical ▸ Diseases and Conditions Management*: **ticked**, for reading
+    and logging the user's own readings on the phone: blood pressure,
+    oximetry, body temperature and breath alcohol.
+  - *Health and fitness ▸ Activity and Fitness*: **ticked**, for the
+    treadmills and walking pads.
+  - *Health and fitness ▸ Nutrition and Weight Management*: **ticked**, for
+    the scale readings the app keeps and charts. *Confirm* the label.
+  - "My app doesn't provide any health features": **not ticked**.
+  - The medical-device option: **not ticked**. That is for regulated apps,
+    and this is not one.
+  - Nothing else, unless a label describes something the app does.
+
+  The first two labels are the form's as the audit recorded them; the
+  console's wording may differ at the time of filing, so tick the entries that say
+  the same thing. The declaration brings a listing requirement with it: the
+  disclaimer and hardware sentences in the
+  [Play listing copy](#play-listing-copy). Write down what was ticked in the
+  release record.
+- [ ] **Data safety**: see [the answers below](#data-safety).
+- [ ] **Government apps**, **Financial features**, **News apps**: *no* to
+      each (not a government app, no financial features, not a news app).
+      *Confirm* which of these the console shows; answer any other pending
+      declaration on that page the same way, from what the app does.
+- [ ] **Foreground service**: nothing to declare. The app's manifest
+      requests no `FOREGROUND_SERVICE` permission. `geolocator_android`
+      merges a `<service>` with `foregroundServiceType="location"` and no
+      permission, which the app never starts. If a `FOREGROUND_SERVICE_*`
+      permission ever shows up in the list `verify_aab.py` prints, the
+      console will ask for a declaration and a video.
+- [ ] **Location permission declaration**: see
+      [below](#location-permission-declaration); file early if asked.
+- [ ] **Target API level and 16 KB pages**: nothing to answer.
+      `android/app/build.gradle` takes `targetSdk` from the pinned Flutter
+      (36), which is what Play asked of new apps and updates when the audit
+      read its page, and `verify_aab.py` fails a bundle whose 64-bit
+      libraries are not aligned for 16 KB pages
+      ([Step 4](#4-build-and-inspect-the-artifacts)). It does not check
+      `targetSdk`, so look at the bundle's details in Play Console after the
+      upload.
+- [ ] **Open testing**: set the track up for the
+      [public beta](#public-betas). The developer account is about ten years
+      old, so the closed test of 12 testers for 14 days that Play asks of
+      personal accounts created after 13 November 2023 does not apply.
+- [ ] **Main store listing**: the [Play listing copy](#play-listing-copy)
+      below, a 512×512 icon, a 1024×500 feature graphic, and at least two
+      phone screenshots. The art is in `assets/promo/` (see its README to
+      regenerate or recapture it); the screenshots there are stale, see
+      [Before you press submit](#before-you-press-submit).
+
+### Data safety
+
 - **Microphone** (`RECORD_AUDIO`): used only for lights that follow music, and
   processed on the device. Play does not count that as collected, so it is not
   in the data safety form.
-- **Data safety**: declare **Approximate location**, collected and shared
+- **Health readings**: not in the form either. They are kept on the phone
+  (and in its backups if those are on), are never part of a device report,
+  and are not sent to us. The user can share them as a file.
+- **Declare Approximate location**, collected and shared
   with third parties (RepeaterBook, myGMRS), optional, processed ephemerally,
-  purpose *App functionality*; nothing else. Since the Radio tab's "Suggest
-  channels near me" (PR #67), a repeater search the user starts reads one
-  position on the phone, works out the US state(s) or Canadian province(s) in range on the phone
+  purpose *App functionality*; then the two report entries below, and
+  nothing else unless the email decision after them goes the other way.
+  Since the Radio tab's "Suggest channels near me" (PR #67), a repeater
+  search the user starts reads one position on the phone, works out the US state(s) or Canadian province(s) in range on the phone
   (`lib/services/us_state_resolver.dart`), and sends those state codes to
   each directory the user has turned on: RepeaterBook with the user's own
   access token, myGMRS anonymously. Coordinates never leave the phone; the
@@ -641,9 +966,37 @@ lost upload key. Back the upload key up off every build machine anyway.
   user-initiated data that reaches the developer, so it is declared, and the
   optional answer is where Play lets you say it is user-initiated. The iOS
   side is the App Store runbook's Step 7.
-- **Ads**: answer *yes*. The banner is an affiliate promotion, and declaring
-  "no ads" while shipping it is a policy violation.
-- **Location permission declaration**: the app requests
+- **Email address and account id: an owner decision, still open.** After a
+  eufyMake sign-in, and while a eufyMake E1 is on screen away from its own
+  network, the user's eufyMake account id and email log in to eufyMake's
+  broker (`lib/services/uv/e1_link.dart`). The iRobot and Casambi sign-ins
+  send their credentials once. Google's form defines "collected" as data
+  the app transmits off the device, and its page does not say how a user
+  signing in to their own account with someone else counts; its nearest
+  example, a user uploading to their own cloud account, points towards not
+  declaring. Two honest answers:
+  - *Keep it out*, as the paragraph above does: the credentials go to the
+    service that issued them, never to us. Then write that sentence here,
+    with the date, as the decision.
+  - *Declare it*, the conservative answer: *Personal info ▸ Email address*
+    and *Personal info ▸ User IDs*, collected **yes**, shared **no**,
+    "Users can choose whether this data is collected", not ephemeral,
+    purposes *App functionality* and *Account management*.
+
+  Data safety answers are checked against the app after publication rather
+  than at first review, so a wrong one surfaces later, not at submission.
+- **Security practices** (the form's last questions):
+  - *Is all of the user data encrypted in transit?* **Yes**: the report goes
+    to `svc-reports.liberatedbread.com` over https, and both repeater
+    directories are https.
+  - *Do you provide a way for users to request that their data is deleted?*
+    **No**: a report carries no identifier, so there is nothing to find a
+    user's report by. The last position is deleted on the phone with
+    *Forget location*.
+
+### Location permission declaration
+
+- The app requests
   `ACCESS_FINE_LOCATION` (foreground only, never background). Check first
   whether Play still asks for the declaration: its location form is about
   background access, which this app does not request. If it does ask, file
@@ -658,22 +1011,95 @@ lost upload key. Back the upload key up off every build machine anyway.
   BLE half, but geolocator then finds no location permission in the manifest
   on Android 12+ and the repeater search fails there; the cap means dropping
   location-based suggestions on Android.
-- **Listing**: content rating, target audience (not children), a 512×512 icon,
-  a 1024×500 feature graphic, and at least two phone screenshots. All three
-  are ready to upload in `assets/promo/` (see its README to regenerate or
-  recapture them).
+
+### Play listing copy
+
+*Draft: read it before pasting, as with the App Store copy.* Play Console →
+**Grow users** → **Store presence** → **Main store listing**. It is the App
+Store description with two changes Play's Health Content and Services policy
+asks of an app with health features that is not a medical device (Google's
+help answer 16679511, read 2026-12-30): the disclaimer sentence, in Google's
+words, with a reminder to consult a healthcare professional, and a plain
+statement of the external hardware the readings need. Keep device makers'
+names out of the title and the short description.
+
+**App name (≤30 chars):** Liberated Bread
+
+**Short description (≤80 chars):**
+> Control your own Bluetooth and Wi-Fi devices directly. No account needed.
+
+**Full description (≤4000 chars; paste each paragraph as one line):**
+> Liberated Bread is a universal remote for the devices on your own network. It
+> talks to them directly, over Bluetooth Low Energy and your local Wi-Fi, with
+> no account required, no cloud relay of ours, and nothing collected unless you
+> choose to send it.
+>
+> It ships with a catalogue of device profiles and can discover and control a
+> wide range of gear, including smart plugs and bulbs, media players and TVs,
+> air purifiers, robot vacuums, treadmills and walking pads, label printers,
+> cameras, handheld radios and more, plus a bridge to your own Home Assistant
+> server. The app controls hardware you already own: without a supported
+> device nearby there is nothing for it to find.
+>
+> Health readings: Liberated Bread can show, and keep on your phone, the
+> readings of a compatible Bluetooth device that you own, such as a blood
+> pressure cuff, pulse oximeter, glucose meter, thermometer, scale or heart
+> rate strap. That external device is required; the phone measures nothing
+> itself. Liberated Bread is not a medical device and does not diagnose,
+> treat, cure, or prevent any medical condition. Always consult a healthcare
+> professional for medical advice, diagnosis, or treatment.
+>
+> Privacy by design: when we can, we route commands locally, and nothing about
+> them is reported to us on its own. We prioritise compatibility, so in some
+> cases the app may use a device maker's cloud: one UV printer is controlled
+> on your own network when your phone is on it, and through its maker's cloud,
+> under your own account, when it is not. The app makes no account. The only
+> connections it opens beyond your own devices are ones you can see and
+> choose: an anonymous check for an in-app banner, downloading a
+> device-profile pack if you install one, your own Home Assistant server if
+> you configure it, and, if you pick the account route for a robot vacuum, a
+> UV printer or a Bluetooth lighting network, a sign-in to its maker's cloud
+> to read the password or key it needs. When you ask for radio channels near
+> you, only the US state(s) or Canadian province(s) within your search radius
+> go to the repeater directories you have turned on (myGMRS, and RepeaterBook
+> with your own access token); your position stays on your phone. And if a
+> device does something its profile doesn't describe, the app offers to send
+> us a diagnostics report so we can fix the profile, with a note if you want
+> to add one. It is only ever sent when you tap Send, it shows you exactly
+> what it contains first, and it carries no addresses or identifiers, and no
+> name you gave the device (a Bluetooth device's own advertised name is
+> included).
+>
+> The banner inside the app is a promotion of ours and its link is an
+> affiliate link.
+>
+> This is independent, community-maintained software provided as-is, not
+> affiliated with or endorsed by any device maker. Please read the in-app
+> terms and the disclaimer at https://liberatedbread.com/disclaimer/ before
+> use. Some supported devices (for example light-based beauty devices) can
+> cause harm if used incorrectly; always follow the manufacturer's own safety
+> guidance. Do not rely on the app for anything safety-critical: a reading it
+> shows is a personal log, never a basis for a medication dose, and an
+> alarm's own buzzer, not a notification, is what warns you.
+
+**Release notes (≤500 chars):** `notes-play.txt`, written by hand
+([Before you press submit](#before-you-press-submit)).
 
 ## Websites
 
 These must resolve for as long as the listings exist. The first-launch Terms
 gate links `/privacy/` and `/disclaimer/`, so those two must be live before
-anyone opens a store build.
+anyone opens a store build. None of them may look unfinished: on 2026-12-30
+every page carried an "Under construction" badge in its footer, which has to
+go before a reviewer opens the support or privacy link
+([Before you press submit](#before-you-press-submit)).
 
 | URL | Needed by |
 | --- | --- |
 | `liberatedbread.com/privacy/` | both stores (required), the Terms gate |
 | `liberatedbread.com/disclaimer/` | the Terms gate, the App Store description |
-| `liberatedbread.com/` | App Store support + marketing URL; needs a visible contact link |
+| `liberatedbread.com/about/` | App Store support URL: it must show a way to reach you (it had the support address on 2026-12-30; the home page did not) |
+| `liberatedbread.com/` | App Store marketing URL, Play website |
 | `liberatedbread.com/app/banner.json` | the app (live; keep it https) |
 | `liberatedbread.com/shop/` | the banner's link (live) |
 
@@ -681,7 +1107,7 @@ The privacy page should say what the code does:
 
 - no accounts, analytics or tracking;
 - device control stays on Bluetooth and the local network, except for a
-  eufyMake E1 (below);
+  eufyMake E1 that is not on the phone's network (below);
 - the only connections beyond the user's own devices are:
   - the anonymous banner check;
   - spec-pack downloads the user starts;
@@ -691,7 +1117,8 @@ The privacy page should say what the code does:
   - a one-time sign-in to eufyMake's cloud, only if the user picks that route
     for a eufyMake printer, to read each printer's keys;
   - eufyMake's MQTT broker, after that sign-in and only while a eufyMake E1 is
-    on screen: the user's account id and email, the printer's status and the
+    on screen and was not reached on the local network, which is tried
+    first: the user's account id and email, the printer's status and the
     tasks the user starts;
   - a one-time sign-in to Casambi's cloud, only if the user picks that route
     for a Casambi light, to read the key of its lighting network;
@@ -713,6 +1140,17 @@ The privacy page should say what the code does:
     goes too;
 - the last position used for a repeater search stays on the phone, rounded to
   about 1 km, until the user forgets it;
+- microphone: used only while "Follow music with this phone" is switched on.
+  Each piece of sound becomes a loudness and a colour on the phone and is
+  dropped; nothing is recorded, stored or sent;
+- camera and photos: a picture the user takes or picks is used only to print
+  on their label printer or show on their LED panel. It goes to that device
+  and nowhere else. The app adds a picture to the photo library only when
+  the user picks "Save Image" for a print file they exported;
+- health readings (blood pressure, pulse oximetry, weight, body temperature,
+  breath alcohol and the like) that a device hands over are kept on the phone, and in its backups if those are
+  on. They are never part of a report and are not sent to us. The user can
+  share them as a file, to an app of their choosing;
 - the banner is an affiliate link.
 
 `ios/Runner/PrivacyInfo.xcprivacy` and Step 7 of
@@ -725,21 +1163,113 @@ one).
 
 The likeliest first rejection is that **the reviewer has no IoT devices**.
 Under Guideline 2.1, an app that controls hardware the reviewer does not own
-looks like it does nothing. In the review notes, say:
+looks like it does nothing. The second likeliest is a question about
+something the reviewer can open without hardware: a sign-in form, a
+permission prompt, the Device Spec Packs screen. The notes below answer
+both. Every sentence was checked against the code when it was written
+(2026-12-30); check it again if the feature it describes has changed, and
+paste nothing that is no longer true.
 
-- the app controls Bluetooth and local-network devices;
-- it has no accounts and no server of its own for device control. Its one
-  server, `svc-reports.liberatedbread.com`, receives a diagnostics report
-  only when the user taps Send on a banner about a device that did something
-  its profile does not describe. That is user-initiated diagnostics, declared
-  as Other Diagnostic Data;
-- "no devices found" is correct behaviour on a network with no supported
-  hardware.
+In App Store Connect → **App Review Information**, leave **Sign-in
+required** unticked, and say in the notes:
 
-Attach a video of a mock-mode build on a Simulator
-(`xcrun simctl io booted recordVideo demo.mp4`) and say that it shows simulated
-devices. The rest of the Apple side, including the Guideline 2.2 wording rules,
-is in the runbook.
+- the app controls the user's own Bluetooth and local-network devices.
+  "No devices found" is correct behaviour on a network with no supported
+  hardware, and the attached video shows the app with real devices;
+- the app has no account of its own and nothing to sign in to. Three forms
+  are optional sign-ins to the user's existing account with a device maker:
+  "iRobot sign-in" and "eufyMake sign-in" in the More menu, and the Casambi
+  network sign-in on a Casambi light's page. Each sends the credentials
+  straight to that maker, to read the password or key the user's own device
+  needs, and says so on the form. Nothing else in the app depends on them.
+  No demo account is supplied because these are other companies' accounts
+  tied to hardware the user owns;
+- the app has no server of its own for device control. Its one server,
+  `svc-reports.liberatedbread.com`, receives a diagnostics report only when
+  the user taps Send on a banner about a device that did something its
+  profile does not describe. The report is shown first. That is
+  user-initiated, and declared as Other Diagnostic Data and, for the
+  optional note, Customer Support;
+- what each permission is for:
+  - Bluetooth and Local Network: finding and controlling the user's
+    devices (and reaching their Home Assistant server, if they set one up);
+  - Location: only when the user taps "Suggest channels near me" on the
+    Radio tab. The position stays on the phone; only the US state(s) or
+    Canadian province(s) in range go to the repeater directories the user
+    turned on;
+  - Microphone: only while "Follow music with this phone" is switched on
+    for a light. Nothing is recorded, stored or sent;
+  - Camera and Photos: only to take or pick a picture to print on a label
+    printer or show on an LED panel; and to add an exported print file to
+    Photos when the user picks "Save Image" in the share sheet;
+- "Export tokens & passwords" (More menu) shows the user the secrets the
+  app already holds for their devices and copies them to the clipboard or
+  hands a file to the system share sheet. It opens no connection and sends
+  nothing to us;
+- the banner is a promotion of ours with an affiliate link (a general one,
+  or one for supplies that suit a device the user has), read from a JSON
+  file on `liberatedbread.com` by an anonymous request. There is no
+  advertising SDK and no advertising identifier;
+- device-profile packs (More menu → Device Spec Packs) are declarative YAML
+  data read by the app's built-in engine: how a device identifies itself
+  and which messages it understands. They are downloaded only when the user
+  asks, contain no executable code or scripts, and cannot add screens or
+  capabilities beyond those compiled into the binary (Guideline 2.5.2);
+- health readings: the app is not a medical device and is paired with no
+  particular one. For a blood pressure cuff, pulse oximeter, glucose meter
+  or similar device that implements the standard Bluetooth health profiles,
+  it displays the reading the user's own device already measured. It keeps
+  readings on the phone, charts them over time, and hands them to the system
+  share sheet as a CSV file only when the user taps Share; nothing is sent to
+  us. The phone measures nothing and the app suggests no dose. The reference ranges it
+  shows are general categories from the sources it links, labelled as not
+  a diagnosis, with a line telling the user to contact their healthcare
+  provider, and the first-launch Terms say a number from the app must never
+  decide a dose. We do not make any such hardware and hold no regulatory
+  clearance for it;
+- the Radio tab plans channels for the user's own handheld radio, which is
+  programmed over the radio's own Bluetooth, as its manufacturer's software
+  does. The phone transmits nothing on those frequencies itself, and
+  widening a radio's transmit range sits behind a dialog that says
+  transmitting there without authorisation is unlawful.
+
+Two things the notes do not say, and when that changes:
+
+- **MFi.** Nothing. The build declares no accessory protocol
+  ([Brother MFi: not declared yet](APP_STORE_SUBMISSION.md#brother-mfi-not-declared-yet)).
+  When Brother has issued a PPID and the key is back, add: "MFi PPID: …
+  (Brother P-touch and QL label printers, protocol `com.brother.ptcbp`)".
+- **Vendor accounts.** Still open
+  ([Before you press submit](#before-you-press-submit)). If the owner
+  decides to lend App Review a throwaway account with one of the three
+  makers, give it here and change the "no demo account" sentence to match.
+
+The same notes go into TestFlight's Test Information for the
+[public beta](#public-betas), whose review comes first.
+
+If App Review asks under Guideline 5.2.2 whether the app is permitted to
+use the makers' services: the user signs in to their own account to fetch
+the key for hardware they own, nothing is relayed through a server of ours,
+and we have no agreement with the makers and hold no written permission.
+The fallback, if Apple requires one, is to ship iOS without the account
+routes, as GE Cync is already left out of the iOS build. A robot vacuum and
+a Casambi network can still be set up by typing the password or key in by
+hand; a eufyMake printer has no such route, so it would go with its
+sign-in.
+
+**The video.** Record the store build (the TestFlight install) on a real
+iPhone, early enough to give TestFlight App Review the link too, with a Bluetooth device and a device on the local network in frame:
+launch, the Terms, the permission prompts, a scan, a connection, one
+control. Do it during [Step 6](#6-validate-the-exact-store-artifacts). Put
+it at a stable URL and give the link in the notes. A mock-mode recording
+from a Simulator (`xcrun simctl io booted recordVideo demo.mp4`) may go
+with it, labelled as showing simulated devices, but it is not a substitute:
+the store build has no demo mode (mock mode is a compile-time switch the
+release scripts never set), so what the reviewer installs cannot show what
+that recording shows.
+
+The rest of the Apple side, including the Guideline 2.2 wording rules, is
+in the runbook. Play's **App access** form takes the first two bullets.
 
 ## When a bug report arrives
 

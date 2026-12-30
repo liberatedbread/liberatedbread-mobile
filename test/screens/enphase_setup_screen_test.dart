@@ -19,32 +19,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 class _Codec extends FakeSpecCodec {
   _Codec()
     : super(
         specByYaml: {
-          'enphase': DeviceSpecDto(
-            nameMatchers: const [],
-            platformFallbackTypes: const [],
-            txtMatchGroups: const [],
-            hiddenEntityNames: const [],
+          'enphase': testDeviceSpec(
             deviceName: 'Enphase IQ Battery / IQ System Controller (BLE)',
             manufacturer: 'Enphase Energy',
             manufacturerStatus: 'active',
-            protocol: 'ble',
             category: 'energy',
             localNamePrefixes: const ['Enpower/', 'Encharg/'],
-            localNames: const [],
             serviceUuids: const ['53da53b9-0447-425a-b9ea-9837505eb59a'],
-            companyIds: Uint16List(0),
-            macPrefixes: const [],
-            mdnsServiceTypes: const [],
-            ssdpSearchTargets: const [],
-            lanProtocols: const [],
             defaultPort: null,
-            entities: const [],
-            services: const [],
           ),
         },
         scanMatches: (_) => [
@@ -90,10 +80,7 @@ void main() {
   testWidgets('Enphase opens its unlock workflow instead of the GATT client', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 1200));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final ble = FakeBleService();
@@ -106,22 +93,19 @@ void main() {
       discoveredAt: DateTime(2026),
       serviceUuids: const ['53da53b9-0447-425a-b9ea-9837505eb59a'],
     );
-    final container = ProviderContainer(
-      overrides: [
-        bleServiceProvider.overrideWithValue(ble),
-        enphaseClientProvider.overrideWithValue((_) => client),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_Codec()),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {
-            'vendor/protocol-specs/device-specs/devices/'
-                    'enphase-iqbattery-ble.yaml':
-                'enphase',
-          },
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      bleServiceProvider.overrideWithValue(ble),
+      enphaseClientProvider.overrideWithValue((_) => client),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_Codec()),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {
+          'vendor/protocol-specs/device-specs/devices/'
+                  'enphase-iqbattery-ble.yaml':
+              'enphase',
+        },
+      ),
+    ]);
     await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
     await tester.pumpWidget(
       UncontrolledProviderScope(

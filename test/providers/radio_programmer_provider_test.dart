@@ -22,13 +22,13 @@ import 'package:liberated_bread_mobile/services/serial_radio_programmer.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_radio_programmer.dart';
+import '../helpers/container.dart';
 
 void main() {
   test('provides a real programmer over the app\'s BLE service', () {
-    final container = ProviderContainer(
-      overrides: [bleServiceProvider.overrideWithValue(FakeBleService())],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      bleServiceProvider.overrideWithValue(FakeBleService()),
+    ]);
 
     final programmer = container.read(radioProgrammerProvider);
     // Demo mode is a compile-time define, so under test this is the real
@@ -106,10 +106,9 @@ void main() {
   group('radioProgrammerForTransportProvider', () {
     test('Bluetooth is the Bluetooth programmer, overrides included', () {
       final fake = FakeRadioProgrammer();
-      final container = ProviderContainer(
-        overrides: [radioProgrammerProvider.overrideWithValue(fake)],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer([
+        radioProgrammerProvider.overrideWithValue(fake),
+      ]);
       expect(
         container.read(radioProgrammerForTransportProvider(RadioTransport.ble)),
         same(fake),
@@ -117,13 +116,10 @@ void main() {
     });
 
     test('a cable gets the cable driver, never the Bluetooth one', () {
-      final container = ProviderContainer(
-        overrides: [
-          radioProgrammerProvider.overrideWithValue(FakeRadioProgrammer()),
-          serialPortServiceProvider.overrideWithValue(MockSerialPortService()),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer([
+        radioProgrammerProvider.overrideWithValue(FakeRadioProgrammer()),
+        serialPortServiceProvider.overrideWithValue(MockSerialPortService()),
+      ]);
       final cable = container.read(
         radioProgrammerForTransportProvider(RadioTransport.usb),
       );
@@ -139,10 +135,9 @@ void main() {
 
     test('the cable driver is overridable on its own', () {
       final fake = FakeRadioProgrammer();
-      final container = ProviderContainer(
-        overrides: [serialRadioProgrammerProvider.overrideWithValue(fake)],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer([
+        serialRadioProgrammerProvider.overrideWithValue(fake),
+      ]);
       expect(
         container.read(radioProgrammerForTransportProvider(RadioTransport.usb)),
         same(fake),
@@ -151,8 +146,7 @@ void main() {
   });
 
   test('the decoder is the native one unless a test says otherwise', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+    final container = testContainer();
     expect(container.read(codeplugDecoderProvider), isA<CodeplugDecoder>());
   });
 }

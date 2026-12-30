@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/linked_light.dart';
 import '../models/network_device.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/tls_trust.dart';
@@ -31,16 +32,52 @@ class SavedNetworkDevicesNotifier
     state = await _store.remove(id);
   }
 
-  /// Keep which models the device saved as [id] proved to be by its replies.
-  /// Null, or an id nothing is saved under, keeps nothing.
-  Future<void> recordVariants(String? id, List<String> variants) async {
+  /// Replace the device saved as [id] with what [change] makes of it. Null, or
+  /// an id nothing is saved under, changes nothing.
+  Future<void> _change(
+    String? id,
+    SavedNetworkDevice Function(SavedNetworkDevice saved) change,
+  ) async {
     final saved = state.where((d) => d.id == id).firstOrNull;
-    if (saved == null || listEquals(saved.variants, variants)) return;
-    state = await _store.replace(saved.withVariants(variants));
+    if (saved == null) return;
+    final changed = change(saved);
+    if (!identical(changed, saved)) state = await _store.replace(changed);
   }
 
+  /// Call the device saved as [id] what the user calls it. A null or blank
+  /// [label] goes back to its own name.
+  Future<void> rename(String id, String? label) =>
+      _change(id, (d) => d.withLabel(label));
+
+  /// Keep which models the device saved as [id] proved to be by its replies.
+  Future<void> recordVariants(String? id, List<String> variants) => _change(
+    id,
+    (d) =>
+        listEquals(d.variants, variants) ? d : d.copyWith(variants: variants),
+  );
+
+  /// Keep the MAC address typed for waking the device saved as [id].
+  Future<void> recordWakeMac(String? id, String mac) =>
+      _change(id, (d) => d.copyWith(wakeMac: mac));
+
+  /// Keep [app] as the last one opened by name on the device saved as [id].
+  Future<void> recordApp(String? id, String app) => _change(
+    id,
+    (d) => d.recentApps.firstOrNull == app
+        ? d
+        : d.copyWith(
+            recentApps: {app, ...d.recentApps}.take(maxRecentApps).toList(),
+          ),
+  );
+
+  static const maxRecentApps = 6;
+
+  /// Keep [lights] as what is behind the hub saved as [id].
+  Future<void> recordLinkedLights(String? id, List<LinkedLight> lights) =>
+      _change(id, (d) => d.copyWith(linkedLights: lights));
+
   /// The id [device] is saved under, or null when it is not.
-  String? savedIdOf(NetworkDevice device) => _existingFor(device)?.id;
+  String? savedIdOf(NetworkDevice device) => savedRecordOf(device)?.id;
 
   /// Record a sighting the user acted on — opening the control screen is
   /// the network counterpart of a BLE connect. Refreshes the address cache
@@ -61,7 +98,7 @@ class SavedNetworkDevicesNotifier
     String? specKey,
     DateTime? seenAt,
   }) async {
-    final existing = _existingFor(device);
+    final existing = savedRecordOf(device);
     final record = SavedNetworkDevice(
       // The record keeps the id it was filed under. The sighting's own id is
       // only a proposal, and a thinner sighting proposes a weaker one (no
@@ -80,6 +117,7 @@ class SavedNetworkDevicesNotifier
       // The address is the one field a fresh sighting always knows better:
       // it is where the device answered from just now.
       host: device.host,
+      label: existing?.label,
       hostname: device.hostname ?? existing?.hostname,
       port: device.port ?? existing?.port,
       ssdpPort: device.ssdpPort ?? existing?.ssdpPort,
@@ -110,6 +148,9 @@ class SavedNetworkDevicesNotifier
       variants: specKey == null || specKey == existing?.specKey
           ? existing?.variants ?? const []
           : const [],
+      wakeMac: existing?.wakeMac,
+      recentApps: existing?.recentApps ?? const [],
+      linkedLights: existing?.linkedLights ?? const [],
       // The identity the sender and screen key THIS sighting's credentials
       // and pins under, recorded so Remove can clear exactly what was
       // written. Strongest form wins on merge: a `mac:` identity is never
@@ -143,7 +184,7 @@ class SavedNetworkDevicesNotifier
   /// never be found. Only rungs that identify the DEVICE are matched —
   /// hostname, or a name at the same address — never the address alone,
   /// which a DHCP lease hands to a different device altogether.
-  SavedNetworkDevice? _existingFor(NetworkDevice device) {
+  SavedNetworkDevice? savedRecordOf(NetworkDevice device) {
     final byId = state
         .where((d) => d.id == SavedNetworkDevice.stableIdFor(device))
         .firstOrNull;

@@ -427,11 +427,7 @@ void main() {
     });
 
     group('with the native codec', () {
-      late bool rustReady;
-
-      setUpAll(() async {
-        rustReady = await initHostRustLib();
-      });
+      useHostRustLib();
 
       // The claim demo mode makes: "Write complete", then a read that shows
       // what was written. One Bluetooth model and one cable model, since
@@ -439,9 +435,7 @@ void main() {
       for (final profile in [uv5rMiniProfile, uv5rProfile]) {
         test('${profile.id}: a write followed by a read returns '
             'the written channels', () async {
-          if (!rustReady) {
-            return markTestSkipped('host Rust library unavailable');
-          }
+          if (skipUnlessRust()) return;
           final mock = MockRadioProgrammer(stepDelay: Duration.zero);
           const decoder = CodeplugDecoder();
           Future<List<RadioChannel>> onRadio() async => (await decoder.decode(
@@ -514,7 +508,7 @@ void main() {
 
       test('every radio the demo offers can be read, and none is '
           'blank', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         for (final profile in radioProfiles) {
           final mock = MockRadioProgrammer(stepDelay: Duration.zero);
           if (!mock.supports(profile)) continue;
@@ -536,7 +530,7 @@ void main() {
 
       test('holds each model\'s transmit limits in its image, so a copy '
           'keeps what it had', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         for (final profile in radioProfiles) {
           if (!profile.txUnlock.supported) continue;
           final mock = MockRadioProgrammer(stepDelay: Duration.zero);

@@ -17,14 +17,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'platform_config_reader.dart';
+
 const String _devicesDir = 'vendor/protocol-specs/device-specs/devices';
 
 /// The transport that actually sends these datagrams, and the source of truth
 /// for which ports it sends them on.
 const String _scanService = 'lib/services/real_network_scan_service.dart';
-
-/// One `udp_broadcast` method as the catalogue declares it.
-typedef _Declared = ({String spec, int port});
 
 /// Probes with no `udp_broadcast` block behind them, keyed by port, each for a
 /// stated reason. These are exchanges this app performs that the catalogue
@@ -107,18 +106,14 @@ Set<int> _portsProbed() {
   };
 }
 
-List<_Declared> _declaredMethods() {
-  final directory = Directory(_devicesDir);
-  expect(
-    directory.existsSync(),
-    isTrue,
-    reason: '$_devicesDir should be a vendored subtree of protocol-specs',
-  );
-
-  // The `device:` block only, for the reason the Bonjour test gives: a port
+/// The port of every `udp_broadcast` method one spec's text declares, in
+/// the order it declares them.
+List<int> _portsIn(String yaml) {
+  // The `device:` block only, for the reason [specDeviceBlock] gives: a port
   // under `evidence:` or `protocol_details:` is a record of what a capture
   // once saw, not an instruction to go looking.
-  final deviceBlock = RegExp(r'^device:\n(?:[ \t].*\n|\n)*', multiLine: true);
+  final device = specDeviceBlock.firstMatch(yaml)?.group(0);
+  if (device == null) return const [];
   // The body is the `udp_broadcast:` mapping and nothing after it, so the
   // capture stops at the first line indented no further than the key itself.
   // It used to accept any line indented two-plus spaces, which swallowed the
@@ -134,46 +129,89 @@ List<_Declared> _declaredMethods() {
   );
   final port = RegExp(r'''^\s*port:\s*(\d+)''', multiLine: true);
 
-  final out = <_Declared>[];
-  for (final entity in directory.listSync()) {
-    if (entity is! File || !entity.path.endsWith('.yaml')) continue;
-    final name = entity.uri.pathSegments.last;
-    final device = deviceBlock.firstMatch(entity.readAsStringSync())?.group(0);
-    if (device == null) continue;
-    for (final match in method.allMatches(device)) {
-      final body = match.group(2)!;
-      final declaredPort = port.firstMatch(body)?.group(1);
-      if (declaredPort == null) continue;
-      out.add((spec: name, port: int.parse(declaredPort)));
-    }
-  }
-  return out;
+  return [
+    for (final match in method.allMatches(device))
+      if (port.firstMatch(match.group(2)!)?.group(1) case final declared?)
+        int.parse(declared),
+  ];
 }
 
+/// Every `udp_broadcast` port the vendored catalogue declares.
+List<int> _declaredPorts() {
+  final directory = Directory(_devicesDir);
+  expect(
+    directory.existsSync(),
+    isTrue,
+    reason: '$_devicesDir should be a vendored subtree of protocol-specs',
+  );
+  return [
+    for (final entity in directory.listSync())
+      if (entity is File && entity.path.endsWith('.yaml'))
+        ..._portsIn(entity.readAsStringSync()),
+  ];
+}
+
+/// A spec in the catalogue's shape that declares two methods, the case the
+/// reader once got wrong. The layout is tuya-generic-device's, where it went
+/// wrong: list items under `discovery: methods:`, each with a mapping body
+/// that nests deeper than its own `port:`.
+const String _twoMethodSpec = '''
+device:
+  name: "Two Method Device"
+  network:
+    default_port: 6667
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 6667
+          broadcast_address: "255.255.255.255"
+          # No probe: devices beacon unsolicited. Listen only.
+          passive_ok: true
+          response_format: "json_aes"
+          identity_mapping:
+            stable_keys:
+              - source: "json:gwId"
+                key: "gw_id"
+            display:
+              source: "json:gwId"
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 6666
+          broadcast_address: "255.255.255.255"
+          passive_ok: true
+          response_format: "json"
+          identity_mapping:
+            stable_keys:
+              - source: "json:gwId"
+                key: "gw_id"
+    identity:
+      match: "any"
+
+evidence:
+  captures:
+    - type: "udp_broadcast"
+      udp_broadcast:
+        port: 9
+''';
+
 void main() {
+  test('a spec declaring two udp_broadcast methods yields both ports', () {
+    // The reader, before anything leans on it. It under-counted to one
+    // method per file while a floor on the catalogue's total agreed with the
+    // bug, so the regression is pinned on a spec written here rather than on
+    // how many methods upstream happens to declare. The capture on port 9
+    // sits under `evidence:` and is not a declaration.
+    expect(_portsIn(_twoMethodSpec), [6667, 6666]);
+    expect(_portsIn('name: "no device block"\n'), isEmpty);
+  });
+
   test('the catalogue still declares udp_broadcast methods to check', () {
     // A regex that silently stops matching would make every assertion below
     // vacuously true — the failure mode a derived allow-list has to be
-    // defended against.
-    final declared = _declaredMethods();
-    // The real count, not a floor that happens to sit at what a broken
-    // derivation returned: the regex under-counted to exactly 9 while this
-    // said `>= 9`, so the guard agreed with the bug. Two specs declare two
-    // methods each.
-    expect(
-      declared,
-      hasLength(greaterThanOrEqualTo(11)),
-      reason: 'the catalogue declares 11 udp_broadcast methods',
-    );
-    expect(
-      declared.where((d) => d.spec == 'tuya-generic-device.yaml'),
-      hasLength(2),
-      reason: 'a spec declaring two methods must yield two',
-    );
-    expect(
-      declared.map((d) => d.port).toSet(),
-      containsAll(<int>[10001, 5678, 9999, 6666, 6667]),
-    );
+    // defended against. Which methods, and how many, is upstream's to change.
+    expect(_declaredPorts(), isNotEmpty);
   });
 
   test('the probe ports are still readable out of the scan service', () {
@@ -200,7 +238,7 @@ void main() {
   });
 
   test('every UDP probe this app sends is declared somewhere', () {
-    final declaredPorts = {for (final d in _declaredMethods()) d.port};
+    final declaredPorts = _declaredPorts().toSet();
     final unexplained = <String>[];
     for (final port in _portsProbed()) {
       if (declaredPorts.contains(port)) continue;

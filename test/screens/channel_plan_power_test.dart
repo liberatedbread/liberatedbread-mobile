@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 class _UnusedExportService implements PlanExportService {
   @override
@@ -51,17 +52,14 @@ Future<ProviderContainer> _pump(
 ) async {
   SharedPreferences.setMockInitialValues(prefs);
   final sharedPrefs = await SharedPreferences.getInstance();
-  final container = ProviderContainer(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(sharedPrefs),
-      prefsSettingsStoreProvider.overrideWith(
-        (ref) async => InMemorySettingsStore(),
-      ),
-      planExportServiceProvider.overrideWithValue(_UnusedExportService()),
-      fileShareProvider.overrideWithValue((files, {origin}) async {}),
-    ],
-  );
-  addTearDown(container.dispose);
+  final container = testContainer([
+    sharedPreferencesProvider.overrideWithValue(sharedPrefs),
+    prefsSettingsStoreProvider.overrideWith(
+      (ref) async => InMemorySettingsStore(),
+    ),
+    planExportServiceProvider.overrideWithValue(_UnusedExportService()),
+    fileShareProvider.overrideWithValue((files, {origin}) async {}),
+  ]);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,

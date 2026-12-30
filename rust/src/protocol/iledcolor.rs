@@ -38,6 +38,7 @@
 
 use super::image_upload::{check_payload, image_feature, is_writable, validate_rgb_canvas};
 use super::{EncodedFrame, EncodedWrite, ManufacturerRecord, ReplyField, ReplyWait};
+use crate::codec::crc::crc32c;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
 
@@ -149,15 +150,6 @@ fn packet(handle: u8, payload: &[u8]) -> Vec<u8> {
     let sum = out.iter().fold(0u16, |sum, b| sum.wrapping_add(*b as u16));
     out.extend_from_slice(&sum.to_be_bytes());
     out
-}
-
-/// CRC-32C (Castagnoli), reflected.
-fn crc32c(bytes: &[u8]) -> u32 {
-    !bytes.iter().fold(u32::MAX, |crc, b| {
-        (0..8).fold(crc ^ *b as u32, |crc, _| {
-            (crc >> 1) ^ if crc & 1 == 1 { 0x82F6_3B78 } else { 0 }
-        })
-    })
 }
 
 fn too_large(reason: String) -> ProtocolError {
@@ -383,14 +375,7 @@ pub fn advertised_size(records: &[ManufacturerRecord]) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        let digits: String = text.split_whitespace().collect();
-        (0..digits.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::{hex, vendored_spec};
 
     const SPEC: &str = r#"
 device:
@@ -630,11 +615,7 @@ services:
 
     #[test]
     fn the_vendored_panel_takes_pictures_and_animations() {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/iledcolor-led-panel.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let spec = parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let spec = vendored_spec("iledcolor-led-panel.yaml");
         let rgb = vec![0u8; 32 * 16 * 3];
         encode_image(&spec, &rgb, 32, 16, 0, 512).unwrap();
         let handler = super::super::image_upload_handler_of(&spec).unwrap();

@@ -96,10 +96,42 @@ void main() {
   testWidgets('renders nothing where Classic is not ExternalAccessory', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      wrap(const ClassicSppService.unavailable('no'), (_) {}),
-    );
+    const service = ClassicSppService.unavailable('no');
+    expect(CertifiedAccessoriesCard.shownFor(service), isFalse);
+    await tester.pumpWidget(wrap(service, (_) {}));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('certified-accessories')), findsNothing);
+    expect(find.byType(Card), findsNothing);
+  });
+
+  testWidgets('an iPhone whose build declares no accessory protocol is told '
+      'so, and is offered no sheet that could never find the printer', (
+    tester,
+  ) async {
+    // What ClassicSppService.system returns on iOS while Info.plist has no
+    // UISupportedExternalAccessoryProtocols (no Brother PPID yet).
+    final service = ClassicSppService.ios(declared: false);
+    expect(CertifiedAccessoriesCard.shownFor(service), isTrue);
+    await tester.pumpWidget(wrap(service, (_) {}));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('certified-accessories-not-offered')),
+      findsOneWidget,
+    );
+    expect(find.text('Bluetooth label printers'), findsOneWidget);
+    expect(find.textContaining(brotherClassicNotOnIos), findsOneWidget);
+    expect(find.byType(OutlinedButton), findsNothing);
+    expect(find.text('Connect a label printer'), findsNothing);
+    expect(pickerShown, 0);
+  });
+
+  testWidgets('with the protocol declared the card is the way in again', (
+    tester,
+  ) async {
+    final service = ClassicSppService.ios(declared: true);
+    expect(CertifiedAccessoriesCard.shownFor(service), isTrue);
+    await tester.pumpWidget(wrap(service, (_) {}));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect a label printer'), findsOneWidget);
   });
 }

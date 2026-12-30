@@ -20,6 +20,8 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
+import '../helpers/surface.dart';
 
 /// An exporter that records rather than writing, so no widget test does real
 /// file I/O -- which never completes inside `testWidgets`' fake-async zone.
@@ -93,21 +95,18 @@ Future<_Harness> _pump(
   final shared = <ExportedFile>[];
   final origins = <Rect?>[];
 
-  final container = ProviderContainer(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(sharedPrefs),
-      prefsSettingsStoreProvider.overrideWith(
-        (ref) async => InMemorySettingsStore(),
-      ),
-      planExportServiceProvider.overrideWithValue(exporter),
-      fileShareProvider.overrideWithValue((files, {origin}) async {
-        shared.add(files.single);
-        origins.add(origin);
-      }),
-      if (shareSheet) hasShareSheetProvider.overrideWithValue(true),
-    ],
-  );
-  addTearDown(container.dispose);
+  final container = testContainer([
+    sharedPreferencesProvider.overrideWithValue(sharedPrefs),
+    prefsSettingsStoreProvider.overrideWith(
+      (ref) async => InMemorySettingsStore(),
+    ),
+    planExportServiceProvider.overrideWithValue(exporter),
+    fileShareProvider.overrideWithValue((files, {origin}) async {
+      shared.add(files.single);
+      origins.add(origin);
+    }),
+    if (shareSheet) hasShareSheetProvider.overrideWithValue(true),
+  ]);
 
   const screen = ChannelPlanScreen(planId: 'p1');
   await tester.pumpWidget(
@@ -740,9 +739,7 @@ void main() {
     testWidgets(
       'all three power levels fit and Low saves at narrow large text',
       (tester) async {
-        tester.view.physicalSize = const Size(320, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        useSurface(tester, const Size(320, 844));
         final harness = await _pump(
           tester,
           prefs: _seed(channels: 1, profileId: uv32Profile.id),
@@ -818,6 +815,119 @@ void main() {
       expect(channel.rxOnly, isTrue);
       expect(channel.txFreqHz, channel.rxFreqHz);
       expect(channel.txTone.isNone, isTrue);
+    });
+
+    group('tones and scanning', () {
+      Future<_Harness> open(WidgetTester tester, RadioChannel channel) async {
+        useSurface(tester, const Size(800, 2000));
+        final harness = await _pump(tester, prefs: _seed(channels: 1));
+        final plan = harness.container.read(channelPlansProvider).single;
+        await harness.container
+            .read(channelPlansProvider.notifier)
+            .replaceChannels(plan.id, [channel], profile: uv5gMiniProfile);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(channel.name));
+        await tester.pumpAndSettle();
+        return harness;
+      }
+
+      Future<RadioChannel> save(WidgetTester tester, _Harness harness) async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+        return harness.container
+            .read(channelPlansProvider)
+            .single
+            .channels
+            .single;
+      }
+
+      const plain = RadioChannel(
+        name: 'Rpt',
+        rxFreqHz: 146940000,
+        txFreqHz: 146340000,
+      );
+
+      testWidgets('gives a repeater its access tone', (tester) async {
+        final harness = await open(tester, plain);
+        await tester.tap(find.text('CTCSS').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('100.0 Hz'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('103.5 Hz').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('103.5 Hz').last);
+        await tester.pumpAndSettle();
+        expect(
+          await save(tester, harness),
+          plain.copyWith(txTone: const ToneSetting.ctcss(1035)),
+        );
+      });
+
+      testWidgets('sets an inverted DCS squelch, and leaves it out of the '
+          'scan', (tester) async {
+        final harness = await open(tester, plain);
+        await tester.tap(find.text('DCS').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(SwitchListTile, 'Inverted'));
+        await tester.tap(
+          find.widgetWithText(SwitchListTile, 'Include in scan'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          await save(tester, harness),
+          plain.copyWith(
+            rxTone: const ToneSetting.dcs(23, inverted: true),
+            skip: true,
+          ),
+        );
+      });
+
+      testWidgets('takes a tone off', (tester) async {
+        final harness = await open(
+          tester,
+          plain.copyWith(rxTone: const ToneSetting.ctcss(1000)),
+        );
+        await tester.tap(find.text('None').last);
+        await tester.pumpAndSettle();
+        expect(await save(tester, harness), plain);
+      });
+
+      testWidgets('keeps a tone that is not on the list', (tester) async {
+        final odd = plain.copyWith(txTone: const ToneSetting.ctcss(1001));
+        final harness = await open(tester, odd);
+        expect(find.text('100.1 Hz'), findsOneWidget);
+        expect(await save(tester, harness), odd);
+      });
+
+      testWidgets('receive only sends no tone, and still listens for one', (
+        tester,
+      ) async {
+        final harness = await open(
+          tester,
+          plain.copyWith(
+            txTone: const ToneSetting.ctcss(1000),
+            rxTone: const ToneSetting.ctcss(1035),
+          ),
+        );
+        await tester.tap(find.widgetWithText(SwitchListTile, 'Receive only'));
+        await tester.pumpAndSettle();
+        expect(find.text('100.0 Hz'), findsNothing);
+        final saved = await save(tester, harness);
+        expect(saved.txTone, ToneSetting.none);
+        expect(saved.rxTone, const ToneSetting.ctcss(1035));
+      });
+
+      testWidgets('fits a small phone at a large text size', (tester) async {
+        useSurface(tester, const Size(320, 640));
+        await _pump(tester, prefs: _seed(channels: 1), textScale: 2);
+        await tester.tap(find.text('CH0'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('DCS').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('DCS').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
     });
   });
 
@@ -908,9 +1018,7 @@ void main() {
     testWidgets('the Export button\'s own rectangle, on a wide bar', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(1024, 1366);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(1024, 1366));
       final harness = await _pump(
         tester,
         prefs: _seed(name: 'Weekend'),
@@ -940,9 +1048,7 @@ void main() {
     testWidgets('the overflow menu\'s rectangle, on a compact bar', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 844));
       final harness = await _pump(
         tester,
         prefs: _seed(name: 'Connecticut weekend'),
@@ -977,9 +1083,7 @@ void main() {
       tester,
     ) async {
       for (final (width, scale) in [(390.0, 1.0), (320.0, 1.3)]) {
-        tester.view.physicalSize = Size(width, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        useSurface(tester, Size(width, 844));
         final harness = await _pump(
           tester,
           prefs: _seed(name: 'Connecticut weekend'),

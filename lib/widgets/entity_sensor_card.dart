@@ -6,9 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
+import '../core/gatt_read_policy.dart';
 import '../core/sensor_reading_level.dart';
+import '../core/temperature_display.dart';
+import '../core/value_format.dart';
 import '../providers/entity_poll_provider.dart';
+import '../providers/temperature_unit_provider.dart';
+import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_cards/sensor_level_chip.dart';
 import 'entity_value.dart';
 
@@ -34,9 +40,10 @@ import 'entity_value.dart';
 /// The read/notify/decode plumbing lives in [EntityValueBuilder], shared with
 /// the control cards; this widget owns only the sensor presentation.
 ///
-/// A reading the device has to be asked for ([EntityDto.poll]) carries a
-/// refresh button where a streaming one carries the "updates live" mark: it
-/// does NOT update by itself, and the way to get a newer value is to ask.
+/// A reading the device has to be asked for ([EntityDto.poll]), or that is
+/// only ever read, carries a refresh button where a streaming one carries the
+/// "updates live" mark: it does NOT update by itself, and the way to get a
+/// newer value is to ask.
 class EntitySensorCard extends ConsumerWidget {
   final String deviceId;
   final String serviceUuid;
@@ -47,6 +54,9 @@ class EntitySensorCard extends ConsumerWidget {
   /// abreast. The default is the full-width row.
   final bool compact;
 
+  /// What keeps this reading, for one that is kept.
+  final ReadingRecorder? recorder;
+
   const EntitySensorCard({
     super.key,
     required this.deviceId,
@@ -54,6 +64,7 @@ class EntitySensorCard extends ConsumerWidget {
     required this.entity,
     required this.specYaml,
     this.compact = false,
+    this.recorder,
   });
 
   /// The spec's `icon` when it names one this build can draw, else what the
@@ -81,12 +92,25 @@ class EntitySensorCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final show = ref.watch(temperatureUnitProvider);
     final poll = entity.poll;
     // The reply lands on the characteristic the builder below is already
     // subscribed to, so asking is all a refresh has to do. A request that
     // fails leaves the reading on screen as it was; the next one may land.
+    final stateChar = entity.stateCharacteristic;
     final VoidCallback? refresh = poll == null
-        ? null
+        ? stateChar == null ||
+                  entity.canNotify ||
+                  !entity.hasFormat ||
+                  !allowsAutomaticGattRead(stateChar)
+              ? null
+              : () => ref
+                    .read(
+                      readingRefreshProvider(
+                        readingRefreshKey(deviceId, serviceUuid, stateChar),
+                      ).notifier,
+                    )
+                    .wrote()
         : () => unawaited(
             ref
                 .read(entityPollProvider)
@@ -98,15 +122,15 @@ class EntitySensorCard extends ConsumerWidget {
       serviceUuid: serviceUuid,
       entity: entity,
       specYaml: specYaml,
+      recorder: recorder,
       builder: (context, value) => compact
-          ? _tile(context, value, refresh)
-          : _row(context, value, refresh),
+          ? _tile(context, value, refresh, show)
+          : _row(context, value, refresh, show),
     );
   }
 
-  /// What sits in the corner of the card: a way to ask again for a polled
-  /// reading, the "updates live" mark for one that streams, nothing for one
-  /// that is read once.
+  /// What sits in the corner of the card: a way to ask again for a reading
+  /// that is polled or read once, the "updates live" mark for one that streams.
   Widget? _freshness(
     ColorScheme scheme,
     VoidCallback? refresh, {
@@ -120,7 +144,7 @@ class EntitySensorCard extends ConsumerWidget {
         color: scheme.onSurfaceVariant,
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       );
     }
     if (entity.canNotify) return _liveBolt(scheme, size: size);
@@ -132,6 +156,7 @@ class EntitySensorCard extends ConsumerWidget {
     BuildContext context,
     EntityLiveValue value,
     VoidCallback? refresh,
+    TemperatureUnit show,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -139,7 +164,7 @@ class EntitySensorCard extends ConsumerWidget {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: _cardDecoration(scheme),
+      decoration: entityCardDecoration(scheme),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -172,7 +197,7 @@ class EntitySensorCard extends ConsumerWidget {
                     value.primaryError == null)
                   Row(
                     children: [
-                      Expanded(child: _reading(value, scheme, text)),
+                      Expanded(child: _reading(value, scheme, text, show)),
                       if (level != null) ...[
                         const SizedBox(width: 8),
                         SensorLevelChip(level: level),
@@ -194,6 +219,7 @@ class EntitySensorCard extends ConsumerWidget {
     BuildContext context,
     EntityLiveValue value,
     VoidCallback? refresh,
+    TemperatureUnit show,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -201,7 +227,7 @@ class EntitySensorCard extends ConsumerWidget {
 
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration(scheme),
+      decoration: entityCardDecoration(scheme),
       // `spaceBetween` rather than a Spacer: when the grid stretches the
       // tiles of a row to one height it pins the verdict chip to the foot so
       // chips line up across the row, and in an unbounded column (a lone
@@ -234,7 +260,7 @@ class EntitySensorCard extends ConsumerWidget {
               const SizedBox(height: 2),
               if (value.status == EntityValueStatus.live &&
                   value.primaryError == null)
-                _reading(value, scheme, text)
+                _reading(value, scheme, text, show)
               else
                 _statusContent(value, scheme, text),
             ],
@@ -248,12 +274,6 @@ class EntitySensorCard extends ConsumerWidget {
       ),
     );
   }
-
-  BoxDecoration _cardDecoration(ColorScheme scheme) => BoxDecoration(
-    color: scheme.surfaceContainerLow,
-    borderRadius: BorderRadius.circular(18),
-    border: Border.all(color: scheme.outlineVariant),
-  );
 
   Widget _iconBox(
     ColorScheme scheme, {
@@ -277,16 +297,33 @@ class EntitySensorCard extends ConsumerWidget {
   );
 
   /// The decoded value with its unit, for a live reading.
-  Widget _reading(EntityLiveValue value, ColorScheme scheme, TextTheme text) {
+  Widget _reading(
+    EntityLiveValue value,
+    ColorScheme scheme,
+    TextTheme text,
+    TemperatureUnit show,
+  ) {
+    final display = value.display;
+    final converted = display == null || value.unitIsDeviceSetting
+        ? null
+        : convertedTemperature(
+            value.decodedNumber,
+            value.unit,
+            show,
+            decimals: decimalsIn(display),
+            name: entity.name,
+            deviceClass: entity.deviceClass,
+          );
+    final unit = converted?.unit ?? value.unit;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
         Flexible(
           child: Text(
-            value.display ?? '--',
+            converted?.text ?? display ?? '--',
             // Two hyphens are read out as "minus minus".
-            semanticsLabel: value.display == null ? 'No reading' : null,
+            semanticsLabel: display == null ? 'No reading' : null,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: text.headlineSmall?.copyWith(
@@ -297,10 +334,10 @@ class EntitySensorCard extends ConsumerWidget {
             ),
           ),
         ),
-        if (value.unit != null) ...[
+        if (unit != null) ...[
           const SizedBox(width: 4),
           Text(
-            value.unit!,
+            unit,
             style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],

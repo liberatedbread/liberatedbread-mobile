@@ -232,15 +232,13 @@ void main() {
       }
     });
 
-    test('localNetworkDenialOf and the text check agree with it', () {
-      final denial = localNetworkDenialOf(_errno(65), isApplePlatform: true);
-      expect(denial, isA<LocalNetworkDenial>());
-      expect(denial, isA<UserFacingException>());
-      expect(isLocalNetworkDeniedText(denial!.message), isTrue);
-      expect(isLocalNetworkDeniedText('prefix: ${denial.message}'), isTrue);
+    test('the text check agrees with it', () {
+      final text = localNetworkDeniedText(_errno(65), isApplePlatform: true);
+      expect(isLocalNetworkDeniedText(text), isTrue);
+      expect(isLocalNetworkDeniedText('prefix: $text'), isTrue);
       expect(isLocalNetworkDeniedText('Could not reach the bridge.'), isFalse);
       expect(isLocalNetworkDeniedText(null), isFalse);
-      expect(localNetworkDenialOf(_errno(61), isApplePlatform: true), isNull);
+      expect(localNetworkDeniedText(_errno(61), isApplePlatform: true), isNull);
     });
   });
 

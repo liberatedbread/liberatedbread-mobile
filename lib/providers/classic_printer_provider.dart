@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
+import '../services/print/print_target.dart';
 import '../services/spec_codec.dart';
 import 'classic_link_provider.dart';
 import 'device_spec_match_provider.dart';
@@ -44,6 +45,33 @@ ClassicPrinterProfile? classicProfileOf(CatalogueSpec entry) {
     protocolHandler: handler,
   );
 }
+
+/// The label printer at [address] as something to print to, for whatever it
+/// has loaded. [handler] is its spec's, and [variant] its model in a family.
+Future<LabelPrintTarget> classicLabelTarget({
+  required SpecCodec codec,
+  required ClassicSppService spp,
+  required String? handler,
+  required String address,
+  required String specYaml,
+  required String? variant,
+  required String name,
+}) => handler == brotherQlHandler
+    ? BrotherQlSppTarget.resolve(
+        codec: codec,
+        spp: spp,
+        address: address,
+        specYaml: specYaml,
+        name: name,
+      )
+    : BrotherPtTarget.resolve(
+        codec: codec,
+        spp: spp,
+        address: address,
+        specYaml: specYaml,
+        variant: variant,
+        name: name,
+      );
 
 final classicSppServiceProvider = Provider<ClassicSppService>(
   (ref) => ClassicSppService.system(ref.watch(classicLinkServiceProvider)),

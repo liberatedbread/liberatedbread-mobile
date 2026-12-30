@@ -104,6 +104,26 @@ void main() {
   Widget card(List<LightMode> modes) =>
       LightModesCard(deviceId: 'AA', specYaml: 'yaml', modes: modes);
 
+  testWidgets('step buttons sit side by side', (tester) async {
+    await pump(
+      tester,
+      card([
+        for (final (name, label) in [
+          ('brightness_up', 'Brighter'),
+          ('brightness_down', 'Dimmer'),
+        ])
+          _mode(_command(name), LightModeShape.button, label: label),
+      ]),
+    );
+    expect(
+      tester.getCenter(find.text('Brighter')).dy,
+      tester.getCenter(find.text('Dimmer')).dy,
+    );
+    await tester.tap(find.text('Dimmer'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.commandName, 'brightness_down');
+  });
+
   testWidgets('a scene goes by its name, with its other byte', (tester) async {
     await pump(
       tester,
@@ -125,6 +145,30 @@ void main() {
     await tester.tap(find.text('Movie').last);
     await tester.pumpAndSettle();
     expect(codec.encodeCalls.single.params, {'scene_lo': 4, 'scene_hi': 0});
+  });
+
+  testWidgets('the colour of the text comes from a swatch', (tester) async {
+    await pump(
+      tester,
+      card([
+        _mode(
+          _command('set_foreground_color', [
+            for (final n in const ['red', 'green', 'blue']) _p(n),
+          ]),
+          LightModeShape.color,
+          label: 'Text colour',
+        ),
+      ]),
+    );
+    expect(find.text('Text colour'), findsOneWidget);
+    expect(find.text('Any colour'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Red'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.params, {
+      'red': 255,
+      'green': 0,
+      'blue': 0,
+    });
   });
 
   testWidgets('a sensitivity waits for a music mode to go with it', (

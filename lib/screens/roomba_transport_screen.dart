@@ -12,6 +12,7 @@ import '../services/ha_api_client.dart';
 import '../services/ha_roomba_client.dart';
 import '../services/rest980_client.dart';
 import '../services/roomba_credential_store.dart';
+import '../widgets/error_card.dart';
 
 /// Home Assistant's own docs for the integration that owns the robot.
 final _haRoomba = Uri.parse(
@@ -234,7 +235,7 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (_error != null) ...[
-              _ErrorCard(message: _error!),
+              ErrorCard(message: _error!),
               const SizedBox(height: 16),
             ],
             _haSection(context, open),
@@ -414,26 +415,6 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorCard extends StatelessWidget {
-  final String message;
-  const _ErrorCard({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      color: theme.colorScheme.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          message,
-          style: TextStyle(color: theme.colorScheme.onErrorContainer),
         ),
       ),
     );

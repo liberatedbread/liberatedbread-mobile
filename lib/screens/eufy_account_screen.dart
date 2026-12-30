@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +11,10 @@ import '../providers/network_control_provider.dart' show tlsTrustProvider;
 import '../services/eufy_cloud_service.dart';
 import '../services/uv/e1_link.dart';
 import '../widgets/cloud_sign_in_form.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/copyable_field.dart';
+import '../widgets/error_card.dart';
+import '../widgets/snack.dart';
 
 /// Sign in to eufyMake and keep every printer's local keys.
 ///
@@ -82,14 +87,49 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
     return accepted;
   }
 
+  Future<void> _signOut(EufyAccount account) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Sign out of eufyMake?',
+      message:
+          "This phone forgets the account and its printers' keys. Nothing "
+          'changes at eufyMake; sign in again to use the printers here.',
+      confirmLabel: 'Sign out',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(tlsTrustProvider).forget(E1CloudLink.pinOf(account));
+      await ref.read(eufyCredentialStoreProvider).forgetAll();
+      if (mounted) showSnack(context, 'Signed out of eufyMake');
+    } on Object catch (e) {
+      if (mounted) {
+        showSnack(
+          context,
+          friendlyErrorText(
+            e,
+            context: 'eufymake sign-out',
+            fallback: 'Could not remove the sign-in from this phone.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        // After a failure too: some of it may have gone.
+        ref.invalidate(eufyAccountProvider);
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Watched for its lifetime: the provider is autoDispose, and this keeps the
     // sign-in's http client open exactly as long as this screen is.
     ref.watch(eufyCloudServiceProvider);
     final saved = _saved;
+    final stored = ref.watch(eufyAccountProvider).valueOrNull;
     final error = _error;
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('eufyMake sign-in')),
       body: SafeArea(
@@ -97,17 +137,46 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (error != null) ...[
+              ErrorCard(message: error),
+              const SizedBox(height: 16),
+            ],
+            if (saved == null && stored != null) ...[
               Card(
-                color: scheme.errorContainer,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(
-                    error,
-                    style: TextStyle(color: scheme.onErrorContainer),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        stored.email.isEmpty ? 'Signed in' : stored.email,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        stored.devices.isEmpty
+                            ? 'No printers saved'
+                            : [
+                                for (final printer in stored.devices)
+                                  printer.name ?? 'Unnamed printer',
+                              ].join(', '),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => unawaited(_signOut(stored)),
+                        child: const Text('Sign out and remove keys'),
+                      ),
+                    ],
                   ),
                 ),
               ),
               const SizedBox(height: 16),
+              Text(
+                'Sign in again',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
             ],
             if (saved == null)
               CloudSignInForm(

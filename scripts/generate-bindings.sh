@@ -19,6 +19,9 @@
 #   ./scripts/generate-bindings.sh               # generate, then normalize
 #   ./scripts/generate-bindings.sh --normalize   # only drop the lists
 #   ./scripts/generate-bindings.sh --check       # fail if any list is left
+#   ./scripts/generate-bindings.sh --verify-committed
+#                                # generate, then fail if the result is not
+#                                # what is committed (CI and scripts/test.sh)
 
 set -euo pipefail
 
@@ -57,5 +60,22 @@ case "${1:-}" in
       exit 1
     fi
     ;;
-  *) echo "usage: $0 [--normalize|--check]" >&2; exit 2 ;;
+  --verify-committed)
+    # In a child, not here: the lists are dropped by the EXIT trap above, so
+    # only once that process has ended are the files what a commit would hold.
+    ./scripts/generate-bindings.sh
+    # Exact, whatever rustc this runs on: the one comment that varies with it
+    # is gone.
+    git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
+    # `git diff` is blind to brand-new (untracked) files, so a first-ever
+    # generated file would pass the check above.
+    untracked="$(git status --porcelain --untracked-files=all \
+      lib/src/rust rust/src/frb_generated.rs | grep '^??' || true)"
+    if [[ -n "$untracked" ]]; then
+      echo "FRB generated files that are not committed:" >&2
+      printf '%s\n' "$untracked" >&2
+      exit 1
+    fi
+    ;;
+  *) echo "usage: $0 [--normalize|--check|--verify-committed]" >&2; exit 2 ;;
 esac

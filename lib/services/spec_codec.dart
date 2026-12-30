@@ -45,6 +45,7 @@ export '../src/rust/api/device_api.dart'
         FormatFieldDto,
         DecodedValueDto,
         ImageUploadDto,
+        UploadOptionDto,
         PanelProbeDto,
         PanelResolutionDto,
         ImageWriteDto,
@@ -79,6 +80,7 @@ export '../src/rust/api/device_api.dart'
         NetworkCapabilitiesDto,
         NetworkCredentialDto,
         NetworkCredentialIssuanceDto,
+        NetworkPinPairingDto,
         NetworkActionDto,
         NetworkOptionDto,
         NetworkReadBackDto,
@@ -88,6 +90,7 @@ export '../src/rust/api/device_api.dart'
         NetworkInstanceDto,
         NetworkRoleReadingDto,
         SoapRequestDto,
+        HttpHeaderDto,
         HttpRequestDto,
         KasaRequestDto,
         PlainLanAskDto,
@@ -354,6 +357,7 @@ abstract class SpecCodec {
   /// [rgb] is row-major, `width * height * 3` bytes. [frameIndex] sequences
   /// consecutive frames of an animation, and [maxPayloadPerWrite] is the
   /// usable bytes per BLE write (ATT MTU - 3; 20 when the MTU is unknown).
+  /// [options] is what was chosen of [ImageUploadDto.uploadOptions].
   Future<ImageWritePlanDto> encodeImageFrame({
     required String specYaml,
     required int width,
@@ -361,6 +365,7 @@ abstract class SpecCodec {
     required List<int> rgb,
     required int frameIndex,
     required int maxPayloadPerWrite,
+    Map<String, int> options = const {},
   });
 
   /// A looping animation as one upload the device then plays by itself, for a
@@ -512,6 +517,10 @@ abstract class SpecCodec {
   /// credential no action mentions (Hue's `clientkey`, issued at pairing and
   /// obtainable at no other time).
   Future<List<NetworkCredentialDto>> credentialsForDevice(String specYaml);
+
+  /// How to pair with this device by a PIN it shows on its screen, or null
+  /// where its spec describes no such thing.
+  Future<NetworkPinPairingDto?> networkPinPairing(String specYaml);
 
   /// Apply a spec-declared credential derivation (`base64_sha512`) to what the
   /// person typed — the sticker password in, the wire value out.
@@ -1384,6 +1393,18 @@ abstract class SpecCodec {
   Future<RasterPrintDto?> rasterPrintForSpec({
     required String specYaml,
     String? variant,
+  });
+
+  /// Encode one RGB888 label for a BLE printer. [density] and [paperType] are
+  /// values from its [RasterPrintDto]; left out, the printer's own defaults.
+  Future<ImageWritePlanDto> encodePrintJob({
+    required String specYaml,
+    required int width,
+    required int height,
+    required List<int> rgb,
+    required int maxPayloadPerWrite,
+    int? density,
+    int? paperType,
   });
 
   /// Reduce a composed RGBA canvas (straight alpha) to the black-and-white

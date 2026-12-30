@@ -4,9 +4,13 @@
 // Which of an LED device's commands are modes, music, white light, a clock or
 // a timer. Specs bind power, colour and brightness to the light itself; the
 // rest were only reachable as rows of numbers in the command list.
+import 'package:flutter/painting.dart' show Color;
+
 import '../services/spec_codec.dart';
+import 'hex.dart';
 import 'light_color_params.dart';
 import 'light_mode_names.dart';
+import 'phone_clock_params.dart';
 import 'value_format.dart';
 
 enum LightModeGroup {
@@ -37,6 +41,9 @@ enum LightModeShape {
 
   /// Warm to cold, by colour temperature.
   kelvin,
+
+  /// Any colour.
+  color,
 
   /// The phone's time, on a button.
   clock,
@@ -96,11 +103,20 @@ const _rules = <String, _Rule>{
   'set_effect_length': (group: LightModeGroup.modes, label: 'Length'),
   'set_effect_direction': (group: LightModeGroup.modes, label: 'Direction'),
   'set_effect_loop': (group: LightModeGroup.modes, label: 'Go through all'),
+  'brightness_up': (group: LightModeGroup.modes, label: 'Brighter'),
+  'brightness_down': (group: LightModeGroup.modes, label: 'Dimmer'),
+  'speed_up': (group: LightModeGroup.modes, label: 'Faster'),
+  'speed_down': (group: LightModeGroup.modes, label: 'Slower'),
+  'auto_cycle': (group: LightModeGroup.modes, label: 'Go through all'),
+  'play_prev': (group: LightModeGroup.modes, label: 'Previous effect'),
+  'play_next': (group: LightModeGroup.modes, label: 'Next effect'),
+  'effect_play': (group: LightModeGroup.modes, label: 'Effect'),
   'set_music_mode': (group: LightModeGroup.music, label: 'Music mode'),
   'set_mic_effect': (group: LightModeGroup.music, label: 'Music mode'),
   'set_mic_eq_mode': (group: LightModeGroup.music, label: 'Music mode'),
   'set_mic_on_off': (group: LightModeGroup.music, label: 'Microphone'),
   'set_mic_sensitivity': (group: LightModeGroup.music, label: 'Sensitivity'),
+  'set_audio_gain': (group: LightModeGroup.music, label: 'Sensitivity'),
   'set_mode_music': (group: LightModeGroup.music, label: 'Follow music'),
   'stop_rhythm': (group: LightModeGroup.music, label: 'Stop following music'),
   'set_rhythm_mode_2': (group: LightModeGroup.music, label: 'Rhythm'),
@@ -116,9 +132,29 @@ const _rules = <String, _Rule>{
     group: LightModeGroup.screen,
     label: 'Scroll right',
   ),
+  'set_mode_scroll_left_linked': (
+    group: LightModeGroup.screen,
+    label: 'Scroll left across panels',
+  ),
+  'set_mode_scroll_right_linked': (
+    group: LightModeGroup.screen,
+    label: 'Scroll right across panels',
+  ),
+  'set_foreground_color': (group: LightModeGroup.screen, label: 'Text colour'),
+  'set_background_color': (
+    group: LightModeGroup.screen,
+    label: 'Text background',
+  ),
+  'set_fullscreen_color': (
+    group: LightModeGroup.screen,
+    label: 'Fill with one colour',
+  ),
   'flip_screen': (group: LightModeGroup.screen, label: 'Upside down'),
   'set_rotation': (group: LightModeGroup.screen, label: 'Rotate'),
   'mirror_display': (group: LightModeGroup.screen, label: 'Mirror'),
+  'invert_display': (group: LightModeGroup.screen, label: 'Invert'),
+  'torch_on': (group: LightModeGroup.screen, label: 'Torch on'),
+  'torch_off': (group: LightModeGroup.screen, label: 'Torch off'),
   'set_clock_mode': (group: LightModeGroup.clock, label: 'Show the time'),
   'sync_time': (group: LightModeGroup.clock, label: 'Set the clock'),
   'set_time': (group: LightModeGroup.clock, label: 'Set the clock'),
@@ -128,9 +164,19 @@ const _rules = <String, _Rule>{
   'set_countdown': (group: LightModeGroup.clock, label: 'Turn off after'),
 };
 
+/// Names too short to mean anything but beside the rest of their family.
+const _familyRules = <String, _Rule>{
+  'speed': (group: LightModeGroup.modes, label: 'Speed'),
+  'music': (group: LightModeGroup.music, label: 'Music'),
+  // The first is the light's own.
+  'set_color_2': (group: LightModeGroup.modes, label: 'Second colour'),
+  'color_b': (group: LightModeGroup.modes, label: 'Second colour'),
+  'color_c': (group: LightModeGroup.modes, label: 'Third colour'),
+};
+
 /// Commands of one spec that covers several controllers start with the
 /// controller's name, as the light's own commands do.
-final _family = RegExp(r'^(sp\d+[a-z]*)_');
+final _family = RegExp(r'^(sp\d+[a-z]*|direct|ledglow_v2)_');
 
 String? _familyOf(String? command) =>
     command == null ? null : _family.firstMatch(command)?.group(1);
@@ -140,7 +186,14 @@ String? _familyOf(String? command) =>
 /// [shown] is the device's own entities, after narrowing to its model. What
 /// one of them already draws is left to it, and so is a command that asks
 /// first or is marked advanced, which has a warning to give.
-List<LightMode> lightModesOf(DeviceSpecDto spec, Iterable<EntityDto> shown) {
+///
+/// [discovered] is the characteristics the device turned out to have, where
+/// that is known.
+List<LightMode> lightModesOf(
+  DeviceSpecDto spec,
+  Iterable<EntityDto> shown, {
+  Set<String>? discovered,
+}) {
   if (!shown.any((e) => e.platform == 'light' || e.platform == 'switch')) {
     return const [];
   }
@@ -155,13 +208,15 @@ List<LightMode> lightModesOf(DeviceSpecDto spec, Iterable<EntityDto> shown) {
   final out = <LightMode>[];
   for (final service in spec.services) {
     for (final char in service.characteristics) {
+      if (discovered?.contains(normalizeUuid(char.uuid)) == false) continue;
       for (final command in char.commands) {
         final family = _familyOf(command.name);
         if (family != null && !families.contains(family)) continue;
         final name = family == null
             ? command.name
             : command.name.substring(family.length + 1);
-        final rule = _rules[name];
+        final rule =
+            _rules[name] ?? (family == null ? null : _familyRules[name]);
         if (rule == null ||
             !command.isEncodable ||
             command.advanced ||
@@ -232,6 +287,10 @@ LightMode? _shape(
     return mode(LightModeShape.clock, sliders: rest);
   }
 
+  final colored = colorModeParams(command, const Color(0xFFFFFFFF));
+  if (names.contains('red') && names.every(colored.containsKey)) {
+    return mode(LightModeShape.color);
+  }
   if (names.length == 2 &&
       names.containsAll({'warm', 'cold'}) &&
       open.every(_bounded)) {
@@ -289,6 +348,8 @@ const _pickerNames = {
   'color_id',
   'flip',
   'state',
+  'play',
+  'inverted',
 };
 
 /// A control needs to know how far it goes, and that what it shows is what is
@@ -355,36 +416,10 @@ Map<int, String>? _namesFor(
     'set_effect_mode' when first == 0 && last == 212 => lotusModeNames,
     'set_scene' when first == 1 && last == 156 => lotusSceneNames,
     'set_mode' when maker.contains('shining mask') => shiningMaskModeNames,
+    'set_effect'
+        when maker.contains('philips hue') || maker.contains('signify') =>
+      hueEffectNames,
     _ => null,
-  };
-}
-
-/// The phone's time as [command] takes it: the parameters whose names say what
-/// part of the time they are.
-Map<String, double> phoneClockParams(CommandDto command, DateTime now) {
-  final offset = now.timeZoneOffset.inMinutes;
-  return {
-    for (final p in command.parameters)
-      if (p.userSettable && p.default_ == null)
-        if (switch (p.name) {
-              'hour' || 'hours' => now.hour,
-              'minute' || 'minutes' => now.minute,
-              'second' || 'seconds' => now.second,
-              'day' => now.day,
-              'month' => now.month,
-              'year' => (p.max ?? 9999) < 100 ? now.year % 100 : now.year,
-              // Monday is 1, as in Dart, on every device that asks.
-              'day_of_week' => now.weekday,
-              // The day as a flag, Monday the lowest.
-              'weekdays' => 1 << (now.weekday - 1),
-              'epoch' => now.millisecondsSinceEpoch ~/ 1000,
-              'tz_sign' => offset < 0 ? 0 : 1,
-              'tz_offset_minutes' => offset.abs(),
-              'language' => 0,
-              _ => null,
-            }
-            case final value?)
-          p.name: value.toDouble(),
   };
 }
 
@@ -420,6 +455,13 @@ Map<String, double> timerParams(
     fields.days: (days | (enabled ? 0x80 : 0)).toDouble(),
   };
 }
+
+/// [color] as [command] takes it. A flag beside the colour says to use it.
+Map<String, double> colorModeParams(CommandDto command, Color color) => {
+  ...lightColorParams(color, command.parameters),
+  for (final p in command.parameters)
+    if (const {'flag', 'enable', 'enabled'}.contains(p.name)) p.name: 1,
+};
 
 /// [warmth] from 0 (cold) to 1 (warm) as the two channels of [command].
 Map<String, double> balanceParams(CommandDto command, double warmth) => {

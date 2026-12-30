@@ -26,8 +26,7 @@ Future<Uint8List> _png(int width, int height, ui.Color left, ui.Color right) =>
 
 void main() {
   final pdf = FakeOsPrintService();
-  late bool native;
-  setUpAll(() async => native = await initHostRustLib());
+  useHostRustLib();
 
   group('reading an image', () {
     test('keeps its pixels', () async {
@@ -73,7 +72,7 @@ void main() {
   });
 
   test('an image with a height map becomes two matching files', () async {
-    if (!native) return markTestSkipped('Rust library not built');
+    if (skipUnlessRust()) return;
     const engine = RustUvArtEngine();
     final layout = UvLayoutModel(testUvProfile);
     addTearDown(layout.dispose);
@@ -132,7 +131,7 @@ void main() {
   });
 
   test('what the engine cannot do is an error, not a crash', () async {
-    if (!native) return markTestSkipped('Rust library not built');
+    if (skipUnlessRust()) return;
     const engine = RustUvArtEngine();
     await expectLater(
       engine.load((rgba: Uint8List(3), width: 1, height: 1)),

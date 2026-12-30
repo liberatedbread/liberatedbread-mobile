@@ -100,7 +100,8 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
   List<IoTDevice> _candidates = const [];
 
   String get _name =>
-      widget.saved.name.trim().isEmpty ? 'this device' : widget.saved.name;
+      widget.saved.label ??
+      (widget.saved.name.trim().isEmpty ? 'this device' : widget.saved.name);
 
   @override
   void initState() {

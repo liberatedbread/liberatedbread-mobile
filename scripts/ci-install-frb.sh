@@ -64,4 +64,9 @@ fi
 
 # Through ci-retry.sh: this reaches crates.io, and a reset mid-download should
 # not redden a pull request that has nothing to do with it.
-exec "$SELF_DIR/ci-retry.sh" cargo install --locked "flutter_rust_bridge_codegen@${FRB_VERSION}"
+#
+# --force: by here the binary on PATH is known to be missing or wrong, so
+# cargo's bookkeeping saying "already installed" (a binary replaced behind its
+# back) must not talk it out of building. scripts/setup.sh installs through
+# this script too.
+exec "$SELF_DIR/ci-retry.sh" cargo install --locked --force "flutter_rust_bridge_codegen@${FRB_VERSION}"

@@ -19,9 +19,8 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
+# shellcheck source=scripts/selftest-lib.sh
+source "$ROOT/scripts/selftest-lib.sh"
 
 stub() { # stub NAME BODY
   printf '#!/usr/bin/env bash\n%s\n' "$2" >"$T/bin/$1"
@@ -70,5 +69,4 @@ for outcome in pass fail; do
     fail "$outcome: the override is cleared once (cleared $clears times)"
 done
 
-if [[ "$status" == 0 ]]; then echo "e2e-walkthrough selftest: all passed"; fi
-exit "$status"
+selftest_finish e2e-walkthrough

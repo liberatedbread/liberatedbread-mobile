@@ -12,8 +12,7 @@ import '../providers/spec_codec_provider.dart';
 import '../services/acp_status_client.dart';
 import '../services/spec_codec.dart';
 import '../src/rust/protocol/apple_acp.dart';
-import '../widgets/ad_banner_bar.dart';
-import '../widgets/read_only_commands_card.dart';
+import '../widgets/read_only_status_scaffold.dart';
 
 /// Builds the client this screen reads through. A provider so a test can hand
 /// it a fake instead of a socket.
@@ -70,14 +69,11 @@ class _AcpStatusScreenState extends ConsumerState<AcpStatusScreen> {
   }
 
   Future<void> _loadSurface() async {
-    try {
-      final surface = await ref
-          .read(specCodecProvider)
-          .readOnlySurface(specYaml: widget.controls.specYaml);
-      if (mounted) setState(() => _surface = surface);
-    } on Object catch (_) {
-      // The refused-commands list is a courtesy; the reading does not need it.
-    }
+    final surface = await loadReadOnlySurface(
+      ref.read(specCodecProvider),
+      widget.controls.specYaml,
+    );
+    if (mounted && surface != null) setState(() => _surface = surface);
   }
 
   Future<void> _read() async {
@@ -129,85 +125,69 @@ class _AcpStatusScreenState extends ConsumerState<AcpStatusScreen> {
     final text = Theme.of(context).textTheme;
     final status = _status;
     final surface = _surface;
-    return Scaffold(
-      bottomNavigationBar: DeviceAdBannerBar(
-        category: widget.category,
-        specKey: widget.specKey,
-      ),
-      appBar: AppBar(title: Text(widget.device.displayName)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            ReadOnlyNotice(advisory: surface?.safetyAdvisory),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: const InputDecoration(
-                labelText: 'Base station password',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Checked with SRP, so the password itself does not cross the '
-              'network, and the session is encrypted. This app does not use '
-              'the older mode that sends it in a reversible form, and does not '
-              'store it.',
-              style: text.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _reading ? null : () => unawaited(_read()),
-              icon: const Icon(Icons.refresh),
-              label: Text(_reading ? 'Reading…' : 'Read status'),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                status == null
-                    ? _error!
-                    : '$_error These are the last readings.',
-                style: TextStyle(color: scheme.error),
-              ),
-            ],
-            if (status != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(status.name ?? 'Unnamed', style: text.titleMedium),
-                      if (status.productName != null ||
-                          status.productId != null)
-                        Text(
-                          status.productName ??
-                              'Product id ${status.productId}',
-                        ),
-                      if (status.firmware != null)
-                        Text('Firmware ${status.firmware}'),
-                      if (status.uptimeSeconds != null)
-                        Text('Up ${_uptime(status.uptimeSeconds!)}'),
-                      if (status.wifiName != null)
-                        Text('Wi-Fi network: ${status.wifiName}'),
-                      for (final missing in status.unavailable)
-                        Text(missing, style: text.bodySmall),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            if (surface != null)
-              ReadOnlyCommandsCard(commands: surface.commands),
-          ],
+    return ReadOnlyStatusScaffold(
+      device: widget.device,
+      category: widget.category,
+      specKey: widget.specKey,
+      surface: surface,
+      children: [
+        TextField(
+          controller: _password,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: 'Base station password'),
         ),
-      ),
+        const SizedBox(height: 8),
+        Text(
+          'Checked with SRP, so the password itself does not cross the '
+          'network, and the session is encrypted. This app does not use '
+          'the older mode that sends it in a reversible form, and does not '
+          'store it.',
+          style: text.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _reading ? null : () => unawaited(_read()),
+          icon: const Icon(Icons.refresh),
+          label: Text(_reading ? 'Reading…' : 'Read status'),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            status == null ? _error! : '$_error These are the last readings.',
+            style: TextStyle(color: scheme.error),
+          ),
+        ],
+        if (status != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(status.name ?? 'Unnamed', style: text.titleMedium),
+                  if (status.productName != null || status.productId != null)
+                    Text(
+                      status.productName ?? 'Product id ${status.productId}',
+                    ),
+                  if (status.firmware != null)
+                    Text('Firmware ${status.firmware}'),
+                  if (status.uptimeSeconds != null)
+                    Text('Up ${_uptime(status.uptimeSeconds!)}'),
+                  if (status.wifiName != null)
+                    Text('Wi-Fi network: ${status.wifiName}'),
+                  for (final missing in status.unavailable)
+                    Text(missing, style: text.bodySmall),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

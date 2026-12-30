@@ -7,13 +7,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/print/print_label_entry.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_spec_codec.dart';
+import '../../helpers/surface.dart';
 
 RasterPrintDto _raster({
   String? transport = 'ble_write_plan',
@@ -35,12 +38,13 @@ Future<void> _pump(
   RasterPrintDto? raster, {
   Set<String>? matchedVariants,
 }) async {
-  tester.view.physicalSize = const Size(800, 2400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(800, 2400));
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
         specCodecProvider.overrideWithValue(
           FakeSpecCodec(rasterPrintResult: raster),
         ),

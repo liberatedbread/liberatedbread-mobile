@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/services/ad_banner_service.dart';
 import 'package:liberated_bread_mobile/services/saved_device_store.dart';
 import 'package:liberated_bread_mobile/widgets/ad_banner_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../helpers/surface.dart';
 
 late SharedPreferences _prefs;
 
@@ -90,9 +91,7 @@ void main() {
     // 320dp is the narrowest mainstream phone width; an unbounded CTA next to
     // the fixed icons would overflow the row here and fail the test through
     // the framework's overflow exception.
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 640));
     SharedPreferences.setMockInitialValues({
       AdBannerNotifier.cacheKey: jsonEncode({
         'version': 1,
@@ -131,9 +130,7 @@ void main() {
   ) async {
     // At accessibility XXXL it took a seventh of the screen to show
     // "Cloud-de…". It is a promotion over the real content, so it is capped.
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(390, 844));
     tester.platformDispatcher.textScaleFactorTestValue = 3.1;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 

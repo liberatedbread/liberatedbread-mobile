@@ -13,6 +13,7 @@ import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/location_provider.dart';
 import '../providers/radio_source_settings_provider.dart';
 import '../services/repeaterbook_client.dart';
+import '../widgets/snack.dart';
 
 /// Source toggles, search radius, and the RepeaterBook token walkthrough.
 class RadioSourceSettingsScreen extends ConsumerStatefulWidget {
@@ -350,7 +351,7 @@ class _RadioSourceSettingsScreenState
     final open = ref.read(urlOpenerProvider);
     final uri = Uri.parse(RepeaterBookClient.tokenRequestUrl);
     if (!await open(uri)) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not open $uri')));
+      messenger.say('Could not open $uri');
     }
   }
 
@@ -358,13 +359,9 @@ class _RadioSourceSettingsScreenState
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(const ClipboardData(text: radioSourceUserAgent));
     if (!mounted) return;
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'App name and contact copied — paste them into the '
-          'token request form.',
-        ),
-      ),
+    messenger.say(
+      'App name and contact copied — paste them into the '
+      'token request form.',
     );
   }
 
@@ -398,18 +395,12 @@ class _RadioSourceSettingsScreenState
       } catch (error) {
         if (!mounted) return;
         setState(() => _lastCheck = null);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              friendlyErrorText(
-                error,
-                fallback:
-                    "Could not save the token to this device's keychain, "
-                    'so it was not checked. Try again.',
-                context: 'repeaterbook token save',
-              ),
-            ),
-          ),
+        messenger.sayError(
+          error,
+          fallback:
+              "Could not save the token to this device's keychain, "
+              'so it was not checked. Try again.',
+          context: 'repeaterbook token save',
         );
         return;
       }
@@ -419,16 +410,10 @@ class _RadioSourceSettingsScreenState
     } catch (error) {
       if (!mounted) return;
       setState(() => _lastCheck = TokenCheck.unreachable);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              error,
-              fallback: 'Could not check that token.',
-              context: 'repeaterbook token check',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        error,
+        fallback: 'Could not check that token.',
+        context: 'repeaterbook token check',
       );
     } finally {
       if (mounted) setState(() => _verifying = false);
@@ -440,18 +425,12 @@ class _RadioSourceSettingsScreenState
     try {
       await ref.read(repeaterBookTokenProvider.notifier).clear();
     } catch (error) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              error,
-              fallback:
-                  "Could not remove the token from this device's keychain. "
-                  'Try again.',
-              context: 'repeaterbook token removal',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        error,
+        fallback:
+            "Could not remove the token from this device's keychain. "
+            'Try again.',
+        context: 'repeaterbook token removal',
       );
       return;
     }
@@ -466,17 +445,13 @@ class _RadioSourceSettingsScreenState
     final messenger = ScaffoldMessenger.of(context);
     await ref.read(lastLocationProvider.notifier).forget();
     if (!mounted) return;
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Search position forgotten.')),
-    );
+    messenger.say('Search position forgotten.');
   }
 
   Future<void> _clearCache() async {
     final messenger = ScaffoldMessenger.of(context);
     await ref.read(radioSourceCacheProvider).clear();
     if (!mounted) return;
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Cached repeater listings cleared.')),
-    );
+    messenger.say('Cached repeater listings cleared.');
   }
 }

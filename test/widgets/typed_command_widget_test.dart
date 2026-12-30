@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import 'package:liberated_bread_mobile/widgets/typed_command_widget.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _char = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -603,27 +605,7 @@ void main() {
   testWidgets('the outcome of a send is announced', (tester) async {
     // The status line beside the button changes silently and focus stays on
     // the button, so a failed command sounded exactly like a sent one.
-    final announced = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
-      SystemChannels.accessibility,
-      (message) async {
-        final map = (message! as Map).cast<String, Object?>();
-        if (map['type'] == 'announce') {
-          announced.add(
-            ((map['data']! as Map).cast<String, Object?>())['message']!
-                as String,
-          );
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(
-            SystemChannels.accessibility,
-            null,
-          ),
-    );
+    final announced = captureAnnouncements(tester);
 
     final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
     await tester.pumpWidget(_wrap(ble: FakeBleService(), codec: codec));
@@ -1501,5 +1483,87 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('It starts.'), findsNothing);
     expect(codec.encodeCalls.single.params, {'mode': 0.0});
+  });
+
+  testWidgets('a clock takes the time of the tap, in one tap', (tester) async {
+    const setClock = CharacteristicDto(
+      uuid: _char,
+      name: 'Date time',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'set_clock',
+          description: 'Set the clock',
+          parameters: [
+            ParameterDto(
+              name: 'year',
+              valueType: 'uint16',
+              min: 2000,
+              max: 2099,
+              userSettable: true,
+            ),
+            ParameterDto(
+              name: 'month',
+              valueType: 'uint8',
+              min: 1,
+              max: 12,
+              userSettable: true,
+            ),
+            ParameterDto(
+              name: 'day',
+              valueType: 'uint8',
+              min: 1,
+              max: 31,
+              userSettable: true,
+            ),
+            ParameterDto(
+              name: 'hour',
+              valueType: 'uint8',
+              min: 0,
+              max: 23,
+              userSettable: true,
+            ),
+            ParameterDto(
+              name: 'minute',
+              valueType: 'uint8',
+              min: 0,
+              max: 59,
+              userSettable: true,
+            ),
+          ],
+          isFixed: false,
+          isEncodable: true,
+          advanced: false,
+        ),
+      ],
+      formatFields: [],
+    );
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    var now = DateTime(2026, 12, 30, 14, 5);
+    await withClock(Clock(() => now), () async {
+      await tester.pumpWidget(
+        _wrap(ble: FakeBleService(), codec: codec, specChar: setClock),
+      );
+      expect(find.byType(Slider), findsNothing);
+      now = DateTime(2026, 12, 30, 14, 6);
+      await tester.tap(find.text("Set to this phone's time"));
+      await tester.pumpAndSettle();
+    });
+    expect(codec.encodeCalls.single.params, {
+      'year': 2026.0,
+      'month': 12.0,
+      'day': 30.0,
+      'hour': 14.0,
+      'minute': 6.0,
+    });
+    expect(find.text('Sent'), findsOneWidget);
+
+    // And by hand, for a clock that is meant to be wrong.
+    await tester.tap(find.text('Set by hand'));
+    await tester.pumpAndSettle();
+    expect(find.text('Year: 2026'), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
   });
 }

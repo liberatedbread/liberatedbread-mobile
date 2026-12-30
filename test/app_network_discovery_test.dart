@@ -31,6 +31,7 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/screens/wifi_scan_screen.dart';
 import 'package:liberated_bread_mobile/services/real_network_scan_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'helpers/surface.dart';
 
 late SharedPreferences _prefs;
 
@@ -145,10 +146,7 @@ void main() {
     // an empty LAN, one emulated device — need no scrolling at all.
     // `_pumpUntilListed` handles the rest; this just keeps the common path
     // from depending on it.
-    tester.view.physicalSize = const Size(1000, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(1000, 2400));
 
     await tester.runAsync(() async {
       try {

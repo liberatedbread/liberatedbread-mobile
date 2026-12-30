@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/hub_device_screen.dart';
 import 'package:liberated_bread_mobile/services/hub_credential_store.dart';
 import 'package:liberated_bread_mobile/services/hub_http_client.dart';
+import 'package:liberated_bread_mobile/services/hue_bridge_vocabulary.dart';
 import 'package:liberated_bread_mobile/services/hue_pairing_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/hub_child_light_card.dart';

@@ -3,19 +3,25 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
 import '../../services/spec_codec.dart';
+import '../announce.dart';
 import '../ask_first.dart';
 import '../confirm_dialog.dart';
 import '../decoded_value_widget.dart';
 import '../entity_value.dart';
 import '../unclaimed_actions.dart';
 import '../../core/entity_action_params.dart';
+import 'entity_card_chrome.dart';
+
+final _countsClosed = RegExp(
+  r'(percent|%)[ _]closed|position_closed',
+  caseSensitive: false,
+);
 
 /// The BLE control card for the platforms the unified role table added:
 /// `button`, `select`, `fan` and `cover`.
@@ -43,6 +49,9 @@ class BleEntityActionCard extends ConsumerStatefulWidget {
   /// extra confirm on a harmless button costs one tap.
   final bool isLock;
 
+  /// The parsed spec, read only for which way a cover's position counts.
+  final DeviceSpecDto? spec;
+
   const BleEntityActionCard({
     super.key,
     required this.deviceId,
@@ -50,6 +59,7 @@ class BleEntityActionCard extends ConsumerStatefulWidget {
     required this.entity,
     required this.specYaml,
     this.isLock = false,
+    this.spec,
   });
 
   @override
@@ -236,20 +246,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       _status = text;
       _failed = true;
     });
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(text)));
-    // Said aloud as well: the status line swaps silently and a snackbar
-    // is a live region only on Android, so with VoiceOver a refused
-    // command sounded exactly like one that worked.
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        text,
-        Directionality.of(context),
-        assertiveness: Assertiveness.assertive,
-      ),
-    );
+    sayFailure(context, text);
   }
 
   /// A fan speed or cover position as the user reads it: "40%" on the usual
@@ -302,45 +299,19 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  entityIcon(widget.entity),
-                  color: scheme.onSecondaryContainer,
-                  size: 22,
-                ),
-              ),
+              EntityIconTile(icon: entityIcon(widget.entity)),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    EntityCardTitle(widget.entity.name),
                     const SizedBox(height: 2),
                     _stateLine(value, scheme, text),
                   ],
@@ -542,6 +513,18 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
     final positionValue = value?.decodedNumber;
     final min = position?.min ?? 0;
     final max = position?.max ?? 100;
+    final liveSlider = position != null && positionValue != null && max > min;
+    // Half the makers count how far open a blind is and half how far closed.
+    // Only the words that say so: "0 = closed" is the other way round.
+    final countsClosed =
+        position != null &&
+        [
+          widget.entity.valueField,
+          for (final p
+              in commandOfAction(widget.spec, position)?.parameters ??
+                  const <ParameterDto>[])
+            if (position.userParams.contains(p.name)) p.description,
+        ].any((said) => _countsClosed.hasMatch(said ?? ''));
 
     Widget motion(
       EntityActionDto? action,
@@ -573,8 +556,9 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
           ],
         ),
         // The slider claims to show where the cover is, so it is earned only
-        // by a live position; the motions above promise nothing.
-        if (position != null && positionValue != null && max > min)
+        // by a live position; the motions above promise nothing. Without one
+        // the position is still there to set, by a slider that starts empty.
+        if (liveSlider)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
@@ -583,7 +567,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
               style: text.bodyMedium,
             ),
           ),
-        if (position != null && positionValue != null && max > min)
+        if (liveSlider)
           Slider(
             semanticFormatterCallback: (v) =>
                 '${widget.entity.name}, position ${_levelText(v, max)}',
@@ -617,12 +601,19 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
                     );
                   },
           ),
-        _unclaimed(const {
+        _unclaimed({
           'open_cover',
           'close_cover',
           'stop_cover',
-          'set_cover_position',
+          if (liveSlider) 'set_cover_position',
         }),
+        if (countsClosed && min == 0 && max > min)
+          Text(
+            '0 is open, ${max.round()} is closed.',
+            style: text.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
       ],
     );
   }

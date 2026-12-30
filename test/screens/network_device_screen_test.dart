@@ -9,7 +9,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show OSError, SocketException;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,7 +24,10 @@ import 'package:liberated_bread_mobile/providers/roomba_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/core/temperature_display.dart';
+import 'package:liberated_bread_mobile/providers/temperature_unit_provider.dart';
 import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
 import 'package:liberated_bread_mobile/services/http_control_service.dart';
 import 'package:liberated_bread_mobile/services/kasa_control_service.dart';
@@ -43,12 +45,16 @@ import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/services/tls_trust.dart';
 
 import '../fakes/fake_ecp2_socket.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../fakes/wrapped_socket_failure.dart';
+import '../helpers/announcements.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 /// The ECP2 override for tests that assert the PLAIN path: a service that
 /// never opens a session, so a refusal stays a refusal — without opening a
@@ -231,6 +237,41 @@ Future<void> _confirm(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens [NetworkDeviceScreen] for [device] on the host a test has already
+/// pumped, and lets it settle.
+///
+/// Every group here pumps a bare `MaterialApp(home: SizedBox())` under its
+/// own `ProviderScope` and then navigates, rather than making the screen the
+/// home: the screen is always reached by a push in the app, and pushing from
+/// inside the scope is what lets it see that group's overrides. Which
+/// overrides those are differs per group, so only the push is shared.
+Future<void> _pushScreen(
+  WidgetTester tester, {
+  required NetworkDevice device,
+  required NetworkControls controls,
+}) async {
+  final context = tester.element(find.byType(SizedBox));
+  unawaited(
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NetworkDeviceScreen(device: device, controls: controls),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// A SOAP client for a device that has no UPnP description to fetch: any
+/// request through it fails the test, saying [why] and which URL was asked
+/// for. Each group passes its own [why], since the reason a fetch would be
+/// wrong is the point of the stub.
+Override _noSoap([String why = 'no description exists for this device']) =>
+    soapControlClientProvider.overrideWithValue(
+      SoapControlClient(
+        httpClient: MockClient((r) async => fail('$why: ${r.url}')),
+      ),
+    );
+
 void main() {
   late FakeSpecCodec codec;
   late List<http.Request> posts;
@@ -323,21 +364,11 @@ void main() {
     posts = [];
     await tester.pumpWidget(screen(http, spec: spec, overrides: overrides));
     // Navigate inside the ProviderScope so the screen sees the overrides.
-    final context = tester.element(find.byType(SizedBox));
-    unawaited(
-      Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(
-          builder: (_) => NetworkDeviceScreen(
-            device: _cookerDevice,
-            controls: const NetworkControls(
-              specYaml: 'yaml',
-              entities: _entities,
-            ),
-          ),
-        ),
-      ),
+    await _pushScreen(
+      tester,
+      device: _cookerDevice,
+      controls: const NetworkControls(specYaml: 'yaml', entities: _entities),
     );
-    await tester.pumpAndSettle();
   }
 
   testWidgets('a reading is polled over its own transport, not its '
@@ -416,18 +447,11 @@ void main() {
         child: const MaterialApp(home: SizedBox()),
       ),
     );
-    final context = tester.element(find.byType(SizedBox));
-    unawaited(
-      Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(
-          builder: (_) => NetworkDeviceScreen(
-            device: _cookerDevice,
-            controls: const NetworkControls(specYaml: 'yaml', entities: bravia),
-          ),
-        ),
-      ),
+    await _pushScreen(
+      tester,
+      device: _cookerDevice,
+      controls: const NetworkControls(specYaml: 'yaml', entities: bravia),
     );
-    await tester.pumpAndSettle();
 
     expect(find.textContaining('Could not reach'), findsNothing);
     expect(jsonRpc.map((r) => r.url.path), contains('/fake/get_power_status'));
@@ -457,26 +481,12 @@ void main() {
     // showed a Wi-Fi heater's controls with no word of its advisory.
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final advised = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final advised = testDeviceSpec(
       deviceName: 'Crock-Pot',
       manufacturer: 'Acme',
       manufacturerStatus: 'active',
       protocol: 'wifi',
       category: 'kitchen',
-      localNamePrefixes: const [],
-      localNames: const [],
-      serviceUuids: const [],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
-      services: const [],
-      entities: const [],
       safetyAdvisory: const SafetyAdvisoryDto(
         severity: 'warning',
         summary: 'Heats unattended; keep it clear of anything that burns.',
@@ -721,28 +731,21 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: rokuDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: entities,
-                capabilities: const NetworkCapabilitiesDto(
-                  mqttClientIdGenerated: false,
-                  signedSession: 'ecp2',
-                  defaultPort: 8060,
-                  tlsSelfSigned: false,
-                  advertisedPortUnreliable: false,
-                ),
-              ),
-            ),
+      await _pushScreen(
+        tester,
+        device: rokuDevice,
+        controls: NetworkControls(
+          specYaml: 'yaml',
+          entities: entities,
+          capabilities: const NetworkCapabilitiesDto(
+            mqttClientIdGenerated: false,
+            signedSession: 'ecp2',
+            defaultPort: 8060,
+            tlsSelfSigned: false,
+            advertisedPortUnreliable: false,
           ),
         ),
       );
-      await tester.pumpAndSettle();
     }
 
     testWidgets('renders the remote without fetching any description', (
@@ -1036,9 +1039,7 @@ void main() {
     // remote looked like a press that did nothing.
     testWidgets('a failed press says so wherever the remote is scrolled to, '
         'and moves nothing', (tester) async {
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(360, 640));
       final received = <http.Request>[];
       await pumpRemote(
         tester,
@@ -1076,10 +1077,7 @@ void main() {
       // phone by 131px inside the Card's padding chain and clipped the last
       // key into something untappable. Every other test here runs at 800x600,
       // which is why this one names its width.
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      useSurface(tester, const Size(360, 800));
 
       await pumpRemote(
         tester,
@@ -1224,14 +1222,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (request) async =>
-                      fail('no description exists for this device'),
-                ),
-              ),
-            ),
+            _noSoap(),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: plain),
             ),
@@ -1240,30 +1231,23 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: dualPortRoku,
-              controls: const NetworkControls(
-                specYaml: 'yaml',
-                entities: [homeButton],
-                // The spec's ecp2 block + declared port 8060, as the
-                // capabilities resolver hands them over for a real Roku.
-                capabilities: NetworkCapabilitiesDto(
-                  mqttClientIdGenerated: false,
-                  signedSession: 'ecp2',
-                  defaultPort: 8060,
-                  tlsSelfSigned: false,
-                  advertisedPortUnreliable: false,
-                ),
-              ),
-            ),
+      await _pushScreen(
+        tester,
+        device: dualPortRoku,
+        controls: const NetworkControls(
+          specYaml: 'yaml',
+          entities: [homeButton],
+          // The spec's ecp2 block + declared port 8060, as the
+          // capabilities resolver hands them over for a real Roku.
+          capabilities: NetworkCapabilitiesDto(
+            mqttClientIdGenerated: false,
+            signedSession: 'ecp2',
+            defaultPort: 8060,
+            tlsSelfSigned: false,
+            advertisedPortUnreliable: false,
           ),
         ),
       );
-      await tester.pumpAndSettle();
     }
 
     testWidgets('a keypress goes to the SSDP port, not the mDNS one', (
@@ -1339,32 +1323,22 @@ void main() {
         return http.Response(_stateResponse(mode: 0, time: 0), 200);
       });
       await tester.pumpWidget(screen(client));
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: NetworkDevice(
-                host: '10.0.0.5',
-                name: 'Kitchen Crock-Pot',
-                port: 80, // an `_http._tcp` sighting
-                ssdpPort: 49153, // where the UPnP surface actually is
-                ssdpTargets: const ['urn:Belkin:device:crockpot:1'],
-                sources: const {
-                  NetworkDiscoverySource.ssdp,
-                  NetworkDiscoverySource.mdns,
-                },
-                discoveredAt: DateTime.utc(2026),
-              ),
-              controls: const NetworkControls(
-                specYaml: 'yaml',
-                entities: _entities,
-              ),
-            ),
-          ),
+      await _pushScreen(
+        tester,
+        device: NetworkDevice(
+          host: '10.0.0.5',
+          name: 'Kitchen Crock-Pot',
+          port: 80, // an `_http._tcp` sighting
+          ssdpPort: 49153, // where the UPnP surface actually is
+          ssdpTargets: const ['urn:Belkin:device:crockpot:1'],
+          sources: const {
+            NetworkDiscoverySource.ssdp,
+            NetworkDiscoverySource.mdns,
+          },
+          discoveredAt: DateTime.utc(2026),
         ),
+        controls: const NetworkControls(specYaml: 'yaml', entities: _entities),
       );
-      await tester.pumpAndSettle();
 
       expect(fetched, ['http://10.0.0.5:49153/setup.xml']);
     });
@@ -1455,14 +1429,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (request) async =>
-                      fail('no description exists for this device'),
-                ),
-              ),
-            ),
+            _noSoap(),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: roku),
             ),
@@ -1471,28 +1438,21 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: rokuDevice,
-              controls: const NetworkControls(
-                specYaml: 'yaml',
-                entities: [channelEntity],
-                capabilities: NetworkCapabilitiesDto(
-                  mqttClientIdGenerated: false,
-                  signedSession: 'ecp2',
-                  defaultPort: 8060,
-                  tlsSelfSigned: false,
-                  advertisedPortUnreliable: false,
-                ),
-              ),
-            ),
+      await _pushScreen(
+        tester,
+        device: rokuDevice,
+        controls: const NetworkControls(
+          specYaml: 'yaml',
+          entities: [channelEntity],
+          capabilities: NetworkCapabilitiesDto(
+            mqttClientIdGenerated: false,
+            signedSession: 'ecp2',
+            defaultPort: 8060,
+            tlsSelfSigned: false,
+            advertisedPortUnreliable: false,
           ),
         ),
       );
-      await tester.pumpAndSettle();
       return received;
     }
 
@@ -1655,14 +1615,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (request) async =>
-                      fail('a keyboard remote fetches no description'),
-                ),
-              ),
-            ),
+            _noSoap('a keyboard remote fetches no description'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(
                 httpClient: MockClient(
@@ -1734,11 +1687,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient((r) async => fail('no description')),
-              ),
-            ),
+            _noSoap('no description'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(
                 httpClient: MockClient((r) async => fail('nothing types')),
@@ -1845,13 +1794,7 @@ void main() {
             ProviderScope(
               overrides: [
                 specCodecProvider.overrideWithValue(codec),
-                soapControlClientProvider.overrideWithValue(
-                  SoapControlClient(
-                    httpClient: MockClient(
-                      (r) async => fail('a remote fetches no xml'),
-                    ),
-                  ),
-                ),
+                _noSoap('a remote fetches no xml'),
                 httpControlClientProvider.overrideWithValue(
                   HttpControlClient(httpClient: roku),
                 ),
@@ -1964,14 +1907,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (request) async =>
-                      fail('no description exists for this device'),
-                ),
-              ),
-            ),
+            _noSoap(),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: roku),
             ),
@@ -1980,28 +1916,21 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: rokuDevice,
-              controls: const NetworkControls(
-                specYaml: 'yaml',
-                entities: [keyboardEntity],
-                capabilities: NetworkCapabilitiesDto(
-                  mqttClientIdGenerated: false,
-                  signedSession: 'ecp2',
-                  defaultPort: 8060,
-                  tlsSelfSigned: false,
-                  advertisedPortUnreliable: false,
-                ),
-              ),
-            ),
+      await _pushScreen(
+        tester,
+        device: rokuDevice,
+        controls: const NetworkControls(
+          specYaml: 'yaml',
+          entities: [keyboardEntity],
+          capabilities: NetworkCapabilitiesDto(
+            mqttClientIdGenerated: false,
+            signedSession: 'ecp2',
+            defaultPort: 8060,
+            tlsSelfSigned: false,
+            advertisedPortUnreliable: false,
           ),
         ),
       );
-      await tester.pumpAndSettle();
       return received;
     }
 
@@ -2182,14 +2111,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (request) async =>
-                      fail('no description exists for this device'),
-                ),
-              ),
-            ),
+            _noSoap(),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: plain),
             ),
@@ -2198,28 +2120,21 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: rokuDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: entities,
-                capabilities: const NetworkCapabilitiesDto(
-                  mqttClientIdGenerated: false,
-                  signedSession: 'ecp2',
-                  defaultPort: 8060,
-                  tlsSelfSigned: false,
-                  advertisedPortUnreliable: false,
-                ),
-              ),
-            ),
+      await _pushScreen(
+        tester,
+        device: rokuDevice,
+        controls: NetworkControls(
+          specYaml: 'yaml',
+          entities: entities,
+          capabilities: const NetworkCapabilitiesDto(
+            mqttClientIdGenerated: false,
+            signedSession: 'ecp2',
+            defaultPort: 8060,
+            tlsSelfSigned: false,
+            advertisedPortUnreliable: false,
           ),
         ),
       );
-      await tester.pumpAndSettle();
       return socket;
     }
 
@@ -2539,14 +2454,7 @@ void main() {
           overrides: [
             specCodecProvider.overrideWithValue(kasaCodec),
             // A plug serves no setup.xml — reaching for one is a bug.
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('fetched a description for a Kasa plug: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('fetched a description for a Kasa plug'),
             kasaControlClientProvider.overrideWithValue(
               KasaControlClient(kasaCodec, exchange: exchange),
             ),
@@ -2554,28 +2462,21 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: kasaDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: entities,
-                capabilities: const NetworkCapabilitiesDto(
-                  mqttClientIdGenerated: false,
-                  signedSession: 'ecp2',
-                  defaultPort: 8060,
-                  tlsSelfSigned: false,
-                  advertisedPortUnreliable: false,
-                ),
-              ),
-            ),
+      await _pushScreen(
+        tester,
+        device: kasaDevice,
+        controls: NetworkControls(
+          specYaml: 'yaml',
+          entities: entities,
+          capabilities: const NetworkCapabilitiesDto(
+            mqttClientIdGenerated: false,
+            signedSession: 'ecp2',
+            defaultPort: 8060,
+            tlsSelfSigned: false,
+            advertisedPortUnreliable: false,
           ),
         ),
       );
-      await tester.pumpAndSettle();
     }
 
     testWidgets('polls get_sysinfo and reflects the relay state', (
@@ -2830,14 +2731,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(stripCodec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('fetched a description for a Kasa strip: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('fetched a description for a Kasa strip'),
             kasaControlClientProvider.overrideWithValue(
               KasaControlClient(stripCodec, exchange: exchange),
             ),
@@ -2847,21 +2741,14 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: stripDevice,
-              controls: const NetworkControls(
-                specYaml: 'yaml',
-                entities: stripEntities,
-              ),
-            ),
-          ),
+      await _pushScreen(
+        tester,
+        device: stripDevice,
+        controls: const NetworkControls(
+          specYaml: 'yaml',
+          entities: stripEntities,
         ),
       );
-      await tester.pumpAndSettle();
     }
 
     Switch outletSwitch(WidgetTester tester, String label) =>
@@ -3065,14 +2952,7 @@ void main() {
           overrides: [
             specCodecProvider.overrideWithValue(codec),
             // The gateway serves no UPnP description — asking is a bug.
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('fetched a description for an Envoy: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('fetched a description for an Envoy'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: envoy),
             ),
@@ -3081,21 +2961,11 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: envoyDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: envoyEntities,
-              ),
-            ),
-          ),
-        ),
+      await _pushScreen(
+        tester,
+        device: envoyDevice,
+        controls: NetworkControls(specYaml: 'yaml', entities: envoyEntities),
       );
-      await tester.pumpAndSettle();
       return received;
     }
 
@@ -3273,14 +3143,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('fetched a description for an Elgato: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('fetched a description for an Elgato'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: elgato),
             ),
@@ -3289,22 +3152,15 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: elgatoDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: optimistic,
-                stateProbes: probes,
-              ),
-            ),
-          ),
+      await _pushScreen(
+        tester,
+        device: elgatoDevice,
+        controls: NetworkControls(
+          specYaml: 'yaml',
+          entities: optimistic,
+          stateProbes: probes,
         ),
       );
-      await tester.pumpAndSettle();
 
       expect(received.toSet(), {
         '/elgato/lights',
@@ -3389,6 +3245,7 @@ void main() {
       WidgetTester tester, {
       required List<NetworkCredentialDto> declared,
       InMemorySettingsStore? settings,
+      int Function()? status,
     }) async {
       final store = settings ?? InMemorySettingsStore();
       codec = FakeSpecCodec(
@@ -3400,17 +3257,12 @@ void main() {
           overrides: [
             specCodecProvider.overrideWithValue(codec),
             settingsStoreProvider.overrideWithValue(store),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('a printer serves no UPnP description: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('a printer serves no UPnP description'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(
-                httpClient: MockClient((r) async => http.Response('', 200)),
+                httpClient: MockClient(
+                  (r) async => http.Response('', status?.call() ?? 200),
+                ),
               ),
             ),
             ecp2ControlServiceProvider.overrideWithValue(noEcp2()),
@@ -3418,18 +3270,11 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: printer,
-              controls: NetworkControls(specYaml: 'yaml', entities: buttons),
-            ),
-          ),
-        ),
+      await _pushScreen(
+        tester,
+        device: printer,
+        controls: NetworkControls(specYaml: 'yaml', entities: buttons),
       );
-      await tester.pumpAndSettle();
       return store;
     }
 
@@ -3495,6 +3340,89 @@ void main() {
       },
     );
 
+    /// Everything stored about [printer], by credential name.
+    Future<Map<String, String>> held(InMemorySettingsStore store) =>
+        DeviceCredentialStore(store).credentials(printer.credentialIdentity);
+
+    Future<InMemorySettingsStore> holding(Map<String, String> values) async {
+      final store = InMemorySettingsStore();
+      for (final MapEntry(:key, :value) in values.entries) {
+        await DeviceCredentialStore(
+          store,
+        ).save(printer.credentialIdentity, key, value);
+      }
+      return store;
+    }
+
+    testWidgets('a saved one can be changed, and is still derived', (
+      tester,
+    ) async {
+      final store = await pumpPrinter(
+        tester,
+        declared: const [
+          NetworkCredentialDto(
+            name: 'password',
+            neededBy: ['pause'],
+            mustBeAskedFor: true,
+            derivation: 'base64_sha512',
+          ),
+        ],
+        settings: await holding({'password': 'old'}),
+      );
+      expect(find.text('Enter password'), findsNothing);
+      await tester.tap(find.text('Change saved codes'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('old'), findsNothing);
+      await tester.tap(find.text('Enter password'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'new');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(await held(store), {'password': 'derived:base64_sha512:new'});
+      expect(find.text('Enter password'), findsNothing);
+    });
+
+    testWidgets('forgetting keeps what a pairing issued', (tester) async {
+      final store = await pumpPrinter(
+        tester,
+        declared: const [serialNeeded, pairedInstead],
+        settings: await holding({'serial': 'x', 'username': 'token'}),
+      );
+      await tester.tap(find.text('Forget saved codes'));
+      await tester.pumpAndSettle();
+      expect(await held(store), hasLength(2));
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+
+      expect(await held(store), {'username': 'token'});
+      expect(find.text('Enter serial'), findsOneWidget);
+      expect(find.text('Forget saved codes'), findsNothing);
+    });
+
+    testWidgets('a refused one is asked for again', (tester) async {
+      var status = 401;
+      await pumpPrinter(
+        tester,
+        declared: const [serialNeeded],
+        settings: await holding({'serial': 'wrong'}),
+        status: () => status,
+      );
+      expect(find.text('The device refused the saved code'), findsNothing);
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      expect(find.text('The device refused the saved code'), findsOneWidget);
+      expect(find.textContaining('Control by mobile'), findsNothing);
+
+      status = 200;
+      await tester.tap(find.text('Enter serial'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'right');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('The device refused the saved code'), findsNothing);
+    });
+
     testWidgets('one a pairing issues is never asked for', (tester) async {
       // Prompting for it would teach people to paste a secret that a button
       // press was about to hand over.
@@ -3554,14 +3482,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('a Tuya sensor serves no setup.xml: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('a Tuya sensor serves no setup.xml'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(
                 httpClient: MockClient(
@@ -3574,21 +3495,11 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: sensor,
-              controls: const NetworkControls(
-                specYaml: 'yaml',
-                entities: entities,
-              ),
-            ),
-          ),
-        ),
+      await _pushScreen(
+        tester,
+        device: sensor,
+        controls: const NetworkControls(specYaml: 'yaml', entities: entities),
       );
-      await tester.pumpAndSettle();
 
       // The reading is honestly unknown — nothing here can poll a tcp-json
       // command whose renderer this device does not qualify for — but the
@@ -3671,15 +3582,7 @@ void main() {
         ProviderScope(
           overrides: [
             specCodecProvider.overrideWithValue(codec),
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async => fail(
-                    'fetched a description for a plain HTTP poll: ${r.url}',
-                  ),
-                ),
-              ),
-            ),
+            _noSoap('fetched a description for a plain HTTP poll'),
             httpControlClientProvider.overrideWithValue(
               HttpControlClient(httpClient: receiver),
             ),
@@ -3688,21 +3591,11 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: denonDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: denonEntities,
-              ),
-            ),
-          ),
-        ),
+      await _pushScreen(
+        tester,
+        device: denonDevice,
+        controls: NetworkControls(specYaml: 'yaml', entities: denonEntities),
       );
-      await tester.pumpAndSettle();
 
       expect(received, hasLength(1));
       expect(received.single.url.path, statusPath);
@@ -4009,14 +3902,7 @@ void main() {
             specCodecProvider.overrideWithValue(rabbitCodec),
             settingsStoreProvider.overrideWithValue(store),
             // A purifier serves no setup.xml — reaching for one is a bug.
-            soapControlClientProvider.overrideWithValue(
-              SoapControlClient(
-                httpClient: MockClient(
-                  (r) async =>
-                      fail('fetched a description for a purifier: ${r.url}'),
-                ),
-              ),
-            ),
+            _noSoap('fetched a description for a purifier'),
             rabbitAirControlClientProvider.overrideWithValue(
               RabbitAirControlClient(rabbitCodec, exchange: exchange),
             ),
@@ -4024,21 +3910,11 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: rabbitDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: rabbitEntities,
-              ),
-            ),
-          ),
-        ),
+      await _pushScreen(
+        tester,
+        device: rabbitDevice,
+        controls: NetworkControls(specYaml: 'yaml', entities: rabbitEntities),
       );
-      await tester.pumpAndSettle();
     }
 
     testWidgets('asks for the user key when none is stored, then drives the '
@@ -4307,6 +4183,7 @@ void main() {
       WidgetTester tester, {
       List<NetworkEntityDto> entities = utilityEntities,
       List<String> hiddenNames = const [],
+      List<NetworkActionDto> extraActions = const [],
       NetworkReadingDto? Function(String, Map<String, String>)? reading,
       List<NetworkRoleReadingDto> Function(String, Map<String, String>)? roles,
       MockClient? device,
@@ -4336,22 +4213,16 @@ void main() {
           child: const MaterialApp(home: SizedBox()),
         ),
       );
-      final context = tester.element(find.byType(SizedBox));
-      unawaited(
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => NetworkDeviceScreen(
-              device: _cookerDevice,
-              controls: NetworkControls(
-                specYaml: 'yaml',
-                entities: entities,
-                hiddenNames: hiddenNames,
-              ),
-            ),
-          ),
+      await _pushScreen(
+        tester,
+        device: _cookerDevice,
+        controls: NetworkControls(
+          specYaml: 'yaml',
+          entities: entities,
+          hiddenNames: hiddenNames,
+          extraActions: extraActions,
         ),
       );
-      await tester.pumpAndSettle();
     }
 
     /// The unbounded 'Target Speed' number entity, reading [number]: the
@@ -4382,6 +4253,55 @@ void main() {
                 )
               : null,
         );
+
+    const resume = NetworkActionDto(
+      role: 'resume',
+      commandName: 'resume_charging',
+      transport: 'http',
+      userParams: [],
+      readBack: [],
+      credentials: [],
+      instanceParams: [],
+      confirm: 'This can start charging now. Continue?',
+    );
+
+    testWidgets('commands nothing binds are under More commands', (
+      tester,
+    ) async {
+      await pumpUtility(tester, extraActions: const [resume]);
+      await tester.ensureVisible(find.text('More commands (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Resume'), findsNothing);
+      await tester.tap(find.text('More commands (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cannot show whether'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
+    });
+
+    testWidgets('alone they are open, and a declined Resume sends nothing', (
+      tester,
+    ) async {
+      await pumpUtility(
+        tester,
+        entities: const [],
+        extraActions: const [resume],
+      );
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      expect(find.text(resume.confirm!), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(codec.renderNetworkHttpCommandCalls, isEmpty);
+
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton).last);
+      await tester.pumpAndSettle();
+      expect(
+        codec.renderNetworkHttpCommandCalls.single.commandName,
+        'resume_charging',
+      );
+    });
 
     testWidgets('a cover renders its three motions and sends open', (
       tester,
@@ -4596,10 +4516,7 @@ void main() {
           ),
           isEmpty,
         );
-        expect(
-          find.text('That is not a value the device accepts.'),
-          findsOneWidget,
-        );
+        expect(find.text('Enter a number.'), findsOneWidget);
       });
     }
 
@@ -5045,30 +4962,6 @@ void main() {
 
     // ---- What a screen reader hears.
 
-    /// The spoken announcements made while the test runs.
-    List<String> announcements(WidgetTester tester) {
-      final said = <String>[];
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockDecodedMessageHandler<dynamic>(
-        SystemChannels.accessibility,
-        (message) async {
-          final event = message as Map<Object?, Object?>;
-          if (event['type'] == 'announce') {
-            final data = event['data']! as Map<Object?, Object?>;
-            said.add(data['message']! as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => messenger.setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-      );
-      return said;
-    }
-
     Semantics sliderSemantics(WidgetTester tester) => tester.widget<Semantics>(
       find.byWidgetPredicate(
         (w) => w is Semantics && w.properties.slider == true,
@@ -5128,7 +5021,7 @@ void main() {
     // Old code: nothing was said. The error line is at the top of the list
     // and the focus is on the control that was just used.
     testWidgets('a refused command is announced, once', (tester) async {
-      final said = announcements(tester);
+      final said = captureAnnouncements(tester);
       await pumpUtility(tester, entities: [coverWithPosition()]);
       expect(said, isEmpty, reason: 'a clean load says nothing');
 
@@ -5146,7 +5039,7 @@ void main() {
     testWidgets('a value the device cannot take is announced with its range', (
       tester,
     ) async {
-      final said = announcements(tester);
+      final said = captureAnnouncements(tester);
       final speed = utilityEntities.firstWhere((e) => e.platform == 'number');
       await pumpUtility(
         tester,
@@ -5170,11 +5063,10 @@ void main() {
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
 
-      // Old code: "That is not a value the device accepts." and no more.
-      const message =
-          'That is not a value the device accepts. Enter a number of at '
-          'least 0.5 km/h.';
+      // Beside what was typed, which is still there to be put right.
+      const message = 'At least 0.5.';
       expect(find.text(message), findsOneWidget);
+      expect(find.widgetWithText(TextField, '0.2'), findsOneWidget);
       expect(said, [message]);
       expect(
         codec.renderNetworkCommandCalls.where(
@@ -5418,6 +5310,65 @@ void main() {
         expect(call.values['value'], sent);
       });
     }
+
+    testWidgets('Fahrenheit changes what is read, not what is sent', (
+      tester,
+    ) async {
+      NetworkEntityDto entity(String name, String platform) => NetworkEntityDto(
+        isInstanced: false,
+        name: name,
+        platform: platform,
+        deviceClass: 'temperature',
+        unit: 'C',
+        stateCommand: 'GetCrockpotState',
+        valueField: 'time',
+        setpointMin: platform == 'sensor' ? null : 5,
+        setpointMax: platform == 'sensor' ? null : 30,
+        setpointStep: platform == 'sensor' ? null : 0.5,
+        options: const [],
+        actions: [
+          if (platform != 'sensor')
+            const NetworkActionDto(
+              credentials: [],
+              instanceParams: [],
+              role: 'set_value',
+              transport: 'soap',
+              commandName: 'set_point',
+              userParams: ['value'],
+              readBack: [],
+            ),
+        ],
+      );
+      await pumpUtility(
+        tester,
+        entities: [entity('Room', 'sensor'), entity('Target', 'number')],
+        reading: (_, _) => const NetworkReadingDto(
+          kind: NetworkReadingKind.number,
+          number: 21.5,
+          raw: '21.5',
+        ),
+      );
+      expect(find.text('21.5 °C'), findsNWidgets(2));
+
+      ProviderScope.containerOf(
+            tester.element(find.byType(NetworkDeviceScreen)),
+          )
+          .read(temperatureUnitProvider.notifier)
+          .choose(TemperatureUnit.fahrenheit);
+      await tester.pumpAndSettle();
+      expect(find.text('70.7 °F'), findsOneWidget);
+      expect(find.text('21.5 °C (70.7 °F)'), findsOneWidget);
+
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect((slider.min, slider.max), (5, 30));
+      slider.onChanged!(20);
+      slider.onChangeEnd!(20);
+      await tester.pumpAndSettle();
+      final call = codec.renderNetworkCommandCalls.lastWhere(
+        (c) => c.commandName == 'set_point',
+      );
+      expect(call.values['value'], '20.0');
+    });
 
     // The fan and cover sliders sent the same noisy doubles: the fan through
     // the one-decimal trim, the cover through toString(), so a cover at 50
@@ -6309,6 +6260,99 @@ void main() {
 
       expect(find.text('10.0.0.7:443'), findsOneWidget);
       expect(find.text('10.0.0.7:80'), findsNothing);
+    });
+  });
+
+  group('a light that lists its own effects', () {
+    const strip = [
+      NetworkEntityDto(
+        isInstanced: false,
+        name: 'Strip',
+        platform: 'light',
+        transport: 'http',
+        stateCommand: '/json/state',
+        options: [],
+        actions: [
+          NetworkActionDto(
+            role: 'set_effect',
+            commandName: 'set_effect',
+            transport: 'http',
+            userParams: ['effect'],
+            readBack: [],
+            credentials: [],
+            instanceParams: [],
+            min: 0,
+          ),
+        ],
+      ),
+    ];
+
+    /// The paths asked for, with [effects] answering for the list.
+    Future<List<String>> pumpStrip(
+      WidgetTester tester,
+      http.Response effects,
+    ) async {
+      final asked = <String>[];
+      codec = FakeSpecCodec(
+        networkEntities: (_) => strip,
+        networkHttpRequest: (name, _) =>
+            HttpRequestDto(method: 'GET', path: name, body: ''),
+        networkRoleReadings: (_, _) => const [
+          NetworkRoleReadingDto(
+            role: 'effect',
+            reading: NetworkReadingDto(
+              kind: NetworkReadingKind.number,
+              number: 2,
+              raw: '2',
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            specCodecProvider.overrideWithValue(codec),
+            _noSoap(),
+            httpControlClientProvider.overrideWithValue(
+              HttpControlClient(
+                httpClient: MockClient((request) async {
+                  asked.add(request.url.path);
+                  return request.url.path == '/json/eff'
+                      ? effects
+                      : http.Response('{"on":true}', 200);
+                }),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: SizedBox()),
+        ),
+      );
+      await _pushScreen(
+        tester,
+        device: _cookerDevice,
+        controls: const NetworkControls(specYaml: 'yaml', entities: strip),
+      );
+      return asked;
+    }
+
+    testWidgets('offers them by name, and is asked for them once', (
+      tester,
+    ) async {
+      final asked = await pumpStrip(
+        tester,
+        http.Response('["Solid","RSVD","Fire 2012"]', 200),
+      );
+      // The one it is on.
+      expect(find.text('Fire 2012'), findsOneWidget);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(asked.where((p) => p == '/json/eff'), hasLength(1));
+      expect(asked.where((p) => p == '/json/state').length, greaterThan(1));
+    });
+
+    testWidgets('says so where the list cannot be had', (tester) async {
+      await pumpStrip(tester, http.Response('no', 500));
+      expect(find.textContaining('has no control here yet'), findsOneWidget);
     });
   });
 }

@@ -3,22 +3,32 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/light_color_params.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart';
+import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
-import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'decoded_value_widget.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
+import 'filter_menu.dart';
 import 'light_swatches.dart';
 import 'unclaimed_actions.dart';
 import '../core/entity_action_params.dart';
+
+typedef _Whites = ({
+  EntityActionDto action,
+  double min,
+  double max,
+  bool lowIsWarm,
+  int Function(double raw)? kelvin,
+});
 
 /// A spec-declared `light` entity as working controls: power, brightness,
 /// color — whichever subset of roles actually resolved to sendable commands.
@@ -44,6 +54,10 @@ class LightControlCard extends ConsumerStatefulWidget {
   /// parameter that declares none.
   final DeviceSpecDto? spec;
 
+  /// The characteristics this device turned out to have, or null when that is
+  /// not to hand. A lamp of a family may have no white to warm, or no colour.
+  final Set<String>? discovered;
+
   const LightControlCard({
     super.key,
     required this.deviceId,
@@ -51,6 +65,7 @@ class LightControlCard extends ConsumerStatefulWidget {
     required this.entity,
     required this.specYaml,
     this.spec,
+    this.discovered,
   });
 
   @override
@@ -83,17 +98,33 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// picker opens on its hint rather than on a first entry nobody chose.
   double? _effectValue;
 
-  /// Positions of the effect command's other knobs (a speed, say), by
-  /// parameter name. Each starts at its declared minimum, shown beside it.
+  /// Positions of the effect command's other knobs (a speed, say) and what
+  /// was picked of its modes, by parameter name; see [_extraValue].
   final Map<String, double> _effectExtras = {};
+
+  /// Where one of those knobs stands, shown beside it: at its minimum until
+  /// moved, but for a speed, whose minimum may be an effect standing still.
+  double _extraValue(ParameterDto p) =>
+      _effectExtras[p.name] ??
+      (p.name == 'speed' ? ((p.min! + p.max!) / 2).roundToDouble() : p.min!);
+
+  /// The white last picked here, as the command takes it.
+  double? _white;
 
   EntityActionDto? get _turnOn => _action('turn_on');
   EntityActionDto? get _turnOff => _action('turn_off');
   EntityActionDto? get _setBrightness => _action('set_brightness');
   EntityActionDto? get _setColor => _action('set_color');
 
+  /// What this lamp has somewhere to send.
+  Iterable<EntityActionDto> get _actions => widget.entity.actions.where(
+    (a) =>
+        widget.discovered?.contains(normalizeUuid(a.characteristicUuid)) ??
+        true,
+  );
+
   EntityActionDto? _action(String role) =>
-      widget.entity.actions.where((a) => a.role == role).firstOrNull;
+      _actions.where((a) => a.role == role).firstOrNull;
 
   /// The roles above: the ones this card is responsible for presenting,
   /// whether or not a given device resolved them. A light also resolves
@@ -106,15 +137,58 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     'set_brightness',
     'set_color',
     'set_effect',
+    'set_color_temperature',
   };
 
   /// [_claimedRoles] less what this build could not draw. `set_effect` is
   /// claimed only when [_effect] found a picker for it: an effect command
   /// whose value has no declared choices or bounds stays with
-  /// [UnclaimedActions], which names it instead of guessing a control.
-  Set<String> get _drawnRoles => _effect != null
-      ? _claimedRoles
-      : _claimedRoles.difference({'set_effect'});
+  /// [UnclaimedActions], which names it instead of guessing a control. A
+  /// white whose warm end the spec does not say goes the same way.
+  Set<String> get _drawnRoles => _claimedRoles.difference({
+    if (_effect == null) 'set_effect',
+    if (_whites == null) 'set_color_temperature',
+  });
+
+  /// The range of whites as something to slide along from warm to cool: which
+  /// end of the raw numbers is warm, and what one is in kelvin where the spec
+  /// says. Null when it leaves either open.
+  _Whites? get _whites {
+    final action = _action('set_color_temperature');
+    if (action == null || action.userParams.length != 1) return null;
+    final (min, max) = (action.min?.toDouble(), action.max?.toDouble());
+    if (min == null || max == null || min >= max) return null;
+    final p = _parametersOf(
+      action,
+    )?.where((p) => p.name == action.userParams.single).firstOrNull;
+    if (p == null) return null;
+    double shown(double raw) => displayValueFor(raw, p.scale, p.valueOffset);
+    final kelvin = switch (p.unit?.toLowerCase()) {
+      'k' || 'kelvin' => (double raw) => shown(raw).round(),
+      'mired' || 'mireds' when shown(min) > 0 && shown(max) > 0 =>
+        (double raw) => (1e6 / shown(raw)).round(),
+      _ => null,
+    };
+    final bool lowIsWarm;
+    if (kelvin != null) {
+      lowIsWarm = kelvin(min) < kelvin(max);
+    } else {
+      // Only where it is written beside the number: "1 (warm) to 100 (cool)".
+      bool lowIs(String word) => RegExp(
+        '\\b${min.round()}\\b[^0-9]*$word',
+        caseSensitive: false,
+      ).hasMatch(p.description ?? '');
+      if (lowIs('warm') == lowIs('cool')) return null;
+      lowIsWarm = lowIs('warm');
+    }
+    return (
+      action: action,
+      min: min,
+      max: max,
+      lowIsWarm: lowIsWarm,
+      kelvin: kelvin,
+    );
+  }
 
   /// Parameters this card already supplies from its own controls.
   static const _cardParams = {
@@ -126,6 +200,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     'hue',
     'saturation',
     'value',
+    'x',
+    'y',
   };
 
   /// Names a spec gives the parameter that picks the effect. Only a
@@ -147,26 +223,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// catalogue's widest; past that a list is no longer a choice.
   static const _maxNumberedEffects = 256;
 
-  /// The spec's parameter table for [action]'s command, or null when the
-  /// spec is not to hand or does not name it.
-  List<ParameterDto>? _parametersOf(EntityActionDto action) {
-    final spec = widget.spec;
-    final commandName = action.commandName;
-    if (spec == null || commandName == null) return null;
-    final service = findServiceForUuid(spec, action.serviceUuid);
-    final char = service == null
-        ? null
-        : findCharForUuid(service, action.characteristicUuid);
-    return char?.commands
-        .where((c) => c.name == commandName)
-        .firstOrNull
-        ?.parameters;
-  }
+  List<ParameterDto>? _parametersOf(EntityActionDto action) =>
+      commandOfAction(widget.spec, action)?.parameters;
 
   /// The `set_effect` action as something that can be drawn: which
   /// parameter picks the effect, the choices it offers, and the command's
-  /// other knobs. Null when there is no such action or no honest picker for
-  /// it — every remaining parameter must be bounded, since a control
+  /// other knobs: a [modes] entry is one more thing to pick, which nothing
+  /// may be sent without. Null when there is no such action or no honest
+  /// picker for it — every remaining parameter must be bounded, since a control
   /// invented without knowing the value's shape is a dead control.
   ///
   /// The choices are the spec's own `allowed` values under its `labels`
@@ -175,6 +239,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     EntityActionDto action,
     String param,
     List<({double value, String label})> choices,
+    List<({String param, List<({double value, String label})> choices})> modes,
     List<ParameterDto> extras,
   })?
   get _effect {
@@ -194,28 +259,41 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     if (open.isEmpty) return null;
     final picker =
         open.where((p) => p.allowed?.isNotEmpty ?? false).firstOrNull ??
+        // Beside a `mode` it is the effect that is picked by number.
+        open.where((p) => p.name.startsWith('effect')).firstOrNull ??
         open.where((p) => _effectParamNames.contains(p.name)).firstOrNull ??
         open.first;
-    final choices = _effectChoices(picker);
+    final choices = _effectChoices(picker, 'Effect');
     if (choices == null) return null;
-    final extras = [
-      for (final p in open)
-        if (!identical(p, picker)) p,
-    ];
-    for (final p in extras) {
+    final modes =
+        <({String param, List<({double value, String label})> choices})>[];
+    final extras = <ParameterDto>[];
+    for (final p in open) {
+      if (identical(p, picker)) continue;
+      if (_effectParamNames.contains(p.name)) {
+        if (_effectChoices(p, humanizeName(p.name)) case final choices?) {
+          modes.add((param: p.name, choices: choices));
+          continue;
+        }
+      }
       final (min, max) = (p.min, p.max);
       if (min == null || max == null || max <= min) return null;
       if (p.scale != null || p.valueOffset != null) return null;
+      extras.add(p);
     }
     return (
       action: action,
       param: picker.name,
       choices: choices,
+      modes: modes,
       extras: extras,
     );
   }
 
-  static List<({double value, String label})>? _effectChoices(ParameterDto p) {
+  static List<({double value, String label})>? _effectChoices(
+    ParameterDto p,
+    String noun,
+  ) {
     // The picker sends the raw value; a scaled parameter's choices would be
     // numbers the wire never sees.
     if (p.scale != null || p.valueOffset != null) return null;
@@ -228,7 +306,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             value: allowed[i].toDouble(),
             label: labels != null && i < labels.length
                 ? humanizeName(labels[i])
-                : 'Effect ${allowed[i]}',
+                : '$noun ${allowed[i]}',
           ),
       ];
     }
@@ -239,7 +317,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     if (max - min >= _maxNumberedEffects) return null;
     return [
       for (var v = min.round(); v <= max.round(); v++)
-        (value: v.toDouble(), label: 'Effect $v'),
+        (value: v.toDouble(), label: '$noun $v'),
     ];
   }
 
@@ -247,13 +325,12 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// takes a user parameter gets named there rather than drawn, since a
   /// control invented without knowing the value's shape is a dead control.
   List<UnclaimedAction> get _resolvedActions =>
-      widget.entity.actions.map(UnclaimedAction.ble).toList(growable: false);
+      _actions.map(UnclaimedAction.ble).toList(growable: false);
 
   /// Gates the spacer as well as the widget: a light whose every resolved
   /// role is claimed must keep the exact layout it had, and a leading
   /// `SizedBox` in front of an empty widget is still 8 pixels.
-  bool get _hasUnclaimed =>
-      widget.entity.actions.any((a) => !_drawnRoles.contains(a.role));
+  bool get _hasUnclaimed => _actions.any((a) => !_drawnRoles.contains(a.role));
 
   /// Whether a brightness slider makes sense: either a dedicated brightness
   /// command resolved, or the color command carries a brightness parameter
@@ -273,13 +350,35 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     )?.where((p) => p.name == 'value' && (p.max ?? 0) > 0).firstOrNull;
   }
 
+  /// The brightness a colour command carries, where that is the only one.
+  ParameterDto? get _colorBrightness {
+    final action = _setColor;
+    if (_setBrightness != null || action == null) return null;
+    return _parametersOf(
+      action,
+    )?.where((p) => p.name == 'brightness' || p.name == 'level').firstOrNull;
+  }
+
+  /// The slider's position as [action] takes it in [name]: the same share of
+  /// its own range, for a range need not be the slider's.
+  double _brightnessFor(EntityActionDto action, String name) {
+    final value = _effectiveBrightness;
+    if (identical(action, _setBrightness)) return value.roundToDouble();
+    final p = _parametersOf(action)?.where((p) => p.name == name).firstOrNull;
+    final max = p?.max;
+    if (max == null) return value.roundToDouble();
+    return (value / _brightnessMax * max)
+        .clamp(p?.min ?? 0, max)
+        .roundToDouble();
+  }
+
   double get _brightnessMin =>
       _setBrightness?.min ??
-      (_colorValue == null ? null : 0) ??
+      (_colorValue == null ? _colorBrightness?.min : 0) ??
       kUndeclaredBrightnessMin;
   double get _brightnessMax =>
       _setBrightness?.max ??
-      (_colorValue == null ? null : 100) ??
+      (_colorValue == null ? _colorBrightness?.max : 100) ??
       kUndeclaredBrightnessMax;
 
   /// The unit the spec declares on the parameter the slider sends, spelled
@@ -315,17 +414,6 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     return unit == '%' ? '${v.round()}%' : '${v.round()} $unit';
   }
 
-  /// The swatch to mark as current: the colour the device reported or the
-  /// user last picked, matched to the nearest preset. A strip rarely reports
-  /// exactly a preset's RGB, and with exact equality the row showed no
-  /// selection at all for a light that was plainly red. Null when no colour
-  /// is known, or when none of the presets is close enough to be called it.
-  Color? get _selectedSwatch {
-    final color = _color;
-    if (color == null) return null;
-    return nearestLightSwatch(color);
-  }
-
   double get _effectiveBrightness =>
       (_brightness ?? _brightnessMax).clamp(_brightnessMin, _brightnessMax);
 
@@ -354,7 +442,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
       // The effect picker supplies its own; see [_sendEffect].
       if (action.role == 'set_effect' && !_cardParams.contains(p)) continue;
       final value = switch (p) {
-        'brightness' || 'level' => _effectiveBrightness.roundToDouble(),
+        'brightness' || 'level' => _brightnessFor(action, p),
         'red' => color.r * 255.0,
         'green' => color.g * 255.0,
         'blue' => color.b * 255.0,
@@ -373,17 +461,23 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   }
 
   /// Send the effect command with the picked effect and the positions of
-  /// its other knobs. Nothing goes out before an effect has been picked: a
-  /// speed slider moved first has no effect to apply to.
+  /// its other knobs. Nothing goes out before an effect has been picked, and
+  /// a mode where it asks for one: a speed slider moved first has no effect to
+  /// apply to, and which effect a number is can depend on the mode.
   void _sendEffect() {
     final effect = _effect;
     final value = _effectValue;
-    if (effect == null || value == null) return;
+    if (effect == null ||
+        value == null ||
+        effect.modes.any((m) => _effectExtras[m.param] == null)) {
+      return;
+    }
     _send(
       effect.action,
       extra: {
         effect.param: value,
-        for (final p in effect.extras) p.name: _effectExtras[p.name] ?? p.min!,
+        for (final m in effect.modes) m.param: _effectExtras[m.param]!,
+        for (final p in effect.extras) p.name: _extraValue(p),
       },
     );
   }
@@ -434,20 +528,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         // A power command that failed leaves the position unknown again.
         if (assumeOn != null) _assumedOn = null;
       });
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(text)));
-      // Said aloud as well: the status line swaps silently and a snackbar
-      // is a live region only on Android, so with VoiceOver a refused
-      // command sounded exactly like one that worked.
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-          assertiveness: Assertiveness.assertive,
-        ),
-      );
+      sayFailure(context, text);
     }
   }
 
@@ -534,6 +615,58 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     );
   }
 
+  /// Warm on the left whichever way the device counts.
+  Widget _whiteRow(_Whites whites, TextTheme text, ColorScheme scheme) {
+    final (:action, :min, :max, :lowIsWarm, :kelvin) = whites;
+    double flip(double v) => lowIsWarm ? v : min + max - v;
+    String said(double raw) => kelvin == null
+        ? '${((flip(raw) - min) / (max - min) * 100).round()}% cool'
+        : '${kelvin(raw)} K';
+    final white = _white;
+    final ends = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    return Column(
+      children: [
+        LightSliderRow(
+          icon: Icons.thermostat,
+          valueLabel: white == null
+              ? '—'
+              : kelvin == null
+              ? ''
+              : said(white),
+          slider: Slider(
+            key: const ValueKey('light-white'),
+            min: min,
+            max: max,
+            value: flip((white ?? flip(min)).clamp(min, max)),
+            semanticFormatterCallback: (v) => _white == null
+                ? 'Colour temperature not set'
+                : 'Colour temperature ${said(flip(v))}',
+            onChanged: _sending
+                ? null
+                : (v) => setState(() => _white = flip(v).roundToDouble()),
+            onChangeEnd: _sending
+                ? null
+                : (v) {
+                    final raw = flip(v).roundToDouble();
+                    setState(() => _white = raw);
+                    _send(action, extra: {action.userParams.single: raw});
+                  },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Warm', style: ends),
+              Text('Cool', style: ends),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTile(BuildContext context, EntityLiveValue? value) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -547,32 +680,22 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: shownOn == true && _color != null
-                      ? _color!.withValues(alpha: 0.25)
-                      : scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  shownOn == true ? Icons.lightbulb : Icons.lightbulb_outline,
-                  color: shownOn == true
-                      ? scheme.primary
-                      : scheme.onSecondaryContainer,
-                  size: 22,
-                ),
+              EntityIconTile(
+                icon: shownOn == true
+                    ? Icons.lightbulb
+                    : Icons.lightbulb_outline,
+                background: shownOn == true && _color != null
+                    ? _color!.withValues(alpha: 0.25)
+                    : scheme.secondaryContainer,
+                foreground: shownOn == true
+                    ? scheme.primary
+                    : scheme.onSecondaryContainer,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -585,18 +708,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                     // became a single "Bulb, switch" with every swatch as a
                     // child. NetworkLightCard and HubChildLightCard do the
                     // same.
-                    Semantics(
-                      container: true,
-                      header: true,
-                      child: Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    EntityCardTitle(widget.entity.name, container: true),
                     const SizedBox(height: 2),
                     _statusLine(value, shownOn, scheme, text),
                   ],
@@ -652,65 +764,42 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             ),
           if (_hasBrightnessControl) ...[
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  // A sun, which is what brightness looks like everywhere
-                  // else on the phone; the half-shaded disc read as
-                  // "contrast" or "dark mode".
-                  Icons.wb_sunny_outlined,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
-                Expanded(
-                  child: Slider(
-                    // Without this a screen reader announces the bare number
-                    // — "40" — and which of a light card's several numbers it
-                    // is has to be guessed from focus order.
-                    semanticFormatterCallback: (v) =>
-                        'Brightness ${_brightnessLabel(v)}',
-                    min: _brightnessMin,
-                    max: _brightnessMax,
-                    value: _effectiveBrightness,
-                    label: _brightnessLabel(_effectiveBrightness),
-                    onChanged: _sending
-                        ? null
-                        : (v) => setState(() {
-                            _touchedBrightness = true;
-                            _brightness = v;
-                          }),
-                    onChangeEnd: _sending
-                        ? null
-                        : (_) => _onBrightnessCommitted(),
-                  ),
-                ),
-                Text(
-                  _brightnessLabel(_effectiveBrightness),
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            LightSliderRow(
+              // A sun, which is what brightness looks like everywhere else
+              // on the phone; the half-shaded disc read as "contrast" or
+              // "dark mode".
+              icon: Icons.wb_sunny_outlined,
+              valueLabel: _brightnessLabel(_effectiveBrightness),
+              slider: Slider(
+                // Without this a screen reader announces the bare number
+                // — "40" — and which of a light card's several numbers it
+                // is has to be guessed from focus order.
+                semanticFormatterCallback: (v) =>
+                    'Brightness ${_brightnessLabel(v)}',
+                min: _brightnessMin,
+                max: _brightnessMax,
+                value: _effectiveBrightness,
+                label: _brightnessLabel(_effectiveBrightness),
+                onChanged: _sending
+                    ? null
+                    : (v) => setState(() {
+                        _touchedBrightness = true;
+                        _brightness = v;
+                      }),
+                onChangeEnd: _sending ? null : (_) => _onBrightnessCommitted(),
+              ),
             ),
+          ],
+          if (_whites case final whites?) ...[
+            const SizedBox(height: 8),
+            _whiteRow(whites, text, scheme),
           ],
           if (_setColor != null) ...[
             const SizedBox(height: 8),
-            LightSwatchGrid(
-              selected: _selectedSwatch,
-              enabled: !_sending,
-              onPick: (swatch) {
-                setState(() {
-                  _touchedColor = true;
-                  _color = swatch;
-                });
-                _send(_setColor!);
-              },
-            ),
-            CustomColorButton(
+            LightColorPicker(
               current: _color,
               enabled: !_sending,
               onPick: (picked) {
-                if (!mounted) return;
                 setState(() {
                   _touchedColor = true;
                   _color = picked;
@@ -721,43 +810,36 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
           ],
           if (_effect case final effect?) ...[
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome_outlined,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButton<double>(
-                    key: const ValueKey('light-effect-picker'),
-                    isExpanded: true,
-                    hint: const Text('Choose an effect'),
-                    value: effect.choices.any((c) => c.value == _effectValue)
-                        ? _effectValue
-                        : null,
-                    items: [
-                      for (final choice in effect.choices)
-                        DropdownMenuItem(
-                          value: choice.value,
-                          child: Text(
-                            choice.label,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: _sending
-                        ? null
-                        : (picked) {
-                            if (picked == null) return;
-                            setState(() => _effectValue = picked);
-                            _sendEffect();
-                          },
-                  ),
-                ),
-              ],
+            FilterMenu(
+              key: const ValueKey('light-effect-picker'),
+              label: 'Effect',
+              value: _effectValue,
+              choices: effect.choices,
+              onPick: _sending
+                  ? null
+                  : (picked) {
+                      setState(() => _effectValue = picked);
+                      _sendEffect();
+                    },
             ),
+            for (final (:param, :choices) in effect.modes) ...[
+              const SizedBox(height: 12),
+              FilterMenu(
+                key: ValueKey('light-effect-param:$param'),
+                label: humanizeName(param),
+                value: _effectExtras[param],
+                choices: choices,
+                onPick: _sending
+                    ? null
+                    : (picked) {
+                        setState(() => _effectExtras[param] = picked);
+                        _sendEffect();
+                      },
+              ),
+            ],
+            if (_effectValue != null &&
+                effect.modes.any((m) => _effectExtras[m.param] == null))
+              const Text('Pick a mode too, to start the effect.'),
             for (final p in effect.extras)
               Row(
                 children: [
@@ -776,10 +858,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                           '${humanizeName(p.name)} ${v.round()}',
                       min: p.min!,
                       max: p.max!,
-                      value: (_effectExtras[p.name] ?? p.min!).clamp(
-                        p.min!,
-                        p.max!,
-                      ),
+                      value: _extraValue(p),
                       onChanged: _sending
                           ? null
                           : (v) => setState(
@@ -790,7 +869,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                   ),
                   Text(
                     '${humanizeName(p.name)} '
-                    '${(_effectExtras[p.name] ?? p.min!).round()}',
+                    '${_extraValue(p).round()}',
                     style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),

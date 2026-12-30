@@ -27,6 +27,7 @@ import '../services/location_service.dart'
 import '../services/radio_bundled_data.dart';
 import '../services/repeater_source.dart';
 import '../services/us_state_resolver.dart';
+import '../widgets/small_spinner.dart';
 import '../widgets/suggested_channel_card.dart';
 import 'radio_source_settings_screen.dart';
 
@@ -156,11 +157,7 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
             FilledButton.tonalIcon(
               onPressed: _locating ? null : _useGps,
               icon: _locating
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const SmallSpinner(size: 16)
                   : const Icon(Icons.my_location),
               label: Text(_locating ? 'Locating…' : 'Use my location'),
             ),

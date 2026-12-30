@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/models/radio_target.dart';
 import 'package:liberated_bread_mobile/providers/channel_plan_provider.dart';
 import 'package:liberated_bread_mobile/providers/radio_profile_provider.dart';
+import 'package:liberated_bread_mobile/providers/radio_backup_provider.dart';
 import 'package:liberated_bread_mobile/providers/radio_programmer_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_radio_provider.dart';
@@ -31,8 +32,10 @@ import 'package:liberated_bread_mobile/services/saved_radio_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_codeplug_backup_store.dart';
+import '../fakes/fake_codeplug_decoder.dart';
 import '../fakes/fake_radio_programmer.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 import '../helpers/whole_text.dart';
 
 late SharedPreferences _prefs;
@@ -42,20 +45,6 @@ const _ble = RadioTarget(
   id: 'AA:BB:CC:DD:EE:01',
   name: 'Base radio',
 );
-
-/// Decodes to whatever the test says. The real decoder is native, and a
-/// widget test's fake-async zone never completes a native call.
-class _FakeDecoder implements CodeplugDecoder {
-  final DecodedChannels result;
-
-  const _FakeDecoder(this.result);
-
-  @override
-  Future<DecodedChannels> decode(
-    RadioCodeplug codeplug,
-    RadioProfile profile,
-  ) async => result;
-}
 
 /// Sends the first blocks of a write, then loses the radio — the link drop
 /// that leaves it holding part new, part old. Or loses it [at] a later stage.
@@ -202,9 +191,7 @@ Future<_Harness> _pump(
   BackupFirmwareCheck? firmwareCheck,
 }) async {
   // Tall enough that every action tile is built: the list is lazy.
-  tester.view.physicalSize = const Size(1200, 2400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, const Size(1200, 2400));
 
   final prog = programmer ?? FakeRadioProgrammer();
   final store = backups ?? FakeCodeplugBackupStore();
@@ -227,7 +214,7 @@ Future<_Harness> _pump(
         radioProgrammerProvider.overrideWithValue(prog),
         serialRadioProgrammerProvider.overrideWithValue(prog),
         codeplugBackupStoreProvider.overrideWithValue(store),
-        codeplugDecoderProvider.overrideWithValue(_FakeDecoder(decoded)),
+        codeplugDecoderProvider.overrideWithValue(FakeCodeplugDecoder(decoded)),
         // The real check is native; one that is never expected to run
         // fails the test loudly rather than hanging it. A StateError, not
         // fail(): the screen catches Exceptions (an unreadable backup), and
@@ -389,7 +376,7 @@ void main() {
       expect(saved.target, _ble);
       expect(saved.radioProfileId, uv5rMiniProfile.id);
       // Saved radios get a way to be forgotten.
-      expect(find.byTooltip('Forget this radio'), findsOneWidget);
+      expect(find.byTooltip('Device menu'), findsOneWidget);
     });
 
     testWidgets('a radio that does not answer is not saved', (tester) async {
@@ -1680,7 +1667,9 @@ void main() {
         .touch(target: _ble, seenAt: DateTime(2026, 9, 1));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Forget this radio'));
+    await tester.tap(find.byTooltip('Device menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     // Asked first, as every other forget in the app is.
     expect(find.text('Forget Base radio?'), findsOneWidget);
@@ -1701,7 +1690,9 @@ void main() {
         .touch(target: _ble, seenAt: DateTime(2026, 9, 1));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Forget this radio'));
+    await tester.tap(find.byTooltip('Device menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();

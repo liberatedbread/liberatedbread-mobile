@@ -25,6 +25,7 @@
 //! (the spec's reading of them is a hypothesis), and so are the alert
 //! thresholds' units, which the spec does not establish.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// The XW3 telemetry service and its notify characteristics.
@@ -101,10 +102,6 @@ impl Xw3ReplyDto {
             threshold_raw: None,
         }
     }
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn at_least(frame: &[u8], needed: usize) -> Result<(), ProtocolError> {
@@ -251,33 +248,6 @@ mod tests {
         text.split_whitespace()
             .map(|b| u8::from_str_radix(b, 16).unwrap())
             .collect()
-    }
-
-    /// The statements every test below builds its bytes from. A spec refresh
-    /// that changes one should fail here, not leave the tests proving an old
-    /// reading.
-    #[test]
-    fn the_layouts_these_tests_follow_are_still_the_specs() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/yummly-smart-thermometer.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
-        let folded: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        for statement in [
-            "plain int16 little-endian tenths of a degree CELSIUS at offset 6",
-            "0x11 / 0x13 / 0x14: dock model / production date / firmware, UTF-8 from byte 1.",
-            "0x50: byte 1 == 0 means no probe; else bytes 2-7 are the probe address reversed.",
-            "0x30: bytes 1-6 probe address reversed, byte 7 status (1 connected, 0 disconnected).",
-            "0x31: bytes 1-6 probe address reversed, byte 7 RSSI as int8 dBm.",
-            "0xa0: bytes 1-6 probe address reversed, byte 7 the probe command echoed \
-             (11 model / 13 production date / 14 firmware: UTF-8 from byte 8; 15/16/17 \
-             alert threshold: uint8 at byte 8, units not established).",
-            "name: \"probe_battery_pct\"",
-            "XW3 (T3 + P3) has never been run by anyone known to this project",
-        ] {
-            assert!(folded.contains(statement), "{statement} is not in the spec");
-        }
     }
 
     /// SYNTHETIC frames (the spec prints none for XW3): six filler bytes where

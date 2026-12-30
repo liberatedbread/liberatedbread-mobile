@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/stop_signal.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/services/brother_ql_print_service.dart';
 import 'package:liberated_bread_mobile/services/print/print_target.dart';
@@ -29,14 +30,36 @@ const _cat = RasterPrintDto(
   hardwareTested: true,
 );
 
-class _ThrowingBle extends FakeBleService {
+/// One whose spec has a command to end a job early.
+const _cancellable = RasterPrintDto(
+  handler: 'cat_printer_mxw01',
+  transport: 'ble_write_plan',
+  encodable: true,
+  dpi: 203,
+  dpiAssumed: false,
+  headDots: 384,
+  media: [],
+  variants: [],
+  hardwareTested: true,
+  cancelCommand: 'cancel_print',
+);
+
+/// Counts its writes to a stop: a user who cancels partway through.
+class _CancellingBle extends FakeBleService {
+  final StopSignal cancel;
+  final int after;
+  _CancellingBle(this.cancel, this.after);
+
   @override
   Future<void> writeCharacteristic(
     String deviceId,
     String serviceUuid,
     String charUuid,
     List<int> value,
-  ) => Future.error(const SocketException('gone'));
+  ) async {
+    await super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
+    if (writes.length == after) cancel.stop();
+  }
 }
 
 /// An MXW01-shaped printer: every status ask (`22 21 A1`) is answered on the
@@ -137,10 +160,140 @@ void main() {
       },
     );
 
+    test('the darkness and stock picked go into the job', () async {
+      final codec = FakeSpecCodec();
+      final target = ConnectingBleTarget(
+        BleRasterTarget(
+          codec: codec,
+          ble: FakeBleService(),
+          deviceId: 'AA:BB',
+          specYaml: 'd11-yaml',
+          name: 'D11',
+          raster: _cat,
+        ),
+      );
+      await target.printMono(
+        Uint8List(384 * 3),
+        384,
+        1,
+        options: const PrintJobOptions(density: 2, paperType: 1),
+      );
+      expect(codec.printJobOptions, [(density: 2, paperType: 1)]);
+    });
+
+    /// Three copies of a five-write label, cancelled at the seventh write: the
+    /// second of the second copy.
+    Future<(PrintOutcome, FakeBleService, FakeSpecCodec)> cancelled(
+      RasterPrintDto raster,
+    ) async {
+      final cancel = StopSignal();
+      final ble = _CancellingBle(cancel, 7);
+      final codec = FakeSpecCodec(
+        encoded: _ctl(0xAC).bytes,
+        imagePlan: ImageWritePlanDto(
+          serviceUuid: 'srv',
+          writes: [for (var i = 0; i < 5; i++) _ctl(0xAD)],
+          nextFrameIndex: 0,
+          replyWaits: const [],
+        ),
+      );
+      final outcome = await BleRasterTarget(
+        codec: codec,
+        ble: ble,
+        deviceId: 'AA:BB',
+        specYaml: 'yaml',
+        name: 'Printer',
+        raster: raster,
+      ).printMono(Uint8List(384 * 3), 384, 1, copies: 3, cancel: cancel);
+      return (outcome, ble, codec);
+    }
+
+    test('a cancelled print stops partway and tells the printer', () async {
+      final (outcome, ble, codec) = await cancelled(_cancellable);
+      expect((outcome as PrintCancelled).copies, 1);
+      expect(codec.encodeCalls.single.commandName, 'cancel_print');
+      expect(ble.writes.length, lessThan(10), reason: 'the copy is cut short');
+      expect(ble.writes.last.value[2], 0xAC);
+    });
+
+    test('with no command to stop it, the copy is finished', () async {
+      final (outcome, ble, codec) = await cancelled(_cat);
+      expect((outcome as PrintCancelled).copies, 2);
+      expect(codec.encodeCalls, isEmpty);
+      expect(ble.writes, hasLength(10));
+    });
+
+    test('a cancel does not wait for the printer to say it is done', () async {
+      final cancel = StopSignal();
+      final codec = FakeSpecCodec(
+        encoded: _ctl(0xAC).bytes,
+        imagePlan: ImageWritePlanDto(
+          serviceUuid: 'srv',
+          writes: [_ctl(0xAD), _ctl(0xA3)],
+          nextFrameIndex: 0,
+          replyWaits: [
+            ReplyWaitDto(
+              afterWrite: 0,
+              characteristicUuid: 'ae02',
+              expectPrefix: Uint8List.fromList([0x22, 0x21, 0xAA]),
+              mustCarryOffset: 0,
+              errorPrefixes: const [],
+              timeoutMs: 60000,
+            ),
+          ],
+        ),
+      );
+      final ble = _CancellingBle(cancel, 1);
+      final outcome =
+          await BleRasterTarget(
+                codec: codec,
+                ble: ble,
+                deviceId: 'AA:BB',
+                specYaml: 'yaml',
+                name: 'Printer',
+                raster: _cancellable,
+              )
+              .printMono(Uint8List(384 * 3), 384, 1, cancel: cancel)
+              .timeout(const Duration(seconds: 5));
+      expect((outcome as PrintCancelled).copies, 0);
+      expect(ble.writes.map((w) => w.value[2]), [0xAD, 0xAC]);
+    });
+
+    test('a length is offered where there is label stock to size', () {
+      String? labelFor(RasterPrintDto raster) => ConnectingBleTarget(
+        BleRasterTarget(
+          codec: FakeSpecCodec(),
+          ble: FakeBleService(),
+          deviceId: 'AA:BB',
+          specYaml: 'yaml',
+          name: 'Printer',
+          raster: raster,
+        ),
+      ).lengthLabel;
+      expect(labelFor(_cat), isNull, reason: 'a plain roll');
+      expect(
+        labelFor(
+          RasterPrintDto(
+            encodable: true,
+            dpi: 203,
+            dpiAssumed: false,
+            media: const [],
+            variants: const [],
+            hardwareTested: true,
+            paperType: PrintChoiceDto(
+              allowed: Int64List.fromList([0, 1]),
+              labels: const ['gap label', 'black mark'],
+            ),
+          ),
+        ),
+        'Label length',
+      );
+    });
+
     test('a dropped link is a failed print, not an exception', () async {
       final target = BleRasterTarget(
         codec: FakeSpecCodec(),
-        ble: _ThrowingBle(),
+        ble: FakeBleService(writeError: const SocketException('gone')),
         deviceId: 'AA:BB',
         specYaml: 'cat-yaml',
         name: 'Cat printer',
@@ -185,7 +338,7 @@ void main() {
         deviceId: 'AA:BB',
         specYaml: 'cat-yaml',
         name: 'Cat printer',
-        raster: _cat,
+        raster: _cancellable,
         jobTimeout: const Duration(milliseconds: 150),
       );
       final outcome = await target.printMono(Uint8List(384 * 3), 384, 1);
@@ -225,7 +378,7 @@ void main() {
         deviceId: 'AA:BB',
         specYaml: 'mxw01-yaml',
         name: 'MXW01',
-        raster: _cat,
+        raster: _cancellable,
       );
       final outcome = await target.printMono(Uint8List(384 * 3), 384, 1);
       expect(
@@ -273,6 +426,39 @@ void main() {
       // One job carrying three pages, not three connections.
       expect(transport.sent, hasLength(1));
       expect(codec.brotherJobCopies, [3]);
+    });
+
+    test('a strip is asked for uncut, where the roll can be one', () async {
+      BrotherQlTarget target(FakeSpecCodec codec, {bool dieCut = false}) =>
+          BrotherQlTarget(
+            codec: codec,
+            transport: _RecordingBrother(),
+            specYaml: 'brother-yaml',
+            host: '192.168.1.50',
+            port: 9100,
+            params: BrotherQlJobParamsDto(
+              mediaWidthMm: 62,
+              mediaLengthMm: dieCut ? 29 : 0,
+              mediaDieCut: dieCut,
+              autoCut: true,
+            ),
+            name: 'QL',
+            canvas: canvas,
+          );
+      final codec = FakeSpecCodec();
+      for (final cutEach in [true, false]) {
+        await target(codec).printMono(
+          Uint8List(696 * 3),
+          696,
+          1,
+          copies: 3,
+          options: PrintJobOptions(cutEach: cutEach),
+        );
+        expect(codec.brotherJobParams.last.autoCut, cutEach);
+        expect(codec.brotherJobParams.last.mediaWidthMm, 62);
+      }
+      expect(target(codec).canChooseCut, isTrue);
+      expect(target(codec, dieCut: true).canChooseCut, isFalse);
     });
 
     test('a refused send stops and reports why', () async {
@@ -323,6 +509,17 @@ void main() {
         'write',
         'disconnect',
       ]);
+
+      // Cancelled before there was anything to print: it lets go all the same.
+      ble.calls.clear();
+      final cancelled = await target.printMono(
+        Uint8List(384 * 3),
+        384,
+        1,
+        cancel: StopSignal()..stop(),
+      );
+      expect((cancelled as PrintCancelled).copies, 0);
+      expect(ble.calls, ['stopScan', 'connect', 'discover', 'disconnect']);
     });
 
     test('a printer that will not connect is a failed print', () async {

@@ -4,7 +4,8 @@
 // The screens of the devices spoken to over an encrypted session, with the
 // vendored specs read by the real codec and a fake at the socket: what is
 // asked for before anything is sent, and what asks before it acts.
-import 'dart:io';
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,13 +22,18 @@ import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/lan_session.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:liberated_bread_mobile/services/tradfri_control_service.dart';
+import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 import 'package:liberated_bread_mobile/services/tuya_control_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/lan_crypto_api.dart';
+import 'package:liberated_bread_mobile/widgets/device_failure.dart';
 import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/vendored_spec.dart';
 
 final _device = NetworkDevice(
   host: '10.0.0.15',
@@ -88,6 +94,39 @@ class _FakePairing implements AndroidTvPairingClient, AndroidTvPairingFlow {
 class _FakeGateway implements TradfriGateway {
   final sent = <(String, int, Map<String, String>)>[];
   bool refuse = false;
+  final acted = <(String, Map<String, String>, bool)>[];
+  int reads = 0;
+
+  @override
+  Future<void> gatewayAction(
+    String host,
+    Map<String, String> held, {
+    required String specYaml,
+    required String commandName,
+    Map<String, String> values = const {},
+    bool endsSession = false,
+  }) async {
+    acted.add((commandName, values, endsSession));
+    await answering?.future;
+  }
+
+  /// Holds back every answer until it completes.
+  Completer<void>? answering;
+
+  /// By group id. Any other cannot be read.
+  final scenesOf = <int, List<TradfriScene>>{};
+  int? currentScene;
+
+  @override
+  Future<List<TradfriScene>> scenes(
+    String host,
+    Map<String, String> held,
+    int groupId,
+  ) async =>
+      scenesOf[groupId] ?? (throw const LanSessionException('No scenes.'));
+
+  /// Turns the first light into a colour bulb.
+  bool colour = false;
 
   @override
   Future<Map<String, String>> enrol(String host, String code) async => {
@@ -96,7 +135,12 @@ class _FakeGateway implements TradfriGateway {
   };
 
   @override
-  Future<List<TradfriItemDto>> items(String host, Map<String, String> held) {
+  Future<List<TradfriItemDto>> items(
+    String host,
+    Map<String, String> held,
+  ) async {
+    reads++;
+    await answering?.future;
     if (refuse) throw const LanSessionKeyException('Pair again.');
     TradfriItemDto item(
       int id,
@@ -106,25 +150,36 @@ class _FakeGateway implements TradfriGateway {
       int? brightness,
       int? mireds,
       int? percentOpen,
+      bool colour = false,
     }) => TradfriItemDto(
       id: id,
       name: name,
       kind: kind,
       reachable: true,
+      hasColour: colour,
       isOn: isOn,
       brightness: brightness,
       mireds: mireds,
       percentOpen: percentOpen,
+      currentScene: kind == TradfriItemKind.group ? currentScene : null,
       model: '',
     );
-    return Future.value([
-      item(1, 'Hall', TradfriItemKind.light, isOn: false, brightness: 9),
+    return [
+      item(
+        1,
+        'Hall',
+        TradfriItemKind.light,
+        isOn: false,
+        brightness: 9,
+        colour: colour,
+      ),
       item(2, 'Lamp', TradfriItemKind.light, isOn: true, mireds: 300),
       item(3, 'Plug', TradfriItemKind.outlet, isOn: false),
       item(4, 'Blind', TradfriItemKind.blind, percentOpen: 75),
       item(5, 'Lounge', TradfriItemKind.group, isOn: true, brightness: 9),
       item(6, 'Remote', TradfriItemKind.other),
-    ]);
+      item(7, 'Attic', TradfriItemKind.group, isOn: false, brightness: 9),
+    ];
   }
 
   @override
@@ -169,26 +224,19 @@ Future<void> main() async {
     Map<String, String> held = const {},
     List<Override> overrides = const [],
   }) async {
-    tester.view.physicalSize = const Size(1200, 6000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 6000));
     final store = DeviceCredentialStore(InMemorySettingsStore());
     // The gas alarm's safety notice, read and accepted.
     SharedPreferences.setMockInitialValues({
       '${SafetyAdvisoryGate.prefsPrefix}${_device.credentialIdentity}': 'high',
     });
     final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        deviceCredentialStoreProvider.overrideWithValue(store),
-        ...overrides,
-      ],
-    );
-    addTearDown(container.dispose);
-    final yaml = File(
-      'vendor/protocol-specs/device-specs/devices/$spec',
-    ).readAsStringSync();
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      deviceCredentialStoreProvider.overrideWithValue(store),
+      ...overrides,
+    ]);
+    final yaml = vendoredSpecSync(spec);
     final controls = (await tester.runAsync(() async {
       for (final MapEntry(key: name, :value) in held.entries) {
         await store.save(_device.credentialIdentity, name, value);
@@ -377,6 +425,175 @@ Future<void> main() async {
         expect(gateway.sent.last.$2, id);
       }
       await close(tester);
+    });
+
+    testWidgets('a colour bulb is turned on, then painted', (tester) async {
+      for (final colour in [false, true]) {
+        final gateway = _FakeGateway()..colour = colour;
+        await open(
+          tester,
+          'ikea-tradfri-gateway.yaml',
+          (controls) =>
+              TradfriGatewayScreen(device: _device, controls: controls),
+          held: const {
+            TradfriCredentials.identity: 'app',
+            TradfriCredentials.key: 'issued',
+          },
+          overrides: [
+            tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+          ],
+        );
+        // Only on the bulb that has one.
+        expect(
+          find.byType(LightSwatchGrid),
+          colour ? findsOneWidget : findsNothing,
+        );
+        if (colour) {
+          await tap(tester, find.bySemanticsLabel('Red'));
+          final [on, paint] = gateway.sent;
+          expect((on.$1, on.$2), ('light_turn_on', 1));
+          expect((paint.$1, paint.$2), ('light_set_color_xy', 1));
+          expect(int.parse(paint.$3['x']!) / 65535, closeTo(0.640, 0.001));
+          expect(int.parse(paint.$3['y']!) / 65535, closeTo(0.330, 0.001));
+        }
+        await close(tester);
+      }
+    });
+
+    testWidgets('a room\'s scenes are recalled from under it', (tester) async {
+      final gateway = _FakeGateway()
+        ..scenesOf[7] = const [(id: 41, name: 'Relax'), (id: 42, name: null)];
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      // The room before it could not say, which cost neither anything else.
+      expect(find.byType(DeviceFailure), findsNothing);
+      expect(find.byType(ChoiceChip), findsNWidgets(2));
+      ChoiceChip relax() => tester.widget(
+        find.ancestor(
+          of: find.text('Relax'),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      expect(relax().selected, isFalse);
+
+      gateway.currentScene = 41;
+      await tap(tester, find.text('Relax'));
+      expect(gateway.sent.single.$1, 'group_activate_scene');
+      expect(gateway.sent.single.$2, 7);
+      expect(gateway.sent.single.$3, {'scene_id': '41'});
+      expect(relax().selected, isTrue);
+      await tap(tester, find.text('Scene 2'));
+      expect(gateway.sent.last.$3, {'scene_id': '42'});
+      await close(tester);
+    });
+
+    testWidgets('a gateway listens for a remote, and restarts when told to', (
+      tester,
+    ) async {
+      final gateway = _FakeGateway();
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      Future<void> choose(String item, String answer) async {
+        await tap(tester, find.byTooltip('Device menu'));
+        await tap(tester, find.text(item));
+        await tap(tester, find.text(answer));
+      }
+
+      await choose('Add a remote or sensor', 'Cancel');
+      await choose('Restart the gateway', 'Cancel');
+      expect(gateway.acted, isEmpty);
+
+      await choose('Add a remote or sensor', 'Start');
+      expect(gateway.acted.single.$1, 'set_commissioning_mode');
+      expect(gateway.acted.single.$2, {'seconds': '60'});
+      final listening = find.textContaining('Listening for a new remote');
+      expect(listening, findsOneWidget);
+      await tester.pump(const Duration(seconds: 61));
+      await settle(tester);
+      expect(listening, findsNothing);
+
+      await choose('Restart the gateway', 'Restart');
+      expect(gateway.acted.last.$1, 'reboot_gateway');
+      expect(gateway.acted.last.$3, isTrue);
+      final before = gateway.reads;
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.textContaining('The gateway is restarting'), findsOneWidget);
+      expect(gateway.reads, before, reason: 'nobody is there to ask');
+      await tester.pump(const Duration(seconds: 11));
+      await settle(tester);
+      expect(gateway.reads, greaterThan(before));
+      await close(tester);
+    });
+
+    testWidgets('a restart the gateway is slow to answer shows at once, and '
+        'leaves nothing asking afterwards', (tester) async {
+      final gateway = _FakeGateway();
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      final restarting = find.textContaining('The gateway is restarting');
+
+      gateway.answering = Completer();
+      await tap(tester, find.byTooltip('Device menu'));
+      await tap(tester, find.text('Restart the gateway'));
+      await tap(tester, find.text('Restart'));
+      expect(restarting, findsOneWidget);
+      await tap(tester, find.byTooltip('Device menu'));
+      await tap(tester, find.text('Restart the gateway'));
+      expect(find.text('Restart the gateway?'), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await settle(tester);
+
+      gateway.answering!.complete();
+      await settle(tester);
+      for (var i = 0; i < 55; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      // Refreshed just before the countdown reads by itself.
+      gateway.answering = Completer();
+      await tap(tester, find.byTooltip('Refresh'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(restarting, findsNothing);
+      gateway.answering!.complete();
+      await settle(tester);
+
+      await tester.pumpWidget(const SizedBox());
+      final left = gateway.reads;
+      await tester.pump(const Duration(seconds: 25));
+      expect(gateway.reads, left);
     });
 
     testWidgets('a blind asks before it moves and stops at once', (

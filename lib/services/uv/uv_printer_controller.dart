@@ -113,6 +113,10 @@ abstract class UvPrinterController {
   /// controls, and the studio saves files for it.
   bool get canPrint => true;
 
+  /// Drops the keys the app holds for this one printer, where it holds any.
+  /// Null for a printer that needs none, which has nothing to forget.
+  Future<void> Function()? get forget => null;
+
   /// Ask the printer how it is, and [report] the answer.
   Future<void> refresh();
 

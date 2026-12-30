@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/until.dart';
 
 /// A gym machine, or a sensor, that answers its control point the way the
 /// standard has it, and refuses to be told anything before it was asked.
@@ -100,24 +101,28 @@ BleDiscoveredService _service(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late bool rustReady;
   late SharedPreferences prefs;
 
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
   });
 
   group('matching', () {
+    // One for the group: each new one reads and parses the whole catalogue.
+    late ProviderContainer app;
+    setUpAll(() {
+      app = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWith((ref) => prefs)],
+      );
+    });
+    tearDownAll(() => app.dispose());
+
     Future<SpecMatchOutcome> opened(
       String name,
       List<BleDiscoveredService> services,
     ) async {
-      final app = ProviderContainer(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-      );
-      addTearDown(app.dispose);
       final provider = matchedDeviceSpecProvider(
         SpecMatchRequest.forServices(
           deviceId: 'device',
@@ -132,7 +137,7 @@ void main() {
 
     test('a standard device is not taken for a product that shares its '
         'service', () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       for (final services in [
         // Was a Xiaomi thermometer.
         [
@@ -156,7 +161,7 @@ void main() {
 
     test('a product named by its advertisement or its own service still '
         'is', () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final thermometer = await opened('ATC_123456', [
         _service('181a', ['2a6e', '2a6f']),
       ]);
@@ -199,13 +204,12 @@ void main() {
 
     /// Let the core, which answers on real threads, catch up until [finder]
     /// has something.
-    Future<void> until(WidgetTester tester, Finder finder) async {
-      for (var i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
+    Future<void> untilFound(WidgetTester tester, Finder finder) async {
+      await pumpUntilTrue(
+        tester,
+        () => finder.evaluate().isNotEmpty,
+        what: '$finder',
+      );
       expect(finder, findsOneWidget);
     }
 
@@ -216,15 +220,15 @@ void main() {
     testWidgets('a heart rate strap shows its heart rate, first', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final notify = StreamController<List<int>>.broadcast();
       addTearDown(notify.close);
       await show(tester, FakeBleService(notifyStream: notify.stream), [
         _service('180a', ['2a29']),
         _service('180d', ['2a37']),
       ]);
-      await until(tester, find.text('Heart Rate Measurement'));
-      await until(
+      await untilFound(tester, find.text('Heart Rate Measurement'));
+      await untilFound(
         tester,
         find.textContaining('uses standard Bluetooth: Heart Rate.'),
       );
@@ -233,7 +237,7 @@ void main() {
         lessThan(tester.getTopLeft(find.text('Manufacturer Name')).dy),
       );
       notify.add([0x06, 72]);
-      await until(tester, find.text('Heart rate: 72 bpm'));
+      await untilFound(tester, find.text('Heart rate: 72 bpm'));
       expect(find.text('Skin contact: yes'), findsOneWidget);
       await settle(tester);
     });
@@ -241,25 +245,25 @@ void main() {
     testWidgets('a cadence sensor turns its totals into a cadence', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final notify = StreamController<List<int>>.broadcast();
       addTearDown(notify.close);
       await show(tester, FakeBleService(notifyStream: notify.stream), [
         _service('1816', ['2a5b']),
       ]);
-      await until(tester, find.text('Waiting for a reading...'));
+      await untilFound(tester, find.text('Waiting for a reading...'));
       notify.add([0x02, 10, 0, 0x00, 0x04]);
-      await until(tester, find.text('Crank revolutions: 10'));
+      await untilFound(tester, find.text('Crank revolutions: 10'));
       expect(find.textContaining('Cadence:'), findsNothing);
       notify.add([0x02, 13, 0, 0x00, 0x0C]);
-      await until(tester, find.text('Cadence: 90 rpm'));
+      await untilFound(tester, find.text('Cadence: 90 rpm'));
       await settle(tester);
     });
 
     testWidgets('a glucose meter is listened to before it is asked', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final notify = StreamController<List<int>>.broadcast();
       addTearDown(notify.close);
       final ble = FakeBleService(notifyStream: notify.stream);
@@ -282,7 +286,7 @@ void main() {
           ],
         ),
       ]);
-      await until(
+      await untilFound(
         tester,
         find.widgetWithText(ElevatedButton, 'Send latest record'),
       );
@@ -290,13 +294,13 @@ void main() {
     });
 
     testWidgets('a key finder can be made to alert', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final ble = FakeBleService();
       await show(tester, ble, [
         _service('1802', ['2a06'], write: true),
       ]);
       final alert = find.widgetWithText(ElevatedButton, 'High alert');
-      await until(tester, alert);
+      await untilFound(tester, alert);
       await tester.tap(alert);
       for (var i = 0; i < 100 && ble.writes.isEmpty; i++) {
         await tester.runAsync(
@@ -333,7 +337,7 @@ void main() {
     );
 
     testWidgets('a treadmill is started, sped up and stopped', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(
@@ -345,7 +349,7 @@ void main() {
         },
       );
       await show(tester, ble, [treadmill]);
-      await until(tester, find.byTooltip('Speed up'));
+      await untilFound(tester, find.byTooltip('Speed up'));
 
       // Starting a belt asks, and Cancel means no.
       await tester.tap(find.text('Start'));
@@ -386,7 +390,7 @@ void main() {
     testWidgets('a treadmill that gives no speed range gets no speed slider', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       await show(tester, FakeBleService(), [
         BleDiscoveredService(
           uuid: _uuid('1826'),
@@ -396,11 +400,11 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Start'));
+      await untilFound(tester, find.text('Start'));
       expect(find.byTooltip('Speed up'), findsNothing);
       // The list below offers no second way to start the belt, nor a speed
       // the treadmill never said it can go.
-      await until(tester, find.text('Set target incline'));
+      await untilFound(tester, find.text('Set target incline'));
       expect(find.text('Start or resume'), findsNothing);
       expect(find.text('Set target speed'), findsNothing);
     });
@@ -408,7 +412,7 @@ void main() {
     testWidgets('a bike is started from the list, and says no out loud', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(0x80, answers)..result = 2;
@@ -422,7 +426,7 @@ void main() {
         ),
       ]);
       final start = find.widgetWithText(ElevatedButton, 'Start or resume');
-      await until(tester, start);
+      await untilFound(tester, start);
       expect(find.byTooltip('Speed up'), findsNothing);
       await tester.ensureVisible(start);
       await tester.pump();
@@ -447,7 +451,7 @@ void main() {
     });
 
     testWidgets('a power meter is zeroed', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(0x20, answers);
@@ -458,7 +462,7 @@ void main() {
         ),
       ]);
       final zero = find.widgetWithText(ElevatedButton, 'Zero offset');
-      await until(tester, zero);
+      await untilFound(tester, zero);
       await tester.tap(zero);
       await work(tester, () => ble.writes.isNotEmpty);
       expect(written(ble), [
@@ -470,7 +474,7 @@ void main() {
     });
 
     testWidgets('a clock is set to the time on the phone', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final ble = FakeBleService();
       await withClock(Clock.fixed(DateTime(2026, 12, 27, 21, 5, 9)), () async {
         await show(tester, ble, [
@@ -480,7 +484,7 @@ void main() {
           ),
         ]);
         final set = find.widgetWithText(ElevatedButton, 'Set to phone time');
-        await until(tester, set);
+        await untilFound(tester, set);
         await tester.tap(set);
         await work(tester, () => ble.writes.isNotEmpty);
       });
@@ -493,7 +497,7 @@ void main() {
     testWidgets('each output of an I/O module is switched on its own', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final semantics = tester.ensureSemantics();
       final [first, second] = [_uuid('2a56'), '${_uuid('2a56')}#1'];
       final dial = _uuid('2a58');
@@ -523,11 +527,11 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Now: on'));
+      await untilFound(tester, find.text('Now: on'));
       expect(find.text('Door contact'), findsOneWidget);
-      await until(tester, find.text('2: on'));
+      await untilFound(tester, find.text('2: on'));
       expect(find.text('1: off'), findsOneWidget);
-      await until(tester, find.text('Now: 3.3 V'));
+      await untilFound(tester, find.text('Now: 3.3 V'));
 
       // Until what was sent has been read back, nothing else can be.
       Future<void> idle() => work(
@@ -582,21 +586,24 @@ void main() {
     testWidgets('an output that does not say what it is cannot be switched', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       await show(tester, FakeBleService(), [
         BleDiscoveredService(
           uuid: _uuid('1815'),
           characteristics: [_char('2a56', write: true)],
         ),
       ]);
-      await until(tester, find.textContaining('does not say how many outputs'));
+      await untilFound(
+        tester,
+        find.textContaining('does not say how many outputs'),
+      );
       expect(find.text('On'), findsNothing);
     });
 
     testWidgets('a volume command echoes the counter just read', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final state = [128, 0, 41];
       final ble = FakeBleService(readValues: {_uuid('2b7d'): state});
       await show(tester, ble, [
@@ -608,7 +615,7 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Volume: 50 %'));
+      await untilFound(tester, find.text('Volume: 50 %'));
       state[2] = 42;
       final mute = find.widgetWithText(ElevatedButton, 'Mute');
       await tester.ensureVisible(mute);
@@ -622,7 +629,7 @@ void main() {
 
     testWidgets('a glucose sensor shows its reading, and starting a session '
         'asks', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(
@@ -642,10 +649,10 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Advanced commands'));
+      await untilFound(tester, find.text('Advanced commands'));
       expect(find.textContaining('for information only'), findsOneWidget);
       answers.add([6, 0, 100, 0, 5, 0]);
-      await until(tester, find.text('Glucose: 100 mg/dL'));
+      await untilFound(tester, find.text('Glucose: 100 mg/dL'));
 
       await tester.ensureVisible(find.text('Advanced commands'));
       await tester.pump();
@@ -668,7 +675,7 @@ void main() {
     });
 
     testWidgets('a keyboard is left to the phone', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final ble = FakeBleService(
         readValues: {
           _uuid('2a19'): [80],
@@ -686,8 +693,8 @@ void main() {
           characteristics: [_char('2a19', read: true)],
         ),
       ]);
-      await until(tester, find.textContaining("your phone's Bluetooth"));
-      await until(tester, find.textContaining('80').first);
+      await untilFound(tester, find.textContaining("your phone's Bluetooth"));
+      await untilFound(tester, find.textContaining('80').first);
       expect(ble.reads.map((r) => r.charUuid), isNot(contains(_uuid('2a4d'))));
       expect(ble.subscriptions, isEmpty);
       await settle(tester);
@@ -696,7 +703,7 @@ void main() {
     testWidgets('a second service of one kind is not shown as the first', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final input = BleDiscoveredService(
         uuid: _uuid('1843'),
         characteristics: [_char('2b7a', read: true)],
@@ -707,7 +714,7 @@ void main() {
         },
       );
       await show(tester, ble, [input, input]);
-      await until(tester, find.text('Input active: yes'));
+      await untilFound(tester, find.text('Input active: yes'));
       expect(find.textContaining('can only reach the first'), findsOneWidget);
       await settle(tester);
     });

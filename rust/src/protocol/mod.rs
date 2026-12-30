@@ -125,6 +125,96 @@ pub fn top_level_command<'a>(
         })
 }
 
+/// Refuses a spec that does not name `handler`.
+///
+/// Every handler-owned network renderer opens with this, before it looks the
+/// command up: the group runner and the FFI reach the renderers by name
+/// without going through the resolver, so each has to decline a spec that is
+/// not its own (see [`kasa::render_request`]). The error names what the spec
+/// asked for instead.
+pub(crate) fn require_handler(spec: &DeviceSpec, handler: &str) -> Result<(), ProtocolError> {
+    if spec.protocol_handler.as_deref() != Some(handler) {
+        return Err(ProtocolError::UnsupportedCommandEncoding(
+            spec.protocol_handler.clone().unwrap_or_default(),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses a command that does not explicitly name `transport`.
+///
+/// An absent `transport` means the spec's single declared one, which the
+/// renderer asking cannot assume is its own — so only an explicit match
+/// qualifies, and a command for another transport is never rendered as though
+/// it were this one. SOAP is the deliberate exception (absent means SOAP) and
+/// keeps its own check.
+pub(crate) fn require_transport(
+    command: &SpecCommand,
+    transport: &str,
+) -> Result<(), ProtocolError> {
+    if command.transport.as_deref() != Some(transport) {
+        return Err(ProtocolError::UnsupportedCommandEncoding(
+            command.transport.clone().unwrap_or_default(),
+        ));
+    }
+    Ok(())
+}
+
+/// A JSON reply as one entry per scalar leaf, keyed by its dotted path from
+/// the root (`state.reported.batPct`) — which is how an entity's
+/// `state_mapping.value` addresses a nested reply.
+///
+/// A boolean is rendered as 1/0 so the entity layer's `on_when: nonzero`
+/// reads it the way it reads an integer relay state: Roomba's `bin.full` and
+/// WiZ's `"state":true` are booleans their specs test as nonzero, and without
+/// this they would never agree. A null is no value and is skipped.
+///
+/// `keep_arrays` is the one thing the callers differ on. With it an array is
+/// kept whole as its JSON text under its own path; without it arrays are
+/// dropped. Neither indexes into one: nothing in a spec binds an element, and
+/// a subscript syntax no spec uses would be a second addressing scheme for a
+/// consumer to get wrong.
+pub(crate) fn flatten_json(
+    value: &serde_json::Value,
+    keep_arrays: bool,
+) -> std::collections::BTreeMap<String, String> {
+    fn walk(
+        value: &serde_json::Value,
+        prefix: String,
+        keep_arrays: bool,
+        out: &mut std::collections::BTreeMap<String, String>,
+    ) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, child) in map {
+                    let path = if prefix.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{prefix}.{key}")
+                    };
+                    walk(child, path, keep_arrays, out);
+                }
+            }
+            serde_json::Value::String(s) => {
+                out.insert(prefix, s.clone());
+            }
+            serde_json::Value::Number(n) => {
+                out.insert(prefix, n.to_string());
+            }
+            serde_json::Value::Bool(b) => {
+                out.insert(prefix, if *b { "1" } else { "0" }.to_string());
+            }
+            serde_json::Value::Array(_) if keep_arrays => {
+                out.insert(prefix, value.to_string());
+            }
+            serde_json::Value::Null | serde_json::Value::Array(_) => {}
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(value, String::new(), keep_arrays, &mut out);
+    out
+}
+
 /// Fill `{name}` placeholders in one left-to-right pass.
 ///
 /// Every template byte is read exactly once and every value is written as
@@ -286,6 +376,28 @@ pub struct EncodedWrite {
     pub bytes: Vec<u8>,
 }
 
+/// A reply that does not parse, as the error every parser reports it with.
+/// Shared so the parsers that say "malformed" a dozen times each keep the
+/// short name without each defining it.
+pub(crate) fn malformed(reason: impl Into<String>) -> ProtocolError {
+    ProtocolError::MalformedReply(reason.into())
+}
+
+/// `bytes` as consecutive writes of at most `max` bytes to one
+/// characteristic — what every handler does with a frame, or a whole byte
+/// stream, that outgrows a write. `max` must not be zero: `chunks` panics on
+/// it, so callers check their write budget first.
+pub(crate) fn chunked_writes<'a>(
+    uuid: &'a str,
+    bytes: &'a [u8],
+    max: usize,
+) -> impl Iterator<Item = EncodedWrite> + 'a {
+    bytes.chunks(max).map(move |part| EncodedWrite {
+        characteristic_uuid: uuid.to_string(),
+        bytes: part.to_vec(),
+    })
+}
+
 /// One image frame encoded for the wire, plus how many logical packets — and
 /// therefore sequence numbers — it consumed. Callers advance their frame
 /// index by [`Self::packets`], not by 1: a frame that splits into P packets
@@ -399,6 +511,20 @@ pub struct CompletionPoll {
 pub type FrameEncoder =
     fn(&DeviceSpec, &[u8], u32, u32, u32, usize) -> Result<EncodedFrame, ProtocolError>;
 
+/// [`FrameEncoder`] for a printer that takes the user's darkness and stock:
+/// `(spec, rgb, width, height, max_payload_per_write, options)`.
+pub type PrintEncoder = fn(
+    &DeviceSpec,
+    &[u8],
+    u32,
+    u32,
+    usize,
+    raster_print::PrintOptions,
+) -> Result<EncodedFrame, ProtocolError>;
+
+/// The darkness steps a printer offers where its spec declares none.
+pub type DensitySteps = fn(&DeviceSpec) -> Option<crate::spec::types::PrintChoice>;
+
 /// Encodes a looping animation the DEVICE then plays by itself:
 /// `(spec, frames, width, height, delay_ms, max_payload_per_write)`.
 pub type AnimationEncoder =
@@ -436,6 +562,41 @@ pub struct PanelQuery {
     pub notify_characteristic_uuid: String,
 }
 
+/// One thing a person may set about an upload, where the setting travels with
+/// the picture and not as a command of its own.
+#[derive(Debug, Clone)]
+pub struct UploadOption {
+    pub name: &'static str,
+    /// What to call it on screen.
+    pub label: &'static str,
+    pub allowed: Vec<i64>,
+    /// One for each of `allowed`.
+    pub labels: Vec<String>,
+    pub default: i64,
+    /// The values under which a picture wider than the panel is scrolled
+    /// through, and not cut off.
+    pub wide: Vec<i64>,
+}
+
+/// How a handler takes [`UploadOption`]s. `encode` is
+/// `(spec, rgb, width, height, max_payload_per_write, chosen)`.
+#[derive(Clone, Copy)]
+pub struct UploadOptions {
+    pub list: fn(&DeviceSpec) -> Vec<UploadOption>,
+    pub encode: OptionsEncoder,
+    /// The most pixel data the device holds.
+    pub max_bitmap_bytes: fn(&DeviceSpec) -> usize,
+}
+
+pub type OptionsEncoder = fn(
+    &DeviceSpec,
+    &[u8],
+    u32,
+    u32,
+    usize,
+    &std::collections::HashMap<String, i64>,
+) -> Result<EncodedFrame, ProtocolError>;
+
 /// A named image-upload encoder — the registry entry a spec's
 /// `protocol_handler` resolves to. Each write names its own characteristic
 /// (from the spec), and the GATT service those characteristics belong to is
@@ -454,6 +615,12 @@ pub struct ImageUploadHandler {
     /// Set where a setting travels as a transfer of its own (see
     /// `codec::types::exchange_framing_scheme`).
     pub exchange: Option<ExchangeEncoder>,
+    /// Set where a picture carries settings.
+    pub options: Option<UploadOptions>,
+    /// Set where the device is a printer.
+    pub print: Option<PrintEncoder>,
+    /// Set where the spec leaves the darkness steps to the handler.
+    pub density: Option<DensitySteps>,
 }
 
 impl ImageUploadHandler {
@@ -466,7 +633,17 @@ impl ImageUploadHandler {
             panel: None,
             advertised: None,
             exchange: None,
+            options: None,
+            print: None,
+            density: None,
         }
+    }
+
+    /// A printer.
+    const fn printer(name: &'static str, encode: FrameEncoder, print: PrintEncoder) -> Self {
+        let mut handler = Self::still(name, encode);
+        handler.print = Some(print);
+        handler
     }
 }
 
@@ -490,17 +667,39 @@ const IMAGE_UPLOAD_HANDLERS: &[ImageUploadHandler] = &[
         advertised: Some(coolledx::advertised_size),
         ..ImageUploadHandler::still(coolledx::HANDLER_NAME, coolledx::encode_image)
     },
-    ImageUploadHandler::still(
-        ledbadge_bitmap::HANDLER_NAME,
-        ledbadge_bitmap::encode_badge_bitmap,
+    ImageUploadHandler {
+        options: Some(ledbadge_bitmap::OPTIONS),
+        ..ImageUploadHandler::still(
+            ledbadge_bitmap::HANDLER_NAME,
+            ledbadge_bitmap::encode_badge_bitmap,
+        )
+    },
+    ImageUploadHandler {
+        density: Some(cat_printer::density_choice),
+        ..ImageUploadHandler::printer(
+            cat_printer::HANDLER_NAME,
+            cat_printer::encode_print_job,
+            cat_printer::encode_with_options,
+        )
+    },
+    ImageUploadHandler {
+        density: Some(cat_printer_mxw01::density_choice),
+        ..ImageUploadHandler::printer(
+            cat_printer_mxw01::HANDLER_NAME,
+            cat_printer_mxw01::encode_print_job,
+            cat_printer_mxw01::encode_with_options,
+        )
+    },
+    ImageUploadHandler::printer(
+        fichero_d11::HANDLER_NAME,
+        fichero_d11::encode_print_job,
+        fichero_d11::encode_with_options,
     ),
-    ImageUploadHandler::still(cat_printer::HANDLER_NAME, cat_printer::encode_print_job),
-    ImageUploadHandler::still(
-        cat_printer_mxw01::HANDLER_NAME,
-        cat_printer_mxw01::encode_print_job,
+    ImageUploadHandler::printer(
+        niimbot::HANDLER_NAME,
+        niimbot::encode_print_job,
+        niimbot::encode_with_options,
     ),
-    ImageUploadHandler::still(fichero_d11::HANDLER_NAME, fichero_d11::encode_print_job),
-    ImageUploadHandler::still(niimbot::HANDLER_NAME, niimbot::encode_print_job),
     ImageUploadHandler::still(
         cdbwsoft_ecb::HANDLER_NAME,
         cdbwsoft_ecb::encode_bitmap_transfer,
@@ -541,6 +740,18 @@ pub fn image_upload_handler(name: &str) -> Option<&'static ImageUploadHandler> {
 /// The implemented handler `spec` names, if it names one.
 pub fn image_upload_handler_of(spec: &DeviceSpec) -> Option<&'static ImageUploadHandler> {
     image_upload_handler(spec.protocol_handler.as_deref()?)
+}
+
+/// [`image_upload_handler_of`], or why there is none.
+pub(crate) fn require_image_upload_handler(
+    spec: &DeviceSpec,
+) -> Result<&'static ImageUploadHandler, ProtocolError> {
+    image_upload_handler_of(spec).ok_or_else(|| ProtocolError::ImageUploadUnsupported {
+        reason: match &spec.protocol_handler {
+            None => "the device spec declares no protocol_handler".to_string(),
+            Some(name) => format!("protocol handler '{name}' has no encoder in this build"),
+        },
+    })
 }
 
 /// The UUID of the service that declares `char_uuid` — the GATT service a

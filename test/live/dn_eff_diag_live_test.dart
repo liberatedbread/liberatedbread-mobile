@@ -10,7 +10,6 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,38 +19,23 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show StoredUploadEventDto, StoredUploadEventKind;
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _w = 20;
 const _h = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
-const _ddpNotify = '01010074-1972-1925-3022-077119514e44';
-
-List<int> _solid(int r, int g, int b) {
-  final f = Uint8List(_w * _h * 3);
-  for (var i = 0; i < f.length; i += 3) {
-    f[i] = r;
-    f[i + 1] = g;
-    f[i + 2] = b;
-  }
-  return f;
-}
 
 void main() {
   test(
     'a single .eff animation registers and plays',
     () async {
-      final deviceId = Platform.environment['LB_LIVE_BLE_ID'];
-      if (Platform.environment['LB_LIVE_BLE'] != '1' || deviceId == null) {
-        markTestSkipped('live hardware run not requested');
-        return;
-      }
+      final deviceId = liveBleDeviceId();
+      if (deviceId == null) return;
       expect(await initHostRustLib(), isTrue);
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -64,11 +48,7 @@ void main() {
       }
       await ble.connect(deviceId);
 
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       // Upload a type-3 AMX still FIRST, as the control: it is the kind the
       // captures show playing, so it MUST show up in the effect list. If it
@@ -79,7 +59,7 @@ void main() {
           specYaml: specYaml,
           width: _w,
           height: _h,
-          rgb: _solid(0, 180, 0),
+          rgb: solidFrame(_w, _h, 0, 180, 0),
           name: 'ctrl still',
           cid: picCid,
           timeSecs: 5,
@@ -123,9 +103,9 @@ void main() {
         await uploadStill(picCid);
 
         final frames = [
-          _solid(255, 0, 0),
-          _solid(0, 255, 0),
-          _solid(0, 0, 255),
+          solidFrame(_w, _h, 255, 0, 0),
+          solidFrame(_w, _h, 0, 255, 0),
+          solidFrame(_w, _h, 0, 0, 255),
         ];
         final cid = 905000 + (DateTime.now().millisecondsSinceEpoch % 4000);
         // ignore: avoid_print
@@ -185,7 +165,7 @@ void main() {
         final byCid = <int, ({int slot, int type, int diy})>{};
         var notifCount = 0;
         final sub = ble
-            .subscribeCharacteristic(deviceId, _ddpService, _ddpNotify)
+            .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
             .listen((bytes) async {
               final decoded = await codec.decodeEffectList(
                 specYaml: specYaml,
@@ -201,11 +181,11 @@ void main() {
         for (var r = 0; r < 3; r++) {
           final el = await codec.encodeCommand(
             specYaml: specYaml,
-            charUuid: _ddpWrite,
+            charUuid: ddpWrite,
             commandName: 'effect_list',
             params: {'sn': nextSeq().toDouble()},
           );
-          await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, el);
+          await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, el);
           await Future<void>.delayed(const Duration(seconds: 4));
         }
         await sub.cancel();
@@ -239,7 +219,7 @@ void main() {
         // ignore: avoid_print
         print(
           'EFF PLAY (slot 0) -> '
-          '${play.bytes.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ')}',
+          '${bytesToHex(play.bytes)}',
         );
         await ble.writeCharacteristic(
           deviceId,
@@ -257,7 +237,7 @@ void main() {
         if (realSlot != null && realSlot != 0) {
           final bySlot = await codec.encodeCommand(
             specYaml: specYaml,
-            charUuid: _ddpWrite,
+            charUuid: ddpWrite,
             commandName: 'play_effect',
             params: {
               'sn': nextSeq().toDouble(),
@@ -267,12 +247,7 @@ void main() {
           );
           // ignore: avoid_print
           print('EFF PLAY (real slot $realSlot)');
-          await ble.writeCharacteristic(
-            deviceId,
-            _ddpService,
-            _ddpWrite,
-            bySlot,
-          );
+          await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, bySlot);
           await Future<void>.delayed(const Duration(seconds: 12));
         }
       } finally {

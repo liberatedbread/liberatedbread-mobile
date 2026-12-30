@@ -6,14 +6,13 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, setEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants.dart';
 import '../core/device_category.dart';
 import '../core/error_text.dart';
 import '../core/find_device.dart' show signalLabel;
-import '../core/value_format.dart' show shortAge;
+import '../core/value_format.dart' show capitalizeFirst, shortAge;
 import '../models/iot_device.dart';
 import '../models/radio_target.dart';
 import '../providers/app_settings_provider.dart';
@@ -28,13 +27,12 @@ import '../services/device_manager.dart';
 import '../services/radio_recognition.dart';
 import '../services/spec_codec.dart' show MatchConfidence;
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/announce.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/black_hat_icon.dart';
 import '../widgets/device_list_tile.dart';
 import '../providers/classic_printer_provider.dart'
     show classicSppServiceProvider;
-import '../services/external_accessory_spp_service.dart'
-    show ExternalAccessorySppService;
 import '../widgets/certified_accessories_card.dart';
 import '../widgets/pair_new_device_card.dart';
 import '../widgets/radar_scanner.dart';
@@ -158,7 +156,7 @@ String? unhedgedBadge(String? label) {
     rest = rest.substring(supported.length + 1);
   }
   if (rest.isEmpty) return null;
-  return rest[0].toUpperCase() + rest.substring(1);
+  return capitalizeFirst(rest);
 }
 
 /// The most the "Tap a device to connect" hint grows once a list is showing.
@@ -411,13 +409,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     }
     _lastAnnouncement = message;
     _lastAnnouncedAt = now;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        message,
-        Directionality.of(context),
-      ),
-    );
+    announce(context, message);
   }
 
   /// The headline and what to do about it, as one spoken sentence pair.
@@ -1450,9 +1442,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           ),
         ],
         // iOS only (the card is empty elsewhere): Bluetooth Classic printers
-        // never show in a scan there, so this is their way in.
-        if (ref.watch(classicSppServiceProvider)
-            is ExternalAccessorySppService) ...[
+        // never show in a scan there, so this is their way in, or where it
+        // says that there is none yet.
+        if (CertifiedAccessoriesCard.shownFor(
+          ref.watch(classicSppServiceProvider),
+        )) ...[
           const SizedBox(height: 28),
           CertifiedAccessoriesCard(
             onOpen: (device) =>

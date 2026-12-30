@@ -29,6 +29,8 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/direct_att/att_channel.dart';
 
+import '../../helpers/until.dart';
+
 // From the kernel headers (asm-generic/poll.h, asm-generic/errno*.h), not
 // from att_channel.dart: the loop has to agree with the kernel.
 const _pollin = 0x1;
@@ -174,15 +176,8 @@ class _Pair {
   }
 }
 
-Future<void> _until(bool Function() done, String what) async {
-  final clock = Stopwatch()..start();
-  while (!done()) {
-    if (clock.elapsed > const Duration(seconds: 5)) {
-      throw TimeoutException('never: $what');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-}
+Future<void> _until(bool Function() done, String what) =>
+    until(done, what: what);
 
 /// What descriptor [fd] is right now ("socket:[inode]"), or null when this
 /// process has no such descriptor.

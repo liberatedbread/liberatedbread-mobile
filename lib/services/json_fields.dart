@@ -23,15 +23,56 @@ import 'package:xml/xml.dart';
 /// An unparseable or non-object reply yields an empty map, which reads as
 /// "no state here" — the same answer the SOAP path gives a reply that did
 /// not carry the entity's field, never a fabricated zero.
-Map<String, String> jsonStateFields(String replyJson) {
+Map<String, String> jsonStateFields(String replyJson) =>
+    flattenJsonObject(tryJsonObject(replyJson) ?? const {});
+
+/// [text] decoded as a JSON object, or null when it is not JSON or is JSON
+/// of another shape (an array, a bare string). Replies come from devices, and
+/// almost every reader wants the same answer to both: "nothing here".
+Map<String, dynamic>? tryJsonObject(String text) {
   final Object? decoded;
   try {
-    decoded = jsonDecode(replyJson);
+    decoded = jsonDecode(text);
   } on FormatException {
-    return const {};
+    return null;
   }
-  if (decoded is! Map) return const {};
+  return decoded is Map<String, dynamic> ? decoded : null;
+}
 
+/// The string or number [path] names in a decoded JSON document, as text.
+/// Members are joined with dots and a list entry is `[n]`: `ITEMS[0].HASHVAL`.
+/// Null where the path leads nowhere, or to something that is neither.
+String? jsonAt(Object? node, String path) {
+  var current = node;
+  for (final step in _pathStep.allMatches(path)) {
+    final index = step[1];
+    if (index != null) {
+      if (current is! List) return null;
+      current = current.elementAtOrNull(int.parse(index));
+    } else {
+      if (current is! Map) return null;
+      current = current[step[0]];
+    }
+  }
+  return switch (current) {
+    String s => s,
+    num n => '$n',
+    _ => null,
+  };
+}
+
+/// What a SmartCast reply says instead of `SUCCESS`, in capitals, or null when
+/// it does not say no. Its HTTP status is 200 whatever happened.
+String? smartCastRefusal(Object? reply) {
+  final result = jsonAt(reply, 'STATUS.RESULT')?.toUpperCase();
+  return result == 'SUCCESS' ? null : result;
+}
+
+final _pathStep = RegExp(r'\[(\d{1,9})\]|[^.\[\]]+');
+
+/// The walk behind [jsonStateFields], for a caller that has already decoded
+/// the document and lifted the object its paths are rooted at.
+Map<String, String> flattenJsonObject(Map<dynamic, dynamic> map) {
   final out = <String, String>{};
   // Depth-capped: the document is device-supplied, and recursion the sender
   // sizes is a stack overflow that takes the whole poll down. Thirty-two
@@ -56,7 +97,7 @@ Map<String, String> jsonStateFields(String replyJson) {
     });
   }
 
-  walk('', decoded, 0);
+  walk('', map, 0);
   return out;
 }
 

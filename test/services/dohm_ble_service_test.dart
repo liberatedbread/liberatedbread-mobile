@@ -15,18 +15,17 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 
 import '../fakes/scripted_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/until.dart';
 import '../helpers/vendored_spec.dart';
 
 const _svc = DohmBleService.serviceUuid;
 const _char = DohmBleService.channelUuid;
 
 void main() {
-  var rustReady = false;
   late DeviceSpecDto spec;
   late String yaml;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
-    if (!rustReady) return;
+    if (!await initHostRustLib()) return;
     yaml = await vendoredSpec('yogasleep-dohm-connect.yaml');
     spec = await RealSpecCodec().loadDeviceSpec(yaml);
   });
@@ -37,7 +36,7 @@ void main() {
   List<String> sent() => [for (final w in radio.writes) ascii.decode(w.value)];
 
   setUp(() {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     radio = ScriptedBleService();
     replies = {
       r'i$': r'I,00532A$',
@@ -62,29 +61,42 @@ void main() {
       .expand((e) => [...e.actions, ?e.poll])
       .firstWhere((a) => a.commandName == command);
 
+  /// The bytes of a command. This crosses into Rust, so it finishes in its
+  /// own time and not in any number of turns of the event queue.
+  Future<List<int>> wire(
+    String command, [
+    Map<String, double> values = const {},
+  ]) => RealSpecCodec().encodeCommand(
+    specYaml: yaml,
+    serviceUuid: action(command).serviceUuid,
+    charUuid: action(command).characteristicUuid,
+    commandName: command,
+    params: {
+      ...action(command).fixedParams,
+      if (values.isNotEmpty)
+        action(command).userParams.single: values.values.single,
+    },
+  );
+
+  Future<void> write(List<int> bytes) =>
+      ble.writeCharacteristic('d', _svc, _char, bytes);
+
   Future<void> send(String command, [Map<String, double> values = const {}]) =>
-      RealSpecCodec()
-          .encodeCommand(
-            specYaml: yaml,
-            serviceUuid: action(command).serviceUuid,
-            charUuid: action(command).characteristicUuid,
-            commandName: command,
-            params: {
-              ...action(command).fixedParams,
-              if (values.isNotEmpty)
-                action(command).userParams.single: values.values.single,
-            },
-          )
-          .then((bytes) => ble.writeCharacteristic('d', _svc, _char, bytes));
+      wire(command, values).then(write);
+
+  /// Until the machine has been sent [line]. A test whose point is the order
+  /// of things must not guess how long the first of them takes.
+  Future<void> untilSent(String line) =>
+      until(() => sent().contains(line), what: '$line being sent');
 
   test('the spec and the layer mean the same characteristic', () {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     expect(action('power_on').serviceUuid, _svc);
     expect(action('power_on').characteristicUuid, _char);
   });
 
   test('the ID is learned once and every command carries it', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     replies[r'M,00532A,1$'] = r'OK$';
     replies[r'S,00532A,3$'] = r'OK$';
     await send('power_on');
@@ -93,7 +105,7 @@ void main() {
   });
 
   test('a refusal and a silence are each said to be one', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     replies[r'M,00532A,1$'] = r'Failed 03$';
     await expectLater(
       send('power_on'),
@@ -118,14 +130,14 @@ void main() {
   });
 
   test('a machine that never says its ID is sent nothing else', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     replies.clear();
     await expectLater(send('power_on'), throwsA(isA<DeviceReplyException>()));
     expect(sent(), [r'i$', r'i$', r'i$']);
   });
 
   test('a line in pieces is one reply, and subscribers get it whole', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     final heard = <String>[];
     final listening = ble
         .subscribeCharacteristic('d', _svc, _char)
@@ -155,19 +167,24 @@ void main() {
   });
 
   test('off goes ahead of what waits, and drops what was waiting', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     bePatient();
     replies[r'M,00532A,1$'] = r'OK$';
     replies[r'M,00532A,0$'] = r'OK$';
     await send('power_on');
     radio.writes.clear();
     replies.remove(r's,00532A$');
-    final reading = send('get_speed');
-    final louder = send('set_speed', {'speed': 9});
+    // Encoded first, so that the three are handed over in this order and
+    // nothing but the queue decides which goes out when.
+    final getSpeed = await wire('get_speed');
+    final setSpeed = await wire('set_speed', {'speed': 9});
+    final powerOff = await wire('power_off');
+    final reading = write(getSpeed);
+    final louder = write(setSpeed);
     unawaited(reading.catchError((Object _) {}));
     unawaited(louder.catchError((Object _) {}));
-    await pumpEventQueue();
-    await send('power_off');
+    await untilSent(r's,00532A$');
+    await write(powerOff);
     expect(sent(), [r's,00532A$', r'M,00532A,0$']);
     await expectLater(louder, throwsA(isA<DeviceReplyException>()));
     await expectLater(reading, throwsA(isA<DeviceReplyException>()));
@@ -176,15 +193,17 @@ void main() {
   test(
     'a dropped link fails what waits, and the next one asks again',
     () async {
-      if (!rustReady) return;
+      if (!hostRustLibLoaded) return;
       bePatient();
       replies.remove(r'm,00532A$');
-      final reading = send('get_power');
+      final reading = write(await wire('get_power'));
       final dropped = expectLater(
         reading,
         throwsA(isA<BleLinkDroppedException>()),
       );
-      await pumpEventQueue();
+      // The drop must find the question already asked: one that goes out
+      // after it would only time out.
+      await untilSent(r'm,00532A$');
       radio.drop();
       await dropped;
       radio.writes.clear();
@@ -195,7 +214,7 @@ void main() {
   );
 
   test('other services pass through', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     await ble.writeCharacteristic('d', 'svc', 'chr', [1]);
     await ble.writeCharacteristicPackets('d', 'svc', 'chr', [
       [2],

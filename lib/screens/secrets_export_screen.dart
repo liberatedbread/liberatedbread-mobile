@@ -12,6 +12,8 @@ import '../providers/file_share_provider.dart'
 import '../providers/secrets_export_provider.dart';
 import '../services/secrets_export.dart';
 import '../widgets/copyable_field.dart';
+import '../widgets/share_file.dart';
+import '../widgets/snack.dart';
 
 /// Hands the user every token and password the app holds, so they can move to
 /// another client — or off this app — without re-pairing.
@@ -186,13 +188,9 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
     }
     _clipboardTimer?.cancel();
     _clipboardTimer = Timer(_clipboardLifetime, () => unawaited(_forgetCopy()));
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'All secrets copied as JSON. The clipboard is cleared in a minute, '
-          'or when you leave this screen.',
-        ),
-      ),
+    messenger.say(
+      'All secrets copied as JSON. The clipboard is cleared in a minute, '
+      'or when you leave this screen.',
     );
   }
 
@@ -224,29 +222,21 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
     setState(() => _busy = true);
     try {
       final exported = await _export.exportFile();
-      if (ref.read(hasShareSheetProvider)) {
-        await share([exported], origin: origin);
-      } else {
-        await Clipboard.setData(ClipboardData(text: exported.file.path));
-        if (!mounted) return;
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('Saved to ${exported.file.path} (path copied)'),
-          ),
-        );
-      }
+      // Closing the screen may have cleared the folder before this was written.
+      if (!mounted) return await _export.clearExports();
+      await shareOrCopyPath(
+        exported,
+        hasSheet: ref.read(hasShareSheetProvider),
+        share: share,
+        origin: origin,
+        messenger: messenger,
+      );
     } catch (error) {
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              error,
-              context: 'secrets export',
-              fallback: 'Could not export your tokens and passwords.',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        error,
+        context: 'secrets export',
+        fallback: 'Could not export your tokens and passwords.',
       );
     } finally {
       if (mounted) setState(() => _busy = false);

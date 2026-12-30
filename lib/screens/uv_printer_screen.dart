@@ -10,7 +10,9 @@ import '../models/uv_printer.dart';
 import '../providers/uv_printer_provider.dart';
 import '../services/uv/uv_printer_controller.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart' show SectionHeader;
+import '../widgets/snack.dart';
 import '../widgets/uv/uv_choices.dart';
 import '../widgets/uv/uv_commands.dart';
 import '../widgets/uv/uv_status_card.dart';
@@ -43,6 +45,16 @@ class UvPrinterScreen extends ConsumerWidget {
             tooltip: 'Refresh',
             onPressed: () => unawaited(askUvPrinter(context, printer.refresh)),
           ),
+          if (printer.forget case final forget?)
+            PopupMenuButton<void>(
+              tooltip: 'Device menu',
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  onTap: () => unawaited(_forget(context, forget)),
+                  child: const Text('Forget this printer'),
+                ),
+              ],
+            ),
         ],
       ),
       body: SafeArea(
@@ -87,6 +99,36 @@ class UvPrinterScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _forget(
+    BuildContext context,
+    Future<void> Function() forget,
+  ) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget ${printer.name}?',
+      message:
+          "This phone forgets this printer's keys. Nothing changes on the "
+          "printer. Sign in to its maker's account again to bring it back.",
+      confirmLabel: 'Forget',
+    );
+    if (!confirmed) return;
+    try {
+      await forget();
+    } on Object catch (e) {
+      messenger.sayError(
+        e,
+        context: 'forget UV printer',
+        fallback: 'Could not remove its keys from this phone.',
+      );
+      return;
+    }
+    messenger.say('Removed ${printer.name}');
+    // Past the studio too, which may have it as the printer to print on.
+    if (context.mounted) navigator.popUntil((route) => route.isFirst);
   }
 
   Widget _taskTile(

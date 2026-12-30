@@ -145,25 +145,6 @@ final deviceCredentialStoreProvider = Provider<DeviceCredentialStore>(
   (ref) => DeviceCredentialStore(ref.watch(settingsStoreProvider)),
 );
 
-/// What one device's spec says a client must hold before it can be driven.
-///
-/// Read from the spec, not from the store: this is the QUESTION ("what does
-/// this device need?"), and [deviceCredentialStoreProvider] holds the answers
-/// so far. Keyed by the spec text because that is what determines it.
-final deviceCredentialsProvider = FutureProvider.autoDispose
-    .family<List<NetworkCredentialDto>, String>((ref, specYaml) async {
-      try {
-        return await ref
-            .watch(specCodecProvider)
-            .credentialsForDevice(specYaml);
-      } catch (e) {
-        // A spec this cannot read must not break the screen that asked; it means
-        // "nothing declared", the same as a spec that names no credential.
-        Log.net.debug('credential requirements unreadable: $e');
-        return const [];
-      }
-    });
-
 /// The Rabbit Air encrypted-UDP transport. Depends on the codec because the
 /// envelope rendering and the AES-128-CBC datagram crypto live in Rust; tests
 /// substitute a client with a fake exchange (and a fake codec) instead of a
@@ -402,6 +383,17 @@ class NetworkControls {
   /// pretending the spec never declared them.
   final List<String> hiddenNames;
 
+  /// Commands no entity binds that are worth offering all the same
+  /// ([NetworkEntitySurfaceDto.extraActions]).
+  final List<NetworkActionDto> extraActions;
+
+  /// Opens an app a person names, on a TV with no list of its own.
+  final NetworkActionDto? appLauncher;
+
+  /// What a hub does to a light a person enters the address of
+  /// ([NetworkEntitySurfaceDto.addressedLightActions]).
+  final List<NetworkActionDto> addressedLightActions;
+
   /// The spec's declared control-path capabilities (signed session, control
   /// port, URL scheme). Null only in fixtures that never send.
   final NetworkCapabilitiesDto? capabilities;
@@ -452,6 +444,9 @@ class NetworkControls {
     required this.specYaml,
     required this.entities,
     this.hiddenNames = const [],
+    this.extraActions = const [],
+    this.appLauncher,
+    this.addressedLightActions = const [],
     this.capabilities,
     this.rasterPrintHandler,
     this.stateProbes = const [],
@@ -547,6 +542,9 @@ final networkControlsProvider = FutureProvider.autoDispose
         final juiceNetStatus = spec.protocolHandler == juiceNetHandler;
         final htW01Settings = spec.protocolHandler == htW01Handler;
         if (surface.entities.isEmpty &&
+            surface.extraActions.isEmpty &&
+            surface.appLauncher == null &&
+            surface.addressedLightActions.isEmpty &&
             rasterPrintHandler == null &&
             !ippStatus &&
             !sunSpecStatus &&
@@ -560,6 +558,9 @@ final networkControlsProvider = FutureProvider.autoDispose
           specYaml: spec.yaml,
           entities: surface.entities,
           hiddenNames: surface.hiddenNames,
+          extraActions: surface.extraActions,
+          appLauncher: surface.appLauncher,
+          addressedLightActions: surface.addressedLightActions,
           capabilities: await codec.networkCapabilities(specYaml: spec.yaml),
           rasterPrintHandler: rasterPrintHandler,
           stateProbes: surface.stateProbes,

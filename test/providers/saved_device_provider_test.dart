@@ -8,6 +8,8 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/services/saved_device_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -16,11 +18,7 @@ void main() {
   Future<ProviderContainer> makeContainer() async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(container.dispose);
-    return container;
+    return testContainer([sharedPreferencesProvider.overrideWithValue(prefs)]);
   }
 
   test(

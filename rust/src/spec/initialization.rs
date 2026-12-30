@@ -445,6 +445,50 @@ services:
         );
     }
 
+    /// A subscribe ahead of the queries it lets the device answer (spotled's
+    /// bootstrap): the steps go out in the order written, and enabling
+    /// notifications is a subscription for the GATT client to make, never
+    /// bytes written to the characteristic.
+    #[test]
+    fn a_subscribe_step_goes_first_and_writes_nothing() {
+        let spec = parse_spec(
+            r#"
+device:
+  name: "Panel"
+  manufacturer: "SpotLED"
+  manufacturer_status: active
+  protocol: ble
+services:
+  - uuid: "0000ff20-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    initialization:
+      - characteristic: "0000ff21-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+      - characteristic: "0000ff21-0000-1000-8000-00805f9b34fb"
+        write: [4, 16, 0, 0]
+      - characteristic: "0000ff21-0000-1000-8000-00805f9b34fb"
+        write: [4, 18, 0, 0]
+    characteristics:
+      - uuid: "0000ff21-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write", "notify"]
+"#,
+        )
+        .unwrap();
+        let steps = handshake(&spec).steps;
+        assert_eq!(
+            steps
+                .iter()
+                .map(|s| (s.subscribe, s.write.as_deref(), s.read))
+                .collect::<Vec<_>>(),
+            vec![
+                (true, None, false),
+                (false, Some(&[4, 16, 0, 0][..]), false),
+                (false, Some(&[4, 18, 0, 0][..]), false),
+            ]
+        );
+    }
+
     /// A spec that declares no handshake asks for none — the overwhelming
     /// majority of the catalogue, and the case where a connect must not grow
     /// a single extra round trip.

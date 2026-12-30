@@ -111,6 +111,10 @@ class MainActivity : FlutterActivity() {
             Intent.ACTION_VIEW -> intent.data
             else -> null
         } ?: return null
+        // A share names its file by content:// URI. The VIEW filter says so in
+        // the manifest; SEND cannot, so another app could hand over a file://
+        // path, this app's own data among them, to be read as a "photo".
+        if (uri.scheme != "content") return failure("unreadable", uri)
         return try {
             val bytes = contentResolver.openInputStream(uri)?.use { input ->
                 // A label or a page is never this big; a 4K video someone

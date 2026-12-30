@@ -582,18 +582,7 @@ fn render_json(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<String, ProtocolError> {
-    let rendered = super::walk_placeholders(template, |name| {
-        let Some(parameter) = command.parameters.get(name) else {
-            return Ok(None);
-        };
-        let value = super::resolve_parameter(command, command_name, name, values)?;
-        Ok(Some(
-            match super::http::declared_type(parameter.value_type.as_deref()) {
-                super::http::DeclaredType::String => super::kasa::json_escape(&value),
-                _ => super::http::typed_json(Some(parameter), name, &value)?.to_string(),
-            },
-        ))
-    })?;
+    let rendered = super::kasa::substitute(template, command, command_name, values)?;
     match serde_json::from_str::<serde_json::Value>(&rendered) {
         Ok(serde_json::Value::Object(_)) => Ok(rendered),
         _ => Err(ProtocolError::UnsupportedCommandEncoding(
@@ -800,6 +789,74 @@ fn fixed_request(command: &SpecCommand) -> Option<&'static BinaryReply> {
     binary_reply_to(&bytes?)
 }
 
+/// The scenes of a WiZ light, 1 to 35, as its app names them.
+const WIZ_SCENES: [&str; 35] = [
+    "Ocean",
+    "Romance",
+    "Sunset",
+    "Party",
+    "Fireplace",
+    "Cosy",
+    "Forest",
+    "Pastel colours",
+    "Wake-up",
+    "Bedtime",
+    "Warm white",
+    "Daylight",
+    "Cool white",
+    "Night light",
+    "Focus",
+    "Relax",
+    "True colours",
+    "TV time",
+    "Plant growth",
+    "Spring",
+    "Summer",
+    "Autumn",
+    "Deep dive",
+    "Jungle",
+    "Mojito",
+    "Club",
+    "Christmas",
+    "Halloween",
+    "Candlelight",
+    "Golden white",
+    "Pulse",
+    "Steampunk",
+    "Diwali",
+    "White",
+    "Alarm",
+];
+
+/// Give a WiZ light's scene numbers their names, where its spec states only
+/// the range.
+pub fn name_wiz_scenes(spec: &mut DeviceSpec) {
+    for command in spec.commands.values_mut() {
+        let Some(body) = command.body.as_deref() else {
+            continue;
+        };
+        if !body.contains(r#""method":"setPilot""#) {
+            continue;
+        }
+        for (name, parameter) in &mut command.parameters {
+            if !body.contains(&format!(r#""sceneId":{{{name}}}"#))
+                || !parameter.code_table().is_empty()
+            {
+                continue;
+            }
+            let (Some(min), Some(max)) = (parameter.min, parameter.max) else {
+                continue;
+            };
+            let table: serde_yaml::Mapping = (1u64..)
+                .zip(WIZ_SCENES)
+                .filter(|(id, _)| (min..=max).contains(&(*id as f64)))
+                .map(|(id, label)| (id.into(), label.into()))
+                .collect();
+            parameter.values = Some(table.into());
+        }
+    }
+}
+
 /// Bind a light to the status frame its own spec can ask for, when the entity
 /// declares no state of its own.
 pub fn bind_binary_state(spec: &mut DeviceSpec) {
@@ -850,46 +907,10 @@ pub fn decode_reply(payload: &[u8]) -> PlainReply {
             .or_else(|| error.as_str().map(str::to_string))
             .unwrap_or_else(|| error.to_string())
     });
-    let mut fields = BTreeMap::new();
-    flatten(
-        &serde_json::Value::Object(reply),
-        String::new(),
-        &mut fields,
-    );
     PlainReply {
         is_reply: true,
         error_message,
-        fields,
-    }
-}
-
-fn flatten(value: &serde_json::Value, prefix: String, out: &mut BTreeMap<String, String>) {
-    match value {
-        serde_json::Value::Object(map) => {
-            for (key, child) in map {
-                let path = if prefix.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{prefix}.{key}")
-                };
-                flatten(child, path, out);
-            }
-        }
-        serde_json::Value::String(s) => {
-            out.insert(prefix, s.clone());
-        }
-        serde_json::Value::Number(n) => {
-            out.insert(prefix, n.to_string());
-        }
-        // 1/0, so an entity's `on_when: nonzero` reads a JSON boolean the way
-        // it reads an integer relay state (WiZ's `"state":true`).
-        serde_json::Value::Bool(b) => {
-            out.insert(prefix, if *b { "1" } else { "0" }.to_string());
-        }
-        serde_json::Value::Array(_) => {
-            out.insert(prefix, value.to_string());
-        }
-        serde_json::Value::Null => {}
+        fields: super::flatten_json(&serde_json::Value::Object(reply), true),
     }
 }
 
@@ -897,6 +918,7 @@ fn flatten(value: &serde_json::Value, prefix: String, out: &mut BTreeMap<String,
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     fn spec(transport: &str, pairing: &str, extra: &str, commands: &str) -> DeviceSpec {
         parse_device_spec(&format!(
@@ -1024,13 +1046,6 @@ commands:
     parameters:
       level: { type: "integer", min: 0, max: 255 }
 "#;
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    }
 
     #[test]
     fn a_json_datagram_renders_as_written() {

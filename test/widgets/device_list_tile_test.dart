@@ -17,6 +17,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/theme.dart';
 import 'package:liberated_bread_mobile/widgets/device_list_tile.dart';
+import '../helpers/surface.dart';
 
 const _address = '192.168.100.100:49153';
 const _addressDetail = '  ·  $_address';
@@ -36,9 +37,7 @@ Future<void> _pump(
   int rssi = -67,
   int? signalBand,
 }) async {
-  tester.view.physicalSize = Size(width, 400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+  useSurface(tester, Size(width, 400));
   await tester.pumpWidget(
     MaterialApp(
       home: Builder(
@@ -348,9 +347,7 @@ void main() {
     testWidgets('a long label wraps beside its count instead of overflowing', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(320, 400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(320, 400));
       const label = 'Recognized, not controlled here';
       await tester.pumpWidget(
         MaterialApp(

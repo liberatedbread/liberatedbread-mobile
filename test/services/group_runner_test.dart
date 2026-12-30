@@ -17,28 +17,16 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _cmdChar = '0000fff1-0000-1000-8000-00805f9b34fb';
 
-DeviceSpecDto _bulbSpec({String platform = 'light'}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _bulbSpec({String platform = 'light'}) => testDeviceSpec(
   deviceName: 'Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   entities: [
     EntityDto(
       options: const [],
@@ -64,24 +52,11 @@ DeviceSpecDto _bulbSpec({String platform = 'light'}) => DeviceSpecDto(
 
 /// A spec whose only verb is turn_on — the xkglow shape, used to prove the
 /// pre-connect skip.
-DeviceSpecDto _onOnlySpec() => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+DeviceSpecDto _onOnlySpec() => testDeviceSpec(
   deviceName: 'OnOnly',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   entities: const [
     EntityDto(
       options: [],
@@ -228,25 +203,12 @@ DeviceSpecDto _prideSpec({
   String? category,
   ImageUploadDto? imageUpload,
   List<EntityDto> entities = const [],
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: 'Panel',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: category,
-  localNamePrefixes: const [],
-  localNames: const [],
   serviceUuids: const [_svc],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
-  services: const [],
   imageUpload: imageUpload,
   entities: entities,
 );
@@ -398,6 +360,28 @@ void main() {
         reason: 'on first, for a light whose colour does not wake it',
       );
       expect(events.last.detail, 'Rainbow colour set');
+    });
+
+    test('a chosen colour goes to every light as it is', () async {
+      final ble = FakeBleService(servicesToReturn: const [_controlService]);
+      final codec = FakeSpecCodec(encoded: Uint8List.fromList([0x01]));
+      final spec = _prideSpec(category: 'light', entities: const [_colorLight]);
+      final events = await GroupRunner(ble: ble, codec: codec)
+          .run(
+            GroupOp.setColor,
+            [
+              _member('A', spec: spec, yaml: 'y'),
+              _member('B', spec: spec, yaml: 'y'),
+            ],
+            color: (r: 1, g: 2, b: 3),
+            stop: StopSignal(),
+          )
+          .toList();
+      expect([
+        for (final call in codec.encodeCalls)
+          if (call.commandName == 'set_rgb') call.params,
+      ], List.filled(2, {'red': 1.0, 'green': 2.0, 'blue': 3.0}));
+      expect(events.last.status, GroupDeviceStatus.ok);
     });
 
     test('a printer never runs its roll out, nor a lock its bolt', () async {

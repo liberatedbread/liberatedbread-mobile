@@ -214,6 +214,8 @@ NSBluetoothPeripheralUsageDescription	Liberated Bread needs Bluetooth.
 NSLocalNetworkUsageDescription	Liberated Bread finds IoT devices.
 NSPhotoLibraryUsageDescription	Liberated Bread prints your photos.
 NSCameraUsageDescription	Liberated Bread prints your photos.
+NSPhotoLibraryAddUsageDescription	Liberated Bread saves your print files.
+NSMicrophoneUsageDescription	Liberated Bread listens to music.
 NSLocationWhenInUseUsageDescription	Liberated Bread finds repeaters near you.
 NSAppTransportSecurity:NSAllowsLocalNetworking	true
 ITSAppUsesNonExemptEncryption	false

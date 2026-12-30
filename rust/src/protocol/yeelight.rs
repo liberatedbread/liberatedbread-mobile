@@ -72,11 +72,7 @@ pub fn render_request(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<YeelightRequest, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     render_command(command_name, command, values)
 }
@@ -95,11 +91,7 @@ pub fn render_command(
     command: &SpecCommand,
     values: &BTreeMap<String, String>,
 ) -> Result<YeelightRequest, ProtocolError> {
-    if command.transport.as_deref() != Some(TRANSPORT) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            command.transport.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_transport(command, TRANSPORT)?;
     let Some(body) = command.body.as_deref() else {
         return Err(ProtocolError::EmptyCommand);
     };
@@ -125,12 +117,7 @@ fn fill_body(
         let rendered = if parameter.value_type.as_deref() == Some("array") {
             segment_array(name, &value)?
         } else {
-            match crate::protocol::http::declared_type(parameter.value_type.as_deref()) {
-                crate::protocol::http::DeclaredType::String => {
-                    crate::protocol::kasa::json_escape(&value)
-                }
-                _ => crate::protocol::http::typed_json(Some(parameter), name, &value)?.to_string(),
-            }
+            crate::protocol::kasa::json_fragment(parameter, name, &value)?
         };
         Ok(Some(rendered))
     })
@@ -246,22 +233,10 @@ fn state_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{values, vendored_spec};
 
     fn spec() -> DeviceSpec {
-        let raw = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../vendor/protocol-specs/device-specs/devices/yeelight-cube-lamp.yaml"),
-        )
-        .expect("the cube spec is vendored");
-        parse_device_spec(&raw).expect("the cube spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+        vendored_spec("yeelight-cube-lamp.yaml")
     }
 
     /// Every command the spec gives an `example_body` renders to exactly that,

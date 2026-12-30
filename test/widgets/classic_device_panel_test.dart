@@ -1,6 +1,5 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,16 +18,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/vendored_spec.dart';
 
 void main() {
-  final yaml = File(
-    'vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml',
-  ).readAsStringSync();
+  final yaml = vendoredSpecSync('quin-pillcalendar.yaml');
   late DeviceSpecDto spec;
-  late bool rust;
   setUpAll(() async {
-    rust = await initHostRustLib();
-    if (rust) spec = await RealSpecCodec().loadDeviceSpec(yaml);
+    if (await initHostRustLib()) {
+      spec = await RealSpecCodec().loadDeviceSpec(yaml);
+    }
   });
 
   Future<void> show(
@@ -38,9 +37,7 @@ void main() {
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    tester.view.physicalSize = const Size(800, 4000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(800, 4000));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -71,7 +68,7 @@ void main() {
   testWidgets('a pill box: warned about, connected to, read and set', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final box = FakePillBox();
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links);
@@ -154,7 +151,7 @@ void main() {
   testWidgets('daily alarms: added, sent whole, switched off and deleted', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final box = FakePillBox();
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links);
@@ -264,7 +261,7 @@ void main() {
   testWidgets('a model that only rings daily is offered nothing else', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final box = FakePillBox();
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links, name: 'A1310');
@@ -297,7 +294,7 @@ void main() {
   testWidgets('a device that does not answer is tried once, then on request', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final links = FakeClassicLinks()
       ..connectError = const ClassicLinkException('Nobody there.');
     await show(tester, links);
@@ -312,7 +309,7 @@ void main() {
   });
 
   testWidgets('where no such link can be opened, it says why', (tester) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     await show(tester, const ClassicLinkService.unavailable('Not on this.'));
     await tester.tap(find.textContaining('I understand'));
     await tester.pumpAndSettle();

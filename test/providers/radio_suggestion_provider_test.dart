@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/radio_source_cache.dart';
 import 'package:liberated_bread_mobile/services/repeater_source.dart';
 
 import '../fakes/fake_repeater_source.dart';
+import '../helpers/container.dart';
 
 const _hartford = GeoPoint(41.7658, -72.6734);
 
@@ -38,22 +39,18 @@ void main() {
     FakeRepeaterSource source, {
     bool cacheNeverFresh = false,
   }) {
-    final container = ProviderContainer(
-      overrides: [
-        channelSuggestionServiceProvider.overrideWithValue(
-          ChannelSuggestionService(
-            sources: [source],
-            cache: RadioSourceCache(cacheDirResolver: () async => temp),
-            bundled: RadioBundledData(),
-            cacheTtl: cacheNeverFresh
-                ? const Duration(seconds: -1)
-                : RadioSourceCache.defaultTtl,
-          ),
+    return testContainer([
+      channelSuggestionServiceProvider.overrideWithValue(
+        ChannelSuggestionService(
+          sources: [source],
+          cache: RadioSourceCache(cacheDirResolver: () async => temp),
+          bundled: RadioBundledData(),
+          cacheTtl: cacheNeverFresh
+              ? const Duration(seconds: -1)
+              : RadioSourceCache.defaultTtl,
         ),
-      ],
-    );
-    addTearDown(container.dispose);
-    return container;
+      ),
+    ]);
   }
 
   FakeRepeaterSource sourceWithOne() => FakeRepeaterSource(
@@ -164,8 +161,7 @@ void main() {
   );
 
   test('the service provider is wired to the real sources by default', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+    final container = testContainer();
     expect(
       container.read(channelSuggestionServiceProvider),
       isA<ChannelSuggestionService>(),

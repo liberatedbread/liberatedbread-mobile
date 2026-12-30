@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart'
 import 'package:liberated_bread_mobile/services/secrets_export.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 void main() {
   late Directory temp;
@@ -33,9 +34,7 @@ void main() {
   // the export buttons at the foot — is laid out on screen, so a tap on a
   // button is not a tap into empty space below the fold.
   void tallSurface(WidgetTester tester) {
-    tester.view.physicalSize = const Size(1200, 3000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 3000));
   }
 
   tearDown(() async {
@@ -120,6 +119,35 @@ void main() {
     expect(recording.exportCalls, 1);
     expect(shared, isNotNull);
     expect(shared!.displayName, recording.stub.displayName);
+  });
+
+  testWidgets('left while the file is written, shares nothing and clears it', (
+    tester,
+  ) async {
+    tallSurface(tester);
+    final recording = _RecordingExport(
+      InMemorySettingsStore({'ha_config': 'x'}),
+    )..written = Completer();
+    var shares = 0;
+    await tester.pumpWidget(
+      app([
+        secretsExportProvider.overrideWithValue(recording),
+        hasShareSheetProvider.overrideWithValue(true),
+        fileShareProvider.overrideWithValue((files, {origin}) async {
+          shares++;
+        }),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    recording
+      ..clearCalls = 0
+      ..written!.complete();
+    await tester.pump();
+    expect(shares, 0);
+    expect(recording.clearCalls, 1);
   });
 
   group('Copy all as JSON', () {
@@ -224,6 +252,10 @@ class _RecordingExport extends SecretsExport {
   _RecordingExport(super.store) : super(dirResolver: _unusedDir);
 
   int exportCalls = 0;
+  int clearCalls = 0;
+
+  /// Holds [exportFile] back until the test completes it.
+  Completer<void>? written;
   final ExportedFile stub = ExportedFile(
     file: File('unused-in-tests.json'),
     displayName: 'unused-in-tests.json',
@@ -235,8 +267,12 @@ class _RecordingExport extends SecretsExport {
   @override
   Future<ExportedFile> exportFile() async {
     exportCalls++;
+    await written?.future;
     return stub;
   }
+
+  @override
+  Future<void> clearExports() async => clearCalls++;
 }
 
 /// A [SecretsExport] whose JSON arrives only when the test says so, to leave

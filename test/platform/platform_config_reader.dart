@@ -552,3 +552,19 @@ String stripDartCommentsAndStringContents(String source) {
 /// The 1-based line number of [offset] within [source].
 int lineNumberAt(String source, int offset) =>
     '\n'.allMatches(source.substring(0, offset)).length + 1;
+
+// ---------------------------------------------------------------------------
+// Vendored spec text
+// ---------------------------------------------------------------------------
+
+/// A spec's `device:` block — the key at column 0 and everything under it.
+///
+/// The scope is the rule, not an optimisation. A service type under `evidence:`
+/// or `protocol_details:` is a record of what a probe once saw, or a note on a
+/// protocol the vendor superseded (Caséta's deprecated `_lap._tcp`); neither is
+/// an axis anything matches on, and asking iOS for permission on the strength
+/// of a footnote is not something to do by accident.
+final RegExp specDeviceBlock = RegExp(
+  r'^device:\n(?:[ \t].*\n|\n)*',
+  multiLine: true,
+);

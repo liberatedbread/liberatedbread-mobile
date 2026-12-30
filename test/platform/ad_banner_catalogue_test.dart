@@ -20,12 +20,8 @@ import 'platform_config_reader.dart';
 
 const String _devicesDir = 'vendor/protocol-specs/device-specs/devices';
 
-// The device: block, and the top-level (exactly-two-space-indented) name /
-// manufacturer within it — deeper-indented variant names do not match.
-final RegExp _deviceBlock = RegExp(
-  r'^device:\n(?:[ \t].*\n|\n)*',
-  multiLine: true,
-);
+// The top-level (exactly-two-space-indented) name / manufacturer within the
+// device: block — deeper-indented variant names do not match.
 final RegExp _name = RegExp(r'^  name:\s*(.+)$', multiLine: true);
 final RegExp _manufacturer = RegExp(
   r'^  manufacturer:\s*(.+)$',
@@ -70,7 +66,7 @@ void main() {
       (f) => f.path.endsWith('.yaml'),
     )) {
       final text = file.readAsStringSync();
-      final block = _deviceBlock.firstMatch(text)?.group(0);
+      final block = specDeviceBlock.firstMatch(text)?.group(0);
       if (block == null) continue;
       final name = _name.firstMatch(block)?.group(1);
       final manufacturer = _manufacturer.firstMatch(block)?.group(1);

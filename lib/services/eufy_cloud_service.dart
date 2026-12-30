@@ -575,10 +575,6 @@ class EufyAccount {
 }
 
 /// A failure in the eufyMake sign-in, with a message meant to be shown as-is.
-class EufyCloudException implements UserFacingException {
-  @override
-  final String message;
-  const EufyCloudException(this.message);
-  @override
-  String toString() => message;
+class EufyCloudException extends MessageException {
+  const EufyCloudException(super.message);
 }

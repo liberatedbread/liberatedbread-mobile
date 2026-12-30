@@ -12,17 +12,15 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../helpers/host_rust_lib.dart';
-import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
+import '../helpers/vendored_spec.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
   late final SpecCatalogue catalogue;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
-    if (rustReady) {
+    if (await initHostRustLib()) {
       catalogue = await RealSpecCodec().loadCatalogue(await bundledSpecs());
     }
   });
@@ -43,10 +41,7 @@ void main() {
   test(
     'a real iTag resolves to the iTag spec, not an ffe0 LED strip',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // The table a real iTag returned after connecting. Before the GATT
       // fingerprint key, eight specs matched Strong on ffe0 alone (banlanx,
       // govee-h6101, leds2rave4, …) and the iTag spec — admitted only by
@@ -70,10 +65,7 @@ void main() {
   test(
     'a named device carrying its spec\'s whole GATT table picks it',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // Catalogue-wide: every spec with a name prefix and GATT services, fed
       // its own name and exactly its own table. Before the fingerprint key
       // four of these (ble-pulse-oximeter, foreo-peach-2, safetech padlock,
@@ -102,10 +94,7 @@ void main() {
   test(
     'an IDM- panel carrying the iPixel services still picks idotmatrix',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // iPixel matches uuid-only on 00fa and every GATT service it declares
       // (00fa, ae00) is present, so it took fingerprint 2 and won alone over
       // the name-corroborated idotmatrix spec (fingerprint 0: it declares

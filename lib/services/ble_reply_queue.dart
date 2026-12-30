@@ -6,14 +6,8 @@ import '../core/error_text.dart';
 
 /// A device that answers commands one at a time did not take this one, or
 /// did not say.
-class DeviceReplyException implements UserFacingException {
-  @override
-  final String message;
-
-  const DeviceReplyException(this.message);
-
-  @override
-  String toString() => message;
+class DeviceReplyException extends MessageException {
+  const DeviceReplyException(super.message);
 }
 
 /// Whether a reply answers the request in flight: true for yes, false for a

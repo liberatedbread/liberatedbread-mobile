@@ -30,6 +30,7 @@ import '../fakes/fake_os_print_service.dart';
 import '../fakes/fake_photo_source.dart';
 import '../fakes/fake_uv_art_engine.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 import '../helpers/test_png.dart';
 import '../helpers/uv_fixtures.dart';
 
@@ -60,9 +61,7 @@ class _Rig {
     for (final printer in printers) {
       addTearDown(printer.dispose);
     }
-    tester.view.physicalSize = const Size(600, 2600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(600, 2600));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

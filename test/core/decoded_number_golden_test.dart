@@ -85,13 +85,10 @@ Future<List<DecodedValueDto>> _decode(String charUuid, List<int> bytes) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   test('a scaled reading arrives transformed and rendered', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     // 2350 centidegrees. The raw integer is still there beside the answer —
     // decoding stays lossless — but nothing downstream has to do the sum.
     final decoded = await _decode(_thermoChar, [0x2e, 0x09]);
@@ -107,7 +104,7 @@ void main() {
   });
 
   test('scale AND value_offset both survive the crossing', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     // raw * 0.5 + 85. Dropping the offset reported a 135 F probe as 50 F.
     final field = (await _decode(_gearChar, [100])).single;
 
@@ -121,7 +118,7 @@ void main() {
   });
 
   test('an untransformed reading stays the integer it is', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final decoded = await _decode(_stateChar, [5, 80]);
     final battery = decoded.firstWhere((d) => d.name == 'battery_percent');
 
@@ -133,7 +130,7 @@ void main() {
   });
 
   test('a code table names the reading and the code stays beside it', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final decoded = await _decode(_stateChar, [5, 80]);
     final state = decoded.firstWhere((d) => d.name == 'liquid_state');
 
@@ -147,7 +144,7 @@ void main() {
   });
 
   test('the entity overlay rounds what Rust rendered', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     // 2347 centidegrees: 23.47 as encoded, "about 23.5" to a probe that only
     // knows tenths.
     final field = (await _decode(_thermoChar, [0x2b, 0x09])).single;

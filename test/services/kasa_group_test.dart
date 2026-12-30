@@ -28,7 +28,9 @@ import 'package:liberated_bread_mobile/services/saved_network_device_store.dart'
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 /// One Kasa device on the wire. [sysinfo] is what it says it is, and decides
 /// what it will do.
@@ -121,15 +123,11 @@ const _memberId = 'net:mac:50:c7:bf:00:12:34';
 void main() {
   late String yaml;
   late DeviceSpecDto spec;
-  var rust = false;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    rust = await initHostRustLib();
-    if (!rust) return;
-    yaml = File(
-      'vendor/protocol-specs/device-specs/devices/tplink-kasa-smart-plug.yaml',
-    ).readAsStringSync();
+    if (!await initHostRustLib()) return;
+    yaml = vendoredSpecSync('tplink-kasa-smart-plug.yaml');
     spec = await _codec.loadDeviceSpec(yaml);
   });
 
@@ -148,22 +146,18 @@ void main() {
         specKey: specKeyOf(spec.deviceName, spec.manufacturer),
       ),
     );
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
-            (spec: spec, yaml: yaml),
-          ]),
-        ),
-        kasaControlClientProvider.overrideWithValue(
-          KasaControlClient(_codec, exchange: device.exchange),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    return container;
+    return testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
+          (spec: spec, yaml: yaml),
+        ]),
+      ),
+      kasaControlClientProvider.overrideWithValue(
+        KasaControlClient(_codec, exchange: device.exchange),
+      ),
+    ]);
   }
 
   Future<NetworkGroupMember> memberIn(ProviderContainer container) async =>
@@ -199,7 +193,7 @@ void main() {
   });
 
   test('a plug is sent its own command and nobody else\'s', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug();
     final event = await run(await homeWith(device), GroupOp.turnOff);
 
@@ -210,7 +204,7 @@ void main() {
   });
 
   test('a bulb is sent the bulb\'s', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = _Kasa({
       'err_code': 0,
       'model': 'KL110(US)',
@@ -233,7 +227,7 @@ void main() {
   });
 
   test('a strip has every outlet switched, each by its own id', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = _Kasa({
       'err_code': 0,
       'model': 'HS300(US)',
@@ -278,7 +272,7 @@ void main() {
     ),
   ]) {
     test('the rest of a strip is switched when one outlet $label', () async {
-      if (!rust) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final device = strip();
       fail(device, '8006AA01');
       final event = await run(await homeWith(device), GroupOp.turnOff);
@@ -290,7 +284,7 @@ void main() {
   }
 
   test('a strip that refuses outright only says why', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = strip();
     device.refusing = {for (final o in device.outlets) '${o['id']}'};
     final event = await run(await homeWith(device), GroupOp.turnOff);
@@ -304,7 +298,7 @@ void main() {
   });
 
   test('brightness on a plug is skipped, and not offered again', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug();
     final container = await homeWith(device);
     // Nobody has heard from it yet, so it could be any of them.
@@ -321,7 +315,7 @@ void main() {
   });
 
   test('a bulb is asked about only until it has said it is one', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     for (final (device, after) in [
       (
         _Kasa({
@@ -351,7 +345,7 @@ void main() {
 
   test('a plug that was a bulb last time is left alone until the user has been '
       'asked about it', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug();
     final container = await homeWith(device);
     await container.read(savedNetworkDevicesProvider.notifier).recordVariants(
@@ -373,7 +367,7 @@ void main() {
   });
 
   test('an unplugged one says so', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug()..pluggedIn = false;
     final event = await run(await homeWith(device), GroupOp.turnOff);
 

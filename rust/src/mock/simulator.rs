@@ -561,6 +561,7 @@ fn known_count_for_name(name: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     /// A first read, which is of the usual values.
     fn generate_defaults(fields: &[FormatField]) -> Vec<u8> {
@@ -645,9 +646,7 @@ mod tests {
     /// its fff2 reads back.
     #[test]
     fn a_non_bulb_fff2_is_not_overlaid() {
-        let inkbird = parse(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/inkbird-ibs-th.yaml"
-        ));
+        let inkbird = parse(&vendored_yaml("inkbird-ibs-th.yaml"));
         let format = inkbird
             .find_decodable_characteristic(BULB_STATUS_UUID)
             .and_then(|(_, c)| c.format.clone())

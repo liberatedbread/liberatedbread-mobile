@@ -527,14 +527,24 @@ class RealSpecCodec implements SpecCodec {
     required List<int> rgb,
     required int frameIndex,
     required int maxPayloadPerWrite,
-  }) => rust.encodeImageFrame(
-    specYaml: specYaml,
-    width: width,
-    height: height,
-    rgb: rgb,
-    frameIndex: frameIndex,
-    maxPayloadPerWrite: maxPayloadPerWrite,
-  );
+    Map<String, int> options = const {},
+  }) => options.isEmpty
+      ? rust.encodeImageFrame(
+          specYaml: specYaml,
+          width: width,
+          height: height,
+          rgb: rgb,
+          frameIndex: frameIndex,
+          maxPayloadPerWrite: maxPayloadPerWrite,
+        )
+      : rust.encodeImageFrameWithOptions(
+          specYaml: specYaml,
+          width: width,
+          height: height,
+          rgb: rgb,
+          maxPayloadPerWrite: maxPayloadPerWrite,
+          options: options,
+        );
 
   @override
   Future<ImageWritePlanDto> encodeImageAnimation({
@@ -694,6 +704,10 @@ class RealSpecCodec implements SpecCodec {
   @override
   Future<List<NetworkCredentialDto>> credentialsForDevice(String specYaml) =>
       rust.credentialsForDevice(specYaml: specYaml);
+
+  @override
+  Future<NetworkPinPairingDto?> networkPinPairing(String specYaml) =>
+      rust.networkPinPairing(specYaml: specYaml);
 
   @override
   Future<String> deriveCredentialValue({
@@ -1590,6 +1604,25 @@ class RealSpecCodec implements SpecCodec {
     required String specYaml,
     String? variant,
   }) => print_rust.rasterPrintForSpec(specYaml: specYaml, variant: variant);
+
+  @override
+  Future<ImageWritePlanDto> encodePrintJob({
+    required String specYaml,
+    required int width,
+    required int height,
+    required List<int> rgb,
+    required int maxPayloadPerWrite,
+    int? density,
+    int? paperType,
+  }) => print_rust.encodePrintJob(
+    specYaml: specYaml,
+    width: width,
+    height: height,
+    rgb: rgb,
+    maxPayloadPerWrite: maxPayloadPerWrite,
+    density: density,
+    paperType: paperType,
+  );
 
   @override
   Future<Uint8List> prepareMonoRaster({

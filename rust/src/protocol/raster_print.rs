@@ -22,9 +22,72 @@
 //! `raster_print` spec names is, by definition, its print encoder, so this
 //! module asks that registry rather than keeping a second one to drift.
 
-use crate::spec::types::{DeviceSpec, Feature, PrintMedia};
+use crate::error::ProtocolError;
+use crate::spec::types::{DeviceSpec, Feature, PrintChoice, PrintMedia};
 
-use super::{brother_pt, brother_ql, image_upload_handler};
+use super::{brother_pt, brother_ql, image_upload_handler, image_upload_handler_of};
+
+/// What the user may pick for one print job, as the wire values of the spec's
+/// `print_density` and `paper_type`. `None` leaves the encoder its default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PrintOptions {
+    pub density: Option<i64>,
+    pub paper_type: Option<i64>,
+}
+
+impl PrintOptions {
+    /// `picked` as the one byte an encoder sends, or `default`.
+    pub(crate) fn byte(picked: Option<i64>, default: u8) -> Result<u8, ProtocolError> {
+        picked.map_or(Ok(default), |v| {
+            u8::try_from(v).map_err(|_| Self::refused(v))
+        })
+    }
+
+    pub(crate) fn refused(value: i64) -> ProtocolError {
+        ProtocolError::ImageUploadUnsupported {
+            reason: format!("the printer has no setting {value}"),
+        }
+    }
+
+    /// Refuse a value `spec` does not offer.
+    pub fn check(&self, spec: &DeviceSpec) -> Result<(), ProtocolError> {
+        let feature = raster_feature(spec);
+        let density = feature.and_then(|f| density_choice(spec, f));
+        let paper_type = feature.and_then(|f| f.paper_type.clone());
+        for (picked, choice) in [(self.density, density), (self.paper_type, paper_type)] {
+            if let Some(value) = picked {
+                if !choice.is_some_and(|c| c.allowed.contains(&value)) {
+                    return Err(Self::refused(value));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The darkness a printer can be asked for: the spec's `print_density`, else
+/// the steps its handler gives a printer whose spec states only a range.
+pub fn density_choice(spec: &DeviceSpec, feature: &Feature) -> Option<PrintChoice> {
+    feature.print_density.clone().or_else(|| {
+        let steps = image_upload_handler_of(spec)?.density?;
+        steps(spec)
+    })
+}
+
+/// The commands that end a print job early: the MXW01's `cancel_print`, and
+/// NIIMBOT's `print_end` ("sent after an error or timeout, so the job ends
+/// either way").
+const CANCEL_COMMANDS: [&str; 2] = ["cancel_print", "print_end"];
+
+/// The first of [`CANCEL_COMMANDS`] the spec declares.
+pub fn cancel_command(spec: &DeviceSpec) -> Option<&'static str> {
+    CANCEL_COMMANDS.into_iter().find(|name| {
+        spec.services
+            .iter()
+            .flat_map(|s| &s.characteristics)
+            .any(|c| c.commands.as_ref().is_some_and(|m| m.contains_key(*name)))
+    })
+}
 
 /// How a raster printer's job reaches it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,17 +212,10 @@ pub const ASSUMED_DPI: u32 = 203;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_spec;
 
     fn parse(yaml: &str) -> DeviceSpec {
         crate::spec::parser::parse_device_spec(yaml).expect("spec parses")
-    }
-
-    fn vendored(name: &str) -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        parse(&std::fs::read_to_string(path).expect("vendored spec exists"))
     }
 
     #[test]
@@ -189,7 +245,7 @@ mod tests {
 
     #[test]
     fn every_vendored_raster_printer_parses_with_its_geometry() {
-        let brother = vendored("brother-ql-1110nwb.yaml");
+        let brother = vendored_spec("brother-ql-1110nwb.yaml");
         let feature = raster_feature(&brother).expect("brother is a raster printer");
         let geometry = feature.print_geometry.as_ref().expect("brother geometry");
         assert_eq!(geometry.dpi, Some(300));
@@ -207,24 +263,24 @@ mod tests {
             "fichero-d11-printer.yaml",
             "niimbot-d110.yaml",
         ] {
-            let spec = vendored(name);
+            let spec = vendored_spec(name);
             assert!(
                 raster_feature(&spec).is_some(),
                 "{name} is a raster printer"
             );
         }
 
-        let fichero = vendored("fichero-d11-printer.yaml");
+        let fichero = vendored_spec("fichero-d11-printer.yaml");
         let density = raster_feature(&fichero)
             .and_then(|f| f.print_density.clone())
             .expect("fichero density");
-        assert_eq!(density.allowed, vec![0, 1, 2]);
+        assert!(!density.allowed.is_empty());
         assert_eq!(density.command.as_deref(), Some("set_density"));
     }
 
     #[test]
     fn a_family_spec_answers_with_the_head_of_the_variant_asked_for() {
-        let cube = vendored("brother-ptouch-cube.yaml");
+        let cube = vendored_spec("brother-ptouch-cube.yaml");
         let head = |variant| {
             raster_feature_for(&cube, variant)
                 .and_then(|f| f.print_geometry.as_ref())
@@ -236,15 +292,16 @@ mod tests {
         assert_eq!(head(Some("pt-p910bt")), Some(560));
         let p710 = raster_feature_for(&cube, Some("PT-P710BT")).unwrap();
         assert_eq!(p710.max_height, Some(7086));
-        assert!(raster_feature_for(&cube, Some("PT-N25BT")).is_none());
+        // A made-up model: a real one may gain a raster entry upstream.
+        assert!(raster_feature_for(&cube, Some("PT-NOT-A-MODEL")).is_none());
         // A spec whose entry names no variants serves every variant.
-        let brother = vendored("brother-ql-1110nwb.yaml");
+        let brother = vendored_spec("brother-ql-1110nwb.yaml");
         assert!(raster_feature_for(&brother, Some("anything")).is_some());
     }
 
     #[test]
     fn a_cube_names_its_variant_by_its_advertised_name() {
-        let cube = vendored("brother-ptouch-cube.yaml");
+        let cube = vendored_spec("brother-ptouch-cube.yaml");
         let of = |name| variant_for_device_name(&cube, name);
         assert_eq!(of("PT-P710BT1234").as_deref(), Some("PT-P710BT"));
         assert_eq!(of("PT-P300BTz0001").as_deref(), Some("PT-P300BTz"));

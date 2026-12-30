@@ -275,13 +275,7 @@ impl Party {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::{hex, vendored_yaml};
 
     fn scalar(text: &str) -> Scalar {
         Scalar::from_repr(FieldBytes::try_from(hex(text).as_slice()).unwrap()).unwrap()
@@ -289,12 +283,8 @@ mod tests {
 
     /// The spec's reference values, which are mbedTLS's own test.
     fn reference() -> serde_yaml::Value {
-        let spec = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/easee-charge-max.yaml"
-        ))
-        .unwrap();
-        let spec: serde_yaml::Value = serde_yaml::from_str(&spec).unwrap();
+        let spec: serde_yaml::Value =
+            serde_yaml::from_str(&vendored_yaml("easee-charge-max.yaml")).unwrap();
         spec["protocol_details"]["authentication"]["ec_jpake"]["reference_vectors"].clone()
     }
 

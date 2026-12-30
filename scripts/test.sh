@@ -132,18 +132,8 @@ check_frb_bindings() {
     warn "  Re-pin with: cargo install --locked --force flutter_rust_bridge_codegen@${FRB_VERSION}"
     return 0
   fi
-  ./scripts/generate-bindings.sh
-  # Keep in sync with .github/workflows/ci.yml.
-  git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
-  # `git diff` is blind to brand-new (untracked) files, so a first-ever
-  # generated file would pass the check above.
-  local untracked
-  untracked="$(git status --porcelain --untracked-files=all lib/src/rust rust/src/frb_generated.rs | grep '^??' || true)"
-  if [[ -n "$untracked" ]]; then
-    echo "FRB generated files that are not committed:" >&2
-    echo "$untracked" >&2
-    return 1
-  fi
+  # The command CI's step runs: generate, then compare with what is committed.
+  ./scripts/generate-bindings.sh --verify-committed
 }
 
 cd "$PROJECT_DIR"
@@ -172,11 +162,6 @@ flutter pub get --enforce-lockfile
 
 log "dart format (tracked Dart files)"
 ./scripts/ci-format.sh
-
-# WHICH files that formats — the app's, and not the vendored cargokit copy
-# under rust_builder/. Both directions of that set are silent when wrong.
-log "ci-format selftest"
-./scripts/ci-format-selftest.sh
 
 # A rustc-dependent comment in the committed bindings makes every other rustc
 # rewrite them, and the next `git pull` refuse to merge.
@@ -233,85 +218,12 @@ log "host Rust library (FFI-backed tests load it by path)"
 # old order — for a run whose interleaving needs ruling out.
 
 leg_selftests() {
-# Drives scripts/ci-ios-tests.sh through its whole retry loop against stub
-# binaries. Needs no Mac and no simulator, which is the point — it is the only
-# way that logic gets exercised outside a real iOS CI failure.
-log "ci-ios-tests.sh self-test"
-./scripts/ci-ios-tests-selftest.sh
-
-# The device runner's wall-clock bound on `xcodebuild test`: that its perl
-# alarm survives the exec and kills a hang, and that the runner uses it.
-log "run-ios-device-tests selftest"
-./scripts/run-ios-device-tests-selftest.sh
-
-# The bundle-verifier's own selftest, exactly as CI's gate runs it. It was
-# CI-only, which is how the gate went red on a commit this script had
-# blessed — the one gap this mirror exists to close.
-log "verify-ios-app selftest"
-./scripts/verify-ios-app-selftest.sh
-
-# The APK verifier's merged-manifest permission check, against a stub aapt2.
-log "verify-apk selftest"
-./scripts/verify-apk-selftest.sh
-
-# The guided release's prompts, changelog/record parsing and tag resolution,
-# against a throwaway repo and origin. It runs a few times a year otherwise.
-log "release-lib selftest"
-./scripts/release-lib-selftest.sh
-
-# The store-screenshot walkthrough clears the simulator status bar on every
-# exit, pass or fail, against stubbed xcrun/flutter.
-log "e2e-walkthrough selftest"
-./scripts/e2e-walkthrough-selftest.sh
-
-# The emulated-network responder answers only what was asked — the property the
-# netdisco suites' "the app sent the right query" claims rest on. No sockets,
-# so it runs here rather than in the netdisco job.
-if command -v python3 &>/dev/null; then
-  log "net_virtual_device selftest"
-  python3 ./scripts/net_virtual_device_selftest.py
-  # The release tools: the app-bundle verifier, and the Play and App Store
-  # Connect API clients against loopback fakes of the two APIs.
-  log "verify_aab selftest"
-  python3 ./scripts/verify_aab_selftest.py
-  log "play_publish selftest"
-  python3 ./scripts/play_publish_selftest.py
-  log "asc_api selftest"
-  python3 ./scripts/asc_api_selftest.py
-  # The spec refresh, against a throwaway upstream: a stale index is refused
-  # before anything is merged.
-  log "update-specs selftest"
-  ./scripts/update-specs-selftest.sh
-else
-  warn "SKIPPING the python3 selftests (net_virtual_device, verify_aab, play_publish, asc_api, update-specs): no python3. CI still runs them."
-fi
-
-# The emulator job's retry loop, against stub binaries: an attempt that ignores
-# SIGTERM has to be escalated to SIGKILL, or the retry the whole script exists
-# for never runs. Seconds here; otherwise only a 40-minute emulator job ever
-# exercises it. Skips its `timeout` cases on a Mac without coreutils.
-log "ci-emulator-tests selftest"
-./scripts/ci-emulator-tests-selftest.sh
-log "ci-install-shellcheck selftest"
-./scripts/ci-install-shellcheck-selftest.sh
-
-# The device pickers behind run-ios-device*.sh and run-android-device-tests.sh,
-# against canned `flutter devices` output: a booted simulator reports the
-# same platform as a phone, and the picker once offered one as "the first
-# paired iPhone".
-log "device-select selftest"
-./scripts/device-select-selftest.sh
-
-# The adb-server bounce the Android runners offer when they find no device,
-# against a stub adb: offered only when adb lists nothing, never prompts an
-# unattended run, and retries once.
-log "adb-maybe-bounce selftest"
-./scripts/adb-maybe-bounce-selftest.sh
-
-# run-android.sh's emulator boot, against stub adb/emulator binaries: a
-# re-run while the AVD was still booting died instead of waiting for it.
-log "android-emulator-boot selftest"
-./scripts/android-emulator-boot-selftest.sh
+# Every scripts/*-selftest.sh and scripts/*_selftest.py, by the same runner
+# CI's analyze job uses, so the two cannot disagree about which ones exist.
+# They drive stub binaries and loopback fakes: no Mac, no phone, no network.
+# Without python3 the runner skips the ones that need it, with a warning.
+log "script selftests"
+./scripts/ci-selftests.sh
 }
 
 leg_dart() {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/models/health_measurement_plan.dart';
 import 'package:liberated_bread_mobile/services/health_measurement_codec.dart';
@@ -15,7 +16,6 @@ void main() {
 
   final specCodec = RealSpecCodec();
   const healthCodec = RustHealthMeasurementCodec();
-  late final bool rustReady;
   late final String f7Yaml;
   late final String po60Yaml;
   late final String bpYaml;
@@ -24,7 +24,7 @@ void main() {
   late final DeviceSpecDto bp;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     f7Yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/ble-pulse-oximeter.yaml',
     );
@@ -34,7 +34,7 @@ void main() {
     bpYaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/beurer-series800-blood-pressure.yaml',
     );
-    if (rustReady) {
+    if (hostRustLibLoaded) {
       f7 = await specCodec.loadDeviceSpec(f7Yaml);
       po60 = await specCodec.loadDeviceSpec(po60Yaml);
       bp = await specCodec.loadDeviceSpec(bpYaml);
@@ -42,28 +42,29 @@ void main() {
   });
 
   test('catalogue hierarchy resolves live, history and saved-record plans', () {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final live = healthMeasurementPlan(f7, _discovered(f7));
     final history = healthMeasurementPlan(po60, _discovered(po60));
     final saved = healthMeasurementPlan(bp, _discovered(bp));
     expect(live?.mode, HealthMeasurementMode.livePoll);
     expect(history?.mode, HealthMeasurementMode.historySync);
     expect(saved?.mode, HealthMeasurementMode.savedRecords);
-    expect(live?.handledCharacteristicUuids, hasLength(2));
-    expect(history?.handledCharacteristicUuids, hasLength(2));
-    expect(saved?.handledCharacteristicUuids, isNotEmpty);
+    for (final plan in [live!, history!]) {
+      expect(plan.handledCharacteristicUuids, {
+        normalizeUuid(plan.commandUuid!),
+        normalizeUuid(plan.responseUuid),
+      });
+    }
+    expect(
+      saved!.handledCharacteristicUuids,
+      contains(normalizeUuid(saved.responseUuid)),
+    );
   });
 
   test(
     'QardioArm gets the blood-pressure panel and its records decode',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // QardioArm names each flag bit instead of a `flags` byte, and its
       // pulse, user and status follow the flags. Before the decoder read that
       // layout the panel was withheld from it.
@@ -107,10 +108,7 @@ void main() {
   );
 
   test('F7 frame crosses the real FFI as a typed live sample', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final sample = await healthCodec.decodeSample(
       specYaml: f7Yaml,
       charUuid: '6e400003-b5a3-f393-e0a9-e50e24dcca9e',
@@ -125,10 +123,7 @@ void main() {
   test(
     'Beurer record crosses the real FFI with timestamp and record flags',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final sample = await healthCodec.decodeSample(
         specYaml: bpYaml,
         charUuid: '00002a35-0000-1000-8000-00805f9b34fb',
@@ -165,10 +160,7 @@ void main() {
   );
 
   test('PO60 history command and 24-byte record cross the real FFI', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final start = await healthCodec.encodeCommand(
       specYaml: po60Yaml,
       commandName: 'get_measurements_page',

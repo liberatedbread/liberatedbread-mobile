@@ -105,18 +105,6 @@ String connectionFailureDetail(SocketException error) =>
       final os => '${error.message} ($os)',
     };
 
-/// The plain form of [LocalNetworkDenial], for a caller with no exception
-/// family of its own to put it in.
-class LocalNetworkDeniedError implements LocalNetworkDenial {
-  const LocalNetworkDeniedError();
-
-  @override
-  String get message => localNetworkDeniedMessage;
-
-  @override
-  String toString() => message;
-}
-
 /// Whether [error] is the "Local Network access is off, or the first-use
 /// prompt is still up" condition, as opposed to any other socket failure.
 ///
@@ -194,22 +182,6 @@ String? localNetworkDeniedText(
   if (peer != null && _isPublicIpv4Literal(peer)) return null;
   return localNetworkDeniedMessage;
 }
-
-/// [localNetworkDeniedText] as a throwable, for a transport with no
-/// exception family of its own to subtype.
-LocalNetworkDeniedError? localNetworkDenialOf(
-  Object error, {
-  String? host,
-  bool? isApplePlatform,
-}) =>
-    localNetworkDeniedText(
-          error,
-          host: host,
-          isApplePlatform: isApplePlatform,
-        ) ==
-        null
-    ? null
-    : const LocalNetworkDeniedError();
 
 /// Whether [text] — an error line a screen kept as a string — is the Local
 /// Network denial, so the screen can put "Open Settings" beside it.

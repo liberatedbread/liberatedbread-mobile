@@ -8,9 +8,119 @@ is tracked in the app-side audit notes, which are kept out of this repo.
 Found by the 2026-09-15 review (one reader dedicated to the vendored catalogue against `rust/src/spec` and `rust/src/protocol`,
 plus the finders' incidental spec notes). Verified items were put to an adversarial second reader; the rest are single-reader leads.
 
-**Open from that review: 4 unverified leads** (R-192, R-170, R-219, R-221). The
+**Open from that review: 2 unverified leads** (R-192, R-221). The
 verified items and most of the later asks were delivered upstream, through
 #129 on 2026-12-01; what remains below is still open.
+
+## Found 2026-12-30, checking what the app offers for every device
+
+From reading the specs beside the app; single-reader leads, except where the
+coverage report (`./scripts/spec_coverage.sh`) shows the same. The app draws
+whatever an entity binds, so most of these need no app change.
+
+**Most worth doing**
+
+- hue-bridge: rooms and scenes have only bare GET endpoints, and there is no
+  command for colour or white temperature though Set Light State documents
+  `xy`, `ct`, `hue` and `sat`. `state.reachable` is not mapped, so a bulb
+  switched off at the wall is drawn with a live switch. (The app's hub cards
+  then need the new roles too: `hub_device_screen.dart`.)
+- homewizard-energy-socket: no command switches the relay. homewizard-p1-meter
+  declares reads and no entities.
+- fronius-solar-api, grizzl-e-ev-charger, openevse, prusalink-local-api,
+  kamado-joe-ikamand, flame-boss-controllers, actronconnect-module: readings
+  name an endpoint and no `state_command` or `state_mapping`, so they show
+  nothing. The fields are in the notes. openevse also binds no entity to
+  `pause` and `resume`.
+- valetudo: no pause, locate or fan speed, and no fields for the state reply.
+- frigidaire-portable-ac, frigidaire-window-ac: every `state_topic` is
+  `appliance/{device_id}/state`, which names no request.
+- daikin-wifi-adapters is `identify_only`, but its commands are plain HTTP GETs
+  the app can send. Worth lifting for the classic adapters.
+- radiothermostat-ct50: the thermostat binds none of the set-point and off
+  commands it declares, and `temp` has no bounds.
+- Broadcast-only sensors (ruuvitag, b-parasite, mopeka, thermopro-tp357,
+  inkbird-ibs-th, aranet4, victron and others): the offsets are given, but
+  sign, byte order and "no reading" values are prose, and an entity cannot
+  name a field of an advertisement. A schema for that would unlock them all
+  with one decoder.
+- Connected devices with the same missing entity-to-field link: jbd-xiaoxiang,
+  renogy, vesc, ant-smart-bms, bluetti, dji-power, combustion, omron,
+  openscale, nautilus-schwinn, euc-wheellog, ninebot, xiaomi-m365, sportstech,
+  grundfos-alpha3, iopool-eco.
+
+**TVs and audio**
+
+- No TV spec can declare that Wake-on-LAN turns it on, so the app looks for the
+  words anywhere in the file (`wake_on_lan_service.dart`), comments included.
+  Wanted: a declared power-on method, and which field has the MAC address.
+- sony-bravia: the Application select binds no command, and Set Active App and
+  Set Text Form are endpoint prose. No absolute volume.
+- vizio-smartcast: digits, captions, previous channel, picture mode and
+  `launch_app` have no entity; the Input select has no options.
+- samsung-tizen-tv, android-tv-remote: `launch_app` (and Android's `send_text`)
+  have no entity, and nothing lists the apps.
+- lg-webos: `insert_text` and `send_enter_key` have no `text` entity.
+- bose-soundtouch: Volume binds no command; presets and next track no entity.
+- denon-avr-s720w: `set_sleep_timer` takes a free string; it needs its values.
+- frontier-silicon-fsapi: source and preset commands are unbound, and a preset
+  needs `enable_navigation` first, which the schema cannot say.
+- squeezebox-slimproto, airzone-local-api: commands and no entities.
+
+**Lights**
+
+- wled-controller: no commands for effect speed, intensity, palette, preset or
+  nightlight, and `set_effect` names no source for `/json/eff`.
+- twinkly-lights: commands do not say they need the login token, `verify` is
+  not a command, and nothing says what `/xled/v1/led/effects` answers.
+- wiz-wifi-light: no white temperature command and no scene names.
+- limitlessled-milight-bridge: no command returns a bulb to white.
+- philips-hue-bluetooth: `set_effect` has no labels, and allows 4 to 8, which
+  `protocol_details.effects` skips.
+- magic-home-zengge-wifi: the white channel cannot be driven.
+- osram-lightify-gateway: on and off both bind `set_power` with no value.
+- plum-lightpad, xyao-led-matrix: commands and no light entity. flowtoys-props:
+  a light that binds none of its group commands.
+- banlanx-sp6xxe: the mode names are prose. qh-happylighting: no mode table.
+- sugarfur-lightdj: `set_music` has no default mode, so Music Mode has only Off.
+- astral-hoops: string parameters with no bounds. admore-light-bar: nothing
+  says how `cmd_id` and the message are framed.
+
+**Printers**
+
+- niimbot-d110, cat-printer-mxw01, fichero-d11-printer: battery and lid name no
+  `state_command`, and these printers speak only when asked. Fichero's status
+  bits have no format.
+- cat-printer, cat-printer-mxw01: no `print_density`, so nothing records the
+  safe ceiling (above 150 the MXW01 risks scorching).
+- Those four: Print Feed is a cover that binds nothing; it wants a button.
+- niimbot-d110, fichero-d11-printer: no label sizes.
+- brother-ptouch-cube: the cut, mirror and chain bits are prose.
+- epson-labelworks-lw600p: the job is described with no print feature or
+  handler to name it.
+
+**Others**
+
+- ember-mug: Temperature Unit and Volume have one command per option, which a
+  select cannot bind. One command with an `allowed` list would do.
+- xiaomi-mi-scale: the unit command is only in the notes.
+- am43-blind-motor, soma-smart-shades: nothing asks for the position. Soma's
+  V2 has no entities.
+- No clock command declares `source: phone_clock`, which the app honours.
+- weber-igrill: clearing a probe's alarm has no entity. ibbq-meat-thermo: the
+  target is split into two byte parameters.
+- ecosense-radoneye-rd200: `set_display_unit` has no select.
+- chef-iq-sense: `factory_reset` and `app_reboot` are not marked `advanced`.
+- rabbit-air-purifier, getting a key by setting the purifier up:
+  - Setup mode is "hold Speed/Wireless" in one place and "the wireless button"
+    in others, with no hold time, and the reset is `verified: false`.
+  - Whether a purifier set up by the vendor app keeps its Thing ID through that
+    reset is not said. It decides whether a saved device survives.
+  - That there is only one key slot is inferred. The app's warning that a new
+    key locks the vendor app out rests on it.
+  - The key write needs firmware 2.2 on Inventek units, and nothing
+    machine-readable tells the two kinds of version apart, so the app checks
+    only the ESP32 rule (`rabbit_air_provision_service.dart`).
 
 ## Found 2026-12-21, QA of the Wi-Fi scan labels
 
@@ -385,82 +495,6 @@ Upstream in liberatedbread-protocol-specs: add `mqtt.transport_security:
 "tls"` to hisense-vidaa.yaml (and make the schema
 require it for every mqtt block); then drop mqttConnectorFor's port heuristic
 here once the catalogue is complete.
-
-### R-170 — Five printer/display specs carry their wire contract in prose, so the encoders hardcode opcodes, payload values and channel names the spec should declare
-
-`rust/src/protocol/cat_printer.rs:48` · **low** · spec-upstream · found by rust-proto-ble · unverified (low; reported by one reader)
-
-**Evidence.**
-
-Each handler flags it: cat_printer.rs:47-55 ("the TX characteristic declares
-no `commands:` block — so every opcode, fixed payload and default below is
-transcribed from device.notes"), 98 (energy byte order unstated), 106-108
-(A3/BE/A9 payload byte values guessed as 0x00); fichero_d11.rs:59-66 and
-108-117 (density/paper-type vocabularies); ledbadge_bitmap.rs:74-78 (mode
-nibble table only in a doc) and 83-85 (8192-byte ceiling);
-cdbwsoft_ecb.rs:105-108 (link_flag vocabulary) and 118-126 (bulk channel
-chosen by the string "WRITE2" in `name`); idotmatrix.rs:79-84
-(`max_chunk_size` declared on the app-proven-unused 0xFEE9 characteristic, not
-on 0xFA02) and 87-91 (header time/speed bytes). cat-printer.yaml:47-53
-confirms the sequence is prose only.
-
-**Scenario.**
-
-An upstream correction (e.g. apply_energy's byte, set_energy endianness, a
-renamed WRITE2) lands in the YAML and the app keeps sending the transcribed
-constants; conversely a sibling device on the same family cannot be added as a
-spec edit — contradicting the project's spec-driven principle. The cat
-printer's guessed A3/BE/A9 payloads and LE energy are also unverified against
-hardware (rbaron's client uses `BE 00` for image mode, consistent, but nothing
-pins it).
-
-**Fix.**
-
-Upstream: add `commands:` blocks (get_device_state, set_energy with
-`endianness`, apply_energy, draw_bitmap, feed_paper;
-set_density/set_paper_type/enable/stop; write_badge_data `modes:`;
-`framing.max_chunk_size` on 0xFA02; `channel_tag`/role on WRITE2;
-`frame_header_defaults`). Here: resolve by name and fall back to the constants
-only for pre-key packs, as daniao.rs already does.
-
-### R-219 — Twelve SPEC-GAP comments: cat-printer, fichero-d11, idotmatrix, led-name-badge and magic-display protocol facts live only in prose or in Rust constants, not in the spec's command templates
-
-`vendor/protocol-specs/device-specs/devices/cat-printer.yaml:1` · **low** · spec-upstream · found by spec-vs-code · unverified (low; reported by one reader)
-
-**Evidence.**
-
-rust/src/protocol/cat_printer.rs:48-57 (whole opcode set
-A1/A2/A3/A4/A6/A9/AF/BD/BE, lattice markers, DPI 50, speed 32, energy 0x3000
-transcribed from device.notes; the 0xAE01 TX characteristic declares no
-`commands:`), :98 (energy byte order unstated), :106 (state/apply/update
-payload byte values unstated); fichero_d11.rs:59-66 (10 FF opcodes, wake-up,
-GS v 0, form feed all prose), :108 (density vocabulary), :116 (paper-type
-vocabulary); idotmatrix.rs:79-84 (4096-byte chunk stated only on the app-
-unused 0xFEE9 char), :87-92 (header time/delay + speed/type bytes unstated);
-cdbwsoft_ecb.rs:105 (DATS link_flag vocabulary), :118 (WRITE2 vs WRITE3
-distinguishable only by name); ledbadge_bitmap.rs:74-79 (mode enumeration only
-in docs), :83-86 (8192-byte payload ceiling only in docs). Also brother_ql.rs
-hardcodes the raster language from `payload_hex` prose. These are the owner's
-own arch principle inverted: bytes that should be spec data are Rust
-constants, so a sibling device (Lujiang-class D11, GB03 variant) is a code
-change.
-
-**Scenario.**
-
-A Lujiang-class label printer or a cat-printer variant with a different energy
-default cannot be supported by a spec edit; a wrong transcription (e.g. the
-unstated energy endianness) prints blank labels with no error.
-
-**Fix.**
-
-Upstream: give each of these characteristics a `commands:` block
-(get_device_state, set_dpi_as_200, set_speed, set_energy, apply_energy,
-update_device, start_lattice, end_lattice, draw_bitmap, feed_paper;
-set_density, set_paper_type, wake_up, enable_printer, form_feed, stop_print),
-state the missing byte orders/values, declare `framing.max_chunk_size` on
-0xFA02, and add `print_density`/`paper_type`/`modes`/`max_payload_bytes`
-fields on the image_upload feature; then delete the Rust constants in favour
-of resolving by name (as idotmatrix already does for enter_diy_mode).
 
 ### R-221 — hotwired-heated-gear, spider-farmer-ggs and gerbing-thermogauge put advertised names under keys the schema and app do not read (advertisement_names, local_name, local_name_contains)
 

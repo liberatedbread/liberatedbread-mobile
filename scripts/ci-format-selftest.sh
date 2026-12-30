@@ -24,9 +24,8 @@ set -uo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || exit 1
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 
 listed="$(./scripts/ci-format.sh --list 2>/dev/null)"
 
@@ -74,5 +73,4 @@ else
   fail "--list named $counted file(s) but --check reported '$reported'"
 fi
 
-if [ "$status" -eq 0 ]; then echo "ci-format selftest: all passed"; fi
-exit "$status"
+selftest_finish ci-format

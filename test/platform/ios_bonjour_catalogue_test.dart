@@ -30,18 +30,6 @@ const String _plistPath = 'ios/Runner/Info.plist';
 const String _devicesDir = 'vendor/protocol-specs/device-specs/devices';
 const String _generator = 'scripts/regen-bonjour-services.sh';
 
-/// A spec's `device:` block — the key at column 0 and everything under it.
-///
-/// The scope is the rule, not an optimisation. A service type under `evidence:`
-/// or `protocol_details:` is a record of what a probe once saw, or a note on a
-/// protocol the vendor superseded (Caséta's deprecated `_lap._tcp`); neither is
-/// an axis anything matches on, and asking iOS for permission on the strength
-/// of a footnote is not something to do by accident.
-final RegExp _deviceBlock = RegExp(
-  r'^device:\n(?:[ \t].*\n|\n)*',
-  multiLine: true,
-);
-
 /// `mdns_service_type:` (the identification axis) and `service_type:` (each
 /// `discovery.methods[].mdns` entry). One value, two spellings, both of them an
 /// instruction to go looking — the scan reads identification, and the discovery
@@ -103,7 +91,7 @@ void main() {
     for (final file in specsDir.listSync().whereType<File>().where(
       (f) => f.path.endsWith('.yaml'),
     )) {
-      final block = _deviceBlock.firstMatch(file.readAsStringSync());
+      final block = specDeviceBlock.firstMatch(file.readAsStringSync());
       if (block == null) continue;
       for (final match in _serviceType.allMatches(block.group(0)!)) {
         final type = _normalize(match.group(1)!);

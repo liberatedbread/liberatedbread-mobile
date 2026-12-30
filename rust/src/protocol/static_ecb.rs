@@ -178,17 +178,11 @@ fn pad(plaintext: &[u8], padding: Padding) -> Result<Vec<u8>, ProtocolError> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::hex;
     use aes::cipher::{BlockCipherDecrypt, KeyInit};
 
     const MASK_KEY: &str = "32672f7974ad43451d9c6c894a0e8764";
     const IDEAL_KEY: &str = "34522a5b7a6e492c08090a9d8d2a23f8";
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
 
     fn decrypt(key: &str, ciphertext: &[u8]) -> Vec<u8> {
         let key: [u8; 16] = hex(key).try_into().unwrap();

@@ -10,9 +10,7 @@
 // device — so the sender listens on both and hands what arrives back under the
 // spelling the caller asked for.
 
-import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -27,31 +25,12 @@ import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
-
-/// A broker on the other end of the socket seam: records what was written,
-/// pushes what the test scripts.
-class _Broker implements MqttSocket {
-  final _out = StreamController<Uint8List>();
-  final List<List<int>> written = [];
-
-  @override
-  Stream<Uint8List> get incoming => _out.stream;
-
-  @override
-  void add(List<int> bytes) => written.add(List.of(bytes));
-
-  @override
-  Future<void> close() async {
-    if (!_out.isClosed) await _out.close();
-  }
-
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
-}
+import '../fakes/scripted_mqtt_socket.dart';
 
 void main() {
-  late _Broker broker;
+  late ScriptedMqttSocket broker;
 
-  setUp(() => broker = _Broker());
+  setUp(() => broker = ScriptedMqttSocket());
 
   NetworkCommandSender senderWith(FakeSpecCodec codec) => NetworkCommandSender(
     host: '192.0.2.9',
@@ -67,7 +46,7 @@ void main() {
     specYaml: 'yaml',
     codec: codec,
     mqttConnect: (host, port, timeout) async {
-      scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+      broker.connack();
       return broker;
     },
     http: HttpControlClient(

@@ -43,11 +43,9 @@ class _ClaimBooksBle extends FakeBleService {
 }
 
 void main() {
-  late bool rustReady;
-
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
   });
 
   test('a connect that lands after the timeout gives its claim back', () async {
@@ -91,7 +89,7 @@ void main() {
     // answer, then blamed the radio's programming mode. Fails on the old
     // code: an uncaught error, and the programming-mode message a step
     // later.
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final refusal = StateError('CCCD write refused');
     final ble = _ClaimBooksBle(notifyStream: Stream<List<int>>.error(refusal));
     final programmer = BaofengBleProgrammer(

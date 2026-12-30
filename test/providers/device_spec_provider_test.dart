@@ -1,18 +1,20 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
+
+import '../helpers/container.dart';
+import '../helpers/vendored_spec.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('loads bundled example-bulb.yaml', () async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+    final container = testContainer();
 
     final specs = await container.read(deviceSpecsProvider.future);
     expect(
@@ -25,26 +27,33 @@ void main() {
     );
   });
 
-  test(
-    'loads a spec that the committed index.json omits, via the temp index',
-    () async {
-      // The IPP printer spec was added after the branch's index.json was last
-      // rebuilt, so a build that read index.json alone never loaded it (its
-      // pictogram silently missing). The gitignored index-temp.json, rebuilt from
-      // the vendored specs by the run/vendor scripts, restores it.
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+  test('every vendored device spec on disk is loaded', () async {
+    // A spec can be in the tree and bundled yet never loaded, when the index
+    // the loader reads was last rebuilt before the spec arrived: that is how
+    // a printer spec once shipped with its pictogram silently missing, and
+    // what the gitignored index-temp.json exists to prevent. So the property
+    // is stated over the directory, naming no file.
+    final files = [
+      for (final file in Directory(vendoredDevicesDir).listSync())
+        if (file is File && file.path.endsWith('.yaml'))
+          file.uri.pathSegments.last,
+    ];
+    expect(files, isNotEmpty);
 
-      final specs = await container.read(deviceSpecsProvider.future);
-      expect(
-        specs,
-        contains(
-          'vendor/protocol-specs/device-specs/devices/ipp-network-printer.yaml',
-        ),
-        reason: 'the temp index must surface specs absent from index.json',
-      );
-    },
-  );
+    final container = testContainer();
+    final specs = await container.read(deviceSpecsProvider.future);
+    final missing = [
+      for (final name in files)
+        if (!specs.containsKey('$vendoredDevicesDir/$name')) name,
+    ]..sort();
+    expect(
+      missing,
+      isEmpty,
+      reason:
+          'shipped but never loaded: index.json or index-temp.json is out '
+          'of step with the vendored specs',
+    );
+  });
 
   testWidgets('the catalogue never probes an absent asset, even when the load '
       'outlives the test body', (tester) async {
@@ -60,21 +69,17 @@ void main() {
     // The read is deliberately NOT awaited: leaving the catalogue load in
     // flight as this body returns is precisely the shape that failed, and
     // awaiting it would test nothing.
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+    final container = testContainer();
     unawaited(container.read(deviceSpecsProvider.future));
     await tester.pump();
   });
 
   test('merges bundled specs with cached remote packs', () async {
-    final container = ProviderContainer(
-      overrides: [
-        cachedSpecPacksProvider.overrideWith(
-          (ref) async => {'pack:Acme/bulb.yaml': 'device_name: Remote Bulb'},
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      cachedSpecPacksProvider.overrideWith(
+        (ref) async => {'pack:Acme/bulb.yaml': 'device_name: Remote Bulb'},
+      ),
+    ]);
 
     final specs = await container.read(deviceSpecsProvider.future);
     // Bundled asset is still present as a fallback...
@@ -94,14 +99,11 @@ void main() {
     // shadowed by one. Neither is visible at runtime -- you would just get the
     // wrong YAML for a device -- so pin the invariant rather than trusting the
     // prefixes to stay different by luck.
-    final container = ProviderContainer(
-      overrides: [
-        cachedSpecPacksProvider.overrideWith(
-          (ref) async => {'pack:Acme/bulb.yaml': 'device_name: Remote Bulb'},
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      cachedSpecPacksProvider.overrideWith(
+        (ref) async => {'pack:Acme/bulb.yaml': 'device_name: Remote Bulb'},
+      ),
+    ]);
 
     final specs = await container.read(deviceSpecsProvider.future);
     final bundled = specs.keys.where((k) => !k.startsWith('pack:')).toList();
@@ -122,17 +124,14 @@ void main() {
     // The bundled half swallows its own per-file errors. Make sure that
     // swallowing cannot take the remote half with it: even when NO bundled spec
     // resolves, an installed pack must still reach the catalogue.
-    final container = ProviderContainer(
-      overrides: [
-        cachedSpecPacksProvider.overrideWith(
-          (ref) async => {
-            'pack:Acme/one.yaml': 'device_name: One',
-            'pack:Acme/two.yaml': 'device_name: Two',
-          },
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      cachedSpecPacksProvider.overrideWith(
+        (ref) async => {
+          'pack:Acme/one.yaml': 'device_name: One',
+          'pack:Acme/two.yaml': 'device_name: Two',
+        },
+      ),
+    ]);
 
     final specs = await container.read(deviceSpecsProvider.future);
     expect(specs['pack:Acme/one.yaml'], 'device_name: One');
@@ -160,8 +159,7 @@ void main() {
       // bundles, and installing it took the loaded specs from 369 to 737 --
       // every device twice, the startup parse ~3x slower, and a name
       // collision logged for every device.
-      final bundledOnly = ProviderContainer();
-      addTearDown(bundledOnly.dispose);
+      final bundledOnly = testContainer();
       final bundled = await bundledOnly.read(bundledDeviceSpecsProvider.future);
       expect(bundled.length, greaterThan(100));
 
@@ -174,10 +172,9 @@ void main() {
         'pack:default/changed.yaml': '${bundled[firstKey]}\n# fixed upstream\n',
         'pack:default/new-device.yaml': 'device_name: Brand New',
       };
-      final container = ProviderContainer(
-        overrides: [cachedSpecPacksProvider.overrideWith((ref) async => pack)],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer([
+        cachedSpecPacksProvider.overrideWith((ref) async => pack),
+      ]);
 
       final specs = await container.read(deviceSpecsProvider.future);
       // Every bundled spec once (as the pack's copy), plus the changed copy
@@ -188,14 +185,11 @@ void main() {
   });
 
   test('bundled specs survive when remote packs fail to load', () async {
-    final container = ProviderContainer(
-      overrides: [
-        // Simulate the cached-pack provider itself yielding nothing (its own
-        // errors are swallowed to {} in production).
-        cachedSpecPacksProvider.overrideWith((ref) async => const {}),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      // Simulate the cached-pack provider itself yielding nothing (its own
+      // errors are swallowed to {} in production).
+      cachedSpecPacksProvider.overrideWith((ref) async => const {}),
+    ]);
 
     final specs = await container.read(deviceSpecsProvider.future);
     expect(

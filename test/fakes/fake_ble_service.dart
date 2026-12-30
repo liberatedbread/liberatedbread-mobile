@@ -25,7 +25,7 @@ class FakeBleService implements BleService, BleConnectCanceller {
   /// Thrown by [connect]. Mutable for the same reason as [scanError].
   Object? connectError;
   final Object? discoverError;
-  final Object? readError;
+  Object? readError;
 
   /// Stream returned by [subscribeCharacteristic]; defaults to an empty stream.
   final Stream<List<int>>? notifyStream;
@@ -76,6 +76,11 @@ class FakeBleService implements BleService, BleConnectCanceller {
   /// letting a test hold writes in flight to exercise send serialization.
   final Future<void>? writeGate;
 
+  /// Thrown by [writeCharacteristic] while set; the write is not recorded.
+  /// Mutable like [connectError], so a test can refuse one write and let
+  /// the next one through.
+  Object? writeError;
+
   final List<String> connectedIds = [];
   final List<String> disconnectedIds = [];
   final List<({String deviceId, String charUuid, List<int> value})> writes = [];
@@ -109,6 +114,7 @@ class FakeBleService implements BleService, BleConnectCanceller {
     this.scanHold,
     this.mtuToReturn = 23,
     this.writeGate,
+    this.writeError,
     this.rssiValues = const [],
     this.rssiError,
     this.rssiErrorAfter = 0,
@@ -214,6 +220,7 @@ class FakeBleService implements BleService, BleConnectCanceller {
     List<int> value,
   ) async {
     if (writeGate != null) await writeGate;
+    if (writeError case final error?) throw error;
     writes.add((deviceId: deviceId, charUuid: charUuid, value: value));
   }
 

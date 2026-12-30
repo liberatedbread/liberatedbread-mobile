@@ -21,11 +21,14 @@ import 'package:liberated_bread_mobile/widgets/device_control_panel.dart';
 import 'package:liberated_bread_mobile/widgets/entity_sensor_card.dart';
 import 'package:liberated_bread_mobile/widgets/raw_characteristic_widget.dart';
 import 'package:liberated_bread_mobile/widgets/switch_control_card.dart';
+import 'package:liberated_bread_mobile/widgets/typed_command_widget.dart';
 import 'package:liberated_bread_mobile/widgets/typed_characteristic_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 /// A stand-in for the vendored Bluetooth SIG registry the panel names
 /// standard services from.
@@ -112,9 +115,7 @@ void main() {
         characteristics: [],
       ),
     ];
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(1200, 2400));
     await tester.pumpWidget(
       await _wrap(
         const DeviceControlPanel(
@@ -267,24 +268,13 @@ void main() {
       ],
     );
 
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'SeeBlue Motorcycle LEDs',
       manufacturer: 'SeeBlue',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['LEDGlow'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: [light('Direct', 'direct_on'), light('LEDGlow-V2', 'v2_on')],
       services: const [
@@ -377,26 +367,14 @@ void main() {
     const charUuid = '0000fff1-0000-1000-8000-00805f9b34fb';
     // `final`, not `const`: DeviceSpecDto.companyIds is a Uint16List, which has
     // no const form.
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(
           uuid: svcUuid,
@@ -630,26 +608,14 @@ void main() {
     // Arriving here to find neither — just controls, appearing — leaves the
     // user to infer what the app decided, with nothing to check it against.
     const svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(uuid: svcUuid, name: 'Control Service', characteristics: []),
       ],
@@ -691,26 +657,14 @@ void main() {
       'typed controls', (tester) async {
     const svcUuid = '0000fe00-0000-1000-8000-00805f9b34fb';
     const charUuid = '0000fe02-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Test Walking Pad',
       manufacturer: 'Acme Fitness',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(
           uuid: svcUuid,
@@ -806,24 +760,13 @@ void main() {
     // that already draws them as its big buttons.
     const svcUuid = '0000fe00-0000-1000-8000-00805f9b34fb';
     const charUuid = '0000fe02-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Test Walking Pad',
       manufacturer: 'Acme Fitness',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'treadmill',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: const <EntityDto>[
         EntityDto(
@@ -948,24 +891,12 @@ void main() {
       variants: const [],
     );
 
-    DeviceSpecDto airSpec({String category = 'sensor'}) => DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    DeviceSpecDto airSpec({String category = 'sensor'}) => testDeviceSpec(
       deviceName: 'Acme Air Monitor',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: category,
-      localNamePrefixes: const [],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: [
         sensor('Radon 24h Average', radonChar, unit: 'Bq/m³'),
@@ -1243,25 +1174,13 @@ void main() {
     // Specs vendored before `device.category` existed. The header must not
     // render a stray separator or a placeholder saying nothing.
     const svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
-    final spec = DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    final spec = testDeviceSpec(
       deviceName: 'Legacy Device',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'abandoned',
-      protocol: 'ble',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [svcUuid],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
-      entities: const <EntityDto>[],
       services: const [
         ServiceDto(uuid: svcUuid, name: 'Control Service', characteristics: []),
       ],
@@ -1328,10 +1247,11 @@ void main() {
       expect(find.text('Command service'), findsNothing);
     });
 
-    testWidgets('a command no card sends keeps its service on the main '
-        'surface', (tester) async {
+    testWidgets('a command no card sends is lifted out of its service', (
+      tester,
+    ) async {
       // Only turn_on is bound, so `unlock` has no card: folding the service
-      // away would hide the one place it can be sent from.
+      // away alone would hide the one place it can be sent from.
       final half = _switchEntity('Power');
       await _pumpCategorySpec(
         tester,
@@ -1353,13 +1273,21 @@ void main() {
       );
 
       expect(find.byType(SwitchControlCard), findsOneWidget);
-      expect(find.byKey(_advancedRow), findsNothing);
+      expect(find.text('Command service'), findsNothing);
+      await tester.tap(find.text('More commands'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TypedCommandWidget, 'unlock'), findsOneWidget);
+      expect(find.widgetWithText(TypedCommandWidget, 'lock'), findsNothing);
+
+      // Not a second time in the service it came from.
+      await _toggleAdvanced(tester);
       expect(find.text('Command service'), findsOneWidget);
-      expect(find.byType(TypedCharacteristicWidget), findsOneWidget);
+      expect(find.widgetWithText(TypedCommandWidget, 'unlock'), findsOneWidget);
     });
 
     testWidgets('opening and closing Advanced never tears a subscription '
         'down', (tester) async {
+      useSurface(tester, const Size(800, 1200));
       // The cards under the row are hidden, not unbuilt: a characteristic
       // widget's dispose turns notifications off on the peripheral for
       // every listener, the cards above included.
@@ -1556,24 +1484,13 @@ void main() {
       ],
     );
 
-    DeviceSpecDto lightSpecWith(List<EntityDto> entities) => DeviceSpecDto(
-      nameMatchers: const [],
-      platformFallbackTypes: const [],
-      txtMatchGroups: const [],
-      hiddenEntityNames: const [],
+    DeviceSpecDto lightSpecWith(List<EntityDto> entities) => testDeviceSpec(
       deviceName: 'Example Smart Bulb',
       manufacturer: 'Acme Corp',
       manufacturerStatus: 'active',
-      protocol: 'ble',
       category: 'light',
       localNamePrefixes: const ['ACME_'],
-      localNames: const [],
       serviceUuids: const [lightSvc],
-      companyIds: Uint16List(0),
-      macPrefixes: const [],
-      mdnsServiceTypes: const [],
-      ssdpSearchTargets: const [],
-      lanProtocols: const [],
       defaultPort: null,
       entities: entities,
       services: const [
@@ -1704,6 +1621,184 @@ void main() {
       expect(find.byType(TypedCharacteristicWidget), findsOneWidget);
     });
 
+    CommandDto command(String name, {bool advanced = false}) => CommandDto(
+      name: name,
+      description: 'About $name',
+      parameters: const [],
+      isFixed: true,
+      isEncodable: true,
+      advanced: advanced,
+    );
+
+    /// A device of [category] whose one service carries [commands].
+    DeviceSpecDto oneService(
+      String category, {
+      required List<CommandDto> commands,
+      required List<EntityDto> entities,
+      ImageUploadDto? imageUpload,
+    }) => testDeviceSpec(
+      imageUpload: imageUpload,
+      deviceName: 'Example Thing',
+      manufacturer: 'Acme Corp',
+      manufacturerStatus: 'active',
+      category: category,
+      serviceUuids: const [lightSvc],
+      entities: entities,
+      services: [
+        ServiceDto(
+          uuid: lightSvc,
+          name: 'Control Service',
+          characteristics: [
+            CharacteristicDto(
+              uuid: lightChar,
+              name: 'Command',
+              canRead: true,
+              canWrite: true,
+              canNotify: false,
+              commands: commands,
+              formatFields: const [],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    const temperature = EntityDto(
+      name: 'Temperature',
+      variants: [],
+      platform: 'sensor',
+      stateCharacteristic: lightChar,
+      canNotify: false,
+      hasFormat: true,
+      onWhenNonzero: false,
+      options: [],
+      actions: [],
+    );
+    const more = ValueKey('more-commands');
+
+    testWidgets('a mug with a light keeps its settings in sight', (
+      tester,
+    ) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'appliance',
+          entities: const [bulb],
+          commands: [command('power_on'), command('set_celsius')],
+        ),
+      );
+      expect(find.text('Control Service'), findsNothing);
+      await tester.tap(find.text('More commands'));
+      await tester.pumpAndSettle();
+      Finder inCard(String text) =>
+          find.descendant(of: find.byKey(more), matching: find.text(text));
+      expect(inCard('About set_celsius'), findsOneWidget);
+      expect(inCard('About power_on'), findsNothing);
+    });
+
+    testWidgets("a printer's job steps are not offered as commands", (
+      tester,
+    ) async {
+      // Tall enough that the list builds what is under the image editor.
+      useSurface(tester, const Size(800, 3000));
+      for (final (category, shown) in [('printer', false), ('display', true)]) {
+        await pumpLight(
+          tester,
+          spec: oneService(
+            category,
+            entities: const [temperature],
+            commands: [command('print_start'), command('page_end')],
+            imageUpload: _paper,
+          ),
+        );
+        expect(
+          find.byKey(more),
+          shown ? findsOneWidget : findsNothing,
+          reason: category,
+        );
+        expect(find.text('Control Service'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a sensor offers its settings, folded, and only those', (
+      tester,
+    ) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'sensor',
+          entities: const [temperature],
+          commands: [
+            command('set_fahrenheit'),
+            command('get_battery'),
+            command('delete_measurements'),
+            command('factory_reset'),
+            command('set_calibration', advanced: true),
+          ],
+        ),
+        // The same service twice, as some devices have it.
+        discovered: [services.first, services.first],
+      );
+      expect(find.text('Set fahrenheit'), findsNothing);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      Finder inCard(String text) =>
+          find.descendant(of: find.byKey(more), matching: find.text(text));
+      expect(inCard('About set_fahrenheit'), findsOneWidget);
+      for (final other in [
+        'get_battery',
+        'delete_measurements',
+        'factory_reset',
+        'set_calibration',
+      ]) {
+        expect(inCard('About $other'), findsNothing, reason: other);
+      }
+    });
+
+    testWidgets('no card for a sensor that can only be asked', (tester) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'sensor',
+          entities: const [temperature],
+          commands: [command('get_battery'), command('query_status')],
+        ),
+      );
+      expect(find.byKey(more), findsNothing);
+    });
+
+    for (final (category, shown) in [('appliance', true), ('lock', false)]) {
+      testWidgets('what a reading hides is offered on: $category = $shown', (
+        tester,
+      ) async {
+        await pumpLight(
+          tester,
+          spec: oneService(
+            category,
+            entities: const [temperature],
+            commands: [command('set_volume_low')],
+          ),
+        );
+        expect(find.byKey(more), shown ? findsOneWidget : findsNothing);
+      });
+    }
+
+    testWidgets("a light's leftover commands stay under Advanced", (
+      tester,
+    ) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'light',
+          entities: const [bulb],
+          commands: [command('power_on'), command('set_chip_order')],
+        ),
+      );
+      expect(find.byKey(more), findsNothing);
+      expect(find.text('Control Service'), findsNothing);
+    });
+
     testWidgets('a service whose every characteristic is an on-screen '
         'reading starts folded', (tester) async {
       // The Battery Service repeated the Readings card's "Battery 85 %" as
@@ -1733,6 +1828,11 @@ void main() {
 
       expect(find.byType(EntitySensorCard), findsOneWidget);
       await _toggleAdvanced(tester);
+      await tester.scrollUntilVisible(
+        find.text('Battery Service'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Battery Service'), findsOneWidget);
       expect(find.byType(RawCharacteristicWidget), findsNothing);
 
@@ -1910,24 +2010,13 @@ DeviceSpecDto _categorySpec({
   required String category,
   List<EntityDto> entities = const [],
   ImageUploadDto? imageUpload,
-}) => DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+}) => testDeviceSpec(
   deviceName: 'Test $category',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: category,
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
   serviceUuids: const [_catSvcUuid],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
   entities: entities,
   imageUpload: imageUpload,
@@ -2007,25 +2096,12 @@ Future<void> _pumpCategorySpec(WidgetTester tester, DeviceSpecDto spec) async {
 const _tieSvcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _tieCharUuid = '0000fff1-0000-1000-8000-00805f9b34fb';
 
-final _brandA = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _brandA = testDeviceSpec(
   deviceName: 'Brand A Lights',
   manufacturer: 'Vendor A',
   manufacturerStatus: 'active',
-  protocol: 'ble',
-  localNamePrefixes: [],
-  localNames: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: [],
-  lanProtocols: const [],
   defaultPort: null,
   serviceUuids: [_tieSvcUuid],
-  entities: <EntityDto>[],
   services: [
     const ServiceDto(
       uuid: _tieSvcUuid,
@@ -2055,25 +2131,12 @@ final _brandA = DeviceSpecDto(
   ],
 );
 
-final _brandB = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _brandB = testDeviceSpec(
   deviceName: 'Brand B Lights',
   manufacturer: 'Vendor B',
   manufacturerStatus: 'active',
-  protocol: 'ble',
-  localNamePrefixes: [],
-  localNames: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: [],
-  lanProtocols: const [],
   defaultPort: null,
   serviceUuids: [_tieSvcUuid],
-  entities: <EntityDto>[],
   services: [
     const ServiceDto(uuid: _tieSvcUuid, name: 'B Control', characteristics: []),
   ],

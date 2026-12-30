@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
 import 'package:liberated_bread_mobile/services/uv/e1_printer.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/surface.dart';
 
 const _did = 'USPRAKM-012345-ABCDE';
 
@@ -104,9 +105,7 @@ void main() {
     });
 
     Future<void> tap(WidgetTester tester, {NetworkDevice? device}) async {
-      tester.view.physicalSize = const Size(500, 2600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(500, 2600));
       await tester.pumpWidget(
         ProviderScope(
           overrides: [

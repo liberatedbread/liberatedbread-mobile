@@ -468,7 +468,9 @@ described instead.
 ### SavedDevicesScreen — `lib/screens/saved_devices_screen.dart`
 
 The Saved tab: devices the user has already paired with, newest first, each
-with reconnect and forget. Previously a "History" section pinned to the bottom
+with reconnect, rename and forget. A menu on the device's own screen renames
+and forgets it too, and puts it in a group
+(`lib/widgets/saved_record_actions.dart`, shared by both). Previously a "History" section pinned to the bottom
 of the scan screen, below however many strangers' earbuds the last scan turned
 up — a device you have already set up is the one you come back to. A saved
 record keeps an id, a name, a last-seen stamp, the type it last matched, and

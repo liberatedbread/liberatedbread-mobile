@@ -3,6 +3,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/radio_target.dart';
+import '../models/saved_record.dart';
 import 'prefs_json_list.dart';
 
 /// A radio the user has talked to and wants to keep.
@@ -13,10 +14,13 @@ import 'prefs_json_list.dart';
 /// radio reopens the radio screen, over Bluetooth or a cable. And the
 /// category vocabulary is owned upstream by the device-spec schema, which has
 /// no "radio" — radios are not spec-matched at all.
-class SavedRadio {
+class SavedRadio with SavedRecord {
   final RadioTransport transport;
   final String id;
+  @override
   final String name;
+  @override
+  final String? label;
 
   /// The radio model last used with this radio, which the device screen
   /// opens on. Null until one has been chosen: the radio cannot be asked.
@@ -29,17 +33,32 @@ class SavedRadio {
     required this.id,
     required this.name,
     required this.lastSeen,
+    this.label,
     this.radioProfileId,
   });
 
   RadioTarget get target =>
       RadioTarget(transport: transport, id: id, name: name);
 
+  @override
+  String get ownTitle => target.displayName;
+
+  /// This record as the user calls it, or under its own name when null.
+  SavedRadio withLabel(String? label) => SavedRadio(
+    transport: transport,
+    id: id,
+    name: name,
+    lastSeen: lastSeen,
+    label: deviceLabel(label),
+    radioProfileId: radioProfileId,
+  );
+
   Map<String, dynamic> toJson() => {
     'transport': transport.wireName,
     'id': id,
     'name': name,
     'lastSeen': lastSeen.toIso8601String(),
+    if (label != null) 'label': label,
     if (radioProfileId != null) 'radioProfileId': radioProfileId,
   };
 
@@ -49,20 +68,18 @@ class SavedRadio {
     final transport = RadioTransport.fromWire(json['transport']);
     final id = json['id'];
     final name = json['name'];
-    final lastSeen = json['lastSeen'];
-    final profileId = json['radioProfileId'];
     if (transport == null || id is! String || id.isEmpty || name is! String) {
       return null;
     }
-    final parsed = lastSeen is String ? DateTime.tryParse(lastSeen) : null;
     return SavedRadio(
       transport: transport,
       id: id,
       name: name,
-      lastSeen: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
-      radioProfileId: profileId is String && profileId.isNotEmpty
-          ? profileId
-          : null,
+      lastSeen:
+          jsonDateTime(json['lastSeen']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      label: deviceLabel(json['label']),
+      radioProfileId: jsonNonEmptyString(json['radioProfileId']),
     );
   }
 
@@ -96,6 +113,13 @@ class SavedRadioStore {
   /// Insert or replace [radio], keeping the list newest-first.
   Future<List<SavedRadio>> save(SavedRadio radio) async {
     final radios = load().where((r) => r != radio).toList()..insert(0, radio);
+    await _write(radios);
+    return radios;
+  }
+
+  /// Update [radio] where it stands in the list.
+  Future<List<SavedRadio>> replace(SavedRadio radio) async {
+    final radios = [for (final r in load()) r == radio ? radio : r];
     await _write(radios);
     return radios;
   }

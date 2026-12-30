@@ -297,6 +297,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, double> dco_decode_Map_String_f_64_None(dynamic raw);
 
   @protected
+  Map<String, int> dco_decode_Map_String_i_32_None(dynamic raw);
+
+  @protected
   Map<String, Uint8List> dco_decode_Map_String_list_prim_u_8_strict_None(
     dynamic raw,
   );
@@ -596,11 +599,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MacPrefixDto dco_decode_box_autoadd_mac_prefix_dto(dynamic raw);
 
   @protected
+  NetworkActionDto dco_decode_box_autoadd_network_action_dto(dynamic raw);
+
+  @protected
   NetworkCredentialIssuanceDto
   dco_decode_box_autoadd_network_credential_issuance_dto(dynamic raw);
 
   @protected
   NetworkDeviceDto dco_decode_box_autoadd_network_device_dto(dynamic raw);
+
+  @protected
+  NetworkPinPairingDto dco_decode_box_autoadd_network_pin_pairing_dto(
+    dynamic raw,
+  );
 
   @protected
   NetworkReadingDto dco_decode_box_autoadd_network_reading_dto(dynamic raw);
@@ -1281,6 +1292,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PpppData> dco_decode_list_pppp_data(dynamic raw);
 
   @protected
+  Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
+
+  @protected
   Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
 
   @protected
@@ -1318,6 +1332,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, double)> dco_decode_list_record_string_f_64(dynamic raw);
+
+  @protected
+  List<(String, int)> dco_decode_list_record_string_i_32(dynamic raw);
 
   @protected
   List<(String, Uint8List)> dco_decode_list_record_string_list_prim_u_8_strict(
@@ -1406,6 +1423,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<UdpProbeDto> dco_decode_list_udp_probe_dto(dynamic raw);
 
   @protected
+  List<UploadOptionDto> dco_decode_list_upload_option_dto(dynamic raw);
+
+  @protected
   List<WebSocketChannelDto> dco_decode_list_web_socket_channel_dto(dynamic raw);
 
   @protected
@@ -1489,6 +1509,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkOptionDto dco_decode_network_option_dto(dynamic raw);
+
+  @protected
+  NetworkPinPairingDto dco_decode_network_pin_pairing_dto(dynamic raw);
 
   @protected
   NetworkReadBackDto dco_decode_network_read_back_dto(dynamic raw);
@@ -1603,8 +1626,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MacPrefixDto? dco_decode_opt_box_autoadd_mac_prefix_dto(dynamic raw);
 
   @protected
+  NetworkActionDto? dco_decode_opt_box_autoadd_network_action_dto(dynamic raw);
+
+  @protected
   NetworkCredentialIssuanceDto?
   dco_decode_opt_box_autoadd_network_credential_issuance_dto(dynamic raw);
+
+  @protected
+  NetworkPinPairingDto? dco_decode_opt_box_autoadd_network_pin_pairing_dto(
+    dynamic raw,
+  );
 
   @protected
   NetworkReadingDto? dco_decode_opt_box_autoadd_network_reading_dto(
@@ -1849,6 +1880,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, double) dco_decode_record_string_f_64(dynamic raw);
 
   @protected
+  (String, int) dco_decode_record_string_i_32(dynamic raw);
+
+  @protected
   (String, Uint8List) dco_decode_record_string_list_prim_u_8_strict(
     dynamic raw,
   );
@@ -2025,6 +2059,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UnpairDto dco_decode_unpair_dto(dynamic raw);
+
+  @protected
+  UploadOptionDto dco_decode_upload_option_dto(dynamic raw);
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
@@ -2282,6 +2319,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, double> sse_decode_Map_String_f_64_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<String, int> sse_decode_Map_String_i_32_None(
     SseDeserializer deserializer,
   );
 
@@ -2669,6 +2711,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NetworkActionDto sse_decode_box_autoadd_network_action_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NetworkCredentialIssuanceDto
   sse_decode_box_autoadd_network_credential_issuance_dto(
     SseDeserializer deserializer,
@@ -2676,6 +2723,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkDeviceDto sse_decode_box_autoadd_network_device_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NetworkPinPairingDto sse_decode_box_autoadd_network_pin_pairing_dto(
     SseDeserializer deserializer,
   );
 
@@ -3582,6 +3634,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PpppData> sse_decode_list_pppp_data(SseDeserializer deserializer);
 
   @protected
+  Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
+
+  @protected
   Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
 
   @protected
@@ -3631,6 +3686,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, double)> sse_decode_list_record_string_f_64(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<(String, int)> sse_decode_list_record_string_i_32(
     SseDeserializer deserializer,
   );
 
@@ -3753,6 +3813,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<UdpProbeDto> sse_decode_list_udp_probe_dto(SseDeserializer deserializer);
 
   @protected
+  List<UploadOptionDto> sse_decode_list_upload_option_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<WebSocketChannelDto> sse_decode_list_web_socket_channel_dto(
     SseDeserializer deserializer,
   );
@@ -3860,6 +3925,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkOptionDto sse_decode_network_option_dto(SseDeserializer deserializer);
+
+  @protected
+  NetworkPinPairingDto sse_decode_network_pin_pairing_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   NetworkReadBackDto sse_decode_network_read_back_dto(
@@ -4016,8 +4086,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NetworkActionDto? sse_decode_opt_box_autoadd_network_action_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NetworkCredentialIssuanceDto?
   sse_decode_opt_box_autoadd_network_credential_issuance_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NetworkPinPairingDto? sse_decode_opt_box_autoadd_network_pin_pairing_dto(
     SseDeserializer deserializer,
   );
 
@@ -4318,6 +4398,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, double) sse_decode_record_string_f_64(SseDeserializer deserializer);
 
   @protected
+  (String, int) sse_decode_record_string_i_32(SseDeserializer deserializer);
+
+  @protected
   (String, Uint8List) sse_decode_record_string_list_prim_u_8_strict(
     SseDeserializer deserializer,
   );
@@ -4534,6 +4617,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UnpairDto sse_decode_unpair_dto(SseDeserializer deserializer);
+
+  @protected
+  UploadOptionDto sse_decode_upload_option_dto(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
@@ -4841,6 +4927,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_f_64_None(
     Map<String, double> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_String_i_32_None(
+    Map<String, int> self,
     SseSerializer serializer,
   );
 
@@ -5326,6 +5418,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_network_action_dto(
+    NetworkActionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_network_credential_issuance_dto(
     NetworkCredentialIssuanceDto self,
     SseSerializer serializer,
@@ -5334,6 +5432,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_network_device_dto(
     NetworkDeviceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_network_pin_pairing_dto(
+    NetworkPinPairingDto self,
     SseSerializer serializer,
   );
 
@@ -6535,6 +6639,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_pppp_data(List<PpppData> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_prim_i_32_strict(
+    Int32List self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_i_64_strict(
     Int64List self,
     SseSerializer serializer,
@@ -6606,6 +6716,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_record_string_f_64(
     List<(String, double)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_record_string_i_32(
+    List<(String, int)> self,
     SseSerializer serializer,
   );
 
@@ -6760,6 +6876,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_upload_option_dto(
+    List<UploadOptionDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_web_socket_channel_dto(
     List<WebSocketChannelDto> self,
     SseSerializer serializer,
@@ -6906,6 +7028,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_network_option_dto(
     NetworkOptionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_network_pin_pairing_dto(
+    NetworkPinPairingDto self,
     SseSerializer serializer,
   );
 
@@ -7093,8 +7221,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_network_action_dto(
+    NetworkActionDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_network_credential_issuance_dto(
     NetworkCredentialIssuanceDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_network_pin_pairing_dto(
+    NetworkPinPairingDto? self,
     SseSerializer serializer,
   );
 
@@ -7486,6 +7626,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_record_string_i_32(
+    (String, int) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_record_string_list_prim_u_8_strict(
     (String, Uint8List) self,
     SseSerializer serializer,
@@ -7778,6 +7924,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unpair_dto(UnpairDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_upload_option_dto(
+    UploadOptionDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);

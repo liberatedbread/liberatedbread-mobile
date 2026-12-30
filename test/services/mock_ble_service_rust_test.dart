@@ -35,17 +35,11 @@ services:
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   group('FRB round-trip', () {
     test('mockWrite then mockRead returns the written bytes', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       await rust.mockReset();
       const deviceId = 'dev1';
       const charUuid = '00002a19-0000-1000-8000-00805f9b34fb';
@@ -63,10 +57,7 @@ void main() {
     });
 
     test('MockBleService reads match the Rust simulator default', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       await rust.mockReset();
       expect(MockBleService.rustAvailable, isTrue);
       final svc = MockBleService(loadSpec: () async => _bulbYaml, pace: 0.01);
@@ -83,10 +74,7 @@ void main() {
     test(
       'mock GATT tree is derived from the spec, not written into the app',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         await rust.mockReset();
         // Every mock device resolves through the same loader, so handing back one
         // spec makes each of them advertise that spec's services. The point is
@@ -111,10 +99,7 @@ void main() {
     test(
       'a mock device backed by a different spec reads through that spec',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         await rust.mockReset();
         // The Airthings mock exists to prove demo mode is not bulb-shaped: its
         // temperature is int16 with `scale: 0.01`, so the simulator must produce
@@ -131,10 +116,7 @@ void main() {
     );
 
     test('an error in the core is one, not a made-up value', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // It used to be covered up with the Dart table that stands in where
       // there is no core, so a device whose spec did not load read as a bulb
       // at 85% battery.

@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -15,6 +14,9 @@ import '../providers/ble_provider.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/ble_service.dart';
+import '../widgets/announce.dart';
+import '../widgets/entity_cards/entity_card_chrome.dart';
+import '../widgets/snack.dart';
 
 /// Hot/cold locator for a connected device: polls the connection's RSSI once
 /// a second, shows a distance guess with the raw readings behind it, and —
@@ -122,15 +124,7 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
       if (trend == RssiTrend.closer) 'getting closer',
       if (trend == RssiTrend.farther) 'getting farther',
     ].join(', ');
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-      ),
-    );
+    announce(context, message);
   }
 
   void _startPolling() {
@@ -236,10 +230,14 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
       );
       if (stop) _ringing = null;
       if (!mounted) return;
-      _showSnack(stop ? 'Stopped ${action.label}' : 'Sent ${action.label}');
+      showSnack(
+        context,
+        stop ? 'Stopped ${action.label}' : 'Sent ${action.label}',
+      );
     } catch (e) {
       if (!mounted) return;
-      _showSnack(
+      showSnack(
+        context,
         friendlyErrorText(
           e,
           context: 'find-device alert ${action.commandName ?? action.label}',
@@ -268,12 +266,6 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
   String _actionKey(FindAlertAction action, {required bool stop}) =>
       '${action.serviceUuid}/${action.charUuid}:'
       '${action.commandName ?? action.label}${stop ? ':stop' : ''}';
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
-  }
 
   @override
   void dispose() {
@@ -696,11 +688,7 @@ class _SignalDetailsCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

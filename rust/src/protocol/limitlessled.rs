@@ -143,11 +143,7 @@ pub fn render_request(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<Vec<LegacyFrame>, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     if command.transport.as_deref() != Some(TRANSPORT)
         || command.action.as_deref() != Some(LEGACY_COMMAND)
@@ -271,25 +267,14 @@ fn argument_byte(
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{values, vendored_yaml};
 
     fn raw_spec() -> String {
-        std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
-                "../vendor/protocol-specs/device-specs/devices/limitlessled-milight-bridge.yaml",
-            ),
-        )
-        .expect("the bridge spec is vendored")
+        vendored_yaml("limitlessled-milight-bridge.yaml")
     }
 
     fn spec() -> DeviceSpec {
         parse_device_spec(&raw_spec()).expect("the bridge spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
     }
 
     /// `"45 00 55"` as bytes.

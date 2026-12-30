@@ -337,24 +337,11 @@ setup_linux_desktop() {
 
 # ── flutter_rust_bridge codegen ──────────────────────────────────────────────
 
+# The installer CI uses: it skips when the pinned version is already on PATH
+# and rebuilds when another one is, so setup and CI cannot disagree about
+# what "matches the pin" means.
 install_frb_codegen() {
-  if command_exists flutter_rust_bridge_codegen; then
-    # Same version parse as scripts/test.sh — keep the two in sync so both
-    # agree on what "matches the pin" means.
-    local current
-    current="$(flutter_rust_bridge_codegen --version 2>/dev/null \
-      | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
-    if [[ "$current" == "$FRB_VERSION" ]]; then
-      log "flutter_rust_bridge_codegen ${FRB_VERSION} already installed."
-      return
-    fi
-    warn "flutter_rust_bridge_codegen ${current:-unknown} does not match pinned ${FRB_VERSION}. Reinstalling..."
-    cargo install --locked --force "flutter_rust_bridge_codegen@${FRB_VERSION}"
-    return
-  fi
-
-  log "Installing flutter_rust_bridge_codegen v${FRB_VERSION}..."
-  cargo install --locked "flutter_rust_bridge_codegen@${FRB_VERSION}"
+  FRB_VERSION="$FRB_VERSION" "$SCRIPT_DIR/ci-install-frb.sh"
 }
 
 # ── Android SDK ──────────────────────────────────────────────────────────────

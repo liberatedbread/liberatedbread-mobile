@@ -40,6 +40,21 @@ void main() {
     expect(RegExp(r'^\s+null$', multiLine: true).hasMatch(reading), isFalse);
   });
 
+  test('only a content:// URI is opened', () {
+    // The SEND filter cannot restrict the scheme, so any app can put a
+    // file:// path in EXTRA_STREAM, one into this app's own data included.
+    // It is refused before the resolver is asked, with the payload Dart
+    // already has a message for.
+    final body = readShareBody();
+    const refusal =
+        'if (uri.scheme != "content") return failure("unreadable", uri)';
+    expect(body, contains(refusal));
+    expect(
+      body.indexOf(refusal),
+      lessThan(body.indexOf('contentResolver.openInputStream(uri)')),
+    );
+  });
+
   test('a thrown read or an exhausted heap is reported too', () {
     final body = readShareBody();
     expect(

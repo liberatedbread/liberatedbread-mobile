@@ -9,12 +9,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_keys.dart';
 import '../core/error_text.dart';
+import '../core/hex.dart';
 import '../core/value_format.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
+import 'snack.dart';
 
 /// Step of the speed steppers and slider, in DISPLAY units (km/h where the
 /// spec declares one). Walking pads move in half-km/h clicks in their stock
@@ -153,7 +155,8 @@ _resolve(
     final commandName = action?.commandName;
     if (action == null || commandName == null) return null;
     for (final c in commands) {
-      if (c.charUuid.toLowerCase() == action.characteristicUuid.toLowerCase() &&
+      if (normalizeUuid(c.charUuid) ==
+              normalizeUuid(action.characteristicUuid) &&
           c.command.name == commandName) {
         return c;
       }
@@ -518,7 +521,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
           _status = 'Sent $label';
           _failed = false;
         });
-        _showSnack('Sent $label');
+        showSnack(context, 'Sent $label');
       }
       return _SendOutcome.sent;
     } catch (e) {
@@ -537,16 +540,10 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
           _status = text;
           _failed = true;
         });
-        _showSnack(text);
+        showSnack(context, text);
       }
       return attempted ? _SendOutcome.uncertain : _SendOutcome.notSent;
     }
-  }
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<_SendOutcome> _sendVerb(_ResolvedVerb verb) => _send(
@@ -730,7 +727,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
   }
 
   int _speedDecimals(_ResolvedSpeed speed) {
-    final scaleDecimals = decimalsForStep(speedScaleOf(speed.parameter).abs());
+    final scaleDecimals = decimalsForStep(speedScaleOf(speed.parameter));
     final stepDecimals = decimalsForStep(_speedStep);
     return scaleDecimals > stepDecimals ? scaleDecimals : stepDecimals;
   }

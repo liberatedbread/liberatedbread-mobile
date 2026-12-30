@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/radio_channel.dart';
@@ -367,6 +368,21 @@ void main() {
       expect(repeater.copyWith(skip: true), isNot(repeater));
       expect(repeater.copyWith(skip: true).hashCode, isNot(repeater.hashCode));
     });
+  });
+
+  test('the DCS codes are the ones the codec indexes, in its order', () {
+    // A code this list lacks reads as no tone and is lost on the next write;
+    // one the codec lacks cannot be written at all.
+    final source = File(
+      'rust/src/protocol/radio/codeplug.rs',
+    ).readAsStringSync();
+    final table = RegExp(
+      r'const DCS_CODES: \[u16; \d+\] = \[([^\]]*)\]',
+    ).firstMatch(source)!.group(1)!;
+    expect([
+      for (final code in RegExp(r'\d+').allMatches(table))
+        int.parse(code.group(0)!),
+    ], dcsCodes);
   });
 
   group('enum wire names', () {

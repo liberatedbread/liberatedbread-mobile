@@ -8,7 +8,6 @@
 
 import 'dart:convert';
 import 'dart:io' show Platform;
-import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +16,6 @@ import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
-import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/ble_service_layer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,29 +23,16 @@ import '../fakes/emulated_ble.dart';
 import '../fakes/fake_att_channel.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/routed_ble.dart';
+import '../helpers/spec_dtos.dart';
 
 const _meterId = '18:7A:93:12:DE:94';
 
-final _meterSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _meterSpec = testDeviceSpec(
   deviceName: 'Laser Distance Meter',
   manufacturer: 'Johnson',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   localNamePrefixes: const ['Laser Distance Meter'],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
   bluezRawAtt: true,
 );
 

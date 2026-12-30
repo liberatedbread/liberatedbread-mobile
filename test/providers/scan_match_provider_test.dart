@@ -15,7 +15,9 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/spec_dtos.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 
@@ -37,46 +39,27 @@ const _nukiLockBeacon = [..._nukiLockPrefix, 0x00, 0x01, 0x00, 0x02, 0xc5];
 /// iBeacon. Its bytes change by the second.
 const _continuity = [0x10, 0x05, 0x01, 0x18, 0x6a, 0x3d, 0x8f];
 
-final _spec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _spec = testDeviceSpec(
   deviceName: 'Example Smart Bulb',
   manufacturer: 'Acme',
   manufacturerStatus: 'abandoned',
-  protocol: 'ble',
   category: 'light',
   localNamePrefixes: const ['ACME_'],
-  localNames: const [],
   serviceUuids: const [_svcUuid],
   companyIds: Uint16List.fromList(const [961]),
   macPrefixes: const [
     MacPrefixDto(prefix: 'C4:7C:8D', confidence: MacPrefixConfidence.medium),
   ],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 /// [_spec] as a beacon-shaped product: Apple's company id, narrowed by the
 /// Nuki lock prefix.
-final _beaconSpec = DeviceSpecDto(
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
+final _beaconSpec = testDeviceSpec(
   deviceName: 'Example Beacon Lock',
   manufacturer: 'Acme',
   manufacturerStatus: 'active',
-  protocol: 'ble',
   category: 'lock',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
   companyIds: Uint16List.fromList(const [_apple]),
   manufacturerDataPrefixes: [
     ManufacturerPrefixDto(
@@ -84,13 +67,7 @@ final _beaconSpec = DeviceSpecDto(
       prefix: Uint8List.fromList(_nukiLockPrefix),
     ),
   ],
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
-  lanProtocols: const [],
   defaultPort: null,
-  entities: const <EntityDto>[],
-  services: const [],
 );
 
 ScanMatch _match(
@@ -158,14 +135,10 @@ final _nukiPrefixes = {
 };
 
 ProviderContainer _container(FakeSpecCodec codec) {
-  final c = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => {'bulb.yaml': 'dummy-yaml'}),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => {'bulb.yaml': 'dummy-yaml'}),
+  ]);
 }
 
 void main() {
@@ -371,28 +344,14 @@ void main() {
         severity: 'malicious',
         summary: 'Skimmer module signature.',
       );
-      final flagged = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
+      final flagged = testDeviceSpec(
         deviceName: 'HC-05 skimmer',
         manufacturer: 'Unknown',
         manufacturerStatus: 'unsupported',
-        protocol: 'ble',
         category: 'other',
         securityAdvisory: advisory,
         localNamePrefixes: const ['HC-05'],
-        localNames: const [],
-        serviceUuids: const [],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
         defaultPort: null,
-        entities: const <EntityDto>[],
-        services: const [],
       );
       final c = _container(FakeSpecCodec(spec: flagged));
 
@@ -530,26 +489,22 @@ void main() {
     // company id and every Apple advertisement carries it. Through the real
     // codec and the real spec, so the whole path — identity projection,
     // record marshalling, Rust matcher — is what is under test.
-    late final bool rustReady;
     late final String nukiYaml;
 
     setUpAll(() async {
-      rustReady = await initHostRustLib();
+      await initHostRustLib();
       nukiYaml = await rootBundle.loadString(
         'vendor/protocol-specs/device-specs/devices/nuki-smart-lock.yaml',
       );
     });
 
     Future<ScanGuess?> guessFor(IoTDevice device) async {
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          deviceSpecsProvider.overrideWith(
-            (ref) => {'nuki-smart-lock.yaml': nukiYaml},
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        deviceSpecsProvider.overrideWith(
+          (ref) => {'nuki-smart-lock.yaml': nukiYaml},
+        ),
+      ]);
       // The scan screen keys a row with the catalogue's payload shapes once
       // the identities have loaded; do the same.
       await c.read(specIdentitiesProvider.future);
@@ -560,10 +515,7 @@ void main() {
     test(
       'an Apple device carrying only the company id is not a Nuki',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         final guess = await guessFor(
           _device(
             name: '',
@@ -576,10 +528,7 @@ void main() {
     );
 
     test('a paired lock\'s iBeacon is a Strong Nuki', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final guess = await guessFor(
         _device(
           name: '',
@@ -595,8 +544,7 @@ void main() {
 
   group('a tie on the production codec', () {
     // Two specs that fit the same name, one of which also declares a service.
-    late final bool rustReady;
-    setUpAll(() async => rustReady = await initHostRustLib());
+    useHostRustLib();
 
     const battery = '0000180f-0000-1000-8000-00805f9b34fb';
     const vendor = '0000ec88-0000-1000-8000-00805f9b34fb';
@@ -623,18 +571,15 @@ ${service == null ? '' : '    service_uuids:\n      - "$service"\n'}services:
     /// What a device advertising [service] is called, when only one of the two
     /// specs that fit its name declares it.
     Future<ScanGuess?> guessWith(String service) async {
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          deviceSpecsProvider.overrideWith(
-            (ref) => {
-              'tie-a.yaml': spec('Tie Sensor A', service: service),
-              'tie-b.yaml': spec('Tie Sensor B'),
-            },
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        deviceSpecsProvider.overrideWith(
+          (ref) => {
+            'tie-a.yaml': spec('Tie Sensor A', service: service),
+            'tie-b.yaml': spec('Tie Sensor B'),
+          },
+        ),
+      ]);
       await c.read(specIdentitiesProvider.future);
       return c.read(
         scanGuessProvider(
@@ -644,20 +589,14 @@ ${service == null ? '' : '    service_uuids:\n      - "$service"\n'}services:
     }
 
     test('is not broken by a service everything has', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final guess = await guessWith(battery);
       expect(guess!.otherMatches, 1);
       expect(guess.namesAProduct, isFalse);
     });
 
     test("is broken by the maker's own service", () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final guess = await guessWith(vendor);
       expect(guess!.namesAProduct, isTrue);
       expect(guess.label, 'Tie Sensor A');

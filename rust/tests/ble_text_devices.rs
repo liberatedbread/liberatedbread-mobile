@@ -8,6 +8,9 @@
 //! Entities are found by the command they send, since their names are the
 //! catalogue's to change.
 
+mod common;
+
+use common::vendored_yaml;
 use std::collections::HashMap;
 
 use liberated_bread_core::api::device_api::{
@@ -25,13 +28,6 @@ const ANOVA_STATE: &str = "54e53c60-367a-4783-a5c1-b1770c54142b";
 const HUNTER_REPLY: &str = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 const DOHM_CHANNEL: &str = "00005601-d102-11e1-9b23-00025b005aa5";
 const BOSE_AUDIO: &str = "1cbd5f8f-6c18-4309-9354-703e7d42a74e";
-
-fn spec(file: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vendor/protocol-specs/device-specs/devices")
-        .join(file);
-    std::fs::read_to_string(path).unwrap()
-}
 
 fn entities(yaml: &str) -> Vec<EntityDto> {
     load_device_spec(yaml.to_string()).unwrap().entities
@@ -83,7 +79,7 @@ fn base64(text: &str) -> Vec<u8> {
 
 #[test]
 fn the_cooker_takes_the_vendors_own_example_commands() {
-    let yaml = spec(ANOVA);
+    let yaml = vendored_yaml(ANOVA);
     let (climate, _) = control(&yaml, "set_target_temperature");
     let write =
         encode_entity_value(yaml.clone(), climate.name, climate.entity_index, 65.0).unwrap();
@@ -108,7 +104,7 @@ fn the_cooker_takes_the_vendors_own_example_commands() {
 
 #[test]
 fn a_target_keeps_its_tenth_and_nothing_that_is_no_number_goes_out() {
-    let yaml = spec(ANOVA);
+    let yaml = vendored_yaml(ANOVA);
     let (climate, _) = control(&yaml, "set_target_temperature");
     let set = |value| {
         encode_entity_value(
@@ -130,7 +126,7 @@ fn a_target_keeps_its_tenth_and_nothing_that_is_no_number_goes_out() {
 
 #[test]
 fn heat_is_asked_about_with_the_unit_and_stopping_is_not() {
-    let yaml = spec(ANOVA);
+    let yaml = vendored_yaml(ANOVA);
     for command in ["set_target_temperature", "start_cooking"] {
         let ask = control(&yaml, command).1.ask_first.expect(command);
         assert_eq!(ask.read_characteristic_uuid.as_deref(), Some(ANOVA_STATE));
@@ -160,7 +156,7 @@ fn heat_is_asked_about_with_the_unit_and_stopping_is_not() {
 
 #[test]
 fn the_cookers_replies_say_only_what_they_hold() {
-    let yaml = spec(ANOVA);
+    let yaml = vendored_yaml(ANOVA);
     let state = |text: &str| read(&yaml, ANOVA_STATE, &base64(text));
     assert_eq!(
         state(r#"{"state":"idle","temperatureUnit":"F","currentTemperature":77.5}"#).unwrap(),
@@ -192,7 +188,7 @@ fn the_cookers_replies_say_only_what_they_hold() {
 
 #[test]
 fn watering_is_bounded_and_asked_about() {
-    let yaml = spec(HUNTER);
+    let yaml = vendored_yaml(HUNTER);
     let (_, start) = control(&yaml, "start_station_1");
     let ask = start.ask_first.clone().unwrap();
     let seconds = &ask.params[0];
@@ -220,7 +216,7 @@ fn watering_is_bounded_and_asked_about() {
 
 #[test]
 fn a_controllers_readings_are_polled_and_decoded() {
-    let yaml = spec(HUNTER);
+    let yaml = vendored_yaml(HUNTER);
     let reading = |field: &str| {
         entities(&yaml)
             .into_iter()
@@ -315,7 +311,7 @@ fn the_pin_exchange_is_the_specs() {
 
 #[test]
 fn the_noise_machine_takes_the_specs_example_lines() {
-    let yaml = spec(DOHM);
+    let yaml = vendored_yaml(DOHM);
     let addressed = |bytes: Vec<u8>| {
         String::from_utf8(dohm_api::dohm_addressed(bytes, "00532A".into())).unwrap()
     };
@@ -345,7 +341,7 @@ fn the_noise_machine_takes_the_specs_example_lines() {
 
 #[test]
 fn the_noise_machines_replies_are_told_apart() {
-    let yaml = spec(DOHM);
+    let yaml = vendored_yaml(DOHM);
     let decode = |reply: &str| read(&yaml, DOHM_CHANNEL, reply.as_bytes()).unwrap();
     assert_eq!(decode("M,1$"), ["power=1"]);
     assert_eq!(decode("S,03$"), ["speed=3"]);
@@ -367,7 +363,7 @@ fn the_noise_machines_replies_are_told_apart() {
 
 #[test]
 fn a_volume_changes_one_byte_of_the_frame_that_is_there() {
-    let yaml = spec(BOSE);
+    let yaml = vendored_yaml(BOSE);
     let (volume, action) = control(&yaml, "set_volume");
     assert_eq!(action.current_from.as_deref(), Some(BOSE_AUDIO));
     let set = |value, current: &[u8]| {

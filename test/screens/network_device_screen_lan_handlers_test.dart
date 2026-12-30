@@ -7,7 +7,6 @@
 // UPnP description or reaches Kasa's cipher.
 
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,9 +28,11 @@ import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/yeelight_control_service.dart';
 import 'package:liberated_bread_mobile/widgets/led_image_widget.dart';
+import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/spec_dtos.dart';
 
 class _FakeYeelight extends YeelightControlClient {
   _FakeYeelight(super.codec, {this.failure});
@@ -395,7 +396,7 @@ void main() {
     await _open(tester, codec, [unit], plain: plain);
 
     Future<void> pick(String label) async {
-      await tester.tap(find.byType(DropdownButton<double>));
+      await tester.tap(find.byType(FilterMenu));
       await tester.pumpAndSettle();
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
@@ -665,28 +666,15 @@ const kPurifier = 'philips_air_coap';
 const kPanel = 'popled_json';
 
 /// led-space.yaml as far as the screen needs it: a picture surface.
-DeviceSpecDto _panelSpec() => DeviceSpecDto(
+DeviceSpecDto _panelSpec() => testDeviceSpec(
   protocolHandler: kPanel,
-  nameMatchers: const [],
-  platformFallbackTypes: const [],
-  txtMatchGroups: const [],
-  hiddenEntityNames: const [],
   deviceName: 'LED space',
   manufacturer: 'LOY SPACE',
   manufacturerStatus: 'active',
   protocol: 'wifi',
   category: 'display',
-  localNamePrefixes: const [],
-  localNames: const [],
-  serviceUuids: const [],
-  companyIds: Uint16List(0),
-  macPrefixes: const [],
-  mdnsServiceTypes: const [],
-  ssdpSearchTargets: const [],
   lanProtocols: const [kPanel],
   defaultPort: 9090,
-  entities: const [],
-  services: const [],
   imageUpload: const ImageUploadDto(
     handler: kPanel,
     encodable: true,

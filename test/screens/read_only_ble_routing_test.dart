@@ -21,6 +21,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
+import '../helpers/surface.dart';
+import '../helpers/spec_dtos.dart';
 
 const _name = 'Yummly Smart Thermometer';
 const _maker = 'Yummly';
@@ -29,28 +32,14 @@ class _Codec extends FakeSpecCodec {
   _Codec(String handler)
     : super(
         specByYaml: {
-          'yummly': DeviceSpecDto(
+          'yummly': testDeviceSpec(
             protocolHandler: handler,
-            nameMatchers: const [],
-            platformFallbackTypes: const [],
-            txtMatchGroups: const [],
-            hiddenEntityNames: const [],
             deviceName: _name,
             manufacturer: _maker,
             manufacturerStatus: 'shutdown',
-            protocol: 'ble',
             category: 'sensor',
-            localNamePrefixes: const [],
             localNames: const ['Yummly T1'],
-            serviceUuids: const [],
-            companyIds: Uint16List(0),
-            macPrefixes: const [],
-            mdnsServiceTypes: const [],
-            ssdpSearchTargets: const [],
-            lanProtocols: const [],
             defaultPort: null,
-            entities: const [],
-            services: const [],
           ),
         },
         scanMatches: (_) => [
@@ -71,10 +60,7 @@ class _Codec extends FakeSpecCodec {
 
 void main() {
   Future<FakeBleService> open(WidgetTester tester, String handler) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(800, 1600));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final ble = FakeBleService();
@@ -85,17 +71,14 @@ void main() {
       isConnectable: true,
       discoveredAt: DateTime(2026),
     );
-    final container = ProviderContainer(
-      overrides: [
-        bleServiceProvider.overrideWithValue(ble),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_Codec(handler)),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {'devices/yummly-smart-thermometer.yaml': 'yummly'},
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      bleServiceProvider.overrideWithValue(ble),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_Codec(handler)),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {'devices/yummly-smart-thermometer.yaml': 'yummly'},
+      ),
+    ]);
     await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
     await tester.pumpWidget(
       UncontrolledProviderScope(

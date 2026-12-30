@@ -9,6 +9,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Lights behind an Insteon hub.** The hub cannot list them, so add each one by
+  the address on its label, then turn it on, off or dim it. The app cannot tell
+  whether a light did it. Not yet tried on real hardware.
+- **Twinkly lights take commands.** They want a login first, which the app now
+  does by itself, in groups too. Setting a colour also shows it. Not yet tried
+  on real hardware.
+- **Type on an LG TV from the phone.** Select a text field on the TV, type the
+  text in the app and send it, with an Enter key beside it. The Volume slider
+  now shows where the volume is. Not yet tried on real hardware.
+- **Open an app on an Android TV or a Samsung TV.** Pick a common one, or type
+  its link or id. What you typed is offered again next time. Not yet tried on
+  real hardware.
+- **Pair with a Vizio TV.** The TV shows a PIN, you type it in the app, and the
+  remote works from then on. Changing the input now works too. Not yet tried on
+  real hardware.
+- **Turn a sleeping TV on from the phone.** LG, Samsung, Hisense and Panasonic
+  TVs get a Turn on key on their remote, which sends a wake signal (Wake-on-LAN);
+  Philips, Sony and Vizio TVs offer it when they do not answer. The app asks for
+  the TV's MAC address when it does not know it. A group's On wakes them too.
+  The TV must allow it in its settings. Not yet tried on real hardware.
+- **More of what Wi-Fi devices can do.** Commands that no control used are now
+  under "More commands" on the device's screen: number keys on a Vizio TV,
+  presets on a Bose SoundTouch, pause and resume on an OpenEVSE charger. Resume
+  asks first. Lights gain theirs on the light card: WiZ scenes by name, night
+  mode on a Mi-Light bridge, speed on an SP108E. A SoundTouch's volume can now
+  be set. Not yet tried on real hardware.
+- **Change or forget a saved code for a Wi-Fi device.** A mistyped access code,
+  or one that changed on the device, can be entered again. When the device
+  refuses the saved code the app now says so and asks for it. Not yet tried on
+  real hardware.
+- **Temperatures in °C or °F.** Choose one under More, Temperature units, and
+  every reading is shown in it. You still set a device in its own unit, with
+  yours beside it. Not yet tried on real hardware.
+- **Share saved readings as a spreadsheet file.** Blood pressure, oximeter
+  sessions and any other saved readings, as CSV, only when you ask. Not yet
+  tried on real hardware.
+- **A history for more than rangefinders.** Scales, thermometers, breathalysers,
+  probes and air monitors now keep their readings on the phone, with a chart.
+  Not yet tried on real hardware.
+- **Open a radio backup as a plan.** The Radio tab lists the copies read off
+  your radios and opens one, or a backup file, as a new channel plan without
+  the radio. Not yet tried on real hardware.
+- **Import a CHIRP CSV.** Bring a channel list saved by CHIRP in as a new plan,
+  or into one you have. Rows the app cannot hold are left out, each with the
+  reason.
+- **Tones and scan skip in the channel editor.** Set a channel's transmit and
+  receive tone (CTCSS or DCS, inverted too), and leave a channel out of
+  scanning. Not yet tried on real hardware.
+- **Sign out of eufyMake.** The eufyMake sign-in screen shows which account is
+  signed in and can remove it with its printers' keys. One printer can be
+  forgotten from its own screen. Not yet tried on real hardware.
+- **A menu on every device's screen.** Rename the device, put it in a group or
+  forget it without going back to Saved devices. Forgetting a radio from its own
+  screen can now be undone. Not yet tried on real hardware.
+- **Name your devices.** Give any saved Bluetooth or Wi-Fi device or radio a
+  name of your own, from Saved devices. It shows in groups, in the printer list
+  and at the top of the device's screen. Not yet tried on real hardware.
 - **Devices from 95 more specs are recognised.** What the app can do with each
   one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,
@@ -32,10 +89,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bluetooth lights that take a colour, and iPixel panels. The sound is not
   recorded or sent anywhere, and it stops when you leave the app. The light
   swells rather than flashes.
+- **More buttons for Bluetooth LED lights and panels**: brighter, dimmer, faster
+  and slower on the SP105E, next and previous effect, play and pause, invert,
+  and a panel's torch. Not yet tried on real hardware.
+- **Set a device's clock from the phone in one tap**, for blood pressure cuffs,
+  radon meters, radiator valves and others whose clock had to be dialled in
+  field by field. Not yet tried on real hardware.
+- **Settings that were hidden under Advanced.** A thermometer's units or a radon
+  meter's alarm now have a card of their own, and the settings of a mug or a toy
+  that also has a light are back in sight. Not yet tried on real hardware.
+- **Set a blind part way** on SOMA and AM43 blind motors, which only offered
+  open, stop and close until they had said where they were. Not yet tried on
+  real hardware.
+- **Warm to cool white, in kelvin**, on Philips Hue, Casambi and GE Cync
+  Bluetooth lights. It was an unlabelled slider of the device's own numbers. Not
+  yet tried on real hardware.
+- **Type a number that has no upper limit**, such as an Anova cooker's timer,
+  which moved one minute per tap. Not yet tried on real hardware.
+- **Effects on Happy Lighting strips and BanlanX SP6xxE controllers**, with
+  their speed or mode beside them. Not yet tried on real hardware.
+- **A refresh button on readings the device does not send by itself**, such as
+  a battery level. They kept their first value until you reconnected. Not yet
+  tried on real hardware.
+- **A colour for Philips Hue bulbs over Bluetooth.** They could only be dimmed
+  and warmed. Not yet tried on real hardware.
+- **The other colours of a light or mask**: text and background on LED masks and
+  glasses, one colour across an iDotMatrix, the second and third colours of a
+  motorcycle strip. Philips Hue's Bluetooth effects have names. Not yet tried on
+  real hardware.
+- **WLED's effects by name**, read from the controller, with a box to search
+  them. The app had no control for them. Not yet tried on real hardware.
+- **A colour for IKEA TRADFRI colour bulbs**, which turns the bulb on if it is
+  off. Not yet tried on real hardware.
+- **Movement, speed, brightness, blink and border on LED name badges.** A
+  message longer than the badge scrolls whole, and the badge's rows can be set.
+  Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.
+- **Set one colour on a whole group of lights**, Bluetooth and Wi-Fi together. A
+  light that cannot show the colour is left as it was, and says so. Not yet
+  tried on real hardware.
+- **A paired Hue bridge can join a group of lights.** The group then switches
+  and dims every light on that bridge. Not yet tried on real hardware.
+- **IKEA gateway scenes.** Each room's scenes are under it, to recall with a
+  tap. Not yet tried on real hardware.
+- **Add a remote or sensor to an IKEA gateway, or restart the gateway**, from
+  its menu. Not yet tried on real hardware.
+- **Print a label from a Bluetooth label printer's own page.** A P-touch Cube
+  had only a pairing check there, and a Brother QL could not print over
+  Bluetooth at all. Not yet tried on real hardware.
+- **Darkness and label stock for Bluetooth label printers**, remembered for each
+  printer. Every label went out at one darkness, as a gap label, before. Not yet
+  tried on real hardware.
+- **Say how long your labels are**, and text is centred on the label rather than
+  running into the gap after it. Without that a label is as long as what is on
+  it, as before. Not yet tried on real hardware.
+- **Cancel a label print**, partway through a label where the printer has a way
+  to stop, and otherwise after the copy it is on. A networked Brother QL is sent
+  every copy at once, so it has no Cancel. Not yet tried on real hardware.
+- **Leave copies uncut on a networked Brother QL.** With a continuous roll,
+  several copies can come out as one strip, cut at the end. Not yet tried on
+  real hardware.
+- **Save a label to print again**, on any printer. A label with today's date on
+  it gets the date of the day you print it. Saved labels stay on this phone.
+- **Print any page of a PDF on a label printer, or all of them.** Only the first
+  page could be printed, with nothing to say there were more. Not yet tried on
+  real hardware.
 
+- **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
+  the app asks for the key it now offers that beside typing in the one from the
+  Rabbit Air app, and says that a new key locks that app out.
 - **Faster spec-pack downloads.** When a pack publishes a one-file copy of its
   specs less than a week old, the app downloads that instead of fetching
   hundreds of files one by one. The size limit for a pack is now 64 MB, up from
@@ -212,6 +336,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
+- **Brother's Bluetooth Classic label printers are not offered on iPhone and
+  iPad for now.** The "Bluetooth label printers" card on the Nearby tab says
+  so, where it used to open a list of accessories. An iPhone opens such a
+  printer only to an app that Brother has signed off, which this one does not
+  have yet. Android and Linux are unchanged.
 - **"Turn all on" and "Turn all off" ask first when a group is more than
   lights, screens and speakers.** The question names each of the others and what
   it would switch: a slow cooker, or whatever a smart plug powers. Nothing is
@@ -230,6 +359,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sony Bravia remote keys carry the TV's pre-shared key.** Every key press
+  went out without it, so a TV that asks for one refused them all, and a press
+  that worked was reported as a failure. Not yet tried on real hardware.
 - **LED space panels over Wi-Fi are sent each message whole.** The app put a
   length in front of every message and cut long ones into pieces. The maker's
   own app does neither. Not yet tried on real hardware.
@@ -379,6 +511,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ITMS-90683, on 0.0.4). A library the app uses for "Suggest channels near me"
   could also ask for your location in the background. The app never did, and
   that code is now left out of the iPhone build altogether.
+- **Saving an exported print file to Photos no longer closes the app** on an
+  iPhone or iPad. "Save Image" in the share sheet had no permission text.
+- **On Android, a file shared to the app is read only when the sharing app
+  hands it over.** A share that named a file path instead is now refused.
 
 ## [0.0.4] - 2026-12-22
 

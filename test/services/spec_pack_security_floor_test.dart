@@ -337,12 +337,11 @@ void main() {
   });
 
   group('on the production codec', () {
-    late final bool rustReady;
     late final String envoyYaml;
     late Directory dir;
 
     setUpAll(() async {
-      rustReady = await initHostRustLib();
+      await initHostRustLib();
       envoyYaml = File(_envoyPath).readAsStringSync();
     });
     setUp(() async {
@@ -392,10 +391,7 @@ void main() {
     );
 
     test('install refuses an Envoy copy that drops the pin', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       expect(weakened(), isNot(envoyYaml));
       // Fails on the old code: the copy installed, and the Envoy token was
       // then sent to whatever certificate answered.
@@ -408,10 +404,7 @@ void main() {
     });
 
     test('install refuses an Envoy copy on plain http', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final http = envoyYaml.replaceFirst(
         'default_scheme: "https"',
         'default_scheme: "http"',
@@ -421,20 +414,14 @@ void main() {
     });
 
     test('an equally strict copy installs', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final result = await service(envoyYaml).install(_manifestUrl);
       expect(result, isA<InstallOk>());
       expect((result as InstallOk).partialFailures, isEmpty);
     });
 
     test('a weaker copy already in the cache is not loaded', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // Installed by a build without the floor (or before an app update
       // made the bundled spec stricter): the read path is the backstop.
       final old = service(weakened(), floor: false);
@@ -445,10 +432,7 @@ void main() {
     });
 
     test('install refuses a Roomba copy moved to the plaintext port', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final roomba = File(_roombaPath).readAsStringSync();
       final moved = roomba.replaceFirst(
         'default_port: 8883',
@@ -469,10 +453,7 @@ void main() {
     });
 
     test('the MQTT surface is read from the commands', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       // Hisense declares no `mqtt:` block: only its commands say broker.
       final codec = RealSpecCodec();
       for (final (path, expected) in [
@@ -493,10 +474,7 @@ void main() {
     });
 
     test('install takes a Roku copy that drops its port', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final roku = File(_rokuPath).readAsStringSync();
       final portless = roku.replaceFirst('    default_port: 8060\n', '');
       expect(portless, isNot(roku));
@@ -512,10 +490,7 @@ void main() {
     test(
       'install refuses a Hisense copy moved to the plaintext port',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         final hisense = File(_hisensePath).readAsStringSync();
         final moved = hisense.replaceFirst(
           'default_port: 36669',
@@ -539,10 +514,7 @@ void main() {
     );
 
     test('install refuses a Samsung copy sending the token over ws', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final samsung = File(_samsungPath).readAsStringSync();
       const fallback =
           'path: "/api/v2/channels/samsung.remote.control?name={client_name}"\n';

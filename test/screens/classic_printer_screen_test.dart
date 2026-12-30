@@ -14,14 +14,19 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
+import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
+import 'package:liberated_bread_mobile/services/external_accessory_spp_service.dart';
+import 'package:liberated_bread_mobile/services/print/print_target.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
+import '../helpers/spec_dtos.dart';
 
 const _ready = BrotherQlStatusDto(
   mediaWidthMm: 62,
@@ -37,27 +42,14 @@ class _Codec extends FakeSpecCodec {
   _Codec({bool matches = true})
     : super(
         specByYaml: {
-          'ql': DeviceSpecDto(
-            nameMatchers: const [],
-            platformFallbackTypes: const [],
-            txtMatchGroups: const [],
-            hiddenEntityNames: const [],
+          'ql': testDeviceSpec(
             deviceName: 'Brother QL-1110NWB Label Printer',
             manufacturer: 'Brother Industries',
             manufacturerStatus: 'active',
             protocol: 'wifi',
             category: 'printer',
             localNamePrefixes: const ['QL-1110NWB'],
-            localNames: const [],
-            serviceUuids: const [],
-            companyIds: Uint16List(0),
-            macPrefixes: const [],
-            mdnsServiceTypes: const [],
-            ssdpSearchTargets: const [],
-            lanProtocols: const [],
             defaultPort: 9100,
-            entities: const [],
-            services: const [],
             protocolHandler: 'brother_ql_raster',
           ),
         },
@@ -86,6 +78,16 @@ class _Codec extends FakeSpecCodec {
   Future<BrotherQlStatusDto> decodeBrotherQlStatus({
     required List<int> reply,
   }) async => _ready;
+
+  @override
+  Future<LabelCanvasDto> brotherQlLabelCanvas({
+    required String specYaml,
+    required BrotherQlJobParamsDto params,
+  }) async => LabelCanvasDto(
+    widthDots: 696,
+    dpi: 300,
+    mediaName: '${params.mediaWidthMm} mm roll',
+  );
 }
 
 class _Spp implements ClassicSppService {
@@ -162,6 +164,50 @@ void main() {
     );
   }
 
+  testWidgets('with no accessory protocol declared, a Classic printer\'s page '
+      'says it is not available on iPhone and offers no pairing', (
+    tester,
+  ) async {
+    // A printer saved by a build that declared Brother's protocol, opened
+    // in one that does not (no PPID yet): ClassicSppService.system's answer
+    // on iOS is the service that can only say why.
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final ble = FakeBleService();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(ble),
+          classicSppServiceProvider.overrideWithValue(
+            ClassicSppService.ios(declared: false),
+          ),
+          classicLinkServiceProvider.overrideWithValue(FakeClassicLinks()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          specCodecProvider.overrideWithValue(_Codec(matches: true)),
+          deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+        ],
+        child: MaterialApp(
+          home: DeviceScreen(
+            device: IoTDevice(
+              id: 'ea:SERIAL3',
+              name: 'QL-1110NWB0000',
+              rssi: 0,
+              isConnectable: true,
+              discoveredAt: DateTime(2026),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Bluetooth Classic printer'), findsOneWidget);
+    expect(find.text(brotherClassicNotOnIos), findsOneWidget);
+    expect(find.text('Pair & verify'), findsNothing);
+    expect(find.text('Connect & check'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
+  });
+
   testWidgets('an accessory that is no printer this app knows says so, and '
       'Retry does not try GATT', (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -218,29 +264,26 @@ void main() {
           serviceUuids: const ['00001101-0000-1000-8000-00805f9b34fb'],
         );
 
-        final container = ProviderContainer(
-          overrides: [
-            bleServiceProvider.overrideWithValue(ble),
-            classicSppServiceProvider.overrideWithValue(spp),
-            classicLinkServiceProvider.overrideWithValue(
-              FakeClassicLinks(
-                paired: [
-                  if (paired)
-                    // As the system spells it, which need not be as the scan
-                    // did.
-                    const ClassicDevice(
-                      address: '60:98:66:aa:bb:cc',
-                      name: 'QL-1110NWB0000',
-                    ),
-                ],
-              ),
+        final container = testContainer([
+          bleServiceProvider.overrideWithValue(ble),
+          classicSppServiceProvider.overrideWithValue(spp),
+          classicLinkServiceProvider.overrideWithValue(
+            FakeClassicLinks(
+              paired: [
+                if (paired)
+                  // As the system spells it, which need not be as the scan
+                  // did.
+                  const ClassicDevice(
+                    address: '60:98:66:aa:bb:cc',
+                    name: 'QL-1110NWB0000',
+                  ),
+              ],
             ),
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            specCodecProvider.overrideWithValue(_Codec()),
-            deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
-          ],
-        );
-        addTearDown(container.dispose);
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          specCodecProvider.overrideWithValue(_Codec()),
+          deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+        ]);
         await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -254,6 +297,7 @@ void main() {
         expect(ble.connectedIds, isEmpty);
 
         if (!paired) {
+          expect(find.text('Print a label'), findsNothing);
           // Pairing is the system's, and leaves a bond: opening the screen
           // does not do it.
           expect(spp.pairCalls, 0);
@@ -266,6 +310,18 @@ void main() {
         expect(find.text('Ready over Bluetooth SPP'), findsOneWidget);
         expect(find.text('62 mm continuous media'), findsOneWidget);
         expect(ble.connectedIds, isEmpty);
+
+        // The composer, on the roll the printer has in it.
+        await tester.ensureVisible(find.text('Print a label'));
+        await tester.tap(find.text('Print a label'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        final composer = tester.widget<PrintLabelScreen>(
+          find.byType(PrintLabelScreen),
+        );
+        expect(composer.target, isA<BrotherQlSppTarget>());
+        expect(composer.target.geometry.mediaName, '62 mm roll');
+        expect(composer.target.geometry.hardwareTested, isFalse);
       },
     );
   }

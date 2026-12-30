@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/emulated_ble.dart';
 import 'helpers/host_rust_lib.dart';
+import 'helpers/surface.dart';
 
 const _bulbId = 'AA:BB:CC:DD:EE:01';
 const _lockId = 'AA:BB:CC:DD:EE:03';
@@ -134,11 +135,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late EmulatedBleAdapter ble;
-  late bool rustReady;
 
   setUpAll(() async {
     ble = EmulatedBleAdapter.install();
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
   });
 
   setUp(() async {
@@ -160,10 +160,7 @@ void main() {
   /// reads as "the device was never discovered" — which is the one thing it is
   /// not. Assert on a viewport that would actually show the list.
   void useTallSurface(WidgetTester tester) {
-    tester.view.physicalSize = const Size(1000, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    useSurface(tester, const Size(1000, 2400));
   }
 
   Widget app() => ProviderScope(
@@ -231,10 +228,7 @@ void main() {
   // isolation three separate cases would buy.
   testWidgets('a discovered device matches its spec, and its typed command reaches '
       'the peripheral as bytes', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded; spec matching needs the FFI codec');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final bulb = ble.add(
       EmulatedPeripheral.bulb(id: _bulbId, name: 'ACME_Living_Room'),
     );

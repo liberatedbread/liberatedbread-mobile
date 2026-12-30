@@ -32,25 +32,21 @@ const _measurement = '00002a35-0000-1000-8000-00805f9b34fb';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
   late final String yaml;
   late final DeviceSpecDto spec;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/beurer-series800-blood-pressure.yaml',
     );
-    if (rustReady) spec = await RealSpecCodec().loadDeviceSpec(yaml);
+    if (hostRustLibLoaded) spec = await RealSpecCodec().loadDeviceSpec(yaml);
   });
 
   testWidgets(
     'health panel owns one paired stream and suppresses raw readers',
     (tester) async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final notify = StreamController<List<int>>.broadcast();

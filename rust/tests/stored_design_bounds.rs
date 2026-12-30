@@ -14,8 +14,7 @@
 //! where Dart calls it, and the limits are read from `daniao_store` so this
 //! file cannot pin a number the container disagrees with.
 
-use std::fs;
-use std::path::PathBuf;
+mod common;
 
 use liberated_bread_core::api::device_api::{
     decode_stored_upload_event, decode_stored_upload_events, encode_stored_image,
@@ -24,11 +23,7 @@ use liberated_bread_core::api::device_api::{
 use liberated_bread_core::protocol::daniao_store::{MAX_LAYER_DIM, MAX_TEXT_WIDTH};
 
 fn spec_yaml() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("rust crate should have a parent repo dir")
-        .join("vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml");
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+    common::vendored_yaml("smartdawn-smart-lights.yaml")
 }
 
 /// A marquee bitmap: every pixel lit, `width * height` bytes.

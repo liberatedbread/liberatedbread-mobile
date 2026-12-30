@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -287,26 +286,15 @@ Stream<Uint8List> _socketReplies(
 /// The `id` a decrypted reply echoes, or null when the reply carries none —
 /// which makes it unmatched, never a state answer.
 int? rabbitAirReplyId(String replyJson) {
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(replyJson);
-  } on FormatException {
-    return null;
-  }
-  if (decoded is! Map) return null;
-  final id = decoded['id'];
+  final id = tryJsonObject(replyJson)?['id'];
   return id is int ? id : null;
 }
 
 /// Whether a reply says its command was refused. The purifier answers every
 /// command it hears, and `error` is present and truthy when it did not do it.
 bool rabbitAirRefused(String replyJson) {
-  try {
-    final decoded = jsonDecode(replyJson);
-    return decoded is Map && _carriesError(decoded);
-  } on FormatException {
-    return false;
-  }
+  final decoded = tryJsonObject(replyJson);
+  return decoded != null && _carriesError(decoded);
 }
 
 bool _carriesError(Map<dynamic, dynamic> reply) {
@@ -319,20 +307,14 @@ bool _carriesError(Map<dynamic, dynamic> reply) {
 ///
 /// The spec's `state_mapping` paths are rooted at the reply's `data` object
 /// (`power` means reply data.power), so this lifts that object and flattens
-/// it via [jsonStateFields]; the envelope's own `id` is matched to the
+/// it via [flattenJsonObject]; the envelope's own `id` is matched to the
 /// request, not read as state. A reply carrying an `error`, or no `data`
 /// object, yields an empty map — "no state here", never a fabricated zero.
 Map<String, String> rabbitAirStateFields(String replyJson) {
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(replyJson);
-  } on FormatException {
-    return const {};
-  }
-  if (decoded is! Map || _carriesError(decoded)) return const {};
+  final decoded = tryJsonObject(replyJson);
+  if (decoded == null || _carriesError(decoded)) return const {};
   final data = decoded['data'];
-  if (data is! Map) return const {};
-  return jsonStateFields(jsonEncode(data));
+  return data is Map ? flattenJsonObject(data) : const {};
 }
 
 /// The Rabbit Air transport failed: unreachable host, no answer after every

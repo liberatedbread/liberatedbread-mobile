@@ -15,6 +15,7 @@ import '../screens/ha_settings_screen.dart';
 import '../screens/irobot_account_screen.dart';
 import '../screens/secrets_export_screen.dart';
 import '../screens/spec_pack_settings_screen.dart';
+import '../screens/temperature_unit_screen.dart';
 import '../screens/uv_studio_screen.dart';
 
 /// Where the app-wide screens live.
@@ -22,6 +23,7 @@ enum AppSettingsDestination {
   uvStudio(Icons.layers_outlined, 'UV print studio'),
   homeAssistant(Icons.home_outlined, 'Home Assistant'),
   specPacks(Icons.extension_outlined, 'Device Spec Packs'),
+  temperatureUnits(Icons.thermostat_outlined, 'Temperature units'),
   iRobotSignIn(Icons.cleaning_services_outlined, 'iRobot sign-in'),
   eufyMakeSignIn(Icons.print_outlined, 'eufyMake sign-in'),
   exportSecrets(Icons.vpn_key_outlined, 'Export tokens & passwords'),
@@ -40,6 +42,7 @@ enum AppSettingsDestination {
     uvStudio => const UvStudioScreen(),
     homeAssistant => const HaSettingsScreen(),
     specPacks => const SpecPackSettingsScreen(),
+    temperatureUnits => const TemperatureUnitScreen(),
     iRobotSignIn => const IRobotAccountScreen(),
     eufyMakeSignIn => const EufyAccountScreen(),
     exportSecrets => const SecretsExportScreen(),
@@ -54,6 +57,7 @@ enum AppSettingsDestination {
 /// The overflow menu for the screens that belong to the app rather than to
 /// any one tab: the UV print studio (while there is a printer for it, see
 /// [uvPrintersProvider]), Home Assistant, device definition packs,
+/// the unit temperatures are shown in,
 /// the iRobot and eufyMake account sign-ins, the tokens-and-passwords export,
 /// diagnostics, About.
 ///

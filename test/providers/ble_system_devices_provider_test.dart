@@ -17,6 +17,8 @@ import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
 import 'package:liberated_bread_mobile/services/mock_ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
+import '../helpers/container.dart';
+
 CatalogueSpec _entry(String name, int index, List<String> gatt) =>
     CatalogueSpec(
       index: index,
@@ -116,24 +118,10 @@ void main() {
     });
   });
 
-  group('mergeSystemDevices', () {
-    test('adds the ones the scan did not hear, after the ones it did', () {
-      final heard = _device('A', rssi: -60);
-      final merged = mergeSystemDevices(
-        [heard],
-        [_device('A'), _device('B'), _device('B')],
-      );
-      expect(merged.map((d) => d.id), ['A', 'B']);
-      // The scanned row wins: it has a measured signal.
-      expect(merged.first.rssi, -60);
-      expect(isSystemConnectedSighting(merged.first), isFalse);
-      expect(isSystemConnectedSighting(merged.last), isTrue);
-    });
-
-    test('nothing connected leaves the scan list as it was', () {
-      final scanned = [_device('A', rssi: -50)];
-      expect(identical(mergeSystemDevices(scanned, const []), scanned), isTrue);
-    });
+  test('isSystemConnectedSighting tells a heard device from a listed one', () {
+    // A scanned row has a measured signal; one the system listed has none.
+    expect(isSystemConnectedSighting(_device('A', rssi: -60)), isFalse);
+    expect(isSystemConnectedSighting(_device('B')), isTrue);
   });
 
   group('systemDeviceSpecName', () {
@@ -168,14 +156,10 @@ void main() {
 
   group('bleSystemDevicesProvider', () {
     ProviderContainer container(BleService ble, List<CatalogueSpec> specs) {
-      final c = ProviderContainer(
-        overrides: [
-          bleServiceProvider.overrideWithValue(ble),
-          specCatalogueProvider.overrideWith((ref) async => _Catalogue(specs)),
-        ],
-      );
-      addTearDown(c.dispose);
-      return c;
+      return testContainer([
+        bleServiceProvider.overrideWithValue(ble),
+        specCatalogueProvider.overrideWith((ref) async => _Catalogue(specs)),
+      ]);
     }
 
     test('asks the stack about the catalogue\'s services', () async {

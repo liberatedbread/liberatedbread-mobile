@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use serde_yaml::Value;
 
 use super::plain_lan::{kind_of, PlainKind, PlainReply};
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 use crate::spec::types::{parse_hex_bytes, scalar_to_string, DeviceSpec, SpecCommand};
 
@@ -71,14 +72,6 @@ fn unwrap(stream: &[u8]) -> Vec<Vec<u8>> {
             Some(out)
         })
         .collect()
-}
-
-fn push_varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
 }
 
 fn take_varint(bytes: &mut &[u8]) -> Option<u64> {
@@ -353,28 +346,21 @@ pub fn decode_reply(payload: &[u8], names: &BTreeMap<u32, String>) -> PlainReply
 
 #[cfg(test)]
 mod tests {
+    use crate::test_fixtures::{hex, vendored_spec, vendored_yaml};
     use std::collections::HashMap;
 
     use super::*;
     use crate::api::device_api::{network_entities_for_device, network_entities_for_state_keys};
     use crate::protocol::plain_lan::{render_request, render_state_request};
-    use crate::spec::parser::parse_device_spec;
 
     fn fan() -> DeviceSpec {
-        parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml"
-        ))
-        .unwrap()
+        vendored_spec("big-ass-fans-i6.yaml")
     }
 
     fn send(spec: &DeviceSpec, command: &str, value: &str) -> Result<Vec<u8>, ProtocolError> {
         let name = spec.commands[command].parameters.keys().next().unwrap();
         let values = BTreeMap::from([(name.clone(), value.to_string())]);
         Ok(render_request(spec, command, &values)?.payload)
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        parse_hex_bytes(text).unwrap()
     }
 
     #[test]
@@ -484,9 +470,7 @@ mod tests {
 
     #[test]
     fn a_model_shows_its_own_controls_once_it_has_answered() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml"
-        );
+        let yaml = &vendored_yaml("big-ass-fans-i6.yaml");
         let spec = fan();
         // As the screen asks for them, before and after the first answer.
         let first = network_entities_for_device(yaml.into(), Vec::new()).unwrap();

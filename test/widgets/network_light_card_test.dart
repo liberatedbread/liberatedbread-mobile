@@ -10,13 +10,17 @@ import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/core/local_network.dart';
+import 'package:liberated_bread_mobile/services/light_effect_list.dart';
 import 'package:liberated_bread_mobile/services/lifx_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 import 'package:liberated_bread_mobile/widgets/network_light_card.dart';
 import 'package:liberated_bread_mobile/widgets/unclaimed_actions.dart';
+import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
+import '../helpers/surface.dart';
 
 /// A [LifxControlClient] that records sends and never touches a socket, so the
 /// card can be driven without a strip on the network. Reads return null (a
@@ -577,6 +581,89 @@ void main() {
     });
   });
 
+  group('the effects a device lists for itself', () {
+    const action = NetworkActionDto(
+      role: 'set_effect',
+      commandName: 'set_effect',
+      transport: 'http',
+      userParams: ['effect'],
+      readBack: [],
+      credentials: [],
+      instanceParams: [],
+      min: 0,
+    );
+
+    Future<List<Map<String, String>>> pump(
+      WidgetTester tester,
+      List<String> names, {
+      double? effect,
+    }) async {
+      final sent = <Map<String, String>>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: NetworkLightCard(
+                entity: const NetworkEntityDto(
+                  name: 'Strip',
+                  platform: 'light',
+                  transport: 'http',
+                  isInstanced: false,
+                  stateCommand: '',
+                  options: [],
+                  actions: [action],
+                ),
+                specYaml: 'y',
+                host: '10.0.0.7',
+                targetMac: '',
+                effects: effectChoices(names),
+                initialEffect: effect,
+                sendAction: (_, values) async {
+                  sent.add(values);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      return sent;
+    }
+
+    testWidgets('keep their numbers past one that is not there', (
+      tester,
+    ) async {
+      final sent = await pump(tester, ['Solid', 'RSVD', '-', 'Fire 2012']);
+      await tester.tap(find.byType(FilterMenu));
+      await tester.pumpAndSettle();
+      expect(find.text('RSVD'), findsNothing);
+      await tester.tap(find.text('Fire 2012').last);
+      await tester.pumpAndSettle();
+      expect(sent, [
+        {'effect': '3'},
+      ]);
+    });
+
+    testWidgets('are found by typing when there are many', (tester) async {
+      final names = [for (var i = 0; i < 120; i++) 'Effect no. $i'];
+      final sent = await pump(tester, names, effect: 7);
+      expect(find.widgetWithText(TextField, 'Effect no. 7'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'no. 118');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Effect no. 118').last);
+      await tester.pumpAndSettle();
+      expect(sent, [
+        {'effect': '118'},
+      ]);
+    });
+
+    testWidgets('are said to be missing when it lists none', (tester) async {
+      await pump(tester, const []);
+      expect(find.byType(FilterMenu), findsNothing);
+      expect(find.textContaining('has no control here yet'), findsOneWidget);
+    });
+  });
+
   group('the encodings a swatch can be said in', () {
     NetworkActionDto wired(
       String role,
@@ -716,6 +803,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent[2].$1, 'turn_on');
       expect(sent[2].$2, isEmpty);
+    });
+
+    testWidgets('a bridge\'s night mode goes to the chosen zone', (
+      tester,
+    ) async {
+      final sent = await pump(tester, kLimitlessledTransport, [
+        wired('turn_on', kLimitlessledTransport),
+        wired('turn_off', kLimitlessledTransport),
+        wired('night_mode', kLimitlessledTransport),
+      ]);
+      await tester.tap(find.byKey(const Key('bridge-zone-2')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Night mode'));
+      await tester.tap(find.text('Night mode'));
+      await tester.pumpAndSettle();
+      expect(sent.single.$1, 'night_mode');
+      expect(sent.single.$2, {'zone': '3'});
     });
 
     testWidgets('a write-only light says what was sent, not what is', (
@@ -1266,25 +1370,7 @@ void main() {
   // Old code: the status line turned red and nothing was said, so a refused
   // command sounded exactly like one that worked.
   testWidgets('a command the light did not take is announced', (tester) async {
-    final said = <String>[];
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockDecodedMessageHandler<dynamic>(
-      SystemChannels.accessibility,
-      (message) async {
-        final event = message as Map<Object?, Object?>;
-        if (event['type'] == 'announce') {
-          final data = event['data']! as Map<Object?, Object?>;
-          said.add(data['message']! as String);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => messenger.setMockDecodedMessageHandler<dynamic>(
-        SystemChannels.accessibility,
-        null,
-      ),
-    );
+    final said = captureAnnouncements(tester);
     final light = _UnpluggableLifxClient()..answers = false;
     await tester.pumpWidget(_wrap(_lightEntity(), FakeSpecCodec(), light));
     await tester.pumpAndSettle();
@@ -1368,9 +1454,7 @@ void main() {
   testWidgets('a long light name wraps instead of being cut at larger text', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 700));
     const name = 'LIFX Z Multizone Strip';
     await tester.pumpWidget(
       _wrap(_lightEntity(), FakeSpecCodec(), _FakeLifxClient(), textScale: 1.3),

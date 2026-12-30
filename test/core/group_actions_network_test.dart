@@ -155,6 +155,54 @@ void main() {
     });
   });
 
+  test('a command that needs a pairing is sendable once there is one', () {
+    final light = NetworkEntityDto(
+      name: 'Light',
+      platform: 'light',
+      stateCommand: 'Lights',
+      transport: 'http',
+      isInstanced: true,
+      options: const [],
+      actions: [
+        for (final (role, params) in [
+          ('turn_off', const <String>[]),
+          ('set_brightness', const ['bri']),
+        ])
+          NetworkActionDto(
+            role: role,
+            commandName: role,
+            transport: 'http',
+            userParams: params,
+            readBack: const [],
+            credentials: const [
+              NetworkSourceParamDto(param: 'user', name: 'username'),
+            ],
+            instanceParams: const [
+              NetworkSourceParamDto(param: 'id', name: 'id'),
+            ],
+          ),
+      ],
+    );
+    for (final (supplied, ops) in [
+      (<String>{}, <GroupOp>{}),
+      ({'clientkey'}, <GroupOp>{}),
+      ({'username'}, {GroupOp.turnOff, GroupOp.setBrightness}),
+    ]) {
+      expect(
+        supportedNetworkGroupOps([light], suppliedCredentials: supplied),
+        ops,
+      );
+      expect(
+        resolveNetworkGroupPlan(
+          op: GroupOp.turnOff,
+          entities: [light],
+          suppliedCredentials: supplied,
+        ).isEmpty,
+        ops.isEmpty,
+      );
+    }
+  });
+
   group('resolveNetworkGroupPlan for turn-off', () {
     test('a discrete off is a direct send, and the toggle is not added', () {
       final plan = resolveNetworkGroupPlan(
@@ -320,7 +368,7 @@ void main() {
       final plan = resolveNetworkGroupPlan(
         op: GroupOp.prideMode,
         entities: [entity],
-        prideColor: (r: 1, g: 2, b: 3),
+        color: (r: 1, g: 2, b: 3),
       );
       expect(plan.direct.map((s) => s.action.role), ['turn_on', 'set_color']);
       expect(plan.direct.last.values, {'red': '1', 'green': '2', 'blue': '3'});
@@ -372,7 +420,7 @@ void main() {
       final plan = resolveNetworkGroupPlan(
         op: GroupOp.prideMode,
         entities: [entity],
-        prideColor: (r: 0xE4, g: 0x03, b: 0x03),
+        color: (r: 0xE4, g: 0x03, b: 0x03),
       );
       expect(plan.direct.map((s) => s.action.role), ['turn_on', 'set_color']);
       expect(plan.direct.last.values, {'rgb': '${0xE40303}'});
@@ -398,10 +446,60 @@ void main() {
       final plan = resolveNetworkGroupPlan(
         op: GroupOp.prideMode,
         entities: [entity],
-        prideColor: (r: 0, g: 255, b: 0),
+        color: (r: 0, g: 255, b: 0),
       );
       expect(plan.direct.map((s) => s.action.role), ['set_color']);
       expect(plan.direct.last.values, {'hue': '${0x60}'});
+    });
+
+    test('setting a colour says it as pride does, and no white by hue', () {
+      final yeelight = _entity(
+        platform: 'light',
+        actions: [
+          wired('turn_on', kYeelightTransport),
+          wired(
+            'set_color',
+            kYeelightTransport,
+            params: const ['rgb'],
+            max: 16777215,
+          ),
+        ],
+      );
+      final bridge = _entity(
+        platform: 'light',
+        actions: [
+          wired('turn_on', kLimitlessledTransport),
+          wired(
+            'set_color',
+            kLimitlessledTransport,
+            params: const ['hue'],
+            max: 255,
+          ),
+        ],
+      );
+      List<Map<String, String>> sent(
+        NetworkEntityDto entity,
+        ({int r, int g, int b}) color,
+      ) => [
+        for (final send in resolveNetworkGroupPlan(
+          op: GroupOp.setColor,
+          entities: [entity],
+          color: color,
+        ).direct)
+          send.values,
+      ];
+      for (final entity in [yeelight, bridge]) {
+        expect(supportedNetworkGroupOps([entity]), contains(GroupOp.setColor));
+      }
+      expect(sent(yeelight, (r: 255, g: 255, b: 255)), [
+        <String, String>{},
+        {'rgb': '16777215'},
+      ]);
+      expect(sent(bridge, (r: 0, g: 255, b: 0)), [
+        {'hue': '96'},
+      ]);
+      // Nor turned on for it.
+      expect(sent(bridge, (r: 255, g: 255, b: 255)), isEmpty);
     });
 
     test('a lone `hue` on any other transport is not assumed to be this', () {
@@ -500,6 +598,18 @@ void main() {
         ],
       );
       expect(supportedNetworkGroupOps([entity]), contains(GroupOp.prideMode));
+      expect(
+        supportedNetworkGroupOps([entity]),
+        isNot(contains(GroupOp.setColor)),
+      );
+      expect(
+        resolveNetworkGroupPlan(
+          op: GroupOp.setColor,
+          entities: [entity],
+          color: (r: 255, g: 0, b: 0),
+        ).isEmpty,
+        isTrue,
+      );
       final plan = resolveNetworkGroupPlan(
         op: GroupOp.prideMode,
         entities: [entity],

@@ -142,11 +142,9 @@ void main() {
   });
 
   group('how the Rust flattener differs from this one (R-147)', () {
-    late final bool rustReady;
-
     setUpAll(() async {
       TestWidgetsFlutterBinding.ensureInitialized();
-      rustReady = await initHostRustLib();
+      await initHostRustLib();
     });
 
     // R-147 reads these as the same decoder written twice. They are nearly
@@ -180,10 +178,7 @@ void main() {
     ];
 
     test('they agree everywhere except how a boolean is spelled', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
 
       /// Both sides with the two documented differences taken out, so what
       /// is left is everything they are supposed to agree about.
@@ -209,10 +204,7 @@ void main() {
     test(
       'an array is kept here and skipped there, as each spec needs',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         const payload = '{"children":[{"state":1}],"alias":"Strip"}';
         expect(jsonStateFields(payload)['children'], '[{"state":1}]');
         expect(
@@ -223,10 +215,7 @@ void main() {
     );
 
     test('and the boolean difference is the documented one', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       const payload = '{"power":true,"lock":false}';
       expect(jsonStateFields(payload), {'power': 'true', 'lock': 'false'});
       expect(await roombaStateFields(payload: payload), {
@@ -234,5 +223,24 @@ void main() {
         'lock': '0',
       });
     });
+  });
+
+  test('a path names one value, through objects and lists', () {
+    final doc = {
+      'a': {
+        'b': [
+          {'c': 7},
+          'x',
+        ],
+      },
+      'client-key': 'k',
+    };
+    expect(jsonAt(doc, 'a.b[0].c'), '7');
+    expect(jsonAt(doc, 'a.b[1]'), 'x');
+    expect(jsonAt(doc, 'client-key'), 'k');
+    for (final nowhere in ['a.b', 'a.b[2]', 'a.b.c', 'a[0]', 'z.z']) {
+      expect(jsonAt(doc, nowhere), isNull, reason: nowhere);
+    }
+    expect(jsonAt(null, 'a'), isNull);
   });
 }

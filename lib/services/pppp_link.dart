@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../core/error_text.dart';
+import '../core/hex.dart';
 import '../core/log.dart';
 import '../src/rust/api/pppp_api.dart';
 import 'datagram_bind.dart';
@@ -299,9 +300,7 @@ class PpppLink implements PpppChannels {
     // The search itself, which comes back from a broadcast.
     if (bytes.length >= 2 && bytes[0] == 0xF1 && bytes[1] == 0x30) return;
     if (!_others.add(datagram.address.address)) return;
-    final type = [
-      for (final b in bytes.take(2)) b.toRadixString(16).padLeft(2, '0'),
-    ].join(' ');
+    final type = bytesToHex(bytes.take(2));
     _log(
       'heard from ${datagram.address.address}:${datagram.port}, which is not '
       'it (${bytes.length} bytes, $type)',

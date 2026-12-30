@@ -21,7 +21,9 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/wifi_network_scanner.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 /// A scanner that reports a fixed set of SSIDs, standing in for the OS, and
 /// counts how often it was asked.
@@ -104,12 +106,10 @@ void main() {
     });
   });
 
-  late final bool rustReady;
   late final List<({DeviceSpecDto spec, String yaml})> parsed;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
-    if (!rustReady) return;
+    if (!await initHostRustLib()) return;
     final codec = RealSpecCodec();
     parsed = [
       for (final file in const ['wemo-devices.yaml', 'lifx-z.yaml'])
@@ -127,27 +127,20 @@ void main() {
   });
 
   ProviderContainer containerWith(WifiNetworkScanner scanner) {
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            parsed,
-          ),
+    return testContainer([
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          parsed,
         ),
-        wifiNetworkScannerProvider.overrideWithValue(scanner),
-      ],
-    );
-    addTearDown(container.dispose);
-    return container;
+      ),
+      wifiNetworkScannerProvider.overrideWithValue(scanner),
+    ]);
   }
 
   test('the catalogue yields exactly the two adoptable families', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(_FakeScanner(const []));
     final devices = await container.read(adoptableDevicesProvider.future);
 
@@ -169,48 +162,52 @@ void main() {
   /// type alone offered them all "Set up Wi-Fi" and then sent LIFX
   /// access-point packets at an Aqara hub.
   test('a softap_udp spec that is not LIFX is not adoptable', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final codec = RealSpecCodec();
-    final others = <({DeviceSpecDto spec, String yaml})>[];
-    for (final file in const [
-      'aqara-hub.yaml',
-      'rabbit-air-purifier.yaml',
-      'sengled-wifi-bulb.yaml',
-      'led-shop-sp108e.yaml',
-      'led-space.yaml',
-    ]) {
-      final yaml = await rootBundle.loadString(
-        'vendor/protocol-specs/device-specs/devices/$file',
-      );
-      expect(yaml, contains('softap_udp'), reason: '$file is the fixture');
-      others.add((yaml: yaml, spec: await codec.loadDeviceSpec(yaml)));
-    }
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            [...parsed, ...others],
-          ),
-        ),
-        wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
-      ],
+    // Every other spec that mentions the transport, found rather than
+    // listed: which specs those are is upstream's to change. The two in
+    // `parsed` are already in the catalogue below.
+    final others = [
+      for (final entry in (await bundledSpecs()).entries)
+        if (entry.value.contains('softap_udp') &&
+            !entry.key.endsWith('/lifx-z.yaml') &&
+            !entry.key.endsWith('/wemo-devices.yaml'))
+          (yaml: entry.value, spec: await codec.loadDeviceSpec(entry.value)),
+    ];
+    expect(
+      others,
+      isNotEmpty,
+      reason: 'with no softap_udp spec but LIFX this proves nothing',
     );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          [...parsed, ...others],
+        ),
+      ),
+      wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
+    ]);
 
     final devices = await container.read(adoptableDevicesProvider.future);
-    expect(
-      [for (final d in devices) d.family],
-      unorderedEquals([AdoptFamily.wemo, AdoptFamily.lifx]),
-      reason: 'only Wemo and LIFX have a conversation the app can drive',
-    );
     expect([
-      for (final d in devices) d.profile.ssidPrefix,
-    ], unorderedEquals(['Wemo.', 'LIFX']));
+      for (final d in devices) d.family,
+    ], containsAll([AdoptFamily.wemo, AdoptFamily.lifx]));
+    // The rule itself: the LIFX conversation only for a spec that names the
+    // LIFX handler, however many specs share its transport.
+    for (final device in devices) {
+      if (device.profile.methodType != 'softap_udp') continue;
+      final spec = await codec.loadDeviceSpec(device.specYaml);
+      expect(device.family, AdoptFamily.lifx, reason: spec.deviceName);
+      expect(
+        spec.protocolHandler,
+        AdoptFamily.lifxProtocolHandler,
+        reason:
+            '${spec.deviceName} declares softap_udp and would be sent LIFX '
+            'access-point packets',
+      );
+    }
   });
 
   test('the method type alone never selects the LIFX conversation', () {
@@ -246,10 +243,7 @@ void main() {
   test(
     'a later duplicate (an installed pack) overrides the bundled copy',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final wemo = parsed.first;
       // The pack copy differs in a field the PROFILE carries, not just in its
       // YAML text — otherwise the test cannot tell which copy produced the
@@ -263,19 +257,16 @@ void main() {
         ),
         spec: wemo.spec,
       );
-      final container = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          specCatalogueProvider.overrideWith(
-            (ref) async => FallbackSpecCatalogue.fromParsed(
-              ref.watch(specCodecProvider),
-              [...parsed, packCopy],
-            ),
+      final container = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        specCatalogueProvider.overrideWith(
+          (ref) async => FallbackSpecCatalogue.fromParsed(
+            ref.watch(specCodecProvider),
+            [...parsed, packCopy],
           ),
-          wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
-        ],
-      );
-      addTearDown(container.dispose);
+        ),
+        wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
+      ]);
 
       final devices = await container.read(adoptableDevicesProvider.future);
       final adopted = devices.firstWhere((d) => d.family == AdoptFamily.wemo);
@@ -299,10 +290,7 @@ void main() {
   );
 
   test('a visible Wemo setup SSID is matched to the Wemo family', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(
       _FakeScanner(const ['SomeCafeWiFi', 'Wemo.Mini.4A2']),
     );
@@ -312,10 +300,7 @@ void main() {
   });
 
   test('a visible LIFX setup SSID is matched to the LIFX family', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(_FakeScanner(const ['LIFX Z 04A3C1']));
     final nearby = await container.read(nearbySetupNetworkProvider.future);
     expect(nearby, isNotNull);
@@ -323,10 +308,7 @@ void main() {
   });
 
   test('nothing matching yields no hint', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(
       _FakeScanner(const ['HomeNetwork', 'Starbucks', 'MyPhone']),
     );
@@ -335,32 +317,26 @@ void main() {
   });
 
   test('disposing the provider stops the Wi-Fi polling', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // The hint used to be an async* loop over Stream.periodic, which only
     // observes cancellation at a yield — and it yielded only when the match
     // CHANGED. With no setup network in sight (the common case) it never
     // did, so a disposed provider kept polling the Wi-Fi scan channel every
     // five seconds for the life of the process, once more per screen visit.
     final scanner = _FakeScanner(const ['HomeNetwork']);
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            parsed,
-          ),
+    final container = testContainer([
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          parsed,
         ),
-        wifiNetworkScannerProvider.overrideWithValue(scanner),
-        nearbySetupPollIntervalProvider.overrideWithValue(
-          const Duration(milliseconds: 40),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+      wifiNetworkScannerProvider.overrideWithValue(scanner),
+      nearbySetupPollIntervalProvider.overrideWithValue(
+        const Duration(milliseconds: 40),
+      ),
+    ]);
 
     final sub = container.listen(nearbySetupNetworkProvider, (_, _) {});
     await container.read(nearbySetupNetworkProvider.future);
@@ -380,10 +356,7 @@ void main() {
   });
 
   test('a platform that cannot enumerate Wi-Fi never hints', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // isSupported false — the iOS/desktop reality. The hint is null without
     // ever polling, so the icon simply never animates there.
     final container = containerWith(WifiNetworkScanner(isSupported: false));

@@ -1,14 +1,16 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 
-/// Format bytes as space-separated lowercase hex (e.g. `[0x01, 0xaa] -> '01 aa'`).
-String bytesToHex(List<int> bytes) =>
-    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ');
+/// Format bytes as lowercase hex, two digits each, joined by [separator]:
+/// `[0x01, 0xaa] -> '01 aa'` as a byte dump, `'01:aa'` with `':'` for a MAC,
+/// `'01aa'` with `''` for a serial.
+String bytesToHex(Iterable<int> bytes, {String separator = ' '}) =>
+    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(separator);
 
 /// The Bluetooth SIG base UUID suffix. A 128-bit UUID ending in this is an
 /// alias for a 16-/32-bit assigned number, and the two forms name the same
 /// attribute.
-const _btBaseUuidSuffix = '-0000-1000-8000-00805f9b34fb';
+const bluetoothBaseUuidSuffix = '-0000-1000-8000-00805f9b34fb';
 
 /// Canonicalize a BLE UUID for comparison: lowercased, and SIG-base UUIDs
 /// folded to their short form with leading zeros stripped.
@@ -28,8 +30,11 @@ const _btBaseUuidSuffix = '-0000-1000-8000-00805f9b34fb';
 /// when two UUIDs are the same attribute.
 String normalizeUuid(String uuid) {
   final lower = uuid.toLowerCase();
-  if (lower.endsWith(_btBaseUuidSuffix)) {
-    final prefix = lower.substring(0, lower.length - _btBaseUuidSuffix.length);
+  if (lower.endsWith(bluetoothBaseUuidSuffix)) {
+    final prefix = lower.substring(
+      0,
+      lower.length - bluetoothBaseUuidSuffix.length,
+    );
     return _stripLeadingZeros(prefix);
   }
   // A bare short form may still carry leading zeros ("0180f"); fold those too
@@ -87,6 +92,13 @@ final RegExp _upperHex = RegExp(r'^[0-9A-F]+$');
 String? normalizeMacHex(String raw) {
   final hex = raw.replaceAll(_macSeparators, '').toUpperCase();
   return _upperHex.hasMatch(hex) ? hex : null;
+}
+
+/// The [digits] hex digits of an address typed off a label, dots, spaces and
+/// all, or null when [typed] is not one that long.
+String? parseTypedAddress(String typed, int digits) {
+  final hex = normalizeMacHex(typed.replaceAll(RegExp(r'[\s.]'), ''));
+  return hex?.length == digits ? hex : null;
 }
 
 /// Parse a user-entered hex string into bytes, or return null if it isn't

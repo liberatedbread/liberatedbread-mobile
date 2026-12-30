@@ -36,12 +36,12 @@ const _fast = SerialTiming(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late bool rustReady;
   late List<Uint8List> uv5rMagics;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
-    if (rustReady) uv5rMagics = await rust.uv5RIdentMagics(modelId: 'uv5r');
+    if (await initHostRustLib()) {
+      uv5rMagics = await rust.uv5RIdentMagics(modelId: 'uv5r');
+    }
   });
 
   /// A radio answering [magicIndex] of the UV-5R's magics.
@@ -95,7 +95,7 @@ void main() {
   test(
     'identifies at 9600 baud, trying magics until one is answered',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // The radio only answers the second magic in the list.
       final r = rig(magicIndex: 1);
       final identity = await r.programmer.identify(
@@ -115,7 +115,7 @@ void main() {
     // It answers the UV-82's ident (the UV-5R's third magic); only its
     // firmware string, CHIRP's N82-3 or N823, says it has three levels.
     test('is read as itself, with its three power levels', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig(magicIndex: 2, firmware: 'N82-3');
       expect(await rust.uv5RIdentMagics(modelId: uv82hpProfile.id), [
         uv5rMagics[2],
@@ -148,7 +148,7 @@ void main() {
     });
 
     test('is refused as a UV-5R before anything is read', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // Fails without the firmware check: read as a UV-5R, the HP's Meds
       // show as Low and its Lows are written as Med.
       for (final firmware in ['N82-3', 'N823']) {
@@ -174,7 +174,7 @@ void main() {
 
     test('its backups saved as the UV-5R go back under the HP\'s profile, '
         'and are refused under the UV-5R\'s', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // Before it had a profile, an HP could only be read as the UV-5R, so
       // its backups are tagged uv5r. The screen offers them under the HP,
       // whose checked safety read passes. Under the UV-5R the read before a
@@ -233,7 +233,7 @@ void main() {
     });
 
     test('a radio whose firmware is not an HP\'s is refused as one', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // A two-level UV-82 answers the same ident; written as an HP, its Lows
       // would go out as 2. N5R2 is not here: CHIRP lists it for both the
       // UV-5R and the UV-82HP, so either choice is the user's (below).
@@ -270,7 +270,7 @@ void main() {
 
     test('an F8HP is refused as a UV-5R before anything is read, and told '
         'to choose its own model', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       expect(
         (await rust.uv5RIdentMagics(modelId: bfF8hpProfile.id)).first,
         uv5rMagics[0],
@@ -289,7 +289,7 @@ void main() {
     });
 
     test('a UV-5R is refused as an F8HP or an AR-152', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       for (final profile in [bfF8hpProfile, ar152Profile]) {
         final r = rig(firmware: 'BFB297');
         await expectLater(
@@ -306,7 +306,7 @@ void main() {
 
     test('an HP answering the F8HP\'s magic is pointed at the HP, whose '
         'table is the same', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig(firmware: 'N82-3');
       await expectLater(
         r.programmer.identify(
@@ -327,7 +327,7 @@ void main() {
     });
 
     test('a firmware CHIRP lists for both may be either', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // CHIRP's BASETYPE_UV5R and BASETYPE_F8HP both list N5RV.
       for (final profile in [uv5rProfile, bfF8hpProfile, ar152Profile]) {
         final r = rig(firmware: 'N5RV');
@@ -343,7 +343,7 @@ void main() {
   test(
     'an N5R2 radio may be programmed as either model CHIRP lists it for',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // CHIRP's BASETYPE_UV5R and BASETYPE_UV82HP both list N5R2, and on a live
       // radio CHIRP uses the class the user picked. Refusing the HP here left
       // an N5R2 HP only the two-level table, whose Low it runs at Med.
@@ -358,7 +358,7 @@ void main() {
   );
 
   test('reads the whole image, probe first, in order', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final r = rig();
     final codeplug = await read(r.programmer);
 
@@ -383,7 +383,7 @@ void main() {
 
   test('reads the end of the aux block in small pieces from a radio that '
       'drops a byte', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final r = rig();
     r.radio.dropsByte = true;
     final codeplug = await read(r.programmer);
@@ -413,7 +413,7 @@ void main() {
 
     test('sends only what changed, reads it back, and the radio holds the '
         'plan', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final base = await read(r.programmer);
       final events = await r.programmer
@@ -453,7 +453,7 @@ void main() {
     // Only the channels are sent, so nothing that read as blank can be
     // written over what the radio really holds.
     test('goes to a radio whose settings read as blank', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       r.radio.memory.fillRange(0x1EC0, 0x2000, 0xFF);
       final base = await read(r.programmer);
@@ -477,7 +477,7 @@ void main() {
       // itself, a copy of the encoder the demo programmer uses, so a change
       // to one (a slot base, a new family) left the demo showing bytes this
       // radio would never be sent.
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final encoder = _SpyEncoder();
       final programmer = SerialRadioProgrammer(
@@ -503,7 +503,7 @@ void main() {
     });
 
     test('refuses a radio other than the one that was read', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final base = await read(r.programmer);
       r.radio.setFirmware('BFS311');
@@ -530,7 +530,7 @@ void main() {
 
     test('a write the radio acknowledged but did not keep is caught on '
         'reading back', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final base = await read(r.programmer);
       r.radio.loseWriteAt = 0x1010;
@@ -563,7 +563,7 @@ void main() {
     });
 
     test('a refused write says to restore, and closes the port', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final base = await read(r.programmer);
       r.radio.refuseWriteAt = 0x1000;
@@ -592,7 +592,7 @@ void main() {
 
     test('a radio that goes quiet mid-write says it may be partly written, '
         'and closes the port', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final base = await read(r.programmer);
       final deaf = _DeafToWrites(r.ports);
@@ -631,7 +631,7 @@ void main() {
     test(
       'a plan the radio already holds writes nothing and opens nothing',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final r = rig();
         final base = await read(r.programmer);
         final opens = r.ports.openedAt.length;
@@ -650,7 +650,7 @@ void main() {
 
     test('an edit outside what the app writes is refused before the port '
         'opens', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final base = await read(r.programmer);
       final opens = r.ports.openedAt.length;
@@ -690,7 +690,7 @@ void main() {
     }
 
     test('are read from where the radio\'s firmware keeps them', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final newer = rig();
       seed(newer.radio, vhfAt: 0x1FC0, uhfAt: 0x1FC5);
       final fromNewer = await read(newer.programmer);
@@ -711,7 +711,7 @@ void main() {
 
     test('widening writes the block that holds them and nothing else, and '
         'they read back', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       seed(r.radio, vhfAt: 0x1FC0, uhfAt: 0x1FC5);
       final base = await read(r.programmer);
@@ -744,7 +744,7 @@ void main() {
     });
 
     test('putting them back restores the bytes the radio had', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig(firmware: 'BFB290');
       seed(r.radio, vhfAt: 0x1FCA, uhfAt: 0x1FDA);
       // A UHF range narrower than the widened one, so both fields move.
@@ -782,7 +782,7 @@ void main() {
 
     test('a copy given other limits differs from the original in nothing '
         'else, and a restore of it leaves the radio holding them', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // As far as the fields go, and further than CHIRP would take them.
       const uncapped = RadioBandLimits(
         vhf: BandLimit(txEnabled: true, lowerMhz: 0, upperMhz: 999),
@@ -830,7 +830,7 @@ void main() {
     test(
       'limits no field can hold are refused before the port opens',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final r = rig();
         seed(r.radio, vhfAt: 0x1FC0, uhfAt: 0x1FC5);
         final base = await read(r.programmer);
@@ -862,7 +862,7 @@ void main() {
     );
 
     test('limits that are not BCD are refused, not guessed at', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // Left as the emulator's test pattern, which is not BCD.
       final r = rig();
       final base = await read(r.programmer);
@@ -875,7 +875,7 @@ void main() {
     // They may be damage, or how somebody opened the radio up. So a restore
     // can leave them exactly as they are, whatever the copy holds.
     test('limits that are not BCD can be kept through a restore', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final current = await read(r.programmer);
       final limits = r.radio.memory.sublist(0x1FC0, 0x1FCA);
@@ -911,7 +911,7 @@ void main() {
     });
 
     test('limits are not carried over from another kind of radio', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final current = await read(r.programmer);
       final other = RadioCodeplug(
@@ -941,7 +941,7 @@ void main() {
     ),
   ]) {
     test('$what is refused before the port opens', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       final length = await rust.uv5RImageLen();
       final erased = RadioCodeplug(
@@ -992,7 +992,7 @@ void main() {
   }
 
   test('a restore rewrites everything writable, and nothing else', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final r = rig();
     final backup = await read(r.programmer);
     // The radio moves on after the backup — everywhere, including the
@@ -1028,7 +1028,7 @@ void main() {
   test(
     'a radio that goes quiet mid-read times out, and the port closes',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final r = rig();
       r.radio.goSilentAt = 0x0800;
       await expectLater(
@@ -1040,7 +1040,7 @@ void main() {
   );
 
   test('a radio that answers no magic says what to check', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final radio = EmulatedUv5rRadio(
       ident: _ident,
       acceptedMagics: const [
@@ -1066,7 +1066,7 @@ void main() {
   });
 
   test('the 220 MHz variant is refused at the ident', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final radio = EmulatedUv5rRadio(
       ident: const [0xAA, 0x30, 0x76, 0x02, 0x00, 0x05, 0x20, 0xDD],
       acceptedMagics: [uv5rMagics.first],

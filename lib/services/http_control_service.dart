@@ -3,7 +3,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
@@ -12,6 +11,7 @@ import 'package:http/io_client.dart';
 import '../core/error_text.dart';
 import '../core/local_network.dart';
 import '../core/log.dart';
+import 'bounded_http.dart';
 import 'spec_codec.dart' show HttpRequestDto;
 import 'tls_trust.dart';
 
@@ -195,7 +195,7 @@ class HttpControlClient {
     // later `/cover/Door/open`, and only the device knows which it is.
     final fallback = request.pathFallback;
     if (fallback == null) {
-      throw HttpControlException(
+      throw HttpNotFoundException(
         '${request.method} ${request.path} failed: HTTP 404 from $host:$port',
       );
     }
@@ -208,7 +208,7 @@ class HttpControlClient {
     // Both spellings are gone. Report the PRIMARY, which is what the spec
     // says current firmware serves — naming the legacy path would send a
     // reader looking for the wrong thing.
-    throw HttpControlException(
+    throw HttpNotFoundException(
       '${request.method} ${request.path} failed: HTTP 404 from $host:$port '
       '(and its declared fallback $fallback)',
     );
@@ -379,55 +379,24 @@ class HttpControlClient {
     return body;
   }
 
-  /// Send [request] and buffer its body, refusing past [maxResponseBytes].
-  ///
-  /// The SOAP client's `_bounded` with the one thing that client cannot do.
-  /// Both halves matter and neither was here: the size cap has to sit on the
-  /// stream read, because the convenience helpers buffer the whole body
-  /// before handing it over, and the deadline has to ABORT rather than merely
-  /// stop waiting. A bare `Future.timeout` only abandons the future — the
-  /// request stays in flight, holding a socket and a TLS session until the
-  /// device or the OS gives up, and a control screen that retries on a
-  /// sleeping TV stacks one of those per press. `package:http` 1.6's abort
-  /// trigger is what ends it; the deliberately un-timed `Stream` (rather than
-  /// `Stream.timeout` on the body) is the SOAP client's choice for the SOAP
-  /// client's reason — it never delivers events under fake async.
+  /// Send [request] and buffer its body, refusing past [maxResponseBytes]
+  /// and aborting it at [timeout]; [sendBounded] says why both.
   Future<http.Response> _bounded(
     http.Client client,
     http.AbortableRequest request,
     Completer<void> abort,
-  ) {
-    return () async {
-      final streamed = await client.send(request);
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in streamed.stream) {
-        bytes.add(chunk);
-        if (bytes.length > maxResponseBytes) {
-          // Throwing out of the `await for` cancels the subscription, and
-          // that cancellation is what drops the connection. The abort
-          // trigger is deliberately left alone: firing it here would push an
-          // error into a stream already being cancelled.
-          throw HttpControlException(
-            '${request.url} sent more than $maxResponseBytes bytes; '
-            'refusing to buffer further',
-          );
-        }
-      }
-      return http.Response.bytes(
-        bytes.takeBytes(),
-        streamed.statusCode,
-        request: request,
-        headers: streamed.headers,
-        reasonPhrase: streamed.reasonPhrase,
-      );
-    }().timeout(
-      timeout,
-      onTimeout: () {
-        if (!abort.isCompleted) abort.complete();
-        throw const ControlTimeoutException();
-      },
-    );
-  }
+  ) => sendBounded(
+    client,
+    request,
+    abort,
+    timeout: timeout,
+    maxBytes: maxResponseBytes,
+    tooLarge: () => HttpControlException(
+      '${request.url} sent more than $maxResponseBytes bytes; '
+      'refusing to buffer further',
+    ),
+    timedOut: () => const ControlTimeoutException(),
+  );
 
   /// What a failed handshake with [host] actually means, in the user's words.
   ///
@@ -608,6 +577,11 @@ class HttpControlException implements Exception {
   const HttpControlException(this.message);
   @override
   String toString() => 'HttpControlException: $message';
+}
+
+/// The device answered that it has no such thing (HTTP 404).
+class HttpNotFoundException extends HttpControlException {
+  const HttpNotFoundException(super.message);
 }
 
 /// The device understood the request and refused it (HTTP 403, or 401 where

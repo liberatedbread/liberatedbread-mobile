@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 use crate::protocol::http::{parse_source, SourceScheme};
 use crate::protocol::{android_tv, tuya_control};
-use crate::spec::types::DeviceSpec;
+use crate::spec::types::{DeviceSpec, SpecCommand};
 
 /// The setup method that mints a credential, from `issues_credentials`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +88,81 @@ impl CredentialRequirement {
     pub fn must_be_asked_for(&self) -> bool {
         self.issued_by.is_none() && !self.needed_by.is_empty()
     }
+}
+
+/// A pairing where the device shows a PIN and a person types it here: one
+/// command has it shown, and another trades it for the credential, along with
+/// what the first one answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinPairing {
+    pub credential: String,
+    pub start_command: String,
+    pub confirm_command: String,
+    /// Takes the PIN off the screen again. It needs [`Self::echoes`] too.
+    pub cancel_command: Option<String>,
+    /// Where the credential is in the confirming command's reply.
+    pub reply_path: String,
+    /// The confirming command's parameter the PIN goes in.
+    pub pin_param: String,
+    /// (parameter, path into the start command's reply).
+    pub echoes: Vec<(String, String)>,
+}
+
+/// The PIN pairing this spec describes whole, over HTTP. A flow with anything
+/// missing or left over (a button to press, a password, a second blank) is
+/// none.
+pub fn pin_pairing(spec: &DeviceSpec) -> Option<PinPairing> {
+    let http = |name: &str| {
+        let command = spec.commands.get(name)?;
+        (command.transport.as_deref() == Some(crate::protocol::http::TRANSPORT)).then_some(command)
+    };
+    // The one command everything it reads comes from, and what it reads.
+    let echoes = |command: &SpecCommand| {
+        let mut from: Option<String> = None;
+        let mut echoes = Vec::new();
+        for (param, source) in command.read_back_params() {
+            let Some(SourceScheme::State { command, field }) = parse_source(source) else {
+                return None;
+            };
+            if from.get_or_insert_with(|| command.to_string()) != command {
+                return None;
+            }
+            echoes.push((param.to_string(), field.to_string()));
+        }
+        Some((from?, echoes))
+    };
+    required_credentials(spec).into_iter().find_map(|wanted| {
+        let issued = wanted.issued_by?;
+        let confirm_command = issued.command?;
+        let confirm = http(&confirm_command)?;
+        let [pin_param] = confirm.user_params()[..] else {
+            return None;
+        };
+        let (start_command, read) = echoes(confirm)?;
+        let start = http(&start_command)?;
+        if issued.reply_path.is_empty()
+            || !start.user_params().is_empty()
+            || !start.read_back_params().is_empty()
+        {
+            return None;
+        }
+        let cancel_command = spec.commands.keys().find(|name| {
+            name.contains("cancel")
+                && http(name).is_some_and(|command| {
+                    command.user_params().is_empty()
+                        && echoes(command) == Some((start_command.clone(), read.clone()))
+                })
+        });
+        Some(PinPairing {
+            credential: wanted.name,
+            cancel_command: cancel_command.cloned(),
+            reply_path: issued.reply_path,
+            pin_param: pin_param.to_string(),
+            echoes: read,
+            start_command,
+            confirm_command,
+        })
+    })
 }
 
 /// Every credential this spec's own declarations refer to, by name.
@@ -179,13 +254,16 @@ pub fn required_credentials(spec: &DeviceSpec) -> Vec<CredentialRequirement> {
     // Sony's `{psk}`, Livisi's `{access_token}`, Insteon's label user name
     // and password. They are named on no parameter, so before this arm the
     // list came back without them, no card asked, and the request went out
-    // unauthenticated. Only HTTP commands count: that is the one transport
-    // whose renderer applies a scheme, and listing a credential nothing here
-    // would send asks a question no answer improves.
+    // unauthenticated. Only HTTP and SOAP commands count: those are the
+    // transports whose renderers apply a scheme, and listing a credential
+    // nothing here would send asks a question no answer improves.
     let schemes = super::auth::auth_schemes(spec);
     if !schemes.is_empty() {
         for (command_name, command) in &spec.commands {
-            if command.transport.as_deref() != Some(crate::protocol::http::TRANSPORT) {
+            if !matches!(
+                command.transport.as_deref(),
+                Some(crate::protocol::http::TRANSPORT | crate::protocol::soap::TRANSPORT)
+            ) {
                 continue;
             }
             // A command listing several schemes wants ONE of them ("sends
@@ -819,6 +897,100 @@ services:
             found[0].must_be_asked_for(),
             "no declared flow mints it, and a command needs it"
         );
+    }
+
+    const PIN_TV: &str = r#"
+device:
+  name: Test TV
+  manufacturer: Test
+  manufacturer_status: active
+  protocol: wifi
+  setup:
+    methods:
+      - type: device_ui
+        issues_credentials:
+          token: {command: finish, reply_path: ITEM.TOKEN}
+commands:
+  show:
+    {description: d, transport: http, method: PUT, path: /start, body: '{"ID": "{id}"}',
+     parameters: {id: {type: string, default: me}}}
+  finish:
+    {description: d, transport: http, method: PUT, path: /pair, body: '{"PIN": "{code}", "R": {req}}',
+     parameters: {code: {type: string, required: true}, req: {type: integer, source: "state:show.ITEM.REQ"}}}
+  cancel_it:
+    {description: d, transport: http, method: PUT, path: /cancel, body: '{"R": {req}}',
+     parameters: {req: {type: integer, source: "state:show.ITEM.REQ"}}}
+  press:
+    {description: d, transport: http, method: PUT, path: /key, headers: {AUTH: "{t}"},
+     parameters: {t: {type: string, source: "credential:token"}}}
+"#;
+
+    #[test]
+    fn a_pairing_by_pin_is_read_whole_or_not_at_all() {
+        let read = |yaml: &str| pin_pairing(&parse_device_spec(yaml).expect("parses"));
+        assert_eq!(
+            read(PIN_TV),
+            Some(PinPairing {
+                credential: "token".into(),
+                start_command: "show".into(),
+                confirm_command: "finish".into(),
+                cancel_command: Some("cancel_it".into()),
+                reply_path: "ITEM.TOKEN".into(),
+                pin_param: "code".into(),
+                echoes: vec![("req".into(), "ITEM.REQ".into())],
+            })
+        );
+        for (from, to) in [
+            // Nothing says where the token is, or which command yields it.
+            ("ITEM.TOKEN", ""),
+            ("command: finish", "command: absent"),
+            // A button to press, as on a Hue bridge: no PIN to type.
+            ("required: true", "default: x"),
+            // A login, whose answer to nothing is echoed.
+            ("source: \"state:show.ITEM.REQ\"", "default: 1"),
+            // Something to ask for before anything is shown.
+            ("default: me", "required: true"),
+        ] {
+            let yaml = PIN_TV.replace(from, to);
+            assert_ne!(yaml, PIN_TV);
+            assert_eq!(read(&yaml), None, "{from} -> {to}");
+        }
+    }
+
+    /// Whichever specs qualify, the app can send both halves.
+    #[test]
+    fn the_catalogue_s_pin_pairings_render() {
+        use crate::error::ProtocolError;
+        use crate::protocol::http::render_request;
+        for entry in std::fs::read_dir(crate::test_fixtures::vendored_devices_dir()).unwrap() {
+            let yaml = std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default();
+            let Ok(spec) = parse_device_spec(&yaml) else {
+                continue;
+            };
+            let Some(pairing) = pin_pairing(&spec) else {
+                continue;
+            };
+            render_request(&spec, &pairing.start_command, &BTreeMap::new()).expect("starts");
+            let mut values: BTreeMap<_, _> = pairing
+                .echoes
+                .iter()
+                .map(|(param, _)| (param.clone(), "1".to_string()))
+                .collect();
+            if let Some(cancel) = &pairing.cancel_command {
+                render_request(&spec, cancel, &values).expect("cancels");
+            }
+            values.insert(pairing.pin_param, "1234".into());
+            // Not a PIN every TV would show.
+            let confirm = render_request(&spec, &pairing.confirm_command, &values);
+            assert!(
+                matches!(
+                    confirm,
+                    Ok(_) | Err(ProtocolError::ParameterValueInvalid { .. })
+                ),
+                "{}: {confirm:?}",
+                spec.device.name
+            );
+        }
     }
 
     #[test]

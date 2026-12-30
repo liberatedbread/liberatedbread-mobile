@@ -56,6 +56,25 @@ TradfriRequestDto tradfriReadRequest({required bool groups, required int id}) =>
       id: id,
     );
 
+TradfriRequestDto tradfriListScenesRequest({required int groupId}) => RustLib
+    .instance
+    .api
+    .crateApiLanCryptoApiTradfriListScenesRequest(groupId: groupId);
+
+TradfriRequestDto tradfriReadSceneRequest({
+  required int groupId,
+  required int sceneId,
+}) => RustLib.instance.api.crateApiLanCryptoApiTradfriReadSceneRequest(
+  groupId: groupId,
+  sceneId: sceneId,
+);
+
+/// `None` for a scene without a name.
+String? tradfriReadSceneName({required List<int> payload}) => RustLib
+    .instance
+    .api
+    .crateApiLanCryptoApiTradfriReadSceneName(payload: payload);
+
 Uint32List tradfriReadIds({required List<int> payload}) =>
     RustLib.instance.api.crateApiLanCryptoApiTradfriReadIds(payload: payload);
 
@@ -79,6 +98,18 @@ Future<TradfriRequestDto> tradfriRenderControl({
   specYaml: specYaml,
   commandName: commandName,
   id: id,
+  values: values,
+);
+
+/// Render the spec's command to open the gateway for new accessories, or to
+/// restart it. Any other is an error.
+Future<TradfriRequestDto> tradfriRenderGatewayAction({
+  required String specYaml,
+  required String commandName,
+  required Map<String, String> values,
+}) => RustLib.instance.api.crateApiLanCryptoApiTradfriRenderGatewayAction(
+  specYaml: specYaml,
+  commandName: commandName,
   values: values,
 );
 
@@ -109,6 +140,9 @@ abstract class AndroidTvPairing implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AndroidTvSession>>
 abstract class AndroidTvSession implements RustOpaqueInterface {
+  /// Open the app a link or a package name belongs to.
+  Uint8List launch({required String appLink});
+
   static AndroidTvSession open() =>
       RustLib.instance.api.crateApiLanCryptoApiAndroidTvSessionOpen();
 
@@ -267,8 +301,12 @@ class TradfriItemDto {
   final bool? isOn;
   final int? brightness;
   final int? mireds;
+  final bool hasColour;
   final int? percentOpen;
   final int? batteryPercent;
+
+  /// The scene a group was last given.
+  final int? currentScene;
   final String model;
 
   const TradfriItemDto({
@@ -279,8 +317,10 @@ class TradfriItemDto {
     this.isOn,
     this.brightness,
     this.mireds,
+    required this.hasColour,
     this.percentOpen,
     this.batteryPercent,
+    this.currentScene,
     required this.model,
   });
 
@@ -293,8 +333,10 @@ class TradfriItemDto {
       isOn.hashCode ^
       brightness.hashCode ^
       mireds.hashCode ^
+      hasColour.hashCode ^
       percentOpen.hashCode ^
       batteryPercent.hashCode ^
+      currentScene.hashCode ^
       model.hashCode;
 
   @override
@@ -309,8 +351,10 @@ class TradfriItemDto {
           isOn == other.isOn &&
           brightness == other.brightness &&
           mireds == other.mireds &&
+          hasColour == other.hasColour &&
           percentOpen == other.percentOpen &&
           batteryPercent == other.batteryPercent &&
+          currentScene == other.currentScene &&
           model == other.model;
 }
 

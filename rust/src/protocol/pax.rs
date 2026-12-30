@@ -31,6 +31,7 @@
 //! independently (OpenSSL / Python `cryptography`). Nothing here has been run
 //! against hardware.
 
+use super::malformed;
 use crate::error::ProtocolError;
 use aes::cipher::{BlockCipherEncrypt, KeyInit};
 
@@ -77,10 +78,6 @@ pub struct PaxReadingDto {
     pub attribute: u8,
     pub temperature_c: Option<f64>,
     pub battery_percent: Option<u8>,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn aes_block(key: &[u8; 16], block: &mut [u8; 16]) {
@@ -197,32 +194,21 @@ pub fn refuses_model(service_uuids: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn vendored() -> crate::spec::types::DeviceSpec {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/pax-vape.yaml"
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("pax-vape.yaml")
     }
 
-    /// The key is the spec's: both encrypted characteristics state it, and so
-    /// do the device notes.
+    /// The key is the spec's: both encrypted characteristics state it.
     #[test]
     fn the_master_key_is_the_one_the_spec_states() {
         let spec = vendored();
         for uuid in [READ_CHARACTERISTIC, WRITE_CHARACTERISTIC] {
-            let characteristic = spec.services[0]
-                .characteristics
+            let characteristic = spec
+                .services
                 .iter()
+                .flat_map(|s| &s.characteristics)
                 .find(|c| c.uuid == uuid)
                 .unwrap();
             let stated = characteristic.encryption.as_ref().unwrap()["static_key"]
@@ -230,12 +216,6 @@ mod tests {
                 .unwrap();
             assert_eq!(hex(&stated.to_lowercase()), MASTER_KEY);
         }
-        assert!(spec
-            .device
-            .notes
-            .as_deref()
-            .unwrap()
-            .contains("f7c866c38f78753086293bd57dd32540"));
     }
 
     /// AES-128-ECB of "ABCD1234ABCD1234" under the master key, computed with

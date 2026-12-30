@@ -12,8 +12,10 @@ import '../providers/classic_link_provider.dart';
 import '../providers/classic_printer_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../screens/print_label_screen.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
+import 'small_spinner.dart';
 
 /// A Classic printer: asks for its status as it opens when the system already
 /// has it paired, and pairs with it and asks only on request.
@@ -43,6 +45,9 @@ class _ClassicPrinterSetupPanelState
   bool _busy = false;
   String? _error;
   _PanelStatus? _status;
+
+  /// The label composer is being got ready.
+  bool _opening = false;
 
   @override
   void initState() {
@@ -98,6 +103,7 @@ class _ClassicPrinterSetupPanelState
             ? 'No tape loaded'
             : '${status.mediaWidthMm} mm tape',
         errors: status.errors,
+        variant: variant,
       );
     }
     final reply = await service.request(
@@ -166,14 +172,57 @@ class _ClassicPrinterSetupPanelState
     }
   }
 
+  Future<void> _composeLabel(String? variant) async {
+    if (_busy || _opening) return;
+    setState(() {
+      _opening = true;
+      _error = null;
+    });
+    try {
+      final target = await classicLabelTarget(
+        codec: ref.read(specCodecProvider),
+        spp: ref.read(classicSppServiceProvider),
+        handler: widget.protocolHandler,
+        address: widget.device.id,
+        specYaml: widget.specYaml,
+        variant: variant,
+        name: widget.device.displayName,
+      );
+      if (!mounted) return;
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PrintLabelScreen(target: target),
+          ),
+        ),
+      );
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = friendlyErrorText(
+          e,
+          context: 'Classic label ${widget.device.id}',
+          fallback: 'Could not size a label for what is loaded.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final status = _status;
     // On iOS the same panel drives the printer as a certified accessory:
     // there is no SPP socket and no pairing step the app performs.
-    final certified =
-        ref.watch(classicSppServiceProvider) is ExternalAccessorySppService;
+    final service = ref.watch(classicSppServiceProvider);
+    final certified = service is ExternalAccessorySppService;
+    // An iPhone whose build declares no accessory protocol (no Brother PPID
+    // yet, see brotherAccessoryDeclared) can open no Classic printer: say
+    // so here and offer no button, instead of a pairing that must fail.
+    final notOffered =
+        classicSppUnavailableReason(service) == brotherClassicNotOnIos;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
@@ -186,7 +235,9 @@ class _ClassicPrinterSetupPanelState
         ),
         const SizedBox(height: 12),
         Text(
-          certified
+          notOffered
+              ? brotherClassicNotOnIos
+              : certified
               ? 'This printer uses Bluetooth Classic, which iPhones open '
                     'only to Apple-certified accessories — and this one is. '
                     'Checking asks for its tape and error status without '
@@ -254,26 +305,35 @@ class _ClassicPrinterSetupPanelState
             ),
           ),
           const SizedBox(height: 20),
-        ],
-        FilledButton.icon(
-          onPressed: _busy ? null : () => unawaited(_pairAndVerify()),
-          icon: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.bluetooth_connected),
-          label: Text(
-            _busy
-                ? (certified
-                      ? 'Checking the printer…'
-                      : 'Pairing and checking SPP…')
-                : status == null
-                ? (certified ? 'Connect & check' : 'Pair & verify')
-                : (certified ? 'Check again' : 'Verify again'),
+          FilledButton.icon(
+            onPressed: _busy || _opening
+                ? null
+                : () => unawaited(_composeLabel(status.variant)),
+            icon: _opening
+                ? const SmallSpinner(size: 18)
+                : const Icon(Icons.print_outlined),
+            label: const Text('Print a label'),
           ),
-        ),
+          const SizedBox(height: 8),
+        ],
+        if (!notOffered)
+          (status == null ? FilledButton.icon : OutlinedButton.icon)(
+            onPressed: _busy || _opening
+                ? null
+                : () => unawaited(_pairAndVerify()),
+            icon: _busy
+                ? const SmallSpinner(size: 18)
+                : const Icon(Icons.bluetooth_connected),
+            label: Text(
+              _busy
+                  ? (certified
+                        ? 'Checking the printer…'
+                        : 'Pairing and checking SPP…')
+                  : status == null
+                  ? (certified ? 'Connect & check' : 'Pair & verify')
+                  : (certified ? 'Check again' : 'Verify again'),
+            ),
+          ),
       ],
     );
   }
@@ -285,9 +345,13 @@ class _PanelStatus {
   final String media;
   final List<String> errors;
 
+  /// Which of the spec's models it is, where that decides the print head.
+  final String? variant;
+
   const _PanelStatus({
     required this.ready,
     required this.media,
     required this.errors,
+    this.variant,
   });
 }

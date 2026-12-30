@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,11 +15,14 @@ import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/hub_credential_store.dart';
 import '../services/hub_http_client.dart';
+import '../services/hue_bridge_vocabulary.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/hub_pairing_sheet.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 
 /// Controls for a hub — a device that fronts a population of children the
@@ -197,21 +199,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
   /// disagrees with what the device says is an error rather than a
   /// preference — the same "forget it and pair again" the pin mismatch gets.
   Future<String> _resolveBridgeId() async {
-    final probe = await ref
-        .read(hubHttpClientProvider)
-        .fetchConfig(widget.device.host);
-    final claimed = _bridgeIdFromConfig(probe.body);
-    if (claimed == null) {
-      throw HubTransportException(
-        'the device did not identify itself as a bridge',
-      );
-    }
-    final seenCn = probe.observedCn;
-    if (seenCn != null && seenCn.toUpperCase() != claimed) {
-      throw HubTlsException(
-        'the bridge claims id $claimed but its certificate says $seenCn',
-      );
-    }
+    final claimed = await HueBridgeVocabulary.confirmedBridgeId(
+      ref.read(hubHttpClientProvider),
+      widget.device.host,
+    );
     // Past the certificate check the claim is the device's own, verified
     // identity; remember it before the sighting gets its say, so a forget of
     // the stale sighting has something trustworthy to pair with next.
@@ -226,9 +217,6 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
     return claimed;
   }
 
-  static String? _bridgeIdFromConfig(String body) =>
-      HueBridgeVocabulary.bridgeIdFrom(body);
-
   /// One GET per instanced entity's state command, then enumerate and read
   /// every child from that single reply.
   Future<void> _refreshState() async {
@@ -241,7 +229,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       final request = await codec.renderNetworkHttpStateRequest(
         specYaml: widget.controls.specYaml,
         stateCommand: entity.stateCommand,
-        values: _credentialValues(entity.actions, credentials),
+        values: HueBridgeVocabulary.credentialValues(
+          entity.actions,
+          credentials,
+        ),
       );
       final body = await client.send(widget.device.host, bridgeId, request);
       _stateBodies[entity.stateCommand] = body;
@@ -267,27 +258,6 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
     if (mounted) setState(() {});
   }
 
-  /// The credential values an action's `credentials` list names, resolved
-  /// from the pairing store's fields. Only `username` exists today; an
-  /// unknown name fails the send visibly, which is the spec's own rule for
-  /// a `source` nothing can fill.
-  Map<String, String> _credentialValues(
-    List<NetworkActionDto> actions,
-    HubCredentials credentials,
-  ) {
-    final values = <String, String>{};
-    for (final action in actions) {
-      for (final credential in action.credentials) {
-        final value = HueBridgeVocabulary.credentialValue(
-          credential.name,
-          credentials,
-        );
-        if (value != null) values[credential.param] = value;
-      }
-    }
-    return values;
-  }
-
   Future<void> _send(
     NetworkEntityDto entity,
     NetworkInstanceDto child,
@@ -305,7 +275,7 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       final credentials = _credentials!;
 
       final values = <String, String>{
-        ..._credentialValues([action], credentials),
+        ...HueBridgeVocabulary.credentialValues([action], credentials),
         for (final instanceParam in action.instanceParams)
           instanceParam.param: child.id,
       };
@@ -415,28 +385,16 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
   Future<void> _forget() async {
     final bridgeId = _forgetTarget;
     if (bridgeId == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget this bridge?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget this bridge?',
+      message:
           'Removes the stored pairing, certificate pin and settings from '
           'this app. The bridge itself keeps its whitelist entry; pairing '
           'again mints a new one.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Forget',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await ref.read(hubCredentialStoreProvider).forget(bridgeId);
     } catch (e) {
@@ -510,7 +468,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
         actions: [
           // Offered in every settled state, not only when paired: a load that
           // failed on the probe (a transient TLS or transport error) had no
@@ -520,19 +481,19 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
             onPressed: _loading ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
           ),
-          PopupMenuButton<String>(
-            onSelected: (choice) {
-              if (choice == 'forget') unawaited(_forget());
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'forget',
-                // Greyed rather than a silent no-op when nothing is known
-                // to forget under.
-                enabled: _forgetTarget != null,
-                child: const Text('Forget this bridge'),
+          DeviceMenuButton(
+            savedNetwork(widget.device),
+            // Greyed rather than a silent no-op when nothing is known to
+            // forget under.
+            extras: [
+              (
+                label: 'Forget this bridge',
+                run: _forgetTarget == null ? null : () => unawaited(_forget()),
               ),
             ],
+            // The bridge's pairing has its own item, so this one must not
+            // read as the same thing.
+            forgetLabel: 'Remove from saved',
           ),
         ],
       ),
@@ -710,57 +671,4 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       ],
     );
   }
-}
-
-/// Everything this screen knows about the Hue bridge's own dialect, in one
-/// place with one reason to change.
-///
-/// BELONGS IN RUST. Both of these are protocol statements the spec already
-/// carries or could: which field of `/api/config` is the bridge's identity
-/// and what shape it has, and which pairing field fills a `credential:<name>`
-/// parameter. They were written out in the middle of the widget — a
-/// `jsonDecode` in a `State` method and a `switch` on credential names beside
-/// a `setState` — which is how "the bridge id is 16 hex characters" ended up
-/// being a fact about a Flutter screen. The real fix is
-/// `render_network_http_command`'s side resolving `source: credential:<name>`
-/// against the pairing record, and the bridge-identity probe answering with
-/// the id rather than the document; then this class goes away and the screen
-/// only decides what to show.
-///
-/// Collected here rather than moved to `lib/core` on purpose: this is not a
-/// utility anybody should reach for, it is a debt with an address.
-@visibleForTesting
-class HueBridgeVocabulary {
-  const HueBridgeVocabulary._();
-
-  /// The bridge's own id out of an `/api/config` reply, or null when the
-  /// document is not one (an unrelated device answering 200, a captive
-  /// portal, malformed JSON).
-  ///
-  /// `bridgeid` is the field, and the 16-character length is the check that
-  /// a `bridgeid` of some other shape is not this protocol. Upper-cased
-  /// because the certificate CN it is cross-checked against is, and because
-  /// it keys the credential store and the pin.
-  static String? bridgeIdFrom(String body) {
-    try {
-      final parsed = jsonDecode(body);
-      if (parsed is Map<String, dynamic>) {
-        final id = parsed['bridgeid'];
-        if (id is String && id.length == 16) return id.toUpperCase();
-      }
-    } on FormatException {
-      // Fall through: not a config document.
-    }
-    return null;
-  }
-
-  /// The pairing field a `credential:<name>` parameter names, or null when
-  /// nothing here can fill it — which fails the send visibly, the spec's own
-  /// rule for a `source:` nothing can supply.
-  static String? credentialValue(String name, HubCredentials credentials) =>
-      switch (name) {
-        'username' => credentials.username,
-        'clientkey' => credentials.clientKey,
-        _ => null,
-      };
 }

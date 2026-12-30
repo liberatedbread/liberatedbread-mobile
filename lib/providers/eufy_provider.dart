@@ -31,7 +31,7 @@ final eufyCloudServiceProvider = Provider.autoDispose<EufyCloudService>((ref) {
 });
 
 /// The stored sign-in with its printers, or null when there is none.
-/// Invalidated by a new sign-in.
+/// Invalidated by a new sign-in, a sign-out, and a forgotten printer.
 final eufyAccountProvider = FutureProvider<EufyAccount?>(
   (ref) => ref.watch(eufyCredentialStoreProvider).account(),
 );
@@ -76,6 +76,10 @@ final e1PrintersProvider = Provider<List<E1Printer>>((ref) {
           ),
         ),
         isNearby: () => isE1Nearby(printer.stationSn, store: store, find: find),
+        forget: () async {
+          await store.forgetDevice(printer.stationSn);
+          ref.invalidate(eufyAccountProvider);
+        },
       ),
   ];
   for (final printer in printers) {

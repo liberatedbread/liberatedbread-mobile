@@ -423,7 +423,8 @@ class RabbitAirSetupCard extends StatelessWidget {
           ),
         ),
         subtitle: Text(
-          'It is in setup mode. Hand it your Wi-Fi over Bluetooth.',
+          'It is in setup mode. Hand it your Wi-Fi over Bluetooth, which also '
+          'makes the key this app controls it with.',
           style: text.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
         ),
         trailing: FilledButton(

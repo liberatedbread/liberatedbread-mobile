@@ -22,9 +22,10 @@ import 'package:liberated_bread_mobile/services/query_source_reader.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
+import '../helpers/container.dart';
 import '../helpers/demo_mode.dart';
 import '../helpers/host_rust_lib.dart';
-import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
+import '../helpers/vendored_spec.dart';
 
 /// One device, as the app has it once its row has been opened.
 class _Opened {
@@ -49,13 +50,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final codec = RealSpecCodec();
-  late bool rustReady;
   late Map<String, String> specs;
   late List<NetworkDevice> found;
   late ProviderContainer app;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     specs = await bundledSpecs();
     found = await MockNetworkScanService()
         .scan(timeout: Duration.zero)
@@ -64,22 +64,16 @@ void main() {
 
   setUp(() {
     demoModeForThisTest();
-    app = ProviderContainer(
-      overrides: [
-        ...startDemo(),
-        specCodecProvider.overrideWithValue(codec),
-        deviceSpecsProvider.overrideWith((ref) => specs),
-      ],
-    );
-    addTearDown(app.dispose);
+    app = testContainer([
+      ...startDemo(),
+      specCodecProvider.overrideWithValue(codec),
+      deviceSpecsProvider.overrideWith((ref) => specs),
+    ]);
   });
 
   void testDevice(String description, Future<void> Function() body) =>
       test(description, () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         await body();
       });
 

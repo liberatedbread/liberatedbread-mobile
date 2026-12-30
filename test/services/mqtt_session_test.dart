@@ -13,7 +13,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,45 +20,16 @@ import 'package:liberated_bread_mobile/services/mqtt_session.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
-
-/// A scripted broker on the other end of the socket seam.
-class _ScriptedBroker implements MqttSocket {
-  final _out = StreamController<Uint8List>();
-  final List<List<int>> written = [];
-  var closed = false;
-
-  @override
-  Stream<Uint8List> get incoming => _out.stream;
-
-  @override
-  void add(List<int> bytes) => written.add(List.of(bytes));
-
-  @override
-  Future<void> close() async {
-    closed = true;
-    if (_out.isClosed) return;
-    // A real socket's close() completes on its own; a StreamController's only
-    // once its done event reaches a listener, and a session closed before it
-    // ever subscribed has none. Do not wait on a listener that never comes.
-    final done = _out.close();
-    if (_out.hasListener) await done;
-  }
-
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
-
-  Future<void> hangUp() async {
-    if (!_out.isClosed) await _out.close();
-  }
-}
+import '../fakes/scripted_mqtt_socket.dart';
 
 /// A live broker: answers every PINGREQ with a PINGRESP, as the protocol
-/// requires. The plain [_ScriptedBroker] swallows them — which is exactly
+/// requires. The plain [ScriptedMqttSocket] swallows them — which is exactly
 /// what a half-open TCP link looks like from this side.
-class _PingingBroker extends _ScriptedBroker {
+class _PingingBroker extends ScriptedMqttSocket {
   @override
   void add(List<int> bytes) {
     super.add(bytes);
-    if (bytes.isNotEmpty && bytes.first == 0xC0 && !_out.isClosed) {
+    if (bytes.isNotEmpty && bytes.first == 0xC0 && !streamEnded) {
       scheduleMicrotask(() => send([0xD0, 0x00]));
     }
   }
@@ -103,17 +73,17 @@ void main() {
   setUp(() => codec = FakeSpecCodec());
 
   /// A session already past CONNACK, with the broker that accepted it.
-  Future<(MqttSession, _ScriptedBroker)> connected({
+  Future<(MqttSession, ScriptedMqttSocket)> connected({
     String clientId = 'client-1',
     String? username = 'user',
     String? password = 'secret',
   }) async {
-    final broker = _ScriptedBroker();
+    final broker = ScriptedMqttSocket();
     final session = MqttSession(
       codec: codec,
       connect: (host, port, timeout) async {
         // CONNACK, accepted — scheduled so it lands after the CONNECT write.
-        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        broker.connack();
         return broker;
       },
     );
@@ -132,7 +102,7 @@ void main() {
     // close() then finds no socket; the dial that completes afterwards must
     // not go on to log in, install the keepalive and hold the device's one
     // client slot for a session nobody references.
-    final broker = _ScriptedBroker();
+    final broker = ScriptedMqttSocket();
     final dialled = Completer<void>();
     final release = Completer<void>();
     final session = MqttSession(
@@ -184,8 +154,8 @@ void main() {
         codec: refusing,
         connect: (host, port, timeout) async {
           dials++;
-          final broker = _ScriptedBroker();
-          scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+          final broker = ScriptedMqttSocket();
+          broker.connack();
           return broker;
         },
       );
@@ -285,7 +255,7 @@ void main() {
   test(
     'a refusal names the code and does not read as a network problem',
     () async {
-      final broker = _ScriptedBroker();
+      final broker = ScriptedMqttSocket();
       final session = MqttSession(
         codec: codec,
         connect: (host, port, timeout) async {
@@ -317,7 +287,7 @@ void main() {
   test(
     'a broker that never sends CONNACK times out, flagged as such',
     () async {
-      final broker = _ScriptedBroker();
+      final broker = ScriptedMqttSocket();
       final session = MqttSession(
         codec: codec,
         // Accepts the socket, then silence.
@@ -417,15 +387,15 @@ void main() {
   test(
     'a hang-up tears the session down and the next connect reopens',
     () async {
-      final brokers = <_ScriptedBroker>[];
+      final brokers = <ScriptedMqttSocket>[];
       final session = MqttSession(
         codec: codec,
         connect: (host, port, timeout) async {
           // Closed by the session (or by the hang-up the test performs).
           // ignore: close_sinks
-          final broker = _ScriptedBroker();
+          final broker = ScriptedMqttSocket();
           brokers.add(broker);
-          scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+          broker.connack();
           return broker;
         },
       );
@@ -464,13 +434,13 @@ void main() {
   /// the old one and the login timed out.
   test('bytes from a dead connection never reach the next one', () async {
     final slow = _SlowParseCodec();
-    final brokers = <_ScriptedBroker>[];
+    final brokers = <ScriptedMqttSocket>[];
     final session = MqttSession(
       codec: slow,
       connect: (host, port, timeout) async {
-        final broker = _ScriptedBroker();
+        final broker = ScriptedMqttSocket();
         brokers.add(broker);
-        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        broker.connack();
         return broker;
       },
       ackWait: const Duration(milliseconds: 300),
@@ -505,8 +475,8 @@ void main() {
       codec: codec,
       connect: (host, port, timeout) async {
         dials++;
-        final broker = _ScriptedBroker();
-        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        final broker = ScriptedMqttSocket();
+        broker.connack();
         return broker;
       },
     );
@@ -568,10 +538,10 @@ void main() {
   /// notice, and it used to write PINGREQs without ever checking for the
   /// answer.
   group('keepalive', () {
-    MqttSession sessionOn(_ScriptedBroker broker) => MqttSession(
+    MqttSession sessionOn(ScriptedMqttSocket broker) => MqttSession(
       codec: codec,
       connect: (host, port, timeout) async {
-        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        broker.connack();
         return broker;
       },
     );
@@ -579,7 +549,7 @@ void main() {
     test('a PINGREQ the broker never answers fails the session within one '
         'keepalive period', () {
       fakeAsync((async) {
-        final broker = _ScriptedBroker();
+        final broker = ScriptedMqttSocket();
         final session = sessionOn(broker);
         unawaited(session.connect('10.0.0.5', 1883, clientId: 'c'));
         async.flushMicrotasks();
@@ -649,7 +619,7 @@ void main() {
     /// well beat it, and a link that is delivering data is not half-open.
     test('any packet from the broker answers the keepalive', () {
       fakeAsync((async) {
-        final broker = _ScriptedBroker();
+        final broker = ScriptedMqttSocket();
         final session = sessionOn(broker);
         unawaited(session.connect('10.0.0.5', 1883, clientId: 'c'));
         async.flushMicrotasks();

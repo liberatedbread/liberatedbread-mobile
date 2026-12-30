@@ -6,10 +6,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/temperature_display.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/providers/temperature_unit_provider.dart';
 import 'package:liberated_bread_mobile/screens/sunspec_status_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/sunspec_client.dart';
@@ -17,6 +19,7 @@ import 'package:liberated_bread_mobile/src/rust/protocol/modbus_sunspec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 class _OneReading implements SunSpecClient {
   @override
@@ -31,6 +34,7 @@ class _OneReading implements SunSpecClient {
     inverter: SunSpecInverterDto(
       modelId: 103,
       acPowerW: 8650,
+      heatSinkC: 40,
       lifetimeEnergyWh: null,
       statusCode: 4,
       statusLabel: 'Producing',
@@ -42,10 +46,10 @@ class _OneReading implements SunSpecClient {
 }
 
 void main() {
-  testWidgets('each section title is a heading', (tester) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+  testWidgets('each section title is a heading, and °F is honoured', (
+    tester,
+  ) async {
+    useSurface(tester, const Size(800, 2000));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final handle = tester.ensureSemantics();
@@ -94,5 +98,13 @@ void main() {
       );
     }
     handle.dispose();
+
+    // In the unit the user reads.
+    expect(find.text('40.0 °C'), findsOneWidget);
+    ProviderScope.containerOf(
+      tester.element(find.byType(SunSpecStatusScreen)),
+    ).read(temperatureUnitProvider.notifier).choose(TemperatureUnit.fahrenheit);
+    await tester.pump();
+    expect(find.text('104.0 °F'), findsOneWidget);
   });
 }

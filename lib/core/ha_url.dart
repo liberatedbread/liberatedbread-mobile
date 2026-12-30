@@ -111,7 +111,7 @@ HaUrlKind classifyHaUrl(String input) {
   }
   if (host.endsWith('.local')) return HaUrlKind.mdnsLocal;
   if (isPrivateIpv4(host) ||
-      _isPrivateIpv6(host) ||
+      isPrivateIpv6(host) ||
       host == 'localhost' ||
       _isHomeNetworkName(host)) {
     return HaUrlKind.privateLan;
@@ -148,8 +148,12 @@ bool isPrivateIpv4(String host) {
 /// `fd00::` Home Assistant used to be classed as public: told to check its
 /// port forwarding when it failed, and warned about plain HTTP over the
 /// internet on its own LAN.
-bool _isPrivateIpv6(String host) {
-  final address = InternetAddress.tryParse(host);
+///
+/// Shared with the spec pack fetcher, which allows plain HTTP only to such a
+/// host: one definition, so the two cannot drift on a security rule.
+bool isPrivateIpv6(String host) {
+  // Any zone id (`fe80::1%en0`) set aside.
+  final address = InternetAddress.tryParse(host.split('%').first);
   if (address == null || address.type != InternetAddressType.IPv6) {
     return false;
   }

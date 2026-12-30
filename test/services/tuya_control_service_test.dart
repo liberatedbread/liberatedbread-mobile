@@ -12,7 +12,9 @@ import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/services/lan_session.dart';
 import 'package:liberated_bread_mobile/services/tuya_control_service.dart';
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
 
 const _key = '0123456789abcdef';
 const _id = 'bf0000000000000000test';
@@ -28,11 +30,6 @@ const _push =
     'd89c1281a1deb692d9e15dfe1c332c65c9ac1c664d0f9696192c834d367bb603000aeb4f'
     'f51d29188f82e4a162a1f6663fbeb30000aa55';
 const _ack = '000055aa00000002000000070000000c0000000018cfc5da0000aa55';
-
-Uint8List _bytes(String hex) => Uint8List.fromList([
-  for (var i = 0; i < hex.length; i += 2)
-    int.parse(hex.substring(i, i + 2), radix: 16),
-]);
 
 /// A device: notes the command word of each frame and says what [answers]
 /// holds for it, or hangs up on one it holds nothing for.
@@ -55,7 +52,7 @@ class _Device {
             return;
           }
           for (final frame in answer) {
-            socket.add(_bytes(frame));
+            socket.add(hexBytes(frame));
           }
         }
       }, onError: (Object _) {});
@@ -77,9 +74,7 @@ LanSessionTarget _target({
 }) => LanSessionTarget(
   host: '127.0.0.1',
   txt: txt,
-  specYaml: File(
-    'vendor/protocol-specs/device-specs/devices/tuya-wifi-gas-sensor.yaml',
-  ).readAsStringSync(),
+  specYaml: vendoredSpecSync('tuya-wifi-gas-sensor.yaml'),
   credentials: {if (key.isNotEmpty) 'local_key': key},
 );
 

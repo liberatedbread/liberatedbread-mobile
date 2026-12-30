@@ -222,9 +222,6 @@ class NumberRegistry {
   }
 }
 
-/// The Bluetooth base UUID that 16-bit shorthand expands against.
-const _bluetoothBaseSuffix = '-0000-1000-8000-00805f9b34fb';
-
 /// Reduce a service UUID to its 16-bit SIG shorthand, or null when it carries
 /// no shorthand — i.e. when it is a vendor's own 128-bit UUID, which means
 /// something specific to one product and belongs to a device spec rather than
@@ -234,7 +231,7 @@ String? shortUuid(String uuid) {
   if (lower.length == 4) return lower;
   if (lower.length == 36 &&
       lower.startsWith('0000') &&
-      lower.endsWith(_bluetoothBaseSuffix)) {
+      lower.endsWith(bluetoothBaseUuidSuffix)) {
     return lower.substring(4, 8);
   }
   return null;

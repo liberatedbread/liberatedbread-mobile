@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/apple_classic.dart';
 import '../models/ble_discovered_service.dart';
@@ -31,6 +30,8 @@ import '../providers/saved_device_provider.dart';
 import '../services/saved_device_store.dart';
 import '../services/external_accessory_spp_service.dart'
     show externalAccessoryIdPrefix;
+import '../widgets/announce.dart';
+import '../widgets/entity_cards/entity_card_chrome.dart';
 import 'relink_device_screen.dart';
 import '../providers/scan_match_provider.dart';
 import '../providers/spec_choice_provider.dart';
@@ -48,6 +49,7 @@ import '../widgets/device_control_panel.dart';
 import '../widgets/enphase_setup_panel.dart';
 import '../widgets/read_only_ble_panels.dart';
 import '../widgets/safety_advisory_gate.dart';
+import '../widgets/saved_record_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 import '../widgets/radar_scanner.dart';
 import '../core/error_text.dart';
@@ -598,6 +600,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// The controls follow by themselves, being drawn from the match. This is
   /// for the types with a panel of their own: to open it, or to leave it.
   void _onTypeAnswered() {
+    // Forgetting a device forgets its type too, which is no reason to
+    // connect to it again.
+    if (_forgetting) return;
     final panel = _findOwnPanel();
     if (panel?.specKey == _ownPanel?.specKey) return;
     if (panel != null) return _switchToOwnPanel(panel);
@@ -784,7 +789,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       });
       if (_linkDropped) {
         _linkDropped = false;
-        _announce('${widget.device.displayName} reconnected');
+        announce(context, '${widget.device.displayName} reconnected');
       }
       _watchSpecMatch(services);
       if (_openFindWhenReady) {
@@ -823,7 +828,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // not see first.
         if (!alreadyShown) {
           _linkDropped = true;
-          _announce(
+          announce(
+            context,
             '${widget.device.displayName} disconnected',
             assertive: true,
           );
@@ -1040,6 +1046,20 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     }
   }
 
+  /// The device is being forgotten: this screen is only waiting to close.
+  bool _forgetting = false;
+
+  /// Leave the device alone, and its record, before the record goes. A panel
+  /// of its own and the controls save it too, so they are taken down first.
+  Future<void> _letGo() async {
+    if (!mounted) return;
+    _connectGeneration++;
+    setState(() => _forgetting = true);
+    await WidgetsBinding.instance.endOfFrame;
+    await _cleanupConnection();
+    await _saveInFlight;
+  }
+
   void _endKeepAlives() {
     for (final timer in _keepAlives) {
       timer.cancel();
@@ -1179,7 +1199,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       if (_superseded(generation) || !mounted || !_connected) return;
       if (handshake.steps.isNotEmpty) onStart?.call();
       final abort = _handshakeAbort = Completer<void>();
-      final recorder = _recorderFor(chosen);
+      final recorder = _recorderFor(chosen)
+        ?..restart(ref.read(bleSpecCodecProvider(widget.device.id)));
       final List<StreamSubscription<List<int>>> subs;
       try {
         subs = await runBleHandshake(
@@ -1243,23 +1264,32 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// What keeps the readings [chosen] sends, or null for a device whose
   /// readings are not kept.
   ReadingRecorder? _recorderFor(MatchedSpec chosen) {
-    final entity = recordedEntity(chosen.spec);
-    if (entity == null) return null;
+    if (_recorder?.specYaml == chosen.yaml) return _recorder;
+    _recorder?.dispose();
+    _recorder = null;
+    final entities = recordedEntities(chosen.spec);
+    if (entities.isEmpty) return null;
     // The container, not `ref`: a reading still being decoded when the screen
     // is left is worth keeping, and `ref` is gone by then.
     final container = ProviderScope.containerOf(context, listen: false);
     final deviceId = widget.device.id;
-    return ReadingRecorder(
-      deviceId: deviceId,
+    return _recorder = ReadingRecorder(
       deviceName: widget.device.displayName,
       specYaml: chosen.yaml,
-      entity: entity,
+      entities: entities,
       codec: ref.read(bleSpecCodecProvider(deviceId)),
       onReading: (reading) => container
           .read(readingHistoryProvider(deviceId).notifier)
           .add(reading),
+      latest: (entity) => container
+          .read(readingHistoryProvider(deviceId))
+          .where((reading) => reading.entity == entity)
+          .firstOrNull,
     );
   }
+
+  /// The one [_recorderFor] made, shared by the handshake and the cards.
+  ReadingRecorder? _recorder;
 
   /// Record what spec this device matched on its saved record.
   Future<void> _recordMatch(String specKey, {required String? category}) async {
@@ -1268,7 +1298,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     // match resolving faster than the first preferences write would drop
     // the category until the next connect.
     await _saveInFlight;
-    if (!mounted) return;
+    if (!mounted || _forgetting) return;
     // Same shape as the touch() call in _connect(), for the same reason:
     // the first notifier read builds it, which reads the store
     // synchronously — a throw there must not become an unhandled error.
@@ -1349,7 +1379,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // controls being swapped for a status page, neither of which a
         // screen reader mentions until the user goes looking.
         _linkDropped = true;
-        _announce('${widget.device.displayName} disconnected', assertive: true);
+        announce(
+          context,
+          '${widget.device.displayName} disconnected',
+          assertive: true,
+        );
         // And stop a handshake in flight: what it has not written yet it must
         // not write to a link that is gone.
         _abortHandshake();
@@ -1361,23 +1395,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Whether the link was lost since the screen last reached its controls,
   /// so the next arrival there is announced as a reconnect.
   bool _linkDropped = false;
-
-  /// Tell a screen reader about a change it would otherwise not mention.
-  void _announce(String message, {bool assertive = false}) {
-    if (!mounted) return;
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-        assertiveness: assertive
-            ? Assertiveness.assertive
-            : Assertiveness.polite,
-      ),
-    );
-  }
 
   @override
   void dispose() {
@@ -1400,6 +1417,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     _releaseMatchWait();
     _abortHandshake();
     _endHandshakeSubs();
+    _recorder?.dispose();
     // unawaited() does not swallow errors, so each gets a catchError to keep
     // a throw during teardown from surfacing as an unhandled async error.
     if (_connected) {
@@ -1451,7 +1469,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(title),
+            SavedTitle(savedBluetooth(widget.device.id), fallback: title),
             // A live status line under the name: connection state was
             // previously only inferable from whichever body state happened to
             // be on screen.
@@ -1493,13 +1511,22 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                 ),
               ),
             ),
+          DeviceMenuButton(
+            savedBluetooth(widget.device.id),
+            beforeForget: _letGo,
+          ),
         ],
       ),
       // Landscape is declared for iPhone, so without this the body's 16-24 pt
       // padding sits under the notch / Dynamic Island on one side and the home
       // indicator below, while the app bar above it is inset correctly. When
       // the ad bar is present it owns the bottom inset itself.
-      body: SafeArea(bottom: !hasBanner, child: _buildBody(match)),
+      body: SafeArea(
+        bottom: !hasBanner,
+        child: _forgetting
+            ? const Center(child: CircularProgressIndicator())
+            : _buildBody(match),
+      ),
     );
   }
 
@@ -1825,6 +1852,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           deviceName: widget.device.displayName,
           services: _services,
           manufacturerData: widget.device.manufacturerData,
+          recorderFor: _recorderFor,
           header: scrollsWithPanel
               ? Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1933,11 +1961,7 @@ class _ConnectedHeader extends StatelessWidget {
           ? const EdgeInsets.fromLTRB(8, 4, 8, 4)
           : const EdgeInsets.fromLTRB(16, 12, 16, 4),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

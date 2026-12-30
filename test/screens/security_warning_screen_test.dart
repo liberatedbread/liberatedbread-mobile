@@ -8,6 +8,7 @@ import 'package:liberated_bread_mobile/screens/security_warning_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart'
     show MatchConfidence, SecurityAdvisoryDto;
 import 'package:liberated_bread_mobile/widgets/black_hat_icon.dart';
+import '../helpers/surface.dart';
 
 IoTDevice _device() => IoTDevice(
   id: 'AA:BB:CC:DD:EE:01',
@@ -132,9 +133,7 @@ void main() {
   // F-051: the "How to fix it" heading sat beside its icon as a bare Text,
   // so at accessibility text sizes on a narrow phone it overflowed the row.
   testWidgets('renders without overflow at 320 pt and 3x text', (tester) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 800));
     const advisory = SecurityAdvisoryDto(
       severity: 'vulnerable',
       summary: 'A shared key unlocks and immobilizes the car.',

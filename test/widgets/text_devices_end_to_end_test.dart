@@ -34,6 +34,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../fakes/scripted_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/until.dart';
 import '../helpers/vendored_spec.dart';
 
 const _device = '01:02:03:04:05:06';
@@ -58,9 +60,7 @@ class _Bench {
     String file, {
     Map<String, List<int>> readValues = const {},
   }) async {
-    tester.view.physicalSize = const Size(900, 6000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(900, 6000));
     final (yaml, spec) = (await tester.runAsync(() async {
       final yaml = await vendoredSpec(file);
       return (yaml, await RealSpecCodec().loadDeviceSpec(yaml));
@@ -133,16 +133,8 @@ class _Bench {
 
   /// The codec answers from a real isolate, which the fake clock never waits
   /// for.
-  Future<void> until(bool Function() done, String what) async {
-    for (var i = 0; i < 150; i++) {
-      if (done()) return;
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    fail('waited for $what');
-  }
+  Future<void> until(bool Function() done, String what) =>
+      pumpUntilTrue(tester, done, what: what);
 
   Future<void> appears(Finder finder) =>
       until(() => finder.evaluate().isNotEmpty, '$finder');
@@ -191,13 +183,7 @@ class _Bench {
 }
 
 void main() {
-  var rustReady = false;
-  setUpAll(() async => rustReady = await initHostRustLib());
-
-  bool skipped() {
-    if (!rustReady) markTestSkipped('Rust lib not loaded');
-    return !rustReady;
-  }
+  useHostRustLib();
 
   group('a sous vide cooker', () {
     const anova = 'anova-precision-cooker-mini.yaml';
@@ -205,7 +191,7 @@ void main() {
         jsonEncode({'state': state, 'temperatureUnit': ?unit});
 
     testWidgets('is set to a temperature after a question', (tester) async {
-      if (skipped()) return;
+      if (skipUnlessRust()) return;
       final readValues = {_anovaState: _base64(state('idle'))};
       final bench = await _Bench.open(tester, anova, readValues: readValues);
       await bench.appears(bench.card('set_target_temperature'));
@@ -228,7 +214,7 @@ void main() {
     });
 
     testWidgets('starts only on a yes and stops without one', (tester) async {
-      if (skipped()) return;
+      if (skipUnlessRust()) return;
       final readValues = {_anovaState: _base64(state('idle'))};
       final bench = await _Bench.open(tester, anova, readValues: readValues);
       await bench.appears(bench.card('start_cooking'));
@@ -274,7 +260,7 @@ void main() {
     });
 
     testWidgets('is sent nothing while its unit is unknown', (tester) async {
-      if (skipped()) return;
+      if (skipUnlessRust()) return;
       final readValues = {_anovaState: _base64(state('idle', null))};
       final bench = await _Bench.open(tester, anova, readValues: readValues);
       await bench.appears(bench.card('set_target_temperature'));
@@ -290,7 +276,7 @@ void main() {
     testWidgets('is sent nothing if the unit changes meanwhile', (
       tester,
     ) async {
-      if (skipped()) return;
+      if (skipUnlessRust()) return;
       final readValues = {_anovaState: _base64(state('idle'))};
       final bench = await _Bench.open(tester, anova, readValues: readValues);
       await bench.appears(bench.card('set_target_temperature'));
@@ -307,7 +293,7 @@ void main() {
     });
 
     testWidgets('keeps its unit while it cooks', (tester) async {
-      if (skipped()) return;
+      if (skipUnlessRust()) return;
       final readValues = {_anovaState: _base64(state('cooking'))};
       final bench = await _Bench.open(tester, anova, readValues: readValues);
       await bench.appears(bench.card('set_temperature_unit'));
@@ -324,7 +310,7 @@ void main() {
   testWidgets('a sprinkler controller asks for its PIN, then waters', (
     tester,
   ) async {
-    if (skipped()) return;
+    if (skipUnlessRust()) return;
     final bench = await _Bench.open(tester, 'hunter-node-bt.yaml');
     final requests = <String>[];
     final partial = <int>[];
@@ -398,7 +384,7 @@ void main() {
   });
 
   testWidgets('a noise machine shows and changes its state', (tester) async {
-    if (skipped()) return;
+    if (skipUnlessRust()) return;
     final bench = await _Bench.open(tester, 'yogasleep-dohm-connect.yaml');
     var power = 1;
     bench.radio.onWrite = (char, value) {
@@ -431,7 +417,7 @@ void main() {
   });
 
   testWidgets('a volume goes out inside the frame just read', (tester) async {
-    if (skipped()) return;
+    if (skipUnlessRust()) return;
     final readValues = {
       _boseAudio: [1, 50, 0x4f, 0x7b, 0x10, 0x0e, 0, 0, 0, 0, 0, 0],
     };

@@ -69,7 +69,8 @@ use super::image_upload::{
     brightness_mask, check_payload, declared_max_chunk_size, pack_row, printhead_row_bytes,
     sole_writable, validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite};
+use super::raster_print::PrintOptions;
+use super::{chunked_writes, EncodedFrame};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, DeviceSpec};
 
@@ -101,20 +102,14 @@ const RASTER_MODE_NORMAL: u8 = 0x00;
 /// Step 6: "Form feed: `1D 0C`".
 const FORM_FEED: [u8; 2] = [0x1D, 0x0C];
 
-/// Density argument. The research note enumerates the values
-/// (0=light, 1=medium, 2=thick) but the print sequence leaves the step's
-/// argument as `nn`, so the middle of the three is what a job with no user
-/// preference should carry.
-// SPEC-GAP: the density vocabulary and the default a plain print job uses
-// should become a declared field on the image_upload feature (e.g.
-// `print_density`), so the app can offer the setting from data.
+/// Density argument of a job with no user preference: the middle of the three
+/// (0=light, 1=medium, 2=thick) the spec's `print_density` declares.
 const DENSITY_MEDIUM: u8 = 0x01;
 
-/// Paper-type argument. Unlike density this one IS pinned: the research
-/// note's print sequence writes step 2 out in full as `10 FF 84 00`, and its
-/// config table reads 0 = gap — die-cut gap labels, what the D11 ships with.
-// SPEC-GAP: the paper-type vocabulary should likewise be a declared field, so
-// black-mark and continuous stock become a control rather than a rebuild.
+/// Paper-type argument of a job with no user preference: the research note's
+/// print sequence writes step 2 out in full as `10 FF 84 00`, and its config
+/// table reads 0 = gap — die-cut gap labels, what the D11 ships with. The
+/// others are the spec's `paper_type`.
 const PAPER_TYPE_GAP: u8 = 0x00;
 
 /// Encode one RGB888 canvas as a complete print job on the write
@@ -127,6 +122,25 @@ pub fn encode_print_job(
     height: u32,
     _frame_index: u32,
     max_payload_per_write: usize,
+) -> Result<EncodedFrame, ProtocolError> {
+    encode_with_options(
+        spec,
+        rgb,
+        width,
+        height,
+        max_payload_per_write,
+        PrintOptions::default(),
+    )
+}
+
+/// [`encode_print_job`] with the darkness and label stock the user picked.
+pub fn encode_with_options(
+    spec: &DeviceSpec,
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    max_payload_per_write: usize,
+    options: PrintOptions,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
     check_payload(max_payload_per_write)?;
@@ -151,14 +165,16 @@ pub fn encode_print_job(
     };
 
     // 1-2: density and paper stock.
+    let density = PrintOptions::byte(options.density, DENSITY_MEDIUM)?;
+    let paper_type = PrintOptions::byte(options.paper_type, PAPER_TYPE_GAP)?;
     emit(&[
         AIYIN[0],
         AIYIN[1],
         OP_SET_DENSITY[0],
         OP_SET_DENSITY[1],
-        DENSITY_MEDIUM,
+        density,
     ]);
-    emit(&[AIYIN[0], AIYIN[1], OP_SET_PAPER_TYPE, PAPER_TYPE_GAP]);
+    emit(&[AIYIN[0], AIYIN[1], OP_SET_PAPER_TYPE, paper_type]);
     // 3-4: wake the head, then enable printing (AiYin class).
     emit(&WAKE_UP);
     emit(&[AIYIN[0], AIYIN[1], OP_SESSION, SESSION_ENABLE]);
@@ -188,13 +204,7 @@ pub fn encode_print_job(
     let chunk = declared_max_chunk_size(tx)
         .unwrap_or(max_payload_per_write)
         .min(max_payload_per_write);
-    let writes = stream
-        .chunks(chunk)
-        .map(|part| EncodedWrite {
-            characteristic_uuid: tx.uuid.clone(),
-            bytes: part.to_vec(),
-        })
-        .collect();
+    let writes = chunked_writes(&tx.uuid, &stream, chunk).collect();
     Ok(EncodedFrame {
         writes,
         packets,

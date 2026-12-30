@@ -12,6 +12,7 @@ const Map<String, String> _initialisms = {
   'uuid': 'UUID',
   'mtu': 'MTU',
   'id': 'ID',
+  'cc': 'CC',
 };
 
 /// Turn a spec identifier like `set_brightness` into a human label
@@ -23,9 +24,12 @@ String humanizeName(String raw) {
       .map((w) => _initialisms[w.toLowerCase()] ?? w)
       .toList();
   if (words.isEmpty) return raw;
-  final joined = words.join(' ');
-  return joined[0].toUpperCase() + joined.substring(1);
+  return capitalizeFirst(words.join(' '));
 }
+
+/// [text] with its first character upper-cased and the rest left alone.
+String capitalizeFirst(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
 /// Inclusive numeric range for a spec value type. Honors the explicit bounds
 /// from the spec when present, otherwise falls back to the natural range of the
@@ -126,18 +130,35 @@ double rawValueFor(double display, double? scale, double? valueOffset) =>
 /// How many fraction digits a step of [step] needs to print without loss:
 /// 0.5 steps show "56.5", 0.01 steps "3.14", whole steps "60". Used wherever
 /// a control labels values snapped to that step, so the text neither implies
-/// a precision the control cannot land on nor hides one it can. Non-positive
-/// or non-finite steps format as whole numbers.
+/// a precision the control cannot land on nor hides one it can. The sign is
+/// ignored; zero and non-finite steps format as whole numbers.
+///
+/// Also how many places a decoded reading's scale or offset implies, which
+/// makes this the mirror of `decimal_places` in `rust/src/codec/number.rs`,
+/// kept in step with it by the golden cases in `decoded_number_test.dart`.
 int decimalsForStep(double step) {
-  if (!step.isFinite || step <= 0) return 0;
+  final abs = step.abs();
+  if (!abs.isFinite || abs == 0) return 0;
   var decimals = 0;
-  var scaled = step;
-  while (decimals < 6 && (scaled - scaled.roundToDouble()).abs() > 1e-9) {
+  var scaled = abs;
+  while (decimals < maxDecimalPlaces &&
+      (scaled - scaled.roundToDouble()).abs() > _integralEpsilon) {
     scaled *= 10;
     decimals++;
   }
   return decimals;
 }
+
+/// How many fraction digits [number] is written with: 2 for "21.40".
+int decimalsIn(String number) =>
+    number.contains('.') ? number.length - number.indexOf('.') - 1 : 0;
+
+/// Beyond this a reading is showing float noise, not resolution.
+const int maxDecimalPlaces = 6;
+
+/// How close to whole counts as whole. Loose enough to absorb the float error
+/// in a scale like 0.1, tight enough that a genuine fraction still counts.
+const double _integralEpsilon = 1e-9;
 
 /// A well-ordered `[min, max]` for a setpoint slider, or null when the spec
 /// does not bound the value usably.
@@ -213,8 +234,30 @@ String relativeTime(DateTime when) {
   if (diff.inHours < 1) return '${diff.inMinutes}m ago';
   if (diff.inDays < 1) return '${diff.inHours}h ago';
   if (diff.inDays < 7) return '${diff.inDays}d ago';
-  return '${when.year}-${when.month.toString().padLeft(2, '0')}-'
-      '${when.day.toString().padLeft(2, '0')}';
+  return isoDate(when);
+}
+
+/// [value] in at least two digits: the 7 of 09:07.
+String twoDigits(int value) => value.toString().padLeft(2, '0');
+
+/// [when] as `2026-03-09`, in whatever zone it is already in: a caller
+/// wanting local time converts first.
+///
+/// By hand because the app does not carry `intl`, and in one place so the
+/// screens that show a date all show it the same way.
+String isoDate(DateTime when) =>
+    '${when.year}-${twoDigits(when.month)}-${twoDigits(when.day)}';
+
+/// [when] as `14:05:09`, or `14:05` without [seconds]; like [isoDate], in
+/// the zone it is already in.
+String clockTime(DateTime when, {bool seconds = true}) =>
+    '${twoDigits(when.hour)}:${twoDigits(when.minute)}'
+    '${seconds ? ':${twoDigits(when.second)}' : ''}';
+
+/// [when] as `2026-08-01 14:05`, on this device's clock.
+String localDateAndTime(DateTime when) {
+  final local = when.toLocal();
+  return '${isoDate(local)} ${clockTime(local, seconds: false)}';
 }
 
 /// [mm] to a hundredth, without zeros that say nothing: 3, 2.5, 0.25.

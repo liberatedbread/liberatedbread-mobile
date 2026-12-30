@@ -56,9 +56,10 @@ use super::image_upload::{
     brightness_mask, check_payload, pack_row, printhead_row_bytes, sole_writable,
     validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite};
+use super::raster_print::PrintOptions;
+use super::{chunked_writes, EncodedFrame};
 use crate::error::ProtocolError;
-use crate::spec::types::{Characteristic, DeviceSpec};
+use crate::spec::types::{Characteristic, DeviceSpec, PrintChoice};
 
 /// `protocol_handler` name this module implements (see the device spec's
 /// `protocol_handler` key).
@@ -95,6 +96,11 @@ const DEFAULT_SPEED: u8 = 32;
 /// ~0x3000". Sent little-endian, as the spec's `set_energy` parameter
 /// declares (`endianness: "little"`, NaitLee's byte order).
 const DEFAULT_ENERGY: u16 = 0x3000;
+/// Three energies to choose from. The spec gives a range and a default and
+/// names no steps, so the ones either side of the default are ours: a modest
+/// bracket, about where NaitLee's CLI prints images (0x4000).
+const LIGHT_ENERGY: u16 = 8_192;
+const DARK_ENERGY: u16 = 17_000;
 /// Spec step 11: "set_speed(8) + feed_paper(128)".
 const FEED_SPEED: u8 = 8;
 const FEED_AFTER_PRINT: u16 = 128;
@@ -107,6 +113,14 @@ const STATE_PAYLOAD: [u8; 1] = [0x00];
 const APPLY_ENERGY_PAYLOAD: [u8; 1] = [0x01];
 const UPDATE_DEVICE_PAYLOAD: [u8; 1] = [0x00];
 
+/// The darkness this printer can be asked for.
+pub fn density_choice(_spec: &DeviceSpec) -> Option<PrintChoice> {
+    Some(PrintChoice::darkness(
+        [LIGHT_ENERGY, DEFAULT_ENERGY, DARK_ENERGY].map(i64::from),
+        "set_energy",
+    ))
+}
+
 /// Encode one RGB888 canvas as a complete print job on the TX
 /// characteristic. Every frame is a full job (the printer keeps no image
 /// state between jobs), so `frame_index` changes nothing.
@@ -118,12 +132,36 @@ pub fn encode_print_job(
     _frame_index: u32,
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
+    encode_with_options(
+        spec,
+        rgb,
+        width,
+        height,
+        max_payload_per_write,
+        PrintOptions::default(),
+    )
+}
+
+/// [`encode_print_job`] with the darkness and label stock the user picked.
+pub fn encode_with_options(
+    spec: &DeviceSpec,
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    max_payload_per_write: usize,
+    options: PrintOptions,
+) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
     check_payload(max_payload_per_write)?;
     let tx = resolve_tx_characteristic(spec)?;
     // 384 dots on every known model; the spec's `image_upload.max_width`
     // states it.
     let row_bytes = printhead_row_bytes(spec)?;
+
+    let energy = match options.density {
+        Some(value) => u16::try_from(value).map_err(|_| PrintOptions::refused(value))?,
+        None => DEFAULT_ENERGY,
+    };
 
     let mut stream = Vec::new();
     let mut packets: u32 = 0;
@@ -138,7 +176,7 @@ pub fn encode_print_job(
     // 3-7: quality, speed, energy, apply, update.
     emit(CMD_SET_DPI_AS_200, &[DPI_200_VALUE]);
     emit(CMD_SET_SPEED, &[DEFAULT_SPEED]);
-    emit(CMD_SET_ENERGY, &DEFAULT_ENERGY.to_le_bytes());
+    emit(CMD_SET_ENERGY, &energy.to_le_bytes());
     emit(CMD_APPLY_ENERGY, &APPLY_ENERGY_PAYLOAD);
     emit(CMD_UPDATE_DEVICE, &UPDATE_DEVICE_PAYLOAD);
     // 8: open the print area.
@@ -163,13 +201,7 @@ pub fn encode_print_job(
     emit(CMD_FEED_PAPER, &FEED_AFTER_PRINT.to_le_bytes());
     emit(CMD_GET_DEVICE_STATE, &STATE_PAYLOAD);
 
-    let writes = stream
-        .chunks(max_payload_per_write)
-        .map(|part| EncodedWrite {
-            characteristic_uuid: tx.uuid.clone(),
-            bytes: part.to_vec(),
-        })
-        .collect();
+    let writes = chunked_writes(&tx.uuid, &stream, max_payload_per_write).collect();
     Ok(EncodedFrame {
         writes,
         packets,
@@ -219,6 +251,7 @@ fn crc8(bytes: &[u8]) -> u8 {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     /// A minimal spec shaped like the vendored `cat-printer.yaml`: the
     /// identifying UART service with TX (write) and RX (notify), the
@@ -439,10 +472,7 @@ services:
     /// apply_energy payload shipped as 0x00 against the spec's 0x01).
     #[test]
     fn every_fixed_frame_matches_the_vendored_spec_command() {
-        let vendored = parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/cat-printer.yaml"
-        ))
-        .unwrap();
+        let vendored = vendored_spec("cat-printer.yaml");
         let commands = vendored
             .services
             .iter()

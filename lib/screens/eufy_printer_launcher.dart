@@ -9,6 +9,7 @@ import '../models/network_device.dart';
 import '../providers/eufy_provider.dart';
 import '../services/eufy_cloud_service.dart';
 import '../services/uv/e1_printer.dart';
+import '../widgets/snack.dart';
 import 'eufy_account_screen.dart';
 import 'uv_printer_screen.dart';
 
@@ -68,7 +69,7 @@ Future<void> openEufyPrinter({
 
   final owned = found.device;
   if (owned == null) {
-    _say(
+    showSnack(
       context,
       'The eufyMake account signed in to has no printer with the id $did. '
       'Sign in with the account this printer was set up on.',
@@ -80,7 +81,7 @@ Future<void> openEufyPrinter({
     if (candidate.id == owned.stationSn) printer = candidate;
   }
   if (printer == null) {
-    _say(
+    showSnack(
       context,
       '${owned.name ?? 'This printer'} is one of eufyMake\'s plastic '
       'printers. This app drives the E1 only, for now.',
@@ -113,7 +114,7 @@ Future<({EufyAccount? account, EufyDevice? device})?> _stored(
       stackTrace: st,
     );
     if (context.mounted) {
-      _say(
+      showSnack(
         context,
         friendlyErrorText(
           e,
@@ -127,7 +128,3 @@ Future<({EufyAccount? account, EufyDevice? device})?> _stored(
     return null;
   }
 }
-
-void _say(BuildContext context, String message) => ScaffoldMessenger.maybeOf(
-  context,
-)?.showSnackBar(SnackBar(content: Text(message)));

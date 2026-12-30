@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'prefs_json_list.dart';
+
 /// Stable 64-bit FNV-1a over a design's encoded inputs, hex-encoded.
 ///
 /// This is a CONTENT key, not a security hash: it exists so saving the same
@@ -104,8 +106,6 @@ class SavedDesign {
     if (name is! String || cid is! int || kind is! String || hash is! String) {
       return null;
     }
-    final savedAt = json['savedAt'];
-    final parsed = savedAt is String ? DateTime.tryParse(savedAt) : null;
     final rawFrames = json['frameCids'];
     final frameCids = rawFrames is List
         ? rawFrames.whereType<int>().toList(growable: false)
@@ -139,7 +139,9 @@ class SavedDesign {
       cid: cid,
       kind: kind,
       contentHash: hash,
-      savedAt: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
+      savedAt:
+          jsonDateTime(json['savedAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
       frameCids: frameCids,
       frameSlots: frameSlots,
       frames: frames,
@@ -164,29 +166,12 @@ class SavedDesignsStore {
 
   SavedDesignsStore(this._prefs);
 
+  static String _key(String deviceId) => '$_keyPrefix$deviceId';
+
   /// Designs saved on [deviceId], most recently saved first.
-  List<SavedDesign> load(String deviceId) {
-    final raw = _prefs.getString('$_keyPrefix$deviceId');
-    if (raw == null || raw.isEmpty) return const [];
-
-    List<dynamic> decoded;
-    try {
-      final value = jsonDecode(raw);
-      if (value is! List) return const [];
-      decoded = value;
-    } on FormatException {
-      return const [];
-    }
-
-    final designs = <SavedDesign>[];
-    for (final entry in decoded) {
-      if (entry is! Map<String, dynamic>) continue;
-      final design = SavedDesign.fromJson(entry);
-      if (design != null) designs.add(design);
-    }
-    designs.sort((a, b) => b.savedAt.compareTo(a.savedAt));
-    return designs;
-  }
+  List<SavedDesign> load(String deviceId) =>
+      loadPrefsJsonList(_prefs, _key(deviceId), SavedDesign.fromJson)
+        ..sort((a, b) => b.savedAt.compareTo(a.savedAt));
 
   /// The prior save whose content matches [contentHash], if any — the entry a
   /// byte-identical re-save reuses the cid of.
@@ -201,7 +186,7 @@ class SavedDesignsStore {
   /// "clear the device's stored designs" action (the caller sends the device
   /// the deletes).
   Future<void> clear(String deviceId) async {
-    await _prefs.remove('$_keyPrefix$deviceId');
+    await _prefs.remove(_key(deviceId));
   }
 
   /// Replace the whole list for [deviceId] with [designs], in ONE write.
@@ -213,13 +198,10 @@ class SavedDesignsStore {
   /// device". One setString either lands or does not; there is no partial.
   Future<void> replaceAll(String deviceId, List<SavedDesign> designs) async {
     if (designs.isEmpty) {
-      await _prefs.remove('$_keyPrefix$deviceId');
+      await _prefs.remove(_key(deviceId));
       return;
     }
-    await _prefs.setString(
-      '$_keyPrefix$deviceId',
-      jsonEncode(designs.map((d) => d.toJson()).toList()),
-    );
+    await savePrefsJsonList(_prefs, _key(deviceId), designs, (d) => d.toJson());
   }
 
   /// Insert or update [design], newest-first. An entry with the same cid OR
@@ -233,10 +215,7 @@ class SavedDesignsStore {
             )
             .toList()
           ..insert(0, design);
-    await _prefs.setString(
-      '$_keyPrefix$deviceId',
-      jsonEncode(designs.map((d) => d.toJson()).toList()),
-    );
+    await savePrefsJsonList(_prefs, _key(deviceId), designs, (d) => d.toJson());
     return designs;
   }
 }

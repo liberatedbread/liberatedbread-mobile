@@ -42,6 +42,9 @@ pub struct SoapRequest {
     /// that has not fetched the description yet, not an address to prefer.
     pub path: Option<String>,
     pub body: String,
+    /// What the command's `auth:` adds, beside the content type and
+    /// `SOAPACTION` every request carries.
+    pub headers: Vec<(String, String)>,
 }
 
 /// The envelope every Wemo-generation SOAP device expects, used when the spec
@@ -110,11 +113,11 @@ pub fn render_command(
                 value: 0.0,
                 reason: "argument value is not a scalar".to_string(),
             })?;
-        let value = match placeholder(&literal) {
+        let value = match super::http::placeholder(&literal) {
             Some(param) => typed_value(
                 command,
                 param,
-                resolve_param(command, command_name, param, values)?,
+                super::resolve_parameter(command, command_name, param, values)?,
             )?,
             None => literal,
         };
@@ -132,6 +135,18 @@ pub fn render_command(
         soap_action: format!("\"{service}#{action}\""),
         path: command.path.clone(),
         body: body.trim().to_string(),
+        // Not refused without a credential, as an HTTP command is: a Bravia
+        // set to need no authentication answers the bare request.
+        headers: match super::http::with_auth_headers(
+            Vec::new(),
+            spec,
+            command,
+            command_name,
+            values,
+        ) {
+            Err(ProtocolError::ParameterMissing(_)) => Vec::new(),
+            rendered => rendered?,
+        },
     })
 }
 
@@ -179,23 +194,6 @@ fn typed_value(command: &SpecCommand, param: &str, raw: String) -> Result<String
     }
 }
 
-/// `"{name}"` → `name`. Anything else is a literal the command already chose.
-fn placeholder(value: &str) -> Option<&str> {
-    value
-        .strip_prefix('{')
-        .and_then(|rest| rest.strip_suffix('}'))
-        .filter(|name| !name.is_empty())
-}
-
-fn resolve_param(
-    command: &SpecCommand,
-    command_name: &str,
-    param: &str,
-    values: &BTreeMap<String, String>,
-) -> Result<String, ProtocolError> {
-    crate::protocol::resolve_parameter(command, command_name, param, values)
-}
-
 /// Render the request that reads a state command's values — a SOAP call with
 /// no arguments, addressed by what the spec's `http_endpoints` catalogue says
 /// about the named action.
@@ -237,6 +235,7 @@ pub fn render_state_request(
         // An empty argument line would leave a blank line inside the action
         // element; harmless, but the published examples do not carry one.
         body: body.replace("\n\n", "\n").trim().to_string(),
+        headers: Vec::new(),
     })
 }
 
@@ -522,6 +521,7 @@ fn parse_number(raw: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature two-argument device, so the tests here exercise the rules
     /// rather than one catalogue spec. The real Wemo file is driven end to end
@@ -616,13 +616,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     /// SOAP kept its own `http_endpoints` lookup without the sunset rule the

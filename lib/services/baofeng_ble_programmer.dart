@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
     show AnyhowException;
 
+import '../core/hex.dart';
 import '../core/log.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/radio_channel.dart';
@@ -45,20 +46,20 @@ String selectRadioDataCharacteristic(
   }
   final available = <String>{
     for (final service in services)
-      if (service.uuid.toLowerCase() == baofengUartService)
+      if (normalizeUuid(service.uuid) == normalizeUuid(baofengUartService))
         for (final characteristic in service.characteristics)
           if (characteristic.canNotify &&
               (characteristic.canWrite ||
                   characteristic.canWriteWithResponse ||
                   characteristic.canWriteWithoutResponse))
-            characteristic.uuid.toLowerCase(),
+            normalizeUuid(characteristic.uuid),
   };
   for (final candidate in [
     radtelPreferredDataCharacteristic,
     baofengUartCharacteristic,
     radtelAlternateDataCharacteristic,
   ]) {
-    if (available.contains(candidate)) return candidate;
+    if (available.contains(normalizeUuid(candidate))) return candidate;
   }
   throw const RadioProtocolException(
     'This device has no RT-950 Pro programming data channel. Check the selected '
@@ -493,7 +494,9 @@ class _RadioSession {
     final control = services
         .where(
           (s) => s.characteristics.any(
-            (c) => c.uuid.toLowerCase() == radtelControlCharacteristic,
+            (c) =>
+                normalizeUuid(c.uuid) ==
+                normalizeUuid(radtelControlCharacteristic),
           ),
         )
         .firstOrNull;

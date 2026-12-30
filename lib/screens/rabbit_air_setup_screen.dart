@@ -14,6 +14,8 @@ import '../providers/network_control_provider.dart';
 import '../services/ble_service.dart' show BlePermissionDeniedException;
 import '../services/rabbit_air_provision_service.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/numbered_step.dart';
+import '../widgets/setup_wizard_parts.dart';
 
 /// Guides a Rabbit Air purifier onto the home Wi-Fi over Bluetooth — the
 /// BLE-provisioning counterpart of [AdoptDeviceScreen]'s setup-AP flow.
@@ -284,7 +286,7 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
         child: switch (_stage) {
           _Stage.intro => _buildIntro(context),
           _Stage.scanning => _buildScanning(context),
-          _Stage.working => _buildBusy(context),
+          _Stage.working => WizardBusy(label: _busyLabel),
           _Stage.pickNetwork => _buildPickNetwork(context),
           _Stage.failed => _buildFailed(context),
           _Stage.done => _buildDone(context),
@@ -295,42 +297,39 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
 
   Widget _buildIntro(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
         Center(child: Icon(Icons.air, size: 56, color: scheme.secondary)),
         const SizedBox(height: 24),
-        Text(
-          'Put the purifier in setup mode',
-          textAlign: TextAlign.center,
-          style: text.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
+        const StageHeading(
+          title: 'Put the purifier in setup mode',
+          body:
+              'Setup talks to the purifier over Bluetooth — no temporary '
+              'Wi-Fi network to join. It puts the purifier on your Wi-Fi and '
+              'makes the key this app controls it with.',
+          centered: true,
+        ),
+        const SizedBox(height: 20),
+        const NumberedStep(
+          number: 1,
+          text: 'Plug the purifier in and let it finish starting up.',
+        ),
+        NumberedStep(
+          number: 2,
+          text:
+              'Hold the Speed and Wireless buttons until the wireless LED '
+              'blinks — the purifier is now in setup mode'
+              '${_setupName == null ? '' : ', advertising as "$_setupName"'}.',
         ),
         const SizedBox(height: 12),
         Text(
-          'Setup talks to the purifier over Bluetooth — no temporary Wi-Fi '
-          'network to join.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
-        ),
-        const SizedBox(height: 20),
-        _instruction(
-          context,
-          '1',
-          'Plug the purifier in and let it finish starting up.',
-        ),
-        _instruction(
-          context,
-          '2',
-          'Hold the Speed and Wireless buttons until the wireless LED '
-              'blinks — the purifier is now in setup mode'
-              '${_setupName == null ? '' : ', advertising as "$_setupName"'}.',
+          'Already using the Rabbit Air app with it? Setting it up here gives '
+          'it a new key, so that app stops controlling it. To keep both, go '
+          "back and enter the app's key instead.",
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 24),
         Center(
@@ -341,30 +340,6 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
           ),
         ),
       ],
-    );
-  }
-
-  Widget _instruction(BuildContext context, String number, String text_) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(radius: 13, child: Text(number)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text_,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -439,48 +414,17 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
     );
   }
 
-  Widget _buildBusy(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 24),
-            Text(
-              _busyLabel,
-              textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(height: 1.5),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildPickNetwork(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
-        Text(
-          'Choose your home Wi-Fi',
-          style: text.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'This is the network the purifier will join once setup finishes. '
-          'It must be 2.4 GHz — these radios do not use 5 GHz.',
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
+        const StageHeading(
+          title: 'Choose your home Wi-Fi',
+          body:
+              'This is the network the purifier will join once setup finishes. '
+              'It must be 2.4 GHz — these radios do not use 5 GHz.',
         ),
         if (_error != null) ...[
           const SizedBox(height: 16),
@@ -605,8 +549,8 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
             const SizedBox(height: 12),
             Text(
               _doneVerified
-                  ? 'It answered on your network with the new key. The '
-                        'Wi-Fi tab now shows it${_doneThingId == null ? '' : ' '
+                  ? 'It answered on your network with its new key, which '
+                        'this app has saved. The Wi-Fi tab now shows it${_doneThingId == null ? '' : ' '
                                   'as $_doneThingId'}.'
                   : 'The purifier did not announce itself before the watch '
                         'timed out — that is often just a slow join. The Wi-Fi '

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/widgets/confirm_dialog.dart';
 
+import '../helpers/surface.dart';
 import '../helpers/whole_text.dart';
 
 /// Opens the dialog from a button and records what it answered.
@@ -60,9 +61,7 @@ void main() {
   testWidgets('a long question can be read to its end on a small phone', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    useSurface(tester, const Size(320, 568));
     final message = 'Everything on it is replaced. ' * 40;
     final answers = await _open(tester, message: message);
 

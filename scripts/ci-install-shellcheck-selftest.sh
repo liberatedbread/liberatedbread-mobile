@@ -13,13 +13,8 @@
 set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || exit 1
 
-status=0
-checks=0
-pass() { checks=$((checks + 1)); printf '  ok    %s\n' "$1"; }
-fail() { checks=$((checks + 1)); printf '  FAIL  %s\n' "$1" >&2; status=1; }
-check_eq() { # label expected actual
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: expected '$2', got '$3'"; fi
-}
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 
 WORK="$(mktemp -d)"
 # shellcheck disable=SC2317,SC2329  # reached through the EXIT trap below, which shellcheck cannot see
@@ -93,9 +88,4 @@ out="$(SHELLCHECK_SHA256="$good" install 2>&1)"; rc=$?
 check_eq "a binary of the wrong version is not accepted as installed (exit 1 with the release gone)" "1" "$rc"
 if grep -q 'could not download' <<<"$out"; then pass "...and it tried to fetch a fresh one"; else fail "...but did not try to fetch: $out"; fi
 
-if (( status == 0 )); then
-  echo "ci-install-shellcheck selftest: all ${checks} passed"
-else
-  echo "ci-install-shellcheck selftest: FAILED" >&2
-fi
-exit "$status"
+selftest_finish ci-install-shellcheck

@@ -249,6 +249,7 @@ impl From<PulseOxHistoryChunk> for PulseOxHistoryChunkDto {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     const PO60_YAML: &str = include_str!(
         "../../../vendor/protocol-specs/device-specs/devices/beurer-po60-pulse-oximeter.yaml"
@@ -328,9 +329,7 @@ mod tests {
 
     #[test]
     fn f7_decode_returns_only_a_pulse_sample() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/ble-pulse-oximeter.yaml"
-        );
+        let yaml = &vendored_yaml("ble-pulse-oximeter.yaml");
         let sample = decode_health_sample(
             yaml.to_string(),
             "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
@@ -346,9 +345,7 @@ mod tests {
 
     #[test]
     fn beurer_decode_returns_only_a_blood_pressure_reading() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/beurer-series800-blood-pressure.yaml"
-        );
+        let yaml = &vendored_yaml("beurer-series800-blood-pressure.yaml");
         let sample = decode_health_sample(
             yaml.to_string(),
             "00002a35-0000-1000-8000-00805f9b34fb".to_string(),

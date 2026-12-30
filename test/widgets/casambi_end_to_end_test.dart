@@ -29,6 +29,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/surface.dart';
+import '../helpers/until.dart';
 
 const _light = '01:02:03:04:05:06';
 const _services = [
@@ -46,23 +48,17 @@ const _services = [
 ];
 
 void main() {
-  var rustReady = false;
   late String yaml;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/casambi-classic-ble.yaml',
     );
   });
 
   testWidgets('a Classic light is switched from its card', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
-    tester.view.physicalSize = const Size(800, 3000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    if (skipUnlessRust()) return;
+    useSurface(tester, const Size(800, 3000));
 
     final radio = FakeBleService(
       readValues: const {
@@ -121,14 +117,7 @@ void main() {
     );
     // The codec answers from a real isolate, which the fake clock never waits
     // for.
-    Future<void> settle(bool Function() done) async {
-      for (var i = 0; i < 100 && !done(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-    }
+    Future<void> settle(bool Function() done) => pumpUntilTrue(tester, done);
 
     final card = find.byType(LightControlCard);
     final office = find.text('Office');

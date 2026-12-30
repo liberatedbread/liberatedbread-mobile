@@ -13,9 +13,6 @@
 // So this file is the logging counterpart of the `_NoWritesAllowed` store in
 // the adoption tests: it drives the paths and asserts on what came out.
 
-import 'dart:async';
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/ha_config.dart';
@@ -27,6 +24,7 @@ import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/scripted_mqtt_socket.dart';
 
 /// Distinctive enough that a substring search cannot match by accident.
 const _password = ':1:1486937829:gktkDoYpWaDxCfGh';
@@ -36,23 +34,6 @@ const _credentials = RoombaCredentials(
   blid: '3193C60472324700',
   password: _password,
 );
-
-class _ScriptedRobot implements RoombaTlsSocket {
-  final _out = StreamController<Uint8List>();
-  @override
-  Stream<Uint8List> get incoming => _out.stream;
-  @override
-  void add(List<int> bytes) {}
-  @override
-  Future<void> close() async {
-    if (!_out.isClosed) await _out.close();
-  }
-
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
-  Future<void> hangUp() async {
-    if (!_out.isClosed) await _out.close();
-  }
-}
 
 void main() {
   late List<LogRecord> records;
@@ -71,11 +52,11 @@ void main() {
 
   group('secrets never reach a log line', () {
     test('the direct path logs the connection without the password', () async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       final client = RoombaMqttClient(
         codec: FakeSpecCodec(),
         connect: (_, _, _) async {
-          scheduleMicrotask(() => robot.send([0x20, 0x02, 0x00, 0x00]));
+          robot.connack();
           return robot;
         },
       );
@@ -97,11 +78,11 @@ void main() {
     /// so it has to be greppable — and at `warning`, since the release floor
     /// drops everything below that and this is what a bug report needs.
     test('a robot that hangs up says so at warning', () async {
-      final robot = _ScriptedRobot();
+      final robot = ScriptedMqttSocket();
       final client = RoombaMqttClient(
         codec: FakeSpecCodec(),
         connect: (_, _, _) async {
-          scheduleMicrotask(() => robot.send([0x20, 0x02, 0x00, 0x00]));
+          robot.connack();
           return robot;
         },
       );

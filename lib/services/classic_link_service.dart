@@ -50,14 +50,8 @@ class ClassicEndpoint {
   const ClassicEndpoint({this.serviceUuid, this.channel, this.secure = false});
 }
 
-class ClassicLinkException implements UserFacingException {
-  @override
-  final String message;
-
-  const ClassicLinkException(this.message);
-
-  @override
-  String toString() => message;
+class ClassicLinkException extends MessageException {
+  const ClassicLinkException(super.message);
 }
 
 /// The app may not use Bluetooth until the user says so.
@@ -87,8 +81,7 @@ abstract interface class ClassicLinkService {
     return ClassicLinkService.unavailable(
       Platform.isIOS
           ? 'This uses a Bluetooth Classic serial connection, which iOS only '
-                'gives apps for Apple-certified accessories. It works from '
-                'Android and Linux.'
+                'gives apps for Apple-certified accessories.'
           : 'This uses a Bluetooth Classic serial connection, which the app '
                 'can only open on Android and Linux.',
     );

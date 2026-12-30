@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/light_color_params.dart';
+import '../core/local_network.dart' show DeviceUnreachable;
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../services/lan_session.dart';
@@ -14,9 +16,13 @@ import '../services/tls_trust.dart';
 import '../services/tradfri_control_service.dart';
 import '../src/rust/api/lan_crypto_api.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/announce.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
+import '../widgets/light_swatches.dart';
+import '../widgets/hub_scene_chips.dart';
+import '../widgets/saved_record_actions.dart';
 
 /// The lights, outlets, blinds and groups behind an IKEA TRÅDFRI gateway.
 ///
@@ -54,14 +60,30 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
   List<TradfriItemDto>? _items;
   final Set<(bool, int)> _sending = {};
 
+  /// By group. Read once per load, since each is a request of its own.
+  final Map<int, List<TradfriScene>> _scenes = {};
+  int _loads = 0;
+
   /// A blind's slider while it is dragged, and until it is read again.
   final Map<int, double> _dragged = {};
+
+  /// The colour last picked for a light. What it reads back is not the colour
+  /// that was sent, so nothing else is marked.
+  final Map<int, Color> _colors = {};
   Timer? _poll;
   bool _loading = true;
   bool _reading = false;
   bool _pairing = false;
   bool _needsPairing = false;
   String? _error;
+
+  /// How long the gateway takes new accessories for, and about how long it is
+  /// away when it restarts.
+  static const _wait = 60;
+
+  /// What is being waited for, with the seconds left.
+  (String, int)? _waiting;
+  Timer? _countdown;
 
   /// A read that began before the last write tells of the time before it.
   int _writes = 0;
@@ -75,6 +97,7 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    _countdown?.cancel();
     _code.dispose();
     unawaited(_gateway.close());
     super.dispose();
@@ -113,6 +136,9 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
     if (!mounted) return;
     setState(() => _loading = false);
     if (_needsPairing) return;
+    unawaited(_readScenes());
+    // A restart's countdown can begin a load while another is under way.
+    _poll?.cancel();
     _poll = Timer.periodic(_pollEvery, (_) {
       // Not over a write, nor over a gateway that just refused the key.
       if (_sending.isEmpty && !_needsPairing) unawaited(_quietly());
@@ -132,6 +158,24 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       });
     } finally {
       _reading = false;
+    }
+  }
+
+  /// After the lights, which are what somebody is waiting for. A room whose
+  /// scenes cannot be read keeps the rest of its controls.
+  Future<void> _readScenes() async {
+    final load = ++_loads;
+    for (final item in _items ?? const <TradfriItemDto>[]) {
+      if (item.kind != TradfriItemKind.group) continue;
+      try {
+        final found = await _gateway.scenes(widget.device.host, _held, item.id);
+        if (!mounted || load != _loads) return;
+        setState(() => _scenes[item.id] = found);
+      } on DeviceUnreachable {
+        return;
+      } catch (_) {
+        if (!mounted || load != _loads) return;
+      }
     }
   }
 
@@ -189,11 +233,24 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
   (bool, int) _keyOf(TradfriItemDto item) =>
       (item.kind == TradfriItemKind.group, item.id);
 
-  Future<void> _send(
+  Future<bool> _send(
     TradfriItemDto item,
     NetworkActionDto action, [
     double? value,
-  ]) async {
+  ]) {
+    final param = action.userParams.firstOrNull;
+    return _sendCommand(item, action.commandName, {
+      if (param != null && value != null) param: '${value.round()}',
+    });
+  }
+
+  /// Whether the gateway took it. A failure is on the screen by then.
+  Future<bool> _sendCommand(
+    TradfriItemDto item,
+    String command,
+    Map<String, String> values,
+  ) async {
+    var sent = false;
     final key = _keyOf(item);
     setState(() {
       _sending.add(key);
@@ -201,15 +258,15 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       _error = null;
     });
     try {
-      final param = action.userParams.firstOrNull;
       await _gateway.send(
         widget.device.host,
         _held,
         specYaml: widget.controls.specYaml,
-        commandName: action.commandName,
+        commandName: command,
         id: item.id,
-        values: {if (param != null && value != null) param: '${value.round()}'},
+        values: values,
       );
+      sent = true;
     } catch (e) {
       _dragged.remove(item.id);
       _failed(e, 'The gateway did not take that. Try again.');
@@ -217,6 +274,22 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       if (mounted) setState(() => _sending.remove(key));
     }
     if (mounted && !_needsPairing) unawaited(_quietly());
+    return sent;
+  }
+
+  /// The spec's own write for a colour, which no entity binds: it takes two
+  /// values where a role takes one.
+  static const _setColor = 'light_set_color_xy';
+
+  /// A bulb that is off takes no colour, so it is turned on first.
+  Future<void> _paint(TradfriItemDto item, Color color) async {
+    setState(() => _colors[item.id] = color);
+    final on = _action(item, 'turn_on');
+    if (item.isOn != true && on != null && !await _send(item, on)) return;
+    if (!mounted) return;
+    final (:x, :y) = cieXy(color);
+    String raw(double part) => '${(part * 65535).round()}';
+    await _sendCommand(item, _setColor, {'x': raw(x), 'y': raw(y)});
   }
 
   /// A blind moves something a person or a pet may be at.
@@ -240,6 +313,89 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
     await _send(item, action, value);
   }
 
+  /// Send one of the gateway's own commands and count [_wait] seconds down
+  /// under [waitingFor]. False when the gateway did not take it.
+  Future<bool> _gatewayAction(
+    String commandName, {
+    required String waitingFor,
+    required VoidCallback then,
+    Map<String, String> values = const {},
+    bool endsSession = false,
+  }) async {
+    // Said from the start: a gateway that restarts may never answer, and that
+    // takes a while to be sure of.
+    setState(() {
+      _error = null;
+      _waiting = (waitingFor, _wait);
+    });
+    announce(context, waitingFor);
+    try {
+      await _gateway.gatewayAction(
+        widget.device.host,
+        _held,
+        specYaml: widget.controls.specYaml,
+        commandName: commandName,
+        values: values,
+        endsSession: endsSession,
+      );
+    } catch (e) {
+      _waiting = null;
+      _failed(e, 'The gateway did not take that. Try again.');
+      return false;
+    }
+    if (!mounted) return false;
+    _countdown?.cancel();
+    _countdown = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final left = _wait - timer.tick;
+      setState(() => _waiting = left > 0 ? (waitingFor, left) : null);
+      if (left > 0) return;
+      timer.cancel();
+      then();
+    });
+    return true;
+  }
+
+  Future<void> _addAccessory() async {
+    final sure = await confirmAction(
+      context,
+      title: 'Add a remote or sensor',
+      message:
+          'For remotes, dimmers and motion sensors. The gateway listens for '
+          '$_wait seconds: hold the new one close to it and press its pairing '
+          'button.\n\n'
+          'A bulb is added another way, by holding a remote that is already '
+          'paired close to it.',
+      confirmLabel: 'Start',
+    );
+    if (!sure || !mounted) return;
+    await _gatewayAction(
+      'set_commissioning_mode',
+      values: const {'seconds': '$_wait'},
+      waitingFor: 'Listening for a new remote or sensor',
+      then: () => unawaited(_quietly()),
+    );
+  }
+
+  Future<void> _restart() async {
+    final sure = await confirmAction(
+      context,
+      title: 'Restart the gateway?',
+      message:
+          'Lights keep working from their remotes. This app loses the gateway '
+          'for about a minute.',
+      confirmLabel: 'Restart',
+    );
+    if (!sure || !mounted) return;
+    final going = await _gatewayAction(
+      'reboot_gateway',
+      endsSession: true,
+      waitingFor: 'The gateway is restarting',
+      then: () => unawaited(_load()),
+    );
+    // Nobody is there to ask until then, and [_load] asks again.
+    if (going) _poll?.cancel();
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = _items ?? const <TradfriItemDto>[];
@@ -252,12 +408,31 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
         specKey: widget.specKey,
       ),
       appBar: AppBar(
-        title: Text(widget.device.displayName),
+        title: SavedTitle(
+          savedNetwork(widget.device),
+          fallback: widget.device.displayName,
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loading || _pairing ? null : () => unawaited(_load()),
             icon: const Icon(Icons.refresh),
+          ),
+          DeviceMenuButton(
+            savedNetwork(widget.device),
+            extras: [
+              if (_items != null && !_needsPairing)
+                for (final (label, run) in [
+                  ('Add a remote or sensor', _addAccessory),
+                  ('Restart the gateway', _restart),
+                ])
+                  (
+                    label: label,
+                    run: _waiting == null && !_loading
+                        ? () => unawaited(run())
+                        : null,
+                  ),
+            ],
           ),
         ],
       ),
@@ -266,6 +441,8 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
           children: [
             if (error != null) DeviceFailure(error),
+            if (_waiting case (final what, final left))
+              _padded(Text('$what: $left s')),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.only(top: 48),
@@ -387,7 +564,11 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
         ? null
         : _action(item, 'set_color_temperature');
     final busy = _sending.contains(_keyOf(item));
+    final scenes = item.kind == TradfriItemKind.group
+        ? _scenes[item.id] ?? const <TradfriScene>[]
+        : const <TradfriScene>[];
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         HubChildLightCard(
           label: item.name,
@@ -412,6 +593,36 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
             max: max,
             reading: item.mireds!.toDouble(),
             onChangeEnd: (value) => unawaited(_send(item, warmth, value)),
+          ),
+        if (item.hasColour)
+          Semantics(
+            container: true,
+            label: '${item.name} colour',
+            explicitChildNodes: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 8),
+                LightColorPicker(
+                  current: _colors[item.id],
+                  enabled: !busy,
+                  onPick: (color) => unawaited(_paint(item, color)),
+                ),
+              ],
+            ),
+          ),
+        if (scenes.isNotEmpty)
+          HubSceneChips(
+            roomName: item.name,
+            scenes: scenes,
+            current: item.currentScene,
+            onRecall: busy
+                ? null
+                : (scene) => unawaited(
+                    _sendCommand(item, 'group_activate_scene', {
+                      'scene_id': '$scene',
+                    }),
+                  ),
           ),
       ],
     );

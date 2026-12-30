@@ -17,14 +17,19 @@ import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/services/group_runner.dart';
 import 'package:liberated_bread_mobile/services/http_control_service.dart';
+import 'package:liberated_bread_mobile/services/hub_credential_store.dart';
+import 'package:liberated_bread_mobile/services/hub_http_client.dart';
 import 'package:liberated_bread_mobile/services/kasa_control_service.dart';
 import 'package:liberated_bread_mobile/services/network_command_sender.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_control_service.dart';
 import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/services/wake_on_lan_service.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/fake_wake_on_lan_client.dart';
+import '../fakes/in_memory_settings_store.dart';
 
 NetworkActionDto _action(String role) => NetworkActionDto(
   role: role,
@@ -54,6 +59,7 @@ NetworkGroupMember _member(
   List<NetworkEntityDto> entities, {
   String? specYaml = 'yaml',
   String? category = 'tv',
+  String? wakeMac,
 }) => NetworkGroupMember(
   memberId: 'net:hn:tv.local',
   name: 'Living Room TV',
@@ -65,10 +71,47 @@ NetworkGroupMember _member(
     host: '192.0.2.9',
     ssdpPort: 8060,
     ssdpTargets: const ['roku:ecp'],
+    wakeMac: wakeMac,
   ),
   specYaml: specYaml,
   entities: entities,
 );
+
+/// A Hue bridge that takes whatever it is sent.
+class _Bridge extends HubHttpClient {
+  final _clock = Stopwatch()..start();
+  final sent = <(String, Duration)>[];
+  int probes = 0;
+  String answersAs = '001788FFFEAABBCC';
+  Object? failure;
+  Object? writeFailure;
+
+  _Bridge(HubCredentialStore store) : super(credentials: store);
+
+  @override
+  Future<HubConfigProbe> fetchConfig(
+    String host, {
+    String? expectedBridgeId,
+  }) async {
+    probes++;
+    return HubConfigProbe(
+      body: '{"bridgeid":"$answersAs"}',
+      observedCn: answersAs.toLowerCase(),
+    );
+  }
+
+  @override
+  Future<String> send(
+    String host,
+    String bridgeId,
+    HttpRequestDto request,
+  ) async {
+    if (failure case final e?) throw e;
+    sent.add((bridgeId, _clock.elapsed));
+    if (sent.length > 1 && writeFailure != null) throw writeFailure!;
+    return '{}';
+  }
+}
 
 void main() {
   NetworkGroupRunner runner(
@@ -76,7 +119,9 @@ void main() {
     MockClient httpClient, {
     CredentialReader Function(NetworkDevice device)? credentialsFor,
     KasaExchange? kasaExchange,
+    WakeOnLanClient? wake,
   }) => NetworkGroupRunner(
+    wake: wake,
     codec: codec,
     credentialsFor: credentialsFor,
     soap: SoapControlClient(
@@ -115,6 +160,175 @@ void main() {
     expect(all, isNotEmpty);
     return all.last;
   }
+
+  test('a TV with only an off is turned on by a wake signal', () async {
+    final wake = FakeWakeOnLanClient();
+    final run = runner(
+      FakeSpecCodec(),
+      MockClient((_) async => fail('a TV that is off answers nothing')),
+      wake: wake,
+    );
+    final off = [_powerEntity()];
+    const spec = 'Power-on is Wake-on-LAN';
+    final event = await lastEventOf(
+      run.run(GroupOp.turnOn, [
+        _member(off, specYaml: spec, wakeMac: 'A1B2C3D4E5F6'),
+      ], stop: StopSignal()),
+    );
+    expect(event.status, GroupDeviceStatus.ok);
+    expect(event.detail, 'Wake signal sent');
+    expect(wake.sent, [('A1B2C3D4E5F6', '192.0.2.9')]);
+
+    // No address, or a spec that says nothing about waking it.
+    expect(_member(off, specYaml: spec).ops, isNot(contains(GroupOp.turnOn)));
+    expect(
+      _member(off, wakeMac: 'A1B2C3D4E5F6').ops,
+      isNot(contains(GroupOp.turnOn)),
+    );
+  });
+
+  group('a paired hub', () {
+    const bridgeId = '001788FFFEAABBCC';
+    const user = NetworkSourceParamDto(param: 'username', name: 'username');
+    const light = NetworkEntityDto(
+      name: 'Light',
+      platform: 'light',
+      stateCommand: 'Lights',
+      transport: 'http',
+      isInstanced: true,
+      options: [],
+      actions: [
+        NetworkActionDto(
+          role: 'turn_off',
+          commandName: 'light_off',
+          transport: 'http',
+          userParams: [],
+          readBack: [],
+          credentials: [user],
+          instanceParams: [NetworkSourceParamDto(param: 'id', name: 'id')],
+        ),
+      ],
+    );
+
+    late HubCredentialStore store;
+    late _Bridge bridge;
+    late FakeSpecCodec codec;
+    setUp(() {
+      store = HubCredentialStore(InMemorySettingsStore());
+      bridge = _Bridge(store);
+      codec = FakeSpecCodec(
+        instances: [
+          for (final id in ['1', '2', '7'])
+            NetworkInstanceDto(id: id, label: 'Light $id'),
+        ],
+      );
+    });
+
+    Future<Map<String, GroupRunEvent>> turnOff({
+      String? named = bridgeId,
+    }) async {
+      final events =
+          await NetworkGroupRunner(
+            codec: codec,
+            soap: SoapControlClient(
+              httpClient: MockClient((_) async => fail('')),
+            ),
+            senderFor: ({required device, required specYaml, capabilities}) =>
+                fail('a bridge is never spoken to over the plain sender'),
+            hubClient: bridge,
+            hubCredentials: store,
+          ).run(GroupOp.turnOff, [
+            NetworkGroupMember(
+              memberId: 'net:hub',
+              name: 'Bridge',
+              category: 'hub',
+              record: SavedNetworkDevice(
+                id: 'hub',
+                name: 'Bridge',
+                lastSeen: DateTime(2026),
+                host: '192.0.2.9',
+              ),
+              specYaml: 'yaml',
+              entities: const [light],
+              hub: (bridgeId: named, supplied: const {'username'}),
+            ),
+            _member([], specYaml: null),
+          ], stop: StopSignal()).toList();
+      return {for (final event in events) event.deviceId: event};
+    }
+
+    Future<void> pair() =>
+        store.saveCredentials(bridgeId, const HubCredentials(username: 'me'));
+
+    test('has every light written to, under its key and in its time', () async {
+      await pair();
+      final result = (await turnOff())['net:hub']!;
+      expect(result.status, GroupDeviceStatus.ok);
+      expect(result.detail, contains('every light'));
+      // One question for the lights, then one write each.
+      expect(bridge.sent, hasLength(4));
+      expect(bridge.sent.map((s) => s.$1).toSet(), {bridgeId});
+      expect(
+        [for (final call in codec.renderNetworkHttpCommandCalls) call.values],
+        [
+          for (final id in ['1', '2', '7']) {'username': 'me', 'id': id},
+        ],
+      );
+      for (var i = 2; i < 4; i++) {
+        expect(
+          bridge.sent[i].$2 - bridge.sent[i - 1].$2,
+          greaterThanOrEqualTo(const Duration(milliseconds: 90)),
+        );
+      }
+    });
+
+    test('is asked nothing while it is not paired', () async {
+      final result = (await turnOff())['net:hub']!;
+      expect(result.status, GroupDeviceStatus.skipped);
+      expect(result.detail, 'Pair this bridge first');
+      await pair();
+      expect(
+        (await turnOff(named: null))['net:hub']!.status,
+        GroupDeviceStatus.skipped,
+      );
+      expect(bridge.probes, 0);
+      expect(bridge.sent, isEmpty);
+    });
+
+    test('is not told its key when another bridge answers', () async {
+      await pair();
+      bridge.answersAs = '001788FFFE000000';
+      final events = await turnOff();
+      expect(events['net:hub']!.status, GroupDeviceStatus.failed);
+      expect(bridge.sent, isEmpty);
+    });
+
+    test('has the rest tried when one light refuses, but not once the '
+        'bridge has gone', () async {
+      await pair();
+      for (final (failure, writes) in [
+        (HubApiException(3, 'no such light'), 3),
+        (HubUnreachableException('timed out'), 1),
+      ]) {
+        bridge
+          ..sent.clear()
+          ..writeFailure = failure;
+        final events = await turnOff();
+        expect(events['net:hub']!.status, GroupDeviceStatus.failed);
+        expect(bridge.sent, hasLength(1 + writes));
+      }
+    });
+
+    test('that fails its certificate check fails alone', () async {
+      await pair();
+      bridge.failure = HubTlsException('changed');
+      final events = await turnOff();
+      expect(events['net:hub']!.status, GroupDeviceStatus.failed);
+      expect(events['net:hub']!.detail, contains('may not be the bridge'));
+      expect(events['net:hn:tv.local']!.status, GroupDeviceStatus.skipped);
+      expect(codec.renderNetworkHttpCommandCalls, isEmpty);
+    });
+  });
 
   group('pride mode', () {
     NetworkActionDto action(String role, [List<String> params = const []]) =>
@@ -213,6 +427,46 @@ void main() {
       );
       expect(codec.renderNetworkHttpCommandCalls.last.values['green'], '255');
     });
+  });
+
+  test('a light that cannot show the colour is left as it was', () async {
+    NetworkActionDto wired(String role, List<String> params) =>
+        NetworkActionDto(
+          role: role,
+          commandName: role,
+          transport: kLimitlessledTransport,
+          userParams: params,
+          readBack: const [],
+          credentials: const [],
+          instanceParams: const [],
+        );
+    final last = await lastEventOf(
+      runner(
+        FakeSpecCodec(),
+        MockClient((_) async => fail('nothing to send')),
+      ).run(
+        GroupOp.setColor,
+        [
+          _member([
+            NetworkEntityDto(
+              name: 'Zone',
+              platform: 'light',
+              stateCommand: '',
+              isInstanced: false,
+              options: const [],
+              actions: [
+                wired('turn_on', const []),
+                wired('set_color', const ['hue']),
+              ],
+            ),
+          ], category: 'light'),
+        ],
+        color: (r: 255, g: 255, b: 255),
+        stop: StopSignal(),
+      ),
+    );
+    expect(last.status, GroupDeviceStatus.skipped);
+    expect(last.detail, 'Cannot show this colour');
   });
 
   test('a discrete off is sent and reported', () async {

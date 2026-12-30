@@ -28,6 +28,7 @@ import 'soap_control_service.dart';
 import 'spec_codec.dart';
 import 'tls_trust.dart';
 import 'tuya_control_service.dart';
+import 'twinkly_session.dart';
 import 'yeelight_control_service.dart';
 
 /// Reads the credentials stored for one device, name → value.
@@ -617,16 +618,43 @@ class NetworkCommandSender {
   /// The plain-HTTP send: render, POST to the discovered port, done. The
   /// method and path are the whole request, and the address is the one
   /// discovery already established.
+  ///
+  /// What the command must carry back from a state reply (a Vizio's input
+  /// change names the setting's current hash) is read just before.
   Future<void> _sendHttp(
     NetworkActionDto action,
     Map<String, String> values,
   ) async {
+    final replies = <String, Object?>{};
+    for (final back in action.readBack) {
+      if (values.containsKey(back.param)) continue;
+      if (!replies.containsKey(back.command)) {
+        final reply = await readState(back.command, transport: 'http');
+        replies[back.command] = _accepted(reply?.raw ?? '');
+      }
+      final value = jsonAt(replies[back.command], back.field);
+      if (value != null) values[back.param] = value;
+    }
     final request = await _codec.renderNetworkHttpCommand(
       specYaml: specYaml,
       commandName: action.commandName,
       values: values,
     );
-    await sendHttpRequest(request);
+    _accepted(await sendHttpRequest(request));
+  }
+
+  /// [body] as a JSON object, once it is known not to be a refusal.
+  static Map<String, dynamic>? _accepted(String body) {
+    final reply = tryJsonObject(body);
+    switch (smartCastRefusal(reply)) {
+      case null:
+        return reply;
+      // To a token it does not know, or has forgotten.
+      case 'REQUIRES_PAIRING':
+        throw const ControlRefusedException();
+      case final why:
+        throw HttpControlException('the device answered $why');
+    }
   }
 
   /// The MQTT send: render the topic and payload from the spec, then publish
@@ -922,7 +950,17 @@ class NetworkCommandSender {
   /// refuses it over the session). Every non-Roku device has only the plain
   /// path: [openSignedSession] returns null and this is a plain send on the
   /// discovered port.
-  Future<String> sendHttpRequest(HttpRequestDto request) async {
+  ///
+  /// A Twinkly is logged in to first; see [TwinklySession].
+  Future<String> sendHttpRequest(HttpRequestDto request) =>
+      _twinkly?.send(request) ?? _sendHttpRequest(request);
+
+  late final TwinklySession? _twinkly =
+      capabilities?.signedSession == TwinklySession.signedSession
+      ? TwinklySession(_sendHttpRequest)
+      : null;
+
+  Future<String> _sendHttpRequest(HttpRequestDto request) async {
     // The gate every other path here has. A send that starts after close()
     // — a poll or a group-run continuation already past its await when the
     // screen disposed — re-registered the host's TLS policy through

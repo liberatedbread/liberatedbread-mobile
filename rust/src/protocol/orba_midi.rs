@@ -105,18 +105,13 @@ fn crc16_orba(data: &[u8]) -> u16 {
 mod tests {
     use super::*;
     use crate::spec::types::Characteristic;
+    use crate::test_fixtures::hex;
 
     fn characteristic(write_size: usize) -> Characteristic {
         serde_yaml::from_str(&format!(
             "uuid: 7772e5db-3868-4112-a1a9-f2669d106bf3\nname: MIDI\nproperties: [write]\nframing:\n  scheme: {SCHEME}\n  max_chunk_size: {write_size}\n"
         ))
         .unwrap()
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        text.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
     }
 
     #[test]

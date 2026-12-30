@@ -58,9 +58,12 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::mattel_mpid::bind_commands(&mut spec);
     crate::protocol::coolledx::bind_commands(&mut spec);
     crate::protocol::plain_lan::bind_binary_state(&mut spec);
+    crate::protocol::plain_lan::name_wiz_scenes(&mut spec);
+    crate::protocol::http::bind_soundtouch_volume(&mut spec);
     crate::protocol::gmg::bind(&mut spec);
     crate::protocol::bgh::bind(&mut spec);
     crate::protocol::websocket::bind_pickers(&mut spec);
+    crate::protocol::websocket::bind_keyboard(&mut spec);
     crate::protocol::mqtt::bind_vidaa_power(&mut spec);
     crate::protocol::plain_tagged::bind_models(&mut spec);
     crate::protocol::plain_slip::bind_models(&mut spec);
@@ -692,6 +695,58 @@ services:
         assert_eq!(brightness_param.value_type, ValueType::Uint8);
         assert_eq!(brightness_param.min, Some(0));
         assert_eq!(brightness_param.max, Some(100));
+    }
+
+    /// Three keys that were once parsed to nowhere: a field's byte order,
+    /// and an entity's icon and display precision. On an inline spec, so
+    /// that what is held is the parser reading them, whichever vendored
+    /// device happens to state them this month.
+    #[test]
+    fn endianness_icon_and_precision_are_read() {
+        let yaml = format!(
+            "{}{}",
+            make_minimal_spec(
+                r#"        properties: ["read"]
+        format:
+          - offset: 0
+            length: 2
+            name: little
+            type: uint16
+            endianness: little
+          - offset: 2
+            length: 2
+            name: big
+            type: uint16
+            endianness: big
+          - offset: 4
+            length: 2
+            name: unstated
+            type: uint16"#,
+            ),
+            r#"entities:
+  - platform: number
+    name: Heat Level
+    icon: "mdi:heat-wave"
+    precision: 0.5
+"#
+        );
+        let spec = parse_device_spec(&yaml).expect("parses");
+
+        let (_, characteristic) = spec
+            .find_decodable_characteristic("0000fff1-0000-1000-8000-00805f9b34fb")
+            .expect("the characteristic decodes");
+        let fields = characteristic.format.as_ref().expect("format block");
+        assert_eq!(
+            fields
+                .iter()
+                .map(|f| (f.endianness.as_deref(), f.is_big_endian()))
+                .collect::<Vec<_>>(),
+            vec![(Some("little"), false), (Some("big"), true), (None, false)]
+        );
+
+        let entity = &spec.entities[0];
+        assert_eq!(entity.icon.as_deref(), Some("mdi:heat-wave"));
+        assert_eq!(entity.precision, Some(0.5));
     }
 
     #[test]

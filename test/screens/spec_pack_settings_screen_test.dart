@@ -13,6 +13,8 @@ import 'package:liberated_bread_mobile/services/spec_pack_service.dart';
 
 import '../fakes/fake_spec_pack_service.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
+import '../helpers/surface.dart';
 
 SpecPack _pack({
   String name = 'Demo Pack',
@@ -200,9 +202,7 @@ void main() {
   testWidgets(
     'at the largest text size the buttons stack and keep whole words',
     (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(390, 844));
       tester.platformDispatcher.textScaleFactorTestValue = 3.1;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpWidget(_wrap(FakeSpecPackService()));
@@ -421,18 +421,15 @@ void main() {
     tester,
   ) async {
     final service = _GatedService(nextResult: InstallOk(_pack(name: 'Late')));
-    final container = ProviderContainer(
-      overrides: [
-        prefsSettingsStoreProvider.overrideWith(
-          (ref) async => InMemorySettingsStore(),
-        ),
-        specPackServiceProvider.overrideWithValue(service),
-        packShadowedBuiltInsProvider.overrideWith(
-          (ref, name) async => const <String>[],
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      prefsSettingsStoreProvider.overrideWith(
+        (ref) async => InMemorySettingsStore(),
+      ),
+      specPackServiceProvider.overrideWithValue(service),
+      packShadowedBuiltInsProvider.overrideWith(
+        (ref, name) async => const <String>[],
+      ),
+    ]);
     // Keep the catalogue alive the way deviceSpecsProvider does in the app.
     final sub = container.listen(cachedSpecPacksProvider, (_, _) {});
     addTearDown(sub.close);
@@ -783,9 +780,7 @@ void main() {
     testWidgets('the form is inset from the notch side in landscape', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(667, 375);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      useSurface(tester, const Size(667, 375));
       await tester.pumpWidget(
         ProviderScope(
           overrides: [

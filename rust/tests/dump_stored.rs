@@ -9,8 +9,7 @@
 //! container size, the DNMX magic) are asserted, so a regression in them fails
 //! CI instead of only changing the printout nobody reads.
 
-use std::fs;
-use std::path::PathBuf;
+mod common;
 
 use liberated_bread_core::api::device_api::{
     encode_command, encode_set_playlist, encode_stored_animation, encode_stored_image,
@@ -21,11 +20,7 @@ use std::collections::HashMap;
 const DDP_WRITE: &str = "01020074-1972-1925-3022-077119514e44";
 
 fn spec_yaml() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("rust crate should have a parent repo dir")
-        .join("vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml");
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+    common::vendored_yaml("smartdawn-smart-lights.yaml")
 }
 
 fn hex(bytes: &[u8]) -> String {

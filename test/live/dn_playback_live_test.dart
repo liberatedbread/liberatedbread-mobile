@@ -28,11 +28,12 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart'
 import 'package:liberated_bread_mobile/widgets/led_designs.dart';
 
 import '../helpers/host_rust_lib.dart';
+import '../helpers/vendored_spec.dart';
+import 'dn_live_harness.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 
 const _width = 20;
 const _height = 20;
-const _ddpService = '00000074-1972-1925-3022-077119514e44';
-const _ddpWrite = '01020074-1972-1925-3022-077119514e44';
 
 void main() {
   test(
@@ -53,9 +54,7 @@ void main() {
       );
       FlutterBluePlusLinux.registerWith();
 
-      final specYaml = File(
-        'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
-      ).readAsStringSync();
+      final specYaml = vendoredSpecSync('smartdawn-smart-lights.yaml');
       final codec = RealSpecCodec();
       final ble = RealBleService();
 
@@ -79,25 +78,21 @@ void main() {
 
       // A monotonically rising sequence, exactly as the app's provider hands
       // out — every framed write below takes the next value.
-      var seq = 0;
-      int nextSeq() {
-        seq = (seq % 0xFFFF) + 1;
-        return seq;
-      }
+      final nextSeq = DdpSequence().next;
 
       Future<void> sendCommand(String command) async {
         final bytes = await codec.encodeCommand(
           specYaml: specYaml,
-          charUuid: _ddpWrite,
+          charUuid: ddpWrite,
           commandName: command,
           params: {'sn': nextSeq().toDouble()},
         );
         // ignore: avoid_print
         print(
           'CMD $command -> '
-          '${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+          '${bytesToHex(bytes)}',
         );
-        await ble.writeCharacteristic(deviceId, _ddpService, _ddpWrite, bytes);
+        await ble.writeCharacteristic(deviceId, ddpService, ddpWrite, bytes);
       }
 
       try {
@@ -146,7 +141,7 @@ void main() {
               // ignore: avoid_print
               print(
                 'UPLOAD notify: '
-                '${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+                '${bytesToHex(bytes)}',
               );
               return bytes;
             })
@@ -206,9 +201,7 @@ void main() {
             sequence: nextSeq(),
           );
           // ignore: avoid_print
-          print(
-            'REPLAY $i -> ${replay.write.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
-          );
+          print('REPLAY $i -> ${bytesToHex(replay.write.bytes)}');
           await ble.writeCharacteristic(
             deviceId,
             replay.serviceUuid,

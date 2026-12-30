@@ -422,7 +422,7 @@ publish_through_api() {
         say "Version $VERSION has build $BUILD_NUMBER selected. In App Store Connect → Apps →" \
           "Liberated Bread → App Store → $VERSION, finish what the API does not:" \
           "Steps 6-8 complete, Pricing and Availability, category, age rating, App Review" \
-          "Information (contact, review notes, mock-device video; docs/RELEASE.md § Review)," \
+          "Information (contact, review notes, device demo video; docs/RELEASE.md § Review)," \
           "and Version Release: 'Manually release this version' recommended."
         pause
         confirm "Submit $VERSION (build $BUILD_NUMBER) for App Review now?" y || return 1
@@ -465,7 +465,7 @@ publish_by_hand() {
     "     (no +N, no build number). Steps 6-8 complete, Pricing and Availability set," \
     "     Utilities / Lifestyle, age rating. Build → Select Build → build $BUILD_NUMBER" \
     "     (the TestFlight-validated one; check the number). What's New: $STORE_NOTES." \
-    "     App Review Information: contact, review notes and mock-device video" \
+    "     App Review Information: contact, review notes and device demo video" \
     "     (docs/RELEASE.md § Review). Version Release: 'Manually release this version'" \
     "     recommended."
   pause

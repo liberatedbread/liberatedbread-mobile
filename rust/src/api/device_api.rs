@@ -242,6 +242,7 @@ pub struct DeviceSpecDto {
 /// `crate::protocol`. The UI renders the full editor when [`Self::encodable`]
 /// and an honest "not wired up yet" state otherwise, so new specs light up by
 /// data alone once their handler lands.
+#[flutter_rust_bridge::frb]
 #[derive(Debug, Clone)]
 pub struct ImageUploadDto {
     /// The spec's `protocol_handler` name, e.g. `daniao_ddp`.
@@ -267,6 +268,42 @@ pub struct ImageUploadDto {
     /// Fastest supported frame flip in milliseconds, when the spec knows it.
     pub min_frame_interval_ms: Option<u32>,
     pub default_frame_interval_ms: Option<u32>,
+    /// What [`encode_image_frame_with_options`] can be told about a picture,
+    /// for a device whose pictures carry settings. Empty for the rest.
+    #[frb(default = "const []")]
+    pub upload_options: Vec<UploadOptionDto>,
+    /// The most one-bit pixel data a picture may take, where there are
+    /// `upload_options`: how long a scrolling message can be.
+    pub max_bitmap_bytes: Option<u32>,
+}
+
+/// One setting that travels with a picture, such as how a badge moves it.
+#[derive(Debug, Clone)]
+pub struct UploadOptionDto {
+    pub name: String,
+    /// What to call it on screen.
+    pub label: String,
+    pub allowed: Vec<i32>,
+    /// One for each of `allowed`.
+    pub labels: Vec<String>,
+    pub default_value: i32,
+    /// The values under which a picture wider than the panel scrolls through
+    /// it instead of being cut off.
+    pub wide: Vec<i32>,
+}
+
+impl From<crate::protocol::UploadOption> for UploadOptionDto {
+    fn from(o: crate::protocol::UploadOption) -> Self {
+        let narrow = |values: Vec<i64>| values.into_iter().map(|v| v as i32).collect();
+        Self {
+            name: o.name.to_string(),
+            label: o.label.to_string(),
+            allowed: narrow(o.allowed),
+            labels: o.labels,
+            default_value: o.default as i32,
+            wide: narrow(o.wide),
+        }
+    }
 }
 
 /// A panel's real pixel resolution, resolved from the device's advertisement.
@@ -299,6 +336,15 @@ pub struct StoredUploadDto {
 pub struct ImageWriteDto {
     pub characteristic_uuid: String,
     pub bytes: Vec<u8>,
+}
+
+impl From<crate::protocol::EncodedWrite> for ImageWriteDto {
+    fn from(write: crate::protocol::EncodedWrite) -> Self {
+        Self {
+            characteristic_uuid: write.characteristic_uuid,
+            bytes: write.bytes,
+        }
+    }
 }
 
 /// The BLE writes that persist one image on the device, in send order, plus the
@@ -358,6 +404,17 @@ pub struct StoredPlayDto {
     pub service_uuid: String,
     /// The framed play command, ready to write.
     pub write: ImageWriteDto,
+}
+
+/// The `(service, write)` pair every single-write stored-item encoder in
+/// `stored_upload` returns, as the DTO the bridge carries.
+fn stored_play_dto(
+    (service_uuid, write): (String, crate::protocol::EncodedWrite),
+) -> StoredPlayDto {
+    StoredPlayDto {
+        service_uuid,
+        write: write.into(),
+    }
 }
 
 /// The framed writes that set a looping playlist of stored effects — the
@@ -1289,25 +1346,26 @@ fn image_upload_dto(spec: &DeviceSpec) -> Option<ImageUploadDto> {
         .features
         .iter()
         .find(|f| f.feature_type == "image_upload")?;
-    let handler = spec.protocol_handler.clone();
     // Same registry encode_image_frame dispatches on, so a handler can never
     // be advertised as encodable without an encoder (or vice versa).
-    let encodable = handler
-        .as_deref()
-        .is_some_and(|name| crate::protocol::image_upload_handler(name).is_some());
+    let handler = crate::protocol::image_upload_handler_of(spec);
+    let options = handler.and_then(|h| h.options);
     Some(ImageUploadDto {
-        handler,
-        encodable,
+        handler: spec.protocol_handler.clone(),
+        encodable: handler.is_some(),
         format: feature.format.clone(),
         max_width: feature.max_width,
         max_height: feature.max_height,
         resolution_device_reported: feature.resolution_source.as_deref() == Some("device_reported"),
         animation: feature.animation.unwrap_or(false),
-        animated_upload: crate::protocol::image_upload_handler_of(spec)
-            .is_some_and(|h| h.animate.is_some()),
+        animated_upload: handler.is_some_and(|h| h.animate.is_some()),
         max_frames: feature.max_frames,
         min_frame_interval_ms: feature.min_frame_interval_ms,
         default_frame_interval_ms: feature.default_frame_interval_ms,
+        upload_options: options
+            .map(|o| (o.list)(spec).into_iter().map(Into::into).collect())
+            .unwrap_or_default(),
+        max_bitmap_bytes: options.map(|o| (o.max_bitmap_bytes)(spec) as u32),
     })
 }
 
@@ -2547,6 +2605,7 @@ pub struct NetworkEntityDto {
 }
 
 /// A rendered SOAP request, ready for Dart to POST.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct SoapRequestDto {
     /// serviceType URN — the key the control URL is resolved by from the
@@ -2559,6 +2618,10 @@ pub struct SoapRequestDto {
     pub path: Option<String>,
     /// The exact request body to send.
     pub body: String,
+    /// Headers to send beside the content type and [`Self::soap_action`]: the
+    /// stored key of a device whose spec authenticates its actions.
+    #[frb(default = "const []")]
+    pub headers: Vec<HttpHeaderDto>,
 }
 
 /// What kind of value a network entity reading is.
@@ -2832,6 +2895,7 @@ fn resolve_query_source(
 /// resolves nothing — a transport this crate cannot send, a prose role
 /// binding, an `identify_only` spec — so the screen can count what it is not
 /// showing instead of silently pretending the spec never declared it.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct NetworkEntitySurfaceDto {
     pub entities: Vec<NetworkEntityDto>,
@@ -2845,6 +2909,17 @@ pub struct NetworkEntitySurfaceDto {
     /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
     /// on a surface no reply has settled.
     pub probe_variants: Vec<String>,
+    /// Commands worth offering that no entity binds. Each one's `role` is a
+    /// name to show, not one of the roles an entity's action has.
+    #[frb(default = "const []")]
+    pub extra_actions: Vec<NetworkActionDto>,
+    /// Opens an app a person names, on a television with no list of its own.
+    pub app_launcher: Option<NetworkActionDto>,
+    /// What this hub does to a light whose address a person types in: `turn_on`,
+    /// `turn_off` and, where it dims, `set_brightness`, which takes two hex
+    /// digits. Empty for a hub that lists its own.
+    #[frb(default = "const []")]
+    pub addressed_light_actions: Vec<NetworkActionDto>,
 }
 
 /// One command a variant `state_probe` reads, with the transport its poll
@@ -2919,6 +2994,9 @@ fn network_surface_for(
             hidden_names: spec.entities.iter().map(|e| e.name.clone()).collect(),
             state_probes: Vec::new(),
             probe_variants: Vec::new(),
+            extra_actions: Vec::new(),
+            app_launcher: None,
+            addressed_light_actions: Vec::new(),
         });
     }
     // LIFX is driven by a dedicated binary-UDP handler, not the generic
@@ -3051,11 +3129,28 @@ fn network_surface_for(
     let probe_variants = state_keys
         .map(|keys| bindings::probe_matched_variant_names(&spec, keys))
         .unwrap_or_default();
+    let extra_actions = bindings::extra_network_actions(&spec)
+        .into_iter()
+        .map(|(role, action)| NetworkActionDto {
+            role,
+            ..NetworkActionDto::from(&action)
+        })
+        .collect();
     Ok(NetworkEntitySurfaceDto {
         entities,
         hidden_names,
         state_probes,
         probe_variants,
+        extra_actions,
+        app_launcher: bindings::app_launcher(&spec)
+            .as_ref()
+            .map(NetworkActionDto::from),
+        // Whatever became of the entities: nothing an Insteon hub answers
+        // says which model it is, so the ones scoped to a model never show.
+        addressed_light_actions: bindings::addressed_light_actions(&spec)
+            .iter()
+            .map(NetworkActionDto::from)
+            .collect(),
     })
 }
 
@@ -3076,6 +3171,9 @@ fn handler_surface(spec: &DeviceSpec, entities: Vec<NetworkEntityDto>) -> Networ
         hidden_names,
         state_probes: Vec::new(),
         probe_variants: Vec::new(),
+        extra_actions: Vec::new(),
+        app_launcher: None,
+        addressed_light_actions: Vec::new(),
     }
 }
 
@@ -3087,7 +3185,8 @@ pub struct NetworkCapabilitiesDto {
     /// Authenticated-session protocol the device's control path prefers,
     /// when the spec documents one — `ecp2` when the spec carries an `ecp2:`
     /// block (Roku's signed WebSocket session; the block's presence IS the
-    /// capability). `None` for the plain paths.
+    /// capability), `xled` for a Twinkly's login over HTTP, whose token goes
+    /// on every request after it. `None` for the plain paths.
     pub signed_session: Option<String>,
     /// The spec's declared control port. A Roku serves control on 8060
     /// whatever port its SSDP LOCATION advertised.
@@ -3181,7 +3280,11 @@ pub fn network_capabilities(spec_yaml: String) -> anyhow::Result<NetworkCapabili
             .get("protocol_details")
             .and_then(|d| d.get("ecp2"))
             .is_some()
-            .then(|| "ecp2".to_string()),
+            .then(|| "ecp2".to_string())
+            .or_else(|| {
+                let login = spec.commands.get("login")?.path.as_deref();
+                (login == Some("/xled/v1/login")).then(|| "xled".to_string())
+            }),
         default_port: ident.and_then(|i| i.default_port),
         default_scheme: ident.and_then(|i| i.default_scheme.clone()),
         tls_verification: ident
@@ -3285,13 +3388,16 @@ impl From<crate::protocol::http::HttpRequest> for HttpRequestDto {
             path_fallback: request.path_fallback,
             body: request.body,
             scheme: None,
-            headers: request
-                .headers
-                .into_iter()
-                .map(|(name, value)| HttpHeaderDto { name, value })
-                .collect(),
+            headers: header_dtos(request.headers),
         }
     }
+}
+
+fn header_dtos(headers: Vec<(String, String)>) -> Vec<HttpHeaderDto> {
+    headers
+        .into_iter()
+        .map(|(name, value)| HttpHeaderDto { name, value })
+        .collect()
 }
 
 /// The spec's declared URL scheme for its local HTTP API, if any.
@@ -4701,6 +4807,7 @@ impl From<crate::protocol::soap::SoapRequest> for SoapRequestDto {
             soap_action: request.soap_action,
             path: request.path,
             body: request.body,
+            headers: header_dtos(request.headers),
         }
     }
 }
@@ -5058,6 +5165,48 @@ pub fn credentials_for_device(spec_yaml: String) -> anyhow::Result<Vec<NetworkCr
         .collect())
 }
 
+/// A pairing by a PIN the device shows. See
+/// [`crate::spec::credentials::PinPairing`].
+#[derive(Debug, Clone)]
+pub struct NetworkPinPairingDto {
+    /// The name the issued credential is stored under.
+    pub credential: String,
+    pub start_command: String,
+    pub confirm_command: String,
+    pub cancel_command: Option<String>,
+    /// Where the credential is in the confirming command's reply.
+    pub reply_path: String,
+    pub pin_param: String,
+    /// What the confirming command sends back from the start command's reply:
+    /// `command` is the start command, `field` a path into that reply.
+    pub echoes: Vec<NetworkReadBackDto>,
+}
+
+/// How to pair with this device by a PIN on its screen, when its spec
+/// describes the whole of it.
+pub fn network_pin_pairing(spec_yaml: String) -> anyhow::Result<Option<NetworkPinPairingDto>> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    Ok(
+        crate::spec::credentials::pin_pairing(&spec).map(|pairing| NetworkPinPairingDto {
+            echoes: pairing
+                .echoes
+                .into_iter()
+                .map(|(param, field)| NetworkReadBackDto {
+                    param,
+                    command: pairing.start_command.clone(),
+                    field,
+                })
+                .collect(),
+            credential: pairing.credential,
+            start_command: pairing.start_command,
+            confirm_command: pairing.confirm_command,
+            cancel_command: pairing.cancel_command,
+            reply_path: pairing.reply_path,
+            pin_param: pairing.pin_param,
+        }),
+    )
+}
+
 /// Apply a spec-declared credential derivation to what the person typed.
 ///
 /// `base64_sha512` — the only derivation the schema declares — is base64 of the
@@ -5191,10 +5340,7 @@ pub struct LifxZonesDto {
 /// Format a 6-byte MAC as the `d0:73:d5:aa:bb:cc` string the UI and discovery
 /// key on.
 fn format_mac(mac: [u8; 6]) -> String {
-    mac.iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(":")
+    crate::codec::types::bytes_to_hex(&mac, ":")
 }
 
 fn brightness_to_byte(brightness: u16) -> u8 {
@@ -6817,18 +6963,7 @@ pub fn encode_image_frame(
     // through the same bounded cache encode_command/decode_value use — a
     // cache hit instead of a full re-parse per frame.
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let Some(handler_name) = spec.protocol_handler.as_deref() else {
-        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: "the device spec declares no protocol_handler".to_string(),
-        }
-        .into());
-    };
-    let Some(handler) = crate::protocol::image_upload_handler(handler_name) else {
-        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: format!("protocol handler '{handler_name}' has no encoder in this build"),
-        }
-        .into());
-    };
+    let handler = crate::protocol::require_image_upload_handler(&spec)?;
     let frame = (handler.encode)(
         &spec,
         &rgb,
@@ -6838,6 +6973,54 @@ pub fn encode_image_frame(
         max_payload_per_write as usize,
     )?;
     image_plan_dto(&spec, frame, frame_index)
+}
+
+/// [`encode_image_frame`] for one picture with settings of its own: `options`
+/// holds values for any of [`ImageUploadDto::upload_options`], and the rest
+/// keep their defaults.
+pub fn encode_image_frame_with_options(
+    spec_yaml: String,
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+    max_payload_per_write: u32,
+    options: HashMap<String, i32>,
+) -> anyhow::Result<ImageWritePlanDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let handler = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.options);
+    let Some(handler) = handler else {
+        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
+            reason: "this device's pictures take no settings".to_string(),
+        }
+        .into());
+    };
+    let known = (handler.list)(&spec);
+    for (name, value) in &options {
+        if !known
+            .iter()
+            .any(|o| o.name == name && o.allowed.contains(&i64::from(*value)))
+        {
+            return Err(crate::error::ProtocolError::ParameterValueInvalid {
+                name: name.clone(),
+                value: value.to_string(),
+                reason: "not one of the choices".to_string(),
+            }
+            .into());
+        }
+    }
+    let chosen = options
+        .into_iter()
+        .map(|(name, value)| (name, i64::from(value)))
+        .collect();
+    let frame = (handler.encode)(
+        &spec,
+        &rgb,
+        width,
+        height,
+        max_payload_per_write as usize,
+        &chosen,
+    )?;
+    image_plan_dto(&spec, frame, 0)
 }
 
 /// Encode a looping animation as ONE upload the device then plays by itself,
@@ -7008,7 +7191,7 @@ pub fn encode_command_exchange(
     Ok(Some(image_plan_dto(&spec, plan, 0)?))
 }
 
-fn image_plan_dto(
+pub(crate) fn image_plan_dto(
     spec: &DeviceSpec,
     frame: crate::protocol::EncodedFrame,
     frame_index: u32,
@@ -7040,14 +7223,7 @@ fn image_plan_in(
         finished_reply: frame.finished_reply,
         inter_write_delay_ms: frame.inter_write_delay_ms,
         next_frame_index: frame_index.wrapping_add(frame.packets),
-        writes: frame
-            .writes
-            .into_iter()
-            .map(|w| ImageWriteDto {
-                characteristic_uuid: w.characteristic_uuid,
-                bytes: w.bytes,
-            })
-            .collect(),
+        writes: frame.writes.into_iter().map(Into::into).collect(),
         reply_waits: frame
             .reply_waits
             .into_iter()
@@ -7063,10 +7239,7 @@ fn image_plan_in(
             .collect(),
         completion_poll: frame.completion_poll.map(|p| CompletionPollDto {
             before_write: p.before_write as u32,
-            request: ImageWriteDto {
-                characteristic_uuid: p.request.characteristic_uuid,
-                bytes: p.request.bytes,
-            },
+            request: p.request.into(),
             characteristic_uuid: p.characteristic_uuid,
             reply_prefix: p.reply_prefix,
             done_offset: p.done_offset as u32,
@@ -7079,10 +7252,7 @@ fn image_plan_in(
             characteristic_uuid: s.characteristic_uuid,
             bytes: s.bytes,
             chunk: s.chunk as u32,
-            window_query: ImageWriteDto {
-                characteristic_uuid: s.window_query.characteristic_uuid,
-                bytes: s.window_query.bytes,
-            },
+            window_query: s.window_query.into(),
             window_reply_prefix: s.window_reply_prefix,
             window_offset: s.window_offset as u32,
             resume_prefix: s.resume_prefix,
@@ -7632,15 +7802,9 @@ pub fn encode_stored_play(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_stored_play(&spec, cid, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_stored_play(&spec, cid, sequence as u16)?,
+    ))
 }
 
 /// Encode the global play-speed command (M_SET_PLAY_SPEED, `{i1: speed}`) —
@@ -7652,15 +7816,9 @@ pub fn encode_play_speed(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_play_speed(&spec, speed, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_play_speed(&spec, speed, sequence as u16)?,
+    ))
 }
 
 /// Encode the play/loop-mode command (M_SET_AUTORUN_MODE). `mode` is
@@ -7672,15 +7830,9 @@ pub fn encode_autorun_mode(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_autorun_mode(&spec, mode, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_autorun_mode(&spec, mode, sequence as u16)?,
+    ))
 }
 
 /// Encode M_BOOKMARK_ENABLE — activate bookmark/playlist `list_id` so the device
@@ -7691,15 +7843,9 @@ pub fn encode_bookmark_enable(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_bookmark_enable(&spec, list_id, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_bookmark_enable(&spec, list_id, sequence as u16)?,
+    ))
 }
 
 /// Encode M_BOOKMARK_CLEAR — empty bookmark/playlist `list_id` before a re-save.
@@ -7709,15 +7855,9 @@ pub fn encode_bookmark_clear(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_bookmark_clear(&spec, list_id, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_bookmark_clear(&spec, list_id, sequence as u16)?,
+    ))
 }
 
 /// Encode the delete-one-stored-design command (M_REMOVE_APP) by cid.
@@ -7727,29 +7867,17 @@ pub fn encode_remove_app(
     sequence: u32,
 ) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_remove_app(&spec, cid, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_remove_app(&spec, cid, sequence as u16)?,
+    ))
 }
 
 /// Encode the clear-all-stored-designs command (M_REMOVE_ALL_APPS).
 pub fn encode_remove_all_apps(spec_yaml: String, sequence: u32) -> anyhow::Result<StoredPlayDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let (service_uuid, write) =
-        crate::protocol::stored_upload::encode_remove_all_apps(&spec, sequence as u16)?;
-    Ok(StoredPlayDto {
-        service_uuid,
-        write: ImageWriteDto {
-            characteristic_uuid: write.characteristic_uuid,
-            bytes: write.bytes,
-        },
-    })
+    Ok(stored_play_dto(
+        crate::protocol::stored_upload::encode_remove_all_apps(&spec, sequence as u16)?,
+    ))
 }
 
 /// Decode one M_EFFECT_LIST notification into its `{cid, slot}` entries.
@@ -7803,13 +7931,7 @@ pub fn encode_set_playlist(
     let (service_uuid, writes) = encode_set_playlist(&spec, &items, sequence as u16)?;
     Ok(PlaylistWritesDto {
         service_uuid,
-        writes: writes
-            .into_iter()
-            .map(|w| ImageWriteDto {
-                characteristic_uuid: w.characteristic_uuid,
-                bytes: w.bytes,
-            })
-            .collect(),
+        writes: writes.into_iter().map(Into::into).collect(),
     })
 }
 
@@ -7829,14 +7951,10 @@ fn scroll_from_str(scroll: &str) -> crate::protocol::daniao_store::Scroll {
 fn stored_plan_to_dto(
     plan: crate::protocol::stored_upload::StoredUploadPlan,
 ) -> StoredUploadPlanDto {
-    let to_dto = |w: crate::protocol::EncodedWrite| ImageWriteDto {
-        characteristic_uuid: w.characteristic_uuid,
-        bytes: w.bytes,
-    };
     StoredUploadPlanDto {
         service_uuid: plan.service_uuid,
-        upload_writes: plan.upload_writes.into_iter().map(to_dto).collect(),
-        play_write: plan.play_write.map(to_dto),
+        upload_writes: plan.upload_writes.into_iter().map(Into::into).collect(),
+        play_write: plan.play_write.map(Into::into),
         response_characteristic_uuid: plan.response_characteristic_uuid,
         cid: plan.cid,
     }
@@ -8781,6 +8899,7 @@ pub fn parse_wemo_ap_list(ap_list: String) -> Vec<WemoAccessPointDto> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     const TEST_YAML: &str = r#"
 device:
@@ -12345,6 +12464,325 @@ entities:
     command_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
 "#;
 
+    /// A reading that has to be asked for carries its request across the
+    /// FFI beside the entity and never among its actions — and only where
+    /// the answer can be decoded: with no `format:` on the reply
+    /// characteristic (Anova's replies are ASCII nothing here reads), asking
+    /// would be traffic for its own sake.
+    #[test]
+    fn the_poll_crosses_the_ffi_only_where_its_reply_can_be_decoded() {
+        let dto = load_device_spec(
+            r#"
+device:
+  name: "Polled"
+  manufacturer: "Test"
+  manufacturer_status: "abandoned"
+  protocol: "ble"
+services:
+  - uuid: "0000aa00-0000-1000-8000-00805f9b34fb"
+    name: "Dash"
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: "Request"
+        properties: ["write"]
+        commands:
+          read_dash:
+            description: "Ask for the dash data"
+            value: [0x10, 0x01]
+      - uuid: "0000aa02-0000-1000-8000-00805f9b34fb"
+        name: "Reply"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8"}
+      - uuid: "0000aa03-0000-1000-8000-00805f9b34fb"
+        name: "Text Reply"
+        properties: ["notify"]
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+    state_command: "read_dash"
+  - platform: "sensor"
+    name: "Status"
+    state_characteristic: "0000aa03-0000-1000-8000-00805f9b34fb"
+    commands:
+      poll: "read_dash"
+"#
+            .to_string(),
+        )
+        .unwrap();
+        let entity = |name: &str| dto.entities.iter().find(|e| e.name == name).unwrap();
+
+        let battery = entity("Battery");
+        let poll = battery.poll.as_ref().expect("Battery carries its poll");
+        assert_eq!(poll.role, "poll");
+        assert_eq!(poll.command_name.as_deref(), Some("read_dash"));
+        assert!(battery.actions.iter().all(|a| a.role != "poll"));
+
+        assert!(entity("Status").poll.is_none());
+    }
+
+    /// One entity per shape a card reads off the DTO, so that what crosses
+    /// the FFI is held on a spec no catalogue refresh can reword: a
+    /// command-only switch, a switch that is on when its reading is nonzero
+    /// and can only be turned off, a binary sensor with an on-value, a light
+    /// whose colour command carries brightness, a keyed button, two
+    /// direct-write percentages and a scaled setpoint with bounds of its own.
+    const ENTITY_SURFACE_YAML: &str = r#"
+device:
+  name: "Surface"
+  manufacturer: "Test"
+  manufacturer_status: "abandoned"
+  protocol: "ble"
+services:
+  - uuid: "0000aa00-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        commands:
+          outlet_on:
+            description: "Outlet on"
+            value: [0x01, 0x01]
+          outlet_off:
+            description: "Outlet off"
+            value: [0x01, 0x00]
+          start_belt:
+            description: "Start the belt"
+            value: [0x02]
+          set_led:
+            description: "Set the LED colour"
+            template: [0x03, "{red}", "{green}", "{blue}", "{brightness}"]
+            parameters:
+              red: {type: "uint8"}
+              green: {type: "uint8"}
+              blue: {type: "uint8"}
+              brightness: {type: "uint8"}
+      - uuid: "0000aa02-0000-1000-8000-00805f9b34fb"
+        name: "Target"
+        properties: ["read", "write"]
+        commands:
+          set_target:
+            description: "Set the target"
+            template: ["{target_raw}"]
+            parameters:
+              target_raw:
+                type: "uint16"
+                endianness: "little"
+                scale: 0.01
+                min: 4900
+                max: 6300
+          target_off:
+            description: "Stop heating"
+            value: [0x00, 0x00]
+        format:
+          - offset: 0
+            length: 2
+            name: "target_raw"
+            type: "uint16"
+      - uuid: "0000aa03-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "docked", type: "uint8"}
+          - {offset: 1, length: 1, name: "red", type: "uint8"}
+          - {offset: 2, length: 1, name: "green", type: "uint8"}
+          - {offset: 3, length: 1, name: "blue", type: "uint8"}
+          - {offset: 4, length: 1, name: "level", type: "uint8"}
+      - uuid: "0000aa04-0000-1000-8000-00805f9b34fb"
+        name: "Heat Channel 1"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "heat_percent", type: "uint8"}
+      - uuid: "0000aa05-0000-1000-8000-00805f9b34fb"
+        name: "Heat Channel 2"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "heat_percent", type: "uint8"}
+entities:
+  - platform: "switch"
+    name: "Outlet"
+    commands:
+      turn_on: "outlet_on"
+      turn_off: "outlet_off"
+  - platform: "switch"
+    name: "Heater"
+    state_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_raw"
+      on_when: "nonzero"
+    commands:
+      turn_off: "target_off"
+  - platform: "binary_sensor"
+    name: "Dock"
+    state_characteristic: "0000aa03-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "docked"
+      on_value: 1
+  - platform: "light"
+    name: "LED"
+    features: ["color"]
+    state_characteristic: "0000aa03-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      color_rgb: {red: "red", green: "green", blue: "blue"}
+      brightness: "level"
+    commands:
+      set_color: "set_led"
+  - platform: "button"
+    name: "Start"
+    key: "start"
+    commands:
+      press: "start_belt"
+  - platform: "number"
+    name: "Heat Level 1"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_characteristic: "0000aa04-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000aa04-0000-1000-8000-00805f9b34fb"
+  - platform: "number"
+    name: "Heat Level 2"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_characteristic: "0000aa05-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000aa05-0000-1000-8000-00805f9b34fb"
+  - platform: "number"
+    name: "Target Temperature"
+    unit: "C"
+    min: 49
+    max: 63
+    state_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_raw"
+      scale: 0.01
+    commands:
+      set_value: "set_target"
+"#;
+
+    /// What a card keys off reaches the DTO: the roles in their order, the
+    /// parameters a person supplies, and the state mapping's own words for
+    /// which field is which.
+    #[test]
+    fn the_entity_surface_crosses_the_ffi() {
+        let dto = load_device_spec(ENTITY_SURFACE_YAML.to_string()).unwrap();
+        let entity = |name: &str| {
+            dto.entities
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap_or_else(|| panic!("{name} should cross the FFI"))
+        };
+        let roles =
+            |e: &EntityDto| -> Vec<String> { e.actions.iter().map(|a| a.role.clone()).collect() };
+
+        // Command-only: no state characteristic at all, and still a card.
+        let outlet = entity("Outlet");
+        assert_eq!(outlet.state_characteristic, None);
+        assert_eq!(roles(outlet), ["turn_on", "turn_off"]);
+        assert_eq!(outlet.actions[0].command_name.as_deref(), Some("outlet_on"));
+
+        // Off is a command; on would be the client remembering a setpoint,
+        // which no spec declares. The reading still says which it is.
+        let heater = entity("Heater");
+        assert_eq!(roles(heater), ["turn_off"]);
+        assert_eq!(
+            heater.actions[0].command_name.as_deref(),
+            Some("target_off")
+        );
+        assert!(heater.on_when_nonzero);
+        assert!(heater.state_characteristic.is_some());
+
+        assert_eq!(entity("Dock").on_value, Some(1));
+
+        // Brightness rides in the colour command as a parameter of its own.
+        let led = entity("LED");
+        assert_eq!(roles(led), ["set_color"]);
+        assert_eq!(
+            led.actions[0].user_params,
+            ["red", "green", "blue", "brightness"]
+        );
+        assert_eq!(
+            [
+                led.color_red_field.as_deref(),
+                led.color_green_field.as_deref(),
+                led.color_blue_field.as_deref(),
+                led.brightness_field.as_deref(),
+            ],
+            [Some("red"), Some("green"), Some("blue"), Some("level")]
+        );
+
+        // A curated layout places a control by its key, not its name.
+        let start = entity("Start");
+        assert_eq!(start.key.as_deref(), Some("start"));
+        assert_eq!(start.platform.as_deref(), Some("button"));
+        assert_eq!(roles(start), ["press"]);
+        assert_eq!(start.actions[0].command_name.as_deref(), Some("start_belt"));
+    }
+
+    /// A setpoint end to end through the encode path a card calls, in both
+    /// shapes: an entity that nominates a one-field writable characteristic
+    /// (no command at all), and a command whose one parameter is scaled.
+    #[test]
+    fn a_setpoint_encodes_in_decoded_units_and_refuses_what_is_out_of_range() {
+        let yaml = || ENTITY_SURFACE_YAML.to_string();
+        let dto = load_device_spec(yaml()).unwrap();
+        let entity = |name: &str| dto.entities.iter().find(|e| e.name == name).unwrap();
+
+        // Direct write, bounds in decoded units.
+        let heat = entity("Heat Level 1");
+        assert_eq!(
+            heat.actions.len(),
+            1,
+            "the heat channel resolves exactly one setpoint action"
+        );
+        assert_eq!(heat.actions[0].role, "set_value");
+        assert_eq!(
+            heat.actions[0].command_name, None,
+            "no command is bound; this is a direct write"
+        );
+        assert_eq!(
+            (heat.setpoint_min, heat.setpoint_max, heat.setpoint_step),
+            (Some(0.0), Some(100.0), Some(1.0))
+        );
+        let write = encode_entity_value(yaml(), "Heat Level 1".into(), None, 60.0)
+            .expect("60% should encode");
+        assert_eq!(write.bytes, vec![60], "raw byte IS the percentage here");
+        assert_eq!(
+            write.characteristic_uuid,
+            "0000aa04-0000-1000-8000-00805f9b34fb"
+        );
+        // The two channels are distinct characteristics; a card must not send
+        // channel 2's value to channel 1.
+        let write2 = encode_entity_value(yaml(), "Heat Level 2".into(), None, 60.0)
+            .expect("channel 2 should encode");
+        assert_ne!(write.characteristic_uuid, write2.characteristic_uuid);
+        // Out-of-range values fail loudly rather than wrapping to a byte.
+        assert!(
+            encode_entity_value(yaml(), "Heat Level 1".into(), None, 300.0).is_err(),
+            "300% must not silently wrap into a u8"
+        );
+
+        // A centi-degree uint16: the entity's own bounds are what is shown,
+        // and the device takes any value, so they are the app's to hold.
+        let target = entity("Target Temperature");
+        assert_eq!(target.actions.len(), 1);
+        assert_eq!(
+            (target.setpoint_min, target.setpoint_max),
+            (Some(49.0), Some(63.0))
+        );
+        let set = |value| {
+            encode_entity_value(yaml(), "Target Temperature".into(), None, value)
+                .map(|write| write.bytes)
+        };
+        assert_eq!(set(56.5).expect("in range"), [0x12, 0x16]);
+        for refused in [40.0, 70.0] {
+            assert!(set(refused).is_err(), "{refused}");
+        }
+    }
+
     #[test]
     fn a_float32_setpoint_parameter_is_not_rounded_to_a_whole_number() {
         // The entity path used to invert the transform and ROUND, which is
@@ -12798,11 +13236,21 @@ services: []
 
     #[test]
     fn a_timer_told_in_digits_is_set_from_a_number() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/anova-precision-cooker.yaml"
-        );
+        let yaml = &vendored_yaml("anova-precision-cooker.yaml");
         let send = |value| encode_entity_value(yaml.into(), "Timer".into(), None, value);
         assert_eq!(send(90.0).unwrap().bytes, b"set timer 90\r");
         assert!(send(-1.0).is_err());
+    }
+
+    #[test]
+    fn a_login_at_the_xled_path_is_a_signed_session() {
+        let yaml = |path: &str| {
+            format!(
+                "device: {{name: T, manufacturer: T, manufacturer_status: active, protocol: wifi}}\ncommands:\n  login: {{description: d, transport: http, method: POST, path: {path}}}\n"
+            )
+        };
+        let session = |path| network_capabilities(yaml(path)).unwrap().signed_session;
+        assert_eq!(session("/xled/v1/login").as_deref(), Some("xled"));
+        assert_eq!(session("/api/login"), None);
     }
 }

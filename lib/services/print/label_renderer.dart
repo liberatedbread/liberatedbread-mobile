@@ -161,7 +161,7 @@ Future<RenderedLabel> renderLabel(
 
   // The feed direction is bounded by the printer's own maximum when its spec
   // states one; across the head, the width is the head's.
-  final feedLimit = _feedLimit(geometry);
+  final feedLimit = labelFeedLimit(geometry);
   final designW = (fixedW ?? (contentW + 2 * pad).ceil())
       .clamp(1, content.alongTape ? feedLimit : _maxLengthDots)
       .toInt();
@@ -172,75 +172,106 @@ Future<RenderedLabel> renderLabel(
   final headW = across;
   final headH = content.alongTape ? designW : designH;
 
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  canvas.drawRect(
-    Rect.fromLTWH(0, 0, headW.toDouble(), headH.toDouble()),
-    Paint()..color = const Color(0xFFFFFFFF),
-  );
-  if (content.alongTape) {
-    // Design x runs down the feed, design y across the head.
-    canvas.translate(headW.toDouble(), 0);
-    canvas.rotate(math.pi / 2);
-  }
-
-  // Centre the QR + text group in the design canvas.
-  final left = math.max(pad.toDouble(), (designW - contentW) / 2);
-  if (qr != null && qrSide > 0) {
-    final count = qr.moduleCount;
-    // One module of quiet zone each side, inside the label's own margin.
-    final module = math.max(1, (qrSide / (count + 2)).floor()).toDouble();
-    final drawn = module * (count + 2);
-    final ox = left + (qrSide - drawn) / 2 + module;
-    final oy = (designH - drawn) / 2 + module;
-    final black = Paint()..color = const Color(0xFF000000);
-    for (var r = 0; r < count; r++) {
-      for (var c = 0; c < count; c++) {
-        if (qr.isDark(r, c)) {
-          canvas.drawRect(
-            Rect.fromLTWH(ox + c * module, oy + r * module, module, module),
-            black,
-          );
-        }
-      }
-    }
-  }
-  if (hasText) {
-    final textLeft = left + (qr != null ? qrSide + gap : 0);
-    var y = (designH - textH) / 2;
-    for (final p in painters) {
-      // Centred under each other when alone; flush left beside a QR code.
-      final x = qr != null ? textLeft : textLeft + (textW - p.width) / 2;
-      p.paint(canvas, Offset(x, y));
-      y += p.height;
-    }
-  }
-
-  final picture = recorder.endRecording();
-  final image = await picture.toImage(headW, headH);
   try {
-    final data = await image.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
-    );
-    return RenderedLabel(
-      width: headW,
-      height: headH,
-      rgba: data!.buffer.asUint8List(),
+    return await _rasterizeHead(
+      headW: headW,
+      headH: headH,
+      alongTape: content.alongTape,
+      draw: (canvas) {
+        // Centre the QR + text group in the design canvas.
+        final left = math.max(pad.toDouble(), (designW - contentW) / 2);
+        if (qr != null && qrSide > 0) {
+          final count = qr.moduleCount;
+          // One module of quiet zone each side, inside the label's own margin.
+          final module = math.max(1, (qrSide / (count + 2)).floor()).toDouble();
+          final drawn = module * (count + 2);
+          final ox = left + (qrSide - drawn) / 2 + module;
+          final oy = (designH - drawn) / 2 + module;
+          final black = Paint()..color = const Color(0xFF000000);
+          for (var r = 0; r < count; r++) {
+            for (var c = 0; c < count; c++) {
+              if (qr.isDark(r, c)) {
+                canvas.drawRect(
+                  Rect.fromLTWH(
+                    ox + c * module,
+                    oy + r * module,
+                    module,
+                    module,
+                  ),
+                  black,
+                );
+              }
+            }
+          }
+        }
+        if (hasText) {
+          final textLeft = left + (qr != null ? qrSide + gap : 0);
+          var y = (designH - textH) / 2;
+          for (final p in painters) {
+            // Centred under each other when alone; flush left beside a QR code.
+            final x = qr != null ? textLeft : textLeft + (textW - p.width) / 2;
+            p.paint(canvas, Offset(x, y));
+            y += p.height;
+          }
+        }
+      },
     );
   } finally {
     // Native memory the Dart heap does not see; the composer re-renders on
     // every keystroke.
-    image.dispose();
-    picture.dispose();
     for (final p in painters) {
       p.dispose();
     }
   }
 }
 
+/// Paint one label in head coordinates and read it back: a white
+/// [headW] x [headH] sheet, [draw] in design coordinates on top (turned a
+/// quarter when [alongTape]), as straight RGBA.
+///
+/// [draw] is called before the first await, so the caller may dispose what
+/// it painted with as soon as this completes.
+Future<RenderedLabel> _rasterizeHead({
+  required int headW,
+  required int headH,
+  required bool alongTape,
+  required void Function(Canvas canvas) draw,
+}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawRect(
+    Rect.fromLTWH(0, 0, headW.toDouble(), headH.toDouble()),
+    Paint()..color = const Color(0xFFFFFFFF),
+  );
+  if (alongTape) {
+    // Design x runs down the feed, design y across the head.
+    canvas.translate(headW.toDouble(), 0);
+    canvas.rotate(math.pi / 2);
+  }
+  draw(canvas);
+  final picture = recorder.endRecording();
+  try {
+    final image = await picture.toImage(headW, headH);
+    try {
+      final data = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      return RenderedLabel(
+        width: headW,
+        height: headH,
+        rgba: data!.buffer.asUint8List(),
+      );
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    picture.dispose();
+  }
+}
+
 /// The longest label this app will lay out for [geometry]: the printer's own
 /// maximum when stated, and never past [_maxLengthDots].
-int _feedLimit(LabelGeometry geometry) =>
+int labelFeedLimit(LabelGeometry geometry) =>
     math.min(_maxLengthDots, geometry.maxLengthDots ?? _maxLengthDots);
 
 /// Whether [data] fits in a QR code at all (version 40, medium correction).
@@ -286,7 +317,7 @@ Future<RenderedLabel> renderPhoto(
     if (fixedH != null && ih * scale > fixedH) scale = fixedH / ih;
     // A long photo on continuous stock shrinks to the printer's maximum
     // length rather than being cut off.
-    final feedLimit = _feedLimit(geometry);
+    final feedLimit = labelFeedLimit(geometry);
     final feedSide = alongTape ? iw : ih;
     if (feedSide * scale > feedLimit) scale = feedLimit / feedSide;
     final drawW = math.max(1, (iw * scale).round());
@@ -306,35 +337,18 @@ Future<RenderedLabel> renderPhoto(
 
     final headW = across;
     final headH = alongTape ? designW : designH;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, headW.toDouble(), headH.toDouble()),
-      Paint()..color = const Color(0xFFFFFFFF),
-    );
-    if (alongTape) {
-      canvas.translate(headW.toDouble(), 0);
-      canvas.rotate(math.pi / 2);
-    }
-    canvas.drawImage(
-      photo,
-      Offset((designW - drawW) / 2, (designH - drawH) / 2),
-      Paint()..filterQuality = FilterQuality.medium,
-    );
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(headW, headH);
     try {
-      final data = await image.toByteData(
-        format: ui.ImageByteFormat.rawStraightRgba,
-      );
-      return RenderedLabel(
-        width: headW,
-        height: headH,
-        rgba: data!.buffer.asUint8List(),
+      return await _rasterizeHead(
+        headW: headW,
+        headH: headH,
+        alongTape: alongTape,
+        draw: (canvas) => canvas.drawImage(
+          photo,
+          Offset((designW - drawW) / 2, (designH - drawH) / 2),
+          Paint()..filterQuality = FilterQuality.medium,
+        ),
       );
     } finally {
-      image.dispose();
-      picture.dispose();
       photo.dispose();
     }
   } finally {

@@ -140,6 +140,8 @@ void main() {
     // looping forever.
     expect(decimalsForStep(0), 0);
     expect(decimalsForStep(double.nan), 0);
+    // The sign says nothing about how many digits there are.
+    expect(decimalsForStep(-0.5), 1);
   });
 
   test('millimetres are written without zeros that say nothing', () {

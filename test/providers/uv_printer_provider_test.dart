@@ -16,20 +16,17 @@ import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 ProviderContainer _container(
   InMemorySettingsStore store, [
   List<Override> overrides = const [],
 ]) {
-  final container = ProviderContainer(
-    overrides: [
-      prefsSettingsStoreProvider.overrideWith((ref) async => store),
-      settingsStoreProvider.overrideWithValue(store),
-      ...overrides,
-    ],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([
+    prefsSettingsStoreProvider.overrideWith((ref) async => store),
+    settingsStoreProvider.overrideWithValue(store),
+    ...overrides,
+  ]);
 }
 
 void main() {

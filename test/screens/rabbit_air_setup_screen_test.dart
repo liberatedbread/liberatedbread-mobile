@@ -5,8 +5,6 @@
 // intro through scanning, network choice and credentials to done, driven by
 // a scripted provisioning service so no radio is involved.
 
-import 'dart:typed_data';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -27,6 +25,7 @@ import 'package:liberated_bread_mobile/services/rabbit_air_provision_service.dar
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/spec_dtos.dart';
 
 /// A scripted provisioning service: records what the screen asked, emits
 /// canned states, and can be told to fail the next [begin].
@@ -113,28 +112,14 @@ void main() {
   // unit awaiting setup advertises, and that the name is matched whole. The
   // screen holds only the handler key, so without this the scan matches
   // nothing — which is the behaviour under test as much as the happy path is.
-  final specDto = DeviceSpecDto(
-    nameMatchers: const [],
-    platformFallbackTypes: const [],
-    txtMatchGroups: const [],
-    hiddenEntityNames: const [],
+  final specDto = testDeviceSpec(
     deviceName: 'Rabbit Air Purifier',
     manufacturer: 'Rabbit Air',
     manufacturerStatus: 'active',
     protocol: 'wifi',
     category: 'fan',
     protocolHandler: RabbitAirSetupScreen.protocolHandler,
-    localNamePrefixes: const [],
-    localNames: const [],
-    serviceUuids: const [],
-    companyIds: Uint16List(0),
-    macPrefixes: const [],
-    mdnsServiceTypes: const [],
-    ssdpSearchTargets: const [],
-    lanProtocols: const [],
     defaultPort: null,
-    entities: const <EntityDto>[],
-    services: const [],
   );
 
   Widget wrap({IoTDevice? preselected, List<Override> extra = const []}) =>

@@ -13,13 +13,30 @@ import '../providers/entity_poll_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
 import '../services/ble_service.dart' show BleReadyNotificationStream;
+import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart';
-import 'decoded_value_widget.dart' show serviceWritesProvider, serviceWriteKey;
+import 'decoded_value_widget.dart'
+    show ServiceWrites, serviceWriteKey, serviceWritesProvider;
 
 // The model half (EntityLiveValue and its status enum) lives in core so
 // non-widget consumers share the same value-picking rules; re-exported here
 // so this file remains the one import every entity card needs.
 export '../core/entity_live_value.dart' show EntityLiveValue, EntityValueStatus;
+
+/// Counts the times the user asked for one characteristic to be read again, by
+/// [readingRefreshKey]. Every tile that shows a part of it listens, so one tap
+/// never leaves two of them disagreeing. Apart from [serviceWritesProvider],
+/// which would set every other card of the service reading as well.
+final readingRefreshProvider = NotifierProvider.autoDispose
+    .family<ServiceWrites, int, String>(ServiceWrites.new);
+
+String readingRefreshKey(
+  String deviceId,
+  String serviceUuid,
+  String characteristicUuid,
+) =>
+    '${serviceWriteKey(deviceId, serviceUuid)}|'
+    '${normalizeUuid(characteristicUuid)}';
 
 /// Owns the read/notify/decode loop for one entity and hands each snapshot to
 /// [builder].
@@ -47,6 +64,9 @@ class EntityValueBuilder extends ConsumerStatefulWidget {
   final String specYaml;
   final Widget Function(BuildContext context, EntityLiveValue value) builder;
 
+  /// What keeps this reading, for one that is kept.
+  final ReadingRecorder? recorder;
+
   const EntityValueBuilder({
     super.key,
     required this.deviceId,
@@ -54,6 +74,7 @@ class EntityValueBuilder extends ConsumerStatefulWidget {
     required this.entity,
     required this.specYaml,
     required this.builder,
+    this.recorder,
   });
 
   @override
@@ -85,6 +106,10 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
   /// until [_seed] asks, or when it could not. Gates the after-write
   /// re-read, which a notify-only characteristic would only fail.
   bool? _stateReadable;
+
+  /// Whether a read the user asked for is still out: a second tap then has
+  /// nothing to add.
+  bool _refreshing = false;
 
   /// Ends the wait on a poll nothing answered. Without it a request the
   /// device ignored (asleep, wrong generation, out of range mid-write) left
@@ -264,6 +289,19 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     await _read(stateChar, generation);
   }
 
+  /// Read again because the user asked. It is tried even where discovery calls
+  /// the characteristic unreadable, as [_seed] did: nothing else would tell
+  /// them.
+  Future<void> _refresh(String stateChar) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      await _read(stateChar, _generation, afterWrite: true);
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   @override
   void dispose() {
     unawaited(_notifySub?.cancel());
@@ -287,7 +325,13 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
           .read(bleServiceProvider)
           .readCharacteristic(widget.deviceId, widget.serviceUuid, stateChar);
       if (!mounted || generation != _generation) return;
-      await _decodeAndSet(stateChar, bytes, generation, ++_arrivalSeq);
+      await _decodeAndSet(
+        stateChar,
+        bytes,
+        generation,
+        ++_arrivalSeq,
+        pushed: false,
+      );
     } catch (e) {
       if (!mounted || generation != _generation) return;
       // A late failure must not mark a newer live reading as an error.
@@ -329,6 +373,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
           bytes,
           generation,
           ++_arrivalSeq,
+          pushed: true,
         ).catchError((Object _) {}),
       ),
       onError: (Object error) {
@@ -367,8 +412,9 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     String stateChar,
     List<int> bytes,
     int generation,
-    int seq,
-  ) async {
+    int seq, {
+    required bool pushed,
+  }) async {
     final List<DecodedValueDto> decoded;
     try {
       decoded = await ref
@@ -422,6 +468,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
         decoded: decoded,
       );
     });
+    widget.recorder?.take(_value, pushed: pushed);
   }
 
   @override
@@ -450,6 +497,15 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
         unawaited(_read(stateChar, _generation, afterWrite: true));
       },
     );
+    if (widget.entity.stateCharacteristic case final stateChar?
+        when widget.entity.hasFormat) {
+      ref.listen(
+        readingRefreshProvider(
+          readingRefreshKey(widget.deviceId, widget.serviceUuid, stateChar),
+        ),
+        (_, _) => unawaited(_refresh(stateChar)),
+      );
+    }
     return widget.builder(context, _value);
   }
 }

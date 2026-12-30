@@ -5,7 +5,6 @@
 // matcher.
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
@@ -15,6 +14,7 @@ import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 void main() {
@@ -24,10 +24,9 @@ void main() {
     if (!await initHostRustLib()) return null;
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
     return c.read(specCatalogueProvider.future);
   }
 

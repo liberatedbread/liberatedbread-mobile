@@ -27,21 +27,17 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final codec = RealSpecCodec();
-  late final bool rustReady;
   late final String yaml;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/examples/example-bulb.yaml',
     );
   });
 
   test('the real Samsung surface fills its connect path end to end', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // The whole point of this test is the REAL spec: its path spells
     // {client_name} and {token} while credential_name says samsung_token,
     // and only the vendored bytes can prove the fill rule covers that.
@@ -90,10 +86,7 @@ void main() {
   });
 
   test('loadDeviceSpec parses the bundled bulb spec', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final spec = await codec.loadDeviceSpec(yaml);
     expect(spec.deviceName, 'Example Smart Bulb');
     expect(spec.localNamePrefixes, const ['ACME_']);
@@ -131,10 +124,7 @@ void main() {
   });
 
   test('encodeCommand produces the spec-defined bytes', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final powerOn = await codec.encodeCommand(
       specYaml: yaml,
       charUuid: _cmdChar,
@@ -153,10 +143,7 @@ void main() {
   });
 
   test('decodeValue names the status fields', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final decoded = await codec.decodeValue(
       specYaml: yaml,
       charUuid: _statusChar,
@@ -176,10 +163,7 @@ void main() {
   });
 
   test('matchDeviceToSpec matches by name prefix', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final spec = await codec.loadDeviceSpec(yaml);
     final matches = await codec.matchDeviceToSpec(
       specs: [spec],
@@ -205,10 +189,7 @@ void main() {
   // and hands back what came out.
 
   test('matchNetworkDevice reaches the network matcher', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // Built by hand rather than read from a spec: the point is the argument
     // wiring, and an identity written here says exactly which field is
     // expected to do the matching.
@@ -257,10 +238,7 @@ void main() {
   });
 
   test('identifyStandardProfiles names a well-known service', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final profiles = await codec.identifyStandardProfiles(const [
       '0000180f-0000-1000-8000-00805f9b34fb',
     ]);
@@ -271,10 +249,7 @@ void main() {
   });
 
   test('a Kasa bulb reads on and brightness by role, held or not', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // A light declares roles, not a `value`, so readNetworkEntity is null
     // for it and the role read is the light card's only live state. Asked
     // by YAML first, then through the held parse the poll uses.
@@ -310,10 +285,7 @@ void main() {
   });
 
   test('a ratgdo door reads its state and position by role', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // The cover maps `state`, `position` and `current_operation`, and no
     // `value`: the role read is the cover card's only live state. The reply
     // is the spec's own GET /cover/Door example as jsonStateFields
@@ -349,10 +321,7 @@ void main() {
   });
 
   test('a Denon receiver reads its power switch by role', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // `is_on: Power.value` with `on_value: "ON"`, and no `value`: the role
     // read is the switch card's only live state. The status document as
     // xmlStateFields flattens it.
@@ -388,10 +357,7 @@ void main() {
   });
 
   test('encodeEntityValue sends the value to the entity that owns it', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // Two direct-write setpoints whose raw byte IS the percentage, so a
     // mis-passed argument shows up as a wrong number rather than as a
     // plausible-looking blob. Written here, not vendored: whether a real spec
@@ -453,10 +419,7 @@ entities:
   test(
     'encodeImageFrame keeps width, height and the frame index apart',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final display = await rootBundle.loadString(
         'vendor/protocol-specs/device-specs/devices/smartdawn-smart-lights.yaml',
       );
@@ -539,4 +502,37 @@ entities:
       );
     },
   );
+
+  test('what was chosen for a picture reaches the encoder', () async {
+    if (skipUnlessRust()) return;
+    final badge = await rootBundle.loadString(
+      'vendor/protocol-specs/device-specs/devices/'
+      'bluetooth-led-name-badge.yaml',
+    );
+    final spec = await codec.loadDeviceSpec(badge);
+    final options = spec.imageUpload!.uploadOptions;
+    expect(options, isNotEmpty);
+    Future<List<int>> encode(Map<String, int> chosen) async {
+      final plan = await codec.encodeImageFrame(
+        specYaml: badge,
+        width: 16,
+        height: 11,
+        rgb: List<int>.filled(16 * 11 * 3, 0xFF),
+        frameIndex: 0,
+        maxPayloadPerWrite: 509,
+        options: chosen,
+      );
+      return [for (final write in plan.writes) ...write.bytes];
+    }
+
+    final plain = await encode(const {});
+    expect(
+      await encode({for (final o in options) o.name: o.defaultValue}),
+      plain,
+    );
+    for (final option in options) {
+      final other = option.allowed.firstWhere((v) => v != option.defaultValue);
+      expect(await encode({option.name: other}), isNot(plain));
+    }
+  });
 }

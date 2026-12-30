@@ -11,20 +11,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/bisecur_client.dart';
 
+import '../helpers/hex.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _mac = '54:10:EC:00:00:01';
 const _token = 0x1A2B3C4D;
 const _transition = 'B800001801086C020000000000000000';
 const _password = 'correct horse battery';
-
-String _hex(List<int> bytes) =>
-    bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join();
-
-List<int> _unhex(String text) => [
-  for (var i = 0; i < text.length; i += 2)
-    int.parse(text.substring(i, i + 2), radix: 16),
-];
 
 /// A gateway's frame, per the spec's rule. Built here, independently of the
 /// Rust builder, so the two have to agree.
@@ -47,14 +40,14 @@ List<int> _frame(int tag, int token, int command, List<int> payload) {
     ...packet,
     checksum,
   ];
-  final text = _hex(body);
+  final text = bytesToHex(body, separator: '').toUpperCase();
   final transport = ascii.encode(text).fold<int>(0, (a, b) => a + b) & 0xff;
-  return ascii.encode(text + _hex([transport]));
+  return ascii.encode(text + bytesToHex([transport]).toUpperCase());
 }
 
 /// A request as the gateway sees it.
 ({int tag, int command, List<int> payload}) _parse(List<int> frame) {
-  final bytes = _unhex(ascii.decode(frame));
+  final bytes = hexBytes(ascii.decode(frame));
   return (
     tag: bytes[14],
     command: bytes[19],
@@ -119,7 +112,7 @@ List<List<int>>? _healthy(({int tag, int command, List<int> payload}) r) =>
           ),
         ),
       ],
-      0x70 => [_frame(r.tag, _token, 0xF0, _unhex(_transition))],
+      0x70 => [_frame(r.tag, _token, 0xF0, hexBytes(_transition))],
       _ => null,
     };
 
@@ -353,54 +346,5 @@ void main() {
     });
     expect(holding, hasLength(1));
     expect(_parse(holding.single).command, 0x10);
-  });
-
-  group('the real socket', () {
-    late ServerSocket server;
-
-    setUp(() async {
-      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    });
-
-    tearDown(() => server.close());
-
-    test('hands back bytes, and times out on a silent peer', () async {
-      server.listen((socket) {
-        socket.listen((request) {
-          socket.add(request);
-        });
-      });
-      final transport = SocketBiSecurTransport();
-      await transport.open(
-        '127.0.0.1',
-        server.port,
-        const Duration(seconds: 2),
-      );
-      await transport.write([1, 2, 3]);
-      expect(await transport.read(const Duration(seconds: 2)), [1, 2, 3]);
-      await expectLater(
-        transport.read(const Duration(milliseconds: 40)),
-        throwsA(isA<TimeoutException>()),
-      );
-      // The timed-out wait carries over, so a later reply is still seen.
-      await transport.write([4]);
-      expect(await transport.read(const Duration(seconds: 2)), [4]);
-      await transport.close();
-    });
-
-    test('a peer that hangs up is a failure', () async {
-      server.listen((socket) => unawaited(socket.close()));
-      final transport = SocketBiSecurTransport();
-      await transport.open(
-        '127.0.0.1',
-        server.port,
-        const Duration(seconds: 2),
-      );
-      await expectLater(
-        transport.read(const Duration(seconds: 2)),
-        throwsA(isA<SocketException>()),
-      );
-      await transport.close();
-    });
   });
 }

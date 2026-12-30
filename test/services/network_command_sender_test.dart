@@ -36,6 +36,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import '../fakes/fake_ecp2_socket.dart';
 import '../fakes/scripted_ws_socket.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/scripted_mqtt_socket.dart';
 
 NetworkActionDto action(
   String role,
@@ -185,6 +186,119 @@ void main() {
       expect(received.single.url.path, '/fake/press_power_off');
     },
   );
+
+  test('a Twinkly is logged in to before it is sent anything', () async {
+    final paths = <String>[];
+    final s = sender(
+      capabilities: const NetworkCapabilitiesDto(
+        mqttClientIdGenerated: false,
+        signedSession: 'xled',
+        tlsSelfSigned: false,
+        advertisedPortUnreliable: false,
+      ),
+      withCodec: FakeSpecCodec()
+        ..networkHttpRequest = (_, _) => const HttpRequestDto(
+          method: 'POST',
+          path: '/xled/v1/led/mode',
+          body: '{}',
+        ),
+      httpClient: MockClient((request) async {
+        paths.add(request.url.path);
+        return http.Response(
+          '{"authentication_token": "t", "challenge-response": "r"}',
+          200,
+        );
+      }),
+    );
+    await s.sendAction(action('turn_on', 'turn_on'), {});
+    expect(paths, ['/xled/v1/login', '/xled/v1/verify', '/xled/v1/led/mode']);
+  });
+
+  test('what a command carries back is read from the device first', () async {
+    final asked = <String>[];
+    final rendering = FakeSpecCodec()
+      ..networkHttpRequest = (name, values) => HttpRequestDto(
+        method: name == 'set_input' ? 'PUT' : 'GET',
+        path: '/$name',
+        body: name == 'set_input' ? jsonEncode(values) : '',
+      );
+    final s = sender(
+      capabilities: null,
+      withCodec: rendering,
+      httpClient: MockClient((request) async {
+        asked.add('${request.url.path} ${request.body}');
+        return http.Response('{"ITEMS": [{"HASHVAL": 77}]}', 200);
+      }),
+    );
+    NetworkReadBackDto back(String param, String field) =>
+        NetworkReadBackDto(param: param, command: 'get_input', field: field);
+    await s.sendAction(
+      NetworkActionDto(
+        role: 'select_option',
+        commandName: 'set_input',
+        transport: 'http',
+        userParams: const ['input'],
+        // One question answers both.
+        readBack: [
+          back('hash', 'ITEMS[0].HASHVAL'),
+          back('gone', 'ITEMS[1].HASHVAL'),
+        ],
+        credentials: const [],
+        instanceParams: const [],
+      ),
+      {'input': 'HDMI-1'},
+    );
+    expect(asked, ['/get_input ', '/set_input {"input":"HDMI-1","hash":"77"}']);
+  });
+
+  for (final (verdict, thrown) in [
+    ('SUCCESS', null),
+    ('REQUIRES_PAIRING', isA<ControlRefusedException>()),
+    ('failure', isA<HttpControlException>()),
+    ('a word nobody has seen', isA<HttpControlException>()),
+  ]) {
+    for (final refusing in ['get_input', 'set_input']) {
+      test('$refusing answering 200 and $verdict is held to it', () async {
+        final asked = <String>[];
+        final s = sender(
+          capabilities: null,
+          ssdpTargets: const [],
+          withCodec: FakeSpecCodec()
+            ..networkHttpRequest = (name, values) =>
+                HttpRequestDto(method: 'GET', path: '/$name', body: ''),
+          httpClient: MockClient((request) async {
+            final name = request.url.path.substring(1);
+            asked.add(name);
+            final result = name == refusing ? verdict : 'SUCCESS';
+            return http.Response(
+              '{"STATUS": {"RESULT": "$result"}, "ITEMS": [{"HASHVAL": 7}]}',
+              200,
+            );
+          }),
+        );
+        final sent = s.sendAction(
+          const NetworkActionDto(
+            role: 'select_option',
+            commandName: 'set_input',
+            transport: 'http',
+            userParams: [],
+            readBack: [
+              NetworkReadBackDto(
+                param: 'hash',
+                command: 'get_input',
+                field: 'ITEMS[0].HASHVAL',
+              ),
+            ],
+            credentials: [],
+            instanceParams: [],
+          ),
+          {},
+        );
+        await expectLater(sent, thrown == null ? completes : throwsA(thrown));
+        expect(asked.last, thrown == null ? 'set_input' : refusing);
+      });
+    }
+  }
 
   test(
     'a roku is driven over the signed session, opened once and reused',
@@ -987,11 +1101,11 @@ void main() {
   });
 
   group('the mqtt transport', () {
-    late _ScriptedBroker broker;
+    late ScriptedMqttSocket broker;
     late FakeSpecCodec mqttCodec;
 
     setUp(() {
-      broker = _ScriptedBroker();
+      broker = ScriptedMqttSocket();
       mqttCodec = FakeSpecCodec()
         ..mqttRequest = const MqttRequestDto(
           topic: '/remoteapp/tv/remote_service/phone/actions/sendkey',
@@ -1026,7 +1140,7 @@ void main() {
       storedCredentials: credentials,
       mqttConnect: (host, port, timeout) async {
         dialled.add(port);
-        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        broker.connack();
         return broker;
       },
     );
@@ -1114,7 +1228,7 @@ void main() {
             'password': 'derived',
           },
           mqttConnect: (host, port, timeout) async {
-            scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+            broker.connack();
             return broker;
           },
         );
@@ -1151,7 +1265,7 @@ void main() {
             // Answer CONNACK, so if the guard were gone the connect would SUCCEED
             // — the test then fails on the assertions below instead of passing on
             // an incidental ack timeout.
-            scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+            broker.connack();
             return broker;
           },
         );
@@ -1206,7 +1320,7 @@ void main() {
 
       // One more PUBLISH, no second CONNECT.
       expect(broker.written.length, afterFirst + 1);
-      expect(broker.connects, 1);
+      expect(broker.incomingReads, 1);
     });
 
     test('subscribing to state topics rides the one session', () async {
@@ -1221,13 +1335,13 @@ void main() {
 
       // The SUBSCRIBE reached the broker on the SAME session a send would
       // use — one connection, one client identity for state and commands.
-      expect(broker.connects, 1);
+      expect(broker.incomingReads, 1);
       expect(
         broker.written.last,
         await mqttCodec.mqttSubscribePacket(topic: topic, packetId: 1),
       );
       await s.sendAction(action('press', 'press_power', transport: 'mqtt'), {});
-      expect(broker.connects, 1, reason: 'the send reuses the session');
+      expect(broker.incomingReads, 1, reason: 'the send reuses the session');
       expect(stream, isA<Stream<MqttMessage>>());
     });
 
@@ -1245,7 +1359,7 @@ void main() {
         const topic = '438/NN2-EU-ABC1234D/status/current';
         await s.subscribeMqttState(null, const [topic]);
 
-        expect(broker.connects, 1);
+        expect(broker.incomingReads, 1);
         expect(mqttCodec.mqttConnectArgs?.clientId, 'phone');
         expect(mqttCodec.mqttConnectArgs?.username, 'hisenseservice');
         expect(
@@ -1292,7 +1406,7 @@ void main() {
         s.sendAction(action('press', 'press_up', transport: 'mqtt'), {}),
       ]);
 
-      expect(broker.connects, 1, reason: 'one CONNECT, not one per press');
+      expect(broker.incomingReads, 1, reason: 'one CONNECT, not one per press');
       // One CONNECT and two PUBLISHes.
       expect(broker.written.length, 3);
     });
@@ -1654,31 +1768,6 @@ void main() {
       expect(plain.single.url.path, '/query/apps');
     });
   });
-}
-
-/// A scripted broker behind the sender's MQTT socket seam.
-class _ScriptedBroker implements MqttSocket {
-  final _out = StreamController<Uint8List>();
-  final List<List<int>> written = [];
-  var closed = false;
-  var connects = 0;
-
-  @override
-  Stream<Uint8List> get incoming {
-    connects++;
-    return _out.stream;
-  }
-
-  @override
-  void add(List<int> bytes) => written.add(List.of(bytes));
-
-  @override
-  Future<void> close() async {
-    closed = true;
-    if (!_out.isClosed) await _out.close();
-  }
-
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
 }
 
 /// A scripted television behind the sender's WebSocket seam.

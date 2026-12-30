@@ -1,12 +1,13 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/serial_port_provider.dart';
 import 'package:liberated_bread_mobile/services/android_usb_serial_service.dart';
 import 'package:liberated_bread_mobile/services/desktop_serial_port_service.dart';
 import 'package:liberated_bread_mobile/services/mock_serial_port_service.dart';
 import 'package:liberated_bread_mobile/services/unsupported_serial_port_service.dart';
+
+import '../helpers/container.dart';
 
 void main() {
   group('serialPortServiceFor', () {
@@ -58,8 +59,7 @@ void main() {
   });
 
   test('the provider serves this machine\'s service', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+    final container = testContainer();
     // Whatever runs the tests is a real platform with an answer.
     expect(container.read(serialPortServiceProvider).availability, isNotNull);
   });

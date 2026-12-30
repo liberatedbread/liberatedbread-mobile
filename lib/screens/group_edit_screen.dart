@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
-import '../core/error_text.dart';
+import '../core/hue_bridge_id.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../services/device_group_store.dart';
+import '../services/group_runner.dart' show everyLightOnBridge;
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/snack.dart';
 
 /// Create a group, or rename/re-member/delete an existing one.
 class GroupEditScreen extends ConsumerStatefulWidget {
@@ -80,16 +83,10 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
       // A failed prefs write must not strand the screen: without this the
       // error escapes to the zone, the button stays stuck on "saving", and
       // the user gets no say in what happened.
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'save group',
-              fallback: 'Could not save this group.',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        e,
+        context: 'save group',
+        fallback: 'Could not save this group.',
       );
       return;
     } finally {
@@ -105,26 +102,14 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
     final group = widget.group;
     if (group == null) return;
     final navigator = Navigator.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete "${group.name}"?'),
-        content: const Text(
-          'The devices stay saved — only the group goes away.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete "${group.name}"?',
+      message: 'The devices stay saved — only the group goes away.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Keep',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     // Same guard as _save: a failed prefs write used to escape the tap as an
     // unhandled error, leaving the screen up with no word of what happened
     // and Save/Delete live during the write.
@@ -134,16 +119,10 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
     try {
       await notifier.remove(group.id);
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'delete group',
-              fallback: 'Could not delete this group.',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        e,
+        context: 'delete group',
+        fallback: 'Could not delete this group.',
       );
       return;
     } finally {
@@ -171,19 +150,21 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
         if (isGroupable(device.category))
           (
             memberId: device.id,
-            name: device.name,
+            name: device.title,
             category: DeviceCategory.parse(device.category),
             fallbackIcon: Icons.memory,
-            detail: device.id,
+            detail: null,
           ),
       for (final device in ref.watch(savedNetworkDevicesProvider))
         if (isGroupable(device.category))
           (
             memberId: networkMemberId(device.id),
-            name: device.name,
+            name: device.title,
             category: DeviceCategory.parse(device.category),
             fallbackIcon: Icons.router_outlined,
-            detail: device.host,
+            detail: advertisedHueBridgeId(device.txt['bridgeid']) == null
+                ? null
+                : everyLightOnBridge,
           ),
     ];
     // Counted over the visible rows only. _selected is seeded with every
@@ -234,9 +215,11 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
             for (final device in candidates) ...[
               _PickRow(
                 name: device.name,
-                detail: device.detail,
                 icon: device.category?.icon ?? device.fallbackIcon,
-                categoryLabel: device.category?.label,
+                subtitle:
+                    device.detail ??
+                    device.category?.label ??
+                    'Kind not known yet',
                 selected: _selected.contains(device.memberId),
                 onChanged: (selected) => setState(() {
                   selected
@@ -276,17 +259,15 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
 /// from two stores whose records share nothing but what this row draws.
 class _PickRow extends StatelessWidget {
   final String name;
-  final String detail;
   final IconData icon;
-  final String? categoryLabel;
+  final String subtitle;
   final bool selected;
   final ValueChanged<bool> onChanged;
 
   const _PickRow({
     required this.name,
-    required this.detail,
     required this.icon,
-    required this.categoryLabel,
+    required this.subtitle,
     required this.selected,
     required this.onChanged,
   });
@@ -325,7 +306,7 @@ class _PickRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
-            categoryLabel ?? 'Kind not known yet',
+            subtitle,
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

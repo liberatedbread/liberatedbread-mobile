@@ -8,51 +8,22 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
-import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
 import 'package:liberated_bread_mobile/widgets/entity_cards/ble_entity_action_card.dart';
 
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_spec_codec.dart';
+import '../../helpers/announcements.dart';
+import '../../helpers/spec_dtos.dart';
+import '../../helpers/status_beside_card.dart';
 
 const _cmdChar = '0000fff1-0000-1000-8000-00805f9b34fb';
 const _cmdService = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _stateChar = '0000fff2-0000-1000-8000-00805f9b34fb';
-
-/// A second readable characteristic in the written service, which no card
-/// reads itself.
-const _statusChar = '0000beef-0000-1000-8000-00805f9b34fb';
-
-/// A readable Status under [serviceUuid], mounted beside the card: the
-/// reading the card's writes must re-read.
-Widget _besideStatus(Widget card, String serviceUuid) => SingleChildScrollView(
-  child: Column(
-    children: [
-      card,
-      DecodedValueWidget(
-        deviceId: 'd',
-        serviceUuid: serviceUuid,
-        specYaml: 'y',
-        specChar: const CharacteristicDto(
-          uuid: _statusChar,
-          name: 'Status',
-          canRead: true,
-          canWrite: false,
-          canNotify: false,
-          commands: [],
-          formatFields: [],
-        ),
-        canRead: true,
-        canNotify: false,
-      ),
-    ],
-  ),
-);
 
 EntityActionDto _action(
   String role,
@@ -71,9 +42,6 @@ EntityActionDto _action(
   max: max,
 );
 
-Widget _maybeBesideStatus(Widget card, String? svc) =>
-    svc == null ? card : _besideStatus(card, svc);
-
 Widget _wrap(
   EntityDto entity, {
   required FakeSpecCodec codec,
@@ -81,6 +49,7 @@ Widget _wrap(
   String? stateServiceUuid,
   bool isLock = false,
   String? statusServiceUuid,
+  DeviceSpecDto? spec,
 }) => ProviderScope(
   overrides: [
     bleServiceProvider.overrideWithValue(ble),
@@ -88,42 +57,20 @@ Widget _wrap(
   ],
   child: MaterialApp(
     home: Scaffold(
-      body: _maybeBesideStatus(
+      body: maybeBesideStatus(
         BleEntityActionCard(
           deviceId: 'd',
           stateServiceUuid: stateServiceUuid,
           entity: entity,
           specYaml: 'y',
           isLock: isLock,
+          spec: spec,
         ),
         statusServiceUuid,
       ),
     ),
   ),
 );
-
-/// Every screen-reader announcement the widgets under test send, in order.
-List<String> _captureAnnouncements(WidgetTester tester) {
-  final spoken = <String>[];
-  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
-    SystemChannels.accessibility,
-    (message) async {
-      final map = (message as Map).cast<String, dynamic>();
-      if (map['type'] == 'announce') {
-        spoken.add((map['data'] as Map)['message'] as String);
-      }
-      return null;
-    },
-  );
-  addTearDown(
-    () => tester.binding.defaultBinaryMessenger
-        .setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-  );
-  return spoken;
-}
 
 void main() {
   testWidgets('a press re-reads the Status in the same service', (
@@ -153,7 +100,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     int statusReads() =>
-        ble.reads.where((r) => r.charUuid == _statusChar).length;
+        ble.reads.where((r) => r.charUuid == statusChar).length;
     expect(statusReads(), 1);
 
     await tester.tap(find.text('Press'));
@@ -456,6 +403,97 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(codec.encodeCalls.single.commandName, 'feed_open');
+  });
+
+  Future<FakeSpecCodec> pumpShade(
+    WidgetTester tester,
+    String description,
+  ) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Shade',
+      platform: 'cover',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _action('open_cover', 'open'),
+        _action(
+          'set_cover_position',
+          'set_position',
+          userParams: const ['position'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: const [],
+    );
+    final spec = testDeviceSpec(
+      deviceName: 'Shade',
+      manufacturer: 'Acme',
+      manufacturerStatus: 'active',
+      services: [
+        ServiceDto(
+          uuid: _cmdService,
+          name: 'Control',
+          characteristics: [
+            CharacteristicDto(
+              uuid: _cmdChar,
+              name: 'Command',
+              canRead: false,
+              canWrite: true,
+              canNotify: false,
+              commands: [
+                CommandDto(
+                  name: 'set_position',
+                  description: '',
+                  parameters: [
+                    ParameterDto(
+                      name: 'position',
+                      valueType: 'uint8',
+                      min: 0,
+                      max: 100,
+                      description: description,
+                      userSettable: true,
+                    ),
+                  ],
+                  isFixed: false,
+                  isEncodable: true,
+                  advanced: false,
+                ),
+              ],
+              formatFields: [],
+            ),
+          ],
+        ),
+      ],
+    );
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(
+      _wrap(entity, codec: codec, ble: FakeBleService(), spec: spec),
+    );
+    return codec;
+  }
+
+  testWidgets('a cover that never says where it is can still be sent half '
+      'way', (tester) async {
+    final codec = await pumpShade(tester, 'Target percent closed');
+    // It does not claim to know: no number until one is picked.
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('0 is open, 100 is closed.'), findsOneWidget);
+
+    await tester.tap(find.byType(Slider));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.commandName, 'set_position');
+    expect(codec.encodeCalls.single.params, {'position': 50.0});
+  });
+
+  testWidgets('a cover that counts from closed is not said to count to it', (
+    tester,
+  ) async {
+    await pumpShade(tester, 'Position in percent, 0 = closed, 100 = open');
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.textContaining('is closed'), findsNothing);
   });
 
   testWidgets('a cover slider follows the finger and sends once on release', (
@@ -806,7 +844,7 @@ void main() {
     tester,
   ) async {
     final handle = tester.ensureSemantics();
-    final spoken = _captureAnnouncements(tester);
+    final spoken = captureAnnouncements(tester);
     final entity = EntityDto(
       options: const [],
       name: 'Identify',

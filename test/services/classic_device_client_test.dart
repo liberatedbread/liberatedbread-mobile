@@ -3,7 +3,6 @@
 //
 // The conversation with a Classic device, against the real spec and codec and
 // a scripted pill box.
-import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,10 +11,7 @@ import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 
 import '../fakes/fake_classic_links.dart';
 import '../helpers/host_rust_lib.dart';
-
-String _spec(String name) => File(
-  'vendor/protocol-specs/device-specs/devices/$name.yaml',
-).readAsStringSync();
+import '../helpers/vendored_spec.dart';
 
 Future<Object?> failureOf(Future<Object?> sent) async {
   try {
@@ -27,8 +23,7 @@ Future<Object?> failureOf(Future<Object?> sent) async {
 }
 
 void main() {
-  late bool rust;
-  setUpAll(() async => rust = await initHostRustLib());
+  useHostRustLib();
 
   late FakePillBox box;
   late FakeClassicLinks links;
@@ -39,7 +34,7 @@ void main() {
     String spec = 'quin-pillcalendar',
     String name = 'A170',
   }) => test(description, () {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     box = FakePillBox();
     links = FakeClassicLinks(reply: box.answer);
     fakeAsync((async) {
@@ -47,7 +42,7 @@ void main() {
         links: links,
         address: '00:00:5E:00:53:01',
         name: name,
-        specYaml: _spec(spec),
+        specYaml: vendoredSpecSync('$spec.yaml'),
       );
       body(async, client);
       client.dispose();
