@@ -7,7 +7,6 @@
 // the user's own answer must settle it, both ways.
 //
 // Needs the host-target Rust library; skipped without it.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/saved_device_store.dart';
 import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
@@ -23,6 +22,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/catalogue_units.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 void main() {
@@ -40,10 +40,9 @@ void main() {
     if (skipUnlessRust()) return;
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
     await c.read(specIdentitiesProvider.future);
     final specs = specEntriesByKey(
       (await c.read(specCatalogueProvider.future)).specs,

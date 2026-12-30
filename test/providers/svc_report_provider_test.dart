@@ -16,6 +16,8 @@ import 'package:liberated_bread_mobile/providers/svc_report_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
+
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _dfuUuid = '0000fe59-0000-1000-8000-00805f9b34fb';
 
@@ -344,10 +346,9 @@ void main() {
         'svc_report_handled_keys': '{not json',
       });
       final prefs = await SharedPreferences.getInstance();
-      final c = ProviderContainer(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ]);
       expect(c.read(svcReportHandledProvider), isEmpty);
     });
   });
@@ -424,8 +425,7 @@ void main() {
 
   group('ResponseAnomalyNotifier', () {
     test('findings already handled do not use up the cap', () async {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
+      final c = testContainer();
       final notifier = c.read(responseAnomaliesProvider.notifier);
       SvcReportResponse r(int i) => SvcReportResponse.unmappedState(
         command: 'c$i',
@@ -450,8 +450,7 @@ void main() {
     });
 
     test('records once per finding, and caps per device', () {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
+      final c = testContainer();
       final notifier = c.read(responseAnomaliesProvider.notifier);
       SvcReportResponse r(int i) => SvcReportResponse.unmappedState(
         command: 'c$i',

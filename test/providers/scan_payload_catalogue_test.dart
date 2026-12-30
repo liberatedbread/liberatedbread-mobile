@@ -11,7 +11,6 @@
 // both ways, over the real catalogue, so a new kind of shape cannot repeat it.
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
@@ -20,6 +19,7 @@ import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 void main() {
@@ -33,10 +33,9 @@ void main() {
     }
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
     final catalogue = await c.read(specCatalogueProvider.future);
     await c.read(specIdentitiesProvider.future);
     final identityOf = c.read(scanIdentityOfProvider);

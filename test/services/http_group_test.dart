@@ -6,7 +6,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -26,6 +25,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/wrapped_socket_failure.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/vendored_spec.dart';
 
@@ -101,21 +101,18 @@ void main() {
         specKey: specKeyOf(spec.deviceName, spec.manufacturer),
       ),
     );
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
-            (spec: spec, yaml: yaml),
-          ]),
-        ),
-        httpControlClientProvider.overrideWithValue(
-          HttpControlClient(httpClient: MockClient(light.answer)),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
+          (spec: spec, yaml: yaml),
+        ]),
+      ),
+      httpControlClientProvider.overrideWithValue(
+        HttpControlClient(httpClient: MockClient(light.answer)),
+      ),
+    ]);
     final members = await container.read(
       groupMembersProvider(const GroupMembersRequest(['net:light'])).future,
     );

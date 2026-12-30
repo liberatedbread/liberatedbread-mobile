@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 DeviceSpecDto _spec(
   String name,
@@ -56,19 +57,15 @@ ProviderContainer _container(
   FakeSpecCodec codec, {
   required List<({DeviceSpecDto spec, String yaml})> parsed,
 }) {
-  final container = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      specCatalogueProvider.overrideWith(
-        (ref) async => FallbackSpecCatalogue.fromParsed(
-          ref.watch(specCodecProvider),
-          parsed,
-        ),
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    specCatalogueProvider.overrideWith(
+      (ref) async => FallbackSpecCatalogue.fromParsed(
+        ref.watch(specCodecProvider),
+        parsed,
       ),
-    ],
-  );
-  addTearDown(container.dispose);
-  return container;
+    ),
+  ]);
 }
 
 const _request = NetworkControlRequest(
@@ -145,28 +142,25 @@ void main() {
   // (loaded after it) never reached the Wi-Fi controls or group sends.
   test("an installed pack's copy of a bundled spec wins", () async {
     final codec = FakeSpecCodec(networkEntities: (_) => const [_plugEntity]);
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            [
-              (
-                spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
-                yaml: 'bundled-yaml',
-              ),
-              (
-                spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
-                yaml: 'pack-yaml',
-              ),
-            ],
-            keys: const ['vendor/wemo.yaml', 'pack:Fixes/wemo.yaml'],
-          ),
+    final container = testContainer([
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          [
+            (
+              spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
+              yaml: 'bundled-yaml',
+            ),
+            (
+              spec: _spec('Belkin Wemo Smart Devices', 'Belkin'),
+              yaml: 'pack-yaml',
+            ),
+          ],
+          keys: const ['vendor/wemo.yaml', 'pack:Fixes/wemo.yaml'],
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+    ]);
 
     final controls = await container.read(
       networkControlsProvider(_request).future,

@@ -5,7 +5,6 @@
 // printers this build can actually drive, each over its own transport.
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/printer_provider.dart';
@@ -15,6 +14,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 DeviceSpecDto _spec(String name) => DeviceSpecDto(
   nameMatchers: const [],
@@ -88,21 +88,18 @@ void main() {
       // A raw-stream printer saved as a BLE device cannot be printed to.
       'odd-yaml': _raster('raw_stream'),
     });
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
-            (spec: _spec('Cat'), yaml: 'cat-yaml'),
-            (spec: _spec('MXW01'), yaml: 'mxw01-yaml'),
-            (spec: _spec('Lamp'), yaml: 'lamp-yaml'),
-            (spec: _spec('Odd'), yaml: 'odd-yaml'),
-          ]),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
+          (spec: _spec('Cat'), yaml: 'cat-yaml'),
+          (spec: _spec('MXW01'), yaml: 'mxw01-yaml'),
+          (spec: _spec('Lamp'), yaml: 'lamp-yaml'),
+          (spec: _spec('Odd'), yaml: 'odd-yaml'),
+        ]),
+      ),
+    ]);
 
     final printers = await container.read(savedPrintersProvider.future);
     expect(printers.map((p) => p.name), ['Cat']);
@@ -128,18 +125,15 @@ void main() {
       expect(services, isEmpty);
       return [name];
     };
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
-            (spec: _spec('NIIMBOT'), yaml: 'niimbot-yaml'),
-          ]),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
+          (spec: _spec('NIIMBOT'), yaml: 'niimbot-yaml'),
+        ]),
+      ),
+    ]);
 
     final printers = await container.read(savedPrintersProvider.future);
     expect(printers.map((printer) => printer.name), ['D110']);
@@ -158,18 +152,15 @@ void main() {
     final codec = _PerSpecCodec({
       'cube-yaml': _raster('rfcomm_stream', variants: ['PT-P710BT']),
     })..rasterPrintVariant = 'PT-P710BT';
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
-            (spec: _spec('Cube'), yaml: 'cube-yaml'),
-          ]),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
+          (spec: _spec('Cube'), yaml: 'cube-yaml'),
+        ]),
+      ),
+    ]);
 
     final printers = await container.read(savedPrintersProvider.future);
     expect(printers, hasLength(1));

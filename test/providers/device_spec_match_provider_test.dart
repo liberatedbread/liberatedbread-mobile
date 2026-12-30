@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/services/spec_pack_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -73,15 +74,11 @@ Future<ProviderContainer> _container(
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
-  final c = ProviderContainer(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(prefs),
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => specs),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    sharedPreferencesProvider.overrideWithValue(prefs),
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => specs),
+  ]);
 }
 
 /// The catalogue entry a parsed spec would become, so the ranking tests can
@@ -1215,16 +1212,13 @@ services:
       String pack,
       Map<String, String> packs,
     ) async {
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          bundledDeviceSpecsProvider.overrideWith(
-            (ref) => {'vendor/x.yaml': spec('Widget')},
-          ),
-          cachedSpecPacksProvider.overrideWith((ref) => packs),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        bundledDeviceSpecsProvider.overrideWith(
+          (ref) => {'vendor/x.yaml': spec('Widget')},
+        ),
+        cachedSpecPacksProvider.overrideWith((ref) => packs),
+      ]);
       return c.read(packShadowedBuiltInsProvider(pack).future);
     }
 

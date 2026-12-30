@@ -13,6 +13,7 @@ import 'package:liberated_bread_mobile/services/spec_pack_service.dart';
 
 import '../fakes/fake_spec_pack_service.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/surface.dart';
 
 SpecPack _pack({
@@ -420,18 +421,15 @@ void main() {
     tester,
   ) async {
     final service = _GatedService(nextResult: InstallOk(_pack(name: 'Late')));
-    final container = ProviderContainer(
-      overrides: [
-        prefsSettingsStoreProvider.overrideWith(
-          (ref) async => InMemorySettingsStore(),
-        ),
-        specPackServiceProvider.overrideWithValue(service),
-        packShadowedBuiltInsProvider.overrideWith(
-          (ref, name) async => const <String>[],
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      prefsSettingsStoreProvider.overrideWith(
+        (ref) async => InMemorySettingsStore(),
+      ),
+      specPackServiceProvider.overrideWithValue(service),
+      packShadowedBuiltInsProvider.overrideWith(
+        (ref, name) async => const <String>[],
+      ),
+    ]);
     // Keep the catalogue alive the way deviceSpecsProvider does in the app.
     final sub = container.listen(cachedSpecPacksProvider, (_, _) {});
     addTearDown(sub.close);

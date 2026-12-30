@@ -28,6 +28,7 @@ import 'package:liberated_bread_mobile/services/saved_network_device_store.dart'
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/vendored_spec.dart';
 
@@ -145,22 +146,18 @@ void main() {
         specKey: specKeyOf(spec.deviceName, spec.manufacturer),
       ),
     );
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
-            (spec: spec, yaml: yaml),
-          ]),
-        ),
-        kasaControlClientProvider.overrideWithValue(
-          KasaControlClient(_codec, exchange: device.exchange),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    return container;
+    return testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(_codec, [
+          (spec: spec, yaml: yaml),
+        ]),
+      ),
+      kasaControlClientProvider.overrideWithValue(
+        KasaControlClient(_codec, exchange: device.exchange),
+      ),
+    ]);
   }
 
   Future<NetworkGroupMember> memberIn(ProviderContainer container) async =>

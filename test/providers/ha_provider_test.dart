@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/ha_config.dart';
@@ -11,6 +10,7 @@ import 'package:liberated_bread_mobile/services/settings_store.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 /// A store whose reads always fail, mimicking a keystore/PlatformException
 /// after an OS restore invalidated the keys.
@@ -60,10 +60,9 @@ Object _decodeFailure(String raw) {
 }
 
 Future<HaConfig?> _loadConfig(SettingsStore store) async {
-  final container = ProviderContainer(
-    overrides: [settingsStoreProvider.overrideWithValue(store)],
-  );
-  addTearDown(container.dispose);
+  final container = testContainer([
+    settingsStoreProvider.overrideWithValue(store),
+  ]);
   return container.read(haConfigProvider.future);
 }
 
@@ -194,13 +193,10 @@ void main() {
         HaConfigNotifier.deviceIdKey: 'preexisting-device-id',
       });
       final api = FakeHaApiClient();
-      final container = ProviderContainer(
-        overrides: [
-          settingsStoreProvider.overrideWithValue(store),
-          haApiClientProvider.overrideWithValue(api),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer([
+        settingsStoreProvider.overrideWithValue(store),
+        haApiClientProvider.overrideWithValue(api),
+      ]);
       await container.read(haConfigProvider.future);
 
       await container
@@ -223,13 +219,10 @@ void main() {
       () async {
         final records = Log.captureRecords();
         addTearDown(Log.reset);
-        final container = ProviderContainer(
-          overrides: [
-            settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
-            haApiClientProvider.overrideWithValue(FakeHaApiClient()),
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = testContainer([
+          settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+          haApiClientProvider.overrideWithValue(FakeHaApiClient()),
+        ]);
         await container.read(haConfigProvider.future);
 
         await container

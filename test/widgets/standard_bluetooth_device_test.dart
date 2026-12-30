@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/widgets/standard_io_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 /// A gym machine, or a sensor, that answers its control point the way the
@@ -113,10 +114,9 @@ void main() {
       String name,
       List<BleDiscoveredService> services,
     ) async {
-      final app = ProviderContainer(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-      );
-      addTearDown(app.dispose);
+      final app = testContainer([
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ]);
       final provider = matchedDeviceSpecProvider(
         SpecMatchRequest.forServices(
           deviceId: 'device',

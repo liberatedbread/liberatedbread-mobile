@@ -12,6 +12,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 final _spec = DeviceSpecDto(
   nameMatchers: const [],
@@ -92,16 +93,10 @@ IoTDevice _dev() => IoTDevice(
 );
 
 ProviderContainer _container(FakeSpecCodec codec) {
-  final c = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith(
-        (ref) => {'ember-mug.yaml': 'ember-yaml'},
-      ),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => {'ember-mug.yaml': 'ember-yaml'}),
+  ]);
 }
 
 void main() {
@@ -193,18 +188,15 @@ void main() {
       spec: _spec,
       scanMatches: (_) => [_match(MatchConfidence.strong)],
     )..setupInstructionsFor = (_) => _instructions;
-    final c = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(codec),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {
-            'ember-mug.yaml': 'ember-yaml',
-            'pack:fixes/ember-mug.yaml': 'pack-yaml',
-          },
-        ),
-      ],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      specCodecProvider.overrideWithValue(codec),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {
+          'ember-mug.yaml': 'ember-yaml',
+          'pack:fixes/ember-mug.yaml': 'pack-yaml',
+        },
+      ),
+    ]);
 
     final help = await c.read(
       deviceSetupHelpProvider(ScanIdentity.of(_dev())).future,

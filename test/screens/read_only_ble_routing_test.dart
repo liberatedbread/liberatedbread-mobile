@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/surface.dart';
 
 const _name = 'Yummly Smart Thermometer';
@@ -83,17 +84,14 @@ void main() {
       isConnectable: true,
       discoveredAt: DateTime(2026),
     );
-    final container = ProviderContainer(
-      overrides: [
-        bleServiceProvider.overrideWithValue(ble),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(_Codec(handler)),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {'devices/yummly-smart-thermometer.yaml': 'yummly'},
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      bleServiceProvider.overrideWithValue(ble),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(_Codec(handler)),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {'devices/yummly-smart-thermometer.yaml': 'yummly'},
+      ),
+    ]);
     await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
     await tester.pumpWidget(
       UncontrolledProviderScope(

@@ -28,6 +28,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/catalogue_units.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 void main() {
@@ -38,10 +39,9 @@ void main() {
   Future<ProviderContainer> container() async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(c.dispose);
+    final c = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
     await c.read(specIdentitiesProvider.future);
     return c;
   }

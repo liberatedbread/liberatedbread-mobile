@@ -26,6 +26,7 @@ import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
 import '../helpers/vendored_spec.dart';
@@ -177,14 +178,11 @@ Future<void> main() async {
       '${SafetyAdvisoryGate.prefsPrefix}${_device.credentialIdentity}': 'high',
     });
     final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        deviceCredentialStoreProvider.overrideWithValue(store),
-        ...overrides,
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      deviceCredentialStoreProvider.overrideWithValue(store),
+      ...overrides,
+    ]);
     final yaml = vendoredSpecSync(spec);
     final controls = (await tester.runAsync(() async {
       for (final MapEntry(key: name, :value) in held.entries) {

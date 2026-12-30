@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/surface.dart';
 import '../helpers/until.dart';
@@ -76,31 +77,28 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final settings = InMemorySettingsStore();
-    final container = ProviderContainer(
-      overrides: [
-        settingsStoreProvider.overrideWithValue(settings),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        bleServiceProvider.overrideWith(
-          (ref) => SessionBleService(
-            radio,
-            configOf: (id) =>
-                bleSessionConfigOf(ref.read(deviceCredentialStoreProvider), id),
-            onStatus: (id, status) =>
-                ref.read(bleSessionStatusProvider(id).notifier).state = status,
-          ),
+    final container = testContainer([
+      settingsStoreProvider.overrideWithValue(settings),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      bleServiceProvider.overrideWith(
+        (ref) => SessionBleService(
+          radio,
+          configOf: (id) =>
+              bleSessionConfigOf(ref.read(deviceCredentialStoreProvider), id),
+          onStatus: (id, status) =>
+              ref.read(bleSessionStatusProvider(id).notifier).state = status,
         ),
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        deviceSpecsProvider.overrideWith((ref) => {'timer.yaml': yaml}),
-        numberRegistryProvider.overrideWith(
-          (ref) => const NumberRegistry(
-            addressBlocks: [],
-            companyIds: RegistryTable.empty,
-            serviceUuids: RegistryTable.empty,
-          ),
+      ),
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      deviceSpecsProvider.overrideWith((ref) => {'timer.yaml': yaml}),
+      numberRegistryProvider.overrideWith(
+        (ref) => const NumberRegistry(
+          addressBlocks: [],
+          companyIds: RegistryTable.empty,
+          serviceUuids: RegistryTable.empty,
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+    ]);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(

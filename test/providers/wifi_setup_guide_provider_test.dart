@@ -7,7 +7,6 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
@@ -15,6 +14,7 @@ import 'package:liberated_bread_mobile/providers/wifi_setup_guide_provider.dart'
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/vendored_spec.dart';
 
@@ -276,13 +276,10 @@ void main() {
     setUpAll(() async {
       if (!await initHostRustLib()) return;
       final specs = await bundledSpecs();
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          deviceSpecsProvider.overrideWith((ref) => specs),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        deviceSpecsProvider.overrideWith((ref) => specs),
+      ]);
       guide = {
         for (final e in await c.read(wifiSetupGuideProvider.future))
           e.deviceName: e,

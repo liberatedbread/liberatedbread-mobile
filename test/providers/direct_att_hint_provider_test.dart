@@ -22,6 +22,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 const _meterId = '18:7A:93:12:DE:94';
 const _meterKey = 'Laser Distance Meter|Johnson';
@@ -88,17 +89,13 @@ void main() {
       specByYaml: {'meter-yaml': _meter, 'bulb-yaml': _bulb},
       scanMatches: scanMatches,
     );
-    final c = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(codec),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {'meter.yaml': 'meter-yaml', 'bulb.yaml': 'bulb-yaml'},
-        ),
-      ],
-    );
-    addTearDown(c.dispose);
-    return c;
+    return testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(codec),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {'meter.yaml': 'meter-yaml', 'bulb.yaml': 'bulb-yaml'},
+      ),
+    ]);
   }
 
   Map<String, Object?> savedDevice({String name = 'Meter', String? specKey}) =>

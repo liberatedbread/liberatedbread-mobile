@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/vendored_spec.dart';
 
@@ -346,13 +347,10 @@ void main() {
         }
         final specs = await bundledSpecs();
         final codec = RealSpecCodec();
-        final c = ProviderContainer(
-          overrides: [
-            specCodecProvider.overrideWithValue(codec),
-            deviceSpecsProvider.overrideWith((ref) => specs),
-          ],
-        );
-        addTearDown(c.dispose);
+        final c = testContainer([
+          specCodecProvider.overrideWithValue(codec),
+          deviceSpecsProvider.overrideWith((ref) => specs),
+        ]);
 
         final listed = {
           for (final e in await c.read(blePairingGuideProvider.future))

@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -158,14 +159,10 @@ final _nukiPrefixes = {
 };
 
 ProviderContainer _container(FakeSpecCodec codec) {
-  final c = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => {'bulb.yaml': 'dummy-yaml'}),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => {'bulb.yaml': 'dummy-yaml'}),
+  ]);
 }
 
 void main() {
@@ -540,15 +537,12 @@ void main() {
     });
 
     Future<ScanGuess?> guessFor(IoTDevice device) async {
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          deviceSpecsProvider.overrideWith(
-            (ref) => {'nuki-smart-lock.yaml': nukiYaml},
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        deviceSpecsProvider.overrideWith(
+          (ref) => {'nuki-smart-lock.yaml': nukiYaml},
+        ),
+      ]);
       // The scan screen keys a row with the catalogue's payload shapes once
       // the identities have loaded; do the same.
       await c.read(specIdentitiesProvider.future);
@@ -615,18 +609,15 @@ ${service == null ? '' : '    service_uuids:\n      - "$service"\n'}services:
     /// What a device advertising [service] is called, when only one of the two
     /// specs that fit its name declares it.
     Future<ScanGuess?> guessWith(String service) async {
-      final c = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          deviceSpecsProvider.overrideWith(
-            (ref) => {
-              'tie-a.yaml': spec('Tie Sensor A', service: service),
-              'tie-b.yaml': spec('Tie Sensor B'),
-            },
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        deviceSpecsProvider.overrideWith(
+          (ref) => {
+            'tie-a.yaml': spec('Tie Sensor A', service: service),
+            'tie-b.yaml': spec('Tie Sensor B'),
+          },
+        ),
+      ]);
       await c.read(specIdentitiesProvider.future);
       return c.read(
         scanGuessProvider(

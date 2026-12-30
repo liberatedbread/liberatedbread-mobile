@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/saved_device_store.dart';
 import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/until.dart';
 
 const _remoteJson =
@@ -27,16 +28,12 @@ const _disabledJson = '{"version": 1, "banner": null}';
 late SharedPreferences _prefs;
 
 ProviderContainer _container(MockClientHandler handler) {
-  final container = ProviderContainer(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(_prefs),
-      adBannerServiceProvider.overrideWithValue(
-        AdBannerService(client: MockClient(handler)),
-      ),
-    ],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([
+    sharedPreferencesProvider.overrideWithValue(_prefs),
+    adBannerServiceProvider.overrideWithValue(
+      AdBannerService(client: MockClient(handler)),
+    ),
+  ]);
 }
 
 // The refresh path is genuinely asynchronous, so these tests wait on outcomes

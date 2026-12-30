@@ -10,6 +10,8 @@ import 'package:liberated_bread_mobile/providers/ble_advertisement_provider.dart
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
+
 const _id = 'AA:BB';
 const _service = BleAdvertisement(serviceUuids: ['fee7']);
 const _payload = BleAdvertisement(
@@ -27,10 +29,9 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    container = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(container.dispose);
+    container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
   });
 
   BleAdvertisement? known() {

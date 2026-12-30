@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/wifi_network_scanner.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 /// A scanner that reports a fixed set of SSIDs, standing in for the OS, and
@@ -125,20 +126,16 @@ void main() {
   });
 
   ProviderContainer containerWith(WifiNetworkScanner scanner) {
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            parsed,
-          ),
+    return testContainer([
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          parsed,
         ),
-        wifiNetworkScannerProvider.overrideWithValue(scanner),
-      ],
-    );
-    addTearDown(container.dispose);
-    return container;
+      ),
+      wifiNetworkScannerProvider.overrideWithValue(scanner),
+    ]);
   }
 
   test('the catalogue yields exactly the two adoptable families', () async {
@@ -180,19 +177,16 @@ void main() {
       expect(yaml, contains('softap_udp'), reason: '$file is the fixture');
       others.add((yaml: yaml, spec: await codec.loadDeviceSpec(yaml)));
     }
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(codec),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            [...parsed, ...others],
-          ),
+    final container = testContainer([
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          [...parsed, ...others],
         ),
-        wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+      wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
+    ]);
 
     final devices = await container.read(adoptableDevicesProvider.future);
     expect(
@@ -252,19 +246,16 @@ void main() {
         ),
         spec: wemo.spec,
       );
-      final container = ProviderContainer(
-        overrides: [
-          specCodecProvider.overrideWithValue(RealSpecCodec()),
-          specCatalogueProvider.overrideWith(
-            (ref) async => FallbackSpecCatalogue.fromParsed(
-              ref.watch(specCodecProvider),
-              [...parsed, packCopy],
-            ),
+      final container = testContainer([
+        specCodecProvider.overrideWithValue(RealSpecCodec()),
+        specCatalogueProvider.overrideWith(
+          (ref) async => FallbackSpecCatalogue.fromParsed(
+            ref.watch(specCodecProvider),
+            [...parsed, packCopy],
           ),
-          wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
-        ],
-      );
-      addTearDown(container.dispose);
+        ),
+        wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
+      ]);
 
       final devices = await container.read(adoptableDevicesProvider.future);
       final adopted = devices.firstWhere((d) => d.family == AdoptFamily.wemo);
@@ -322,22 +313,19 @@ void main() {
     // did, so a disposed provider kept polling the Wi-Fi scan channel every
     // five seconds for the life of the process, once more per screen visit.
     final scanner = _FakeScanner(const ['HomeNetwork']);
-    final container = ProviderContainer(
-      overrides: [
-        specCodecProvider.overrideWithValue(RealSpecCodec()),
-        specCatalogueProvider.overrideWith(
-          (ref) async => FallbackSpecCatalogue.fromParsed(
-            ref.watch(specCodecProvider),
-            parsed,
-          ),
+    final container = testContainer([
+      specCodecProvider.overrideWithValue(RealSpecCodec()),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(
+          ref.watch(specCodecProvider),
+          parsed,
         ),
-        wifiNetworkScannerProvider.overrideWithValue(scanner),
-        nearbySetupPollIntervalProvider.overrideWithValue(
-          const Duration(milliseconds: 40),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+      ),
+      wifiNetworkScannerProvider.overrideWithValue(scanner),
+      nearbySetupPollIntervalProvider.overrideWithValue(
+        const Duration(milliseconds: 40),
+      ),
+    ]);
 
     final sub = container.listen(nearbySetupNetworkProvider, (_, _) {});
     await container.read(nearbySetupNetworkProvider.future);

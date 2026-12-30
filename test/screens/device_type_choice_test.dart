@@ -35,6 +35,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/surface.dart';
 
 const _id = 'AA:BB:CC:DD:EE:FF';
@@ -274,32 +275,29 @@ void main() {
       isConnectable: true,
       discoveredAt: DateTime(2026),
     );
-    final container = ProviderContainer(
-      overrides: [
-        bleServiceProvider.overrideWithValue(ble),
-        // A printer's panel asks what is paired as it opens, and must not
-        // find this machine's own Bluetooth.
-        classicSppServiceProvider.overrideWithValue(
-          const ClassicSppService.unavailable('not here'),
+    final container = testContainer([
+      bleServiceProvider.overrideWithValue(ble),
+      // A printer's panel asks what is paired as it opens, and must not
+      // find this machine's own Bluetooth.
+      classicSppServiceProvider.overrideWithValue(
+        const ClassicSppService.unavailable('not here'),
+      ),
+      classicLinkServiceProvider.overrideWithValue(
+        const ClassicLinkService.unavailable('not here'),
+      ),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+      if (!canReadPicks)
+        specChoiceStoreProvider.overrideWith(
+          (ref) => throw StateError('unreadable'),
         ),
-        classicLinkServiceProvider.overrideWithValue(
-          const ClassicLinkService.unavailable('not here'),
-        ),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
-        if (!canReadPicks)
-          specChoiceStoreProvider.overrideWith(
-            (ref) => throw StateError('unreadable'),
-          ),
-        specCodecProvider.overrideWithValue(codec),
-        // Holds a timer for minutes; none of these is waiting to be set up.
-        bleSetupModeMatchProvider.overrideWith((ref, name) async => null),
-        deviceSpecsProvider.overrideWith(
-          (ref) => {for (final yaml in _specs.keys) 'devices/$yaml.yaml': yaml},
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+      specCodecProvider.overrideWithValue(codec),
+      // Holds a timer for minutes; none of these is waiting to be set up.
+      bleSetupModeMatchProvider.overrideWith((ref, name) async => null),
+      deviceSpecsProvider.overrideWith(
+        (ref) => {for (final yaml in _specs.keys) 'devices/$yaml.yaml': yaml},
+      ),
+    ]);
     await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
     await tester.pumpWidget(
       UncontrolledProviderScope(

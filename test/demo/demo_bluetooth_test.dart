@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
 import 'package:liberated_bread_mobile/services/mock_ble_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _bulb = 'AA:BB:CC:DD:EE:01';
@@ -34,10 +35,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     ble = MockBleService(pace: 0.01);
-    app = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(app.dispose);
+    app = testContainer([sharedPreferencesProvider.overrideWithValue(prefs)]);
     addTearDown(ble.dispose);
   });
 

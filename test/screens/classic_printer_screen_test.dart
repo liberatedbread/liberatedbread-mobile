@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 const _ready = BrotherQlStatusDto(
   mediaWidthMm: 62,
@@ -218,29 +219,26 @@ void main() {
           serviceUuids: const ['00001101-0000-1000-8000-00805f9b34fb'],
         );
 
-        final container = ProviderContainer(
-          overrides: [
-            bleServiceProvider.overrideWithValue(ble),
-            classicSppServiceProvider.overrideWithValue(spp),
-            classicLinkServiceProvider.overrideWithValue(
-              FakeClassicLinks(
-                paired: [
-                  if (paired)
-                    // As the system spells it, which need not be as the scan
-                    // did.
-                    const ClassicDevice(
-                      address: '60:98:66:aa:bb:cc',
-                      name: 'QL-1110NWB0000',
-                    ),
-                ],
-              ),
+        final container = testContainer([
+          bleServiceProvider.overrideWithValue(ble),
+          classicSppServiceProvider.overrideWithValue(spp),
+          classicLinkServiceProvider.overrideWithValue(
+            FakeClassicLinks(
+              paired: [
+                if (paired)
+                  // As the system spells it, which need not be as the scan
+                  // did.
+                  const ClassicDevice(
+                    address: '60:98:66:aa:bb:cc',
+                    name: 'QL-1110NWB0000',
+                  ),
+              ],
             ),
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            specCodecProvider.overrideWithValue(_Codec()),
-            deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
-          ],
-        );
-        addTearDown(container.dispose);
+          ),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          specCodecProvider.overrideWithValue(_Codec()),
+          deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+        ]);
         await container.read(scanGuessProvider(ScanIdentity.of(device)).future);
         await tester.pumpWidget(
           UncontrolledProviderScope(

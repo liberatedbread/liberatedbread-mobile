@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 import '../helpers/surface.dart';
 
 /// An exporter that records rather than writing, so no widget test does real
@@ -94,21 +95,18 @@ Future<_Harness> _pump(
   final shared = <ExportedFile>[];
   final origins = <Rect?>[];
 
-  final container = ProviderContainer(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(sharedPrefs),
-      prefsSettingsStoreProvider.overrideWith(
-        (ref) async => InMemorySettingsStore(),
-      ),
-      planExportServiceProvider.overrideWithValue(exporter),
-      fileShareProvider.overrideWithValue((files, {origin}) async {
-        shared.add(files.single);
-        origins.add(origin);
-      }),
-      if (shareSheet) hasShareSheetProvider.overrideWithValue(true),
-    ],
-  );
-  addTearDown(container.dispose);
+  final container = testContainer([
+    sharedPreferencesProvider.overrideWithValue(sharedPrefs),
+    prefsSettingsStoreProvider.overrideWith(
+      (ref) async => InMemorySettingsStore(),
+    ),
+    planExportServiceProvider.overrideWithValue(exporter),
+    fileShareProvider.overrideWithValue((files, {origin}) async {
+      shared.add(files.single);
+      origins.add(origin);
+    }),
+    if (shareSheet) hasShareSheetProvider.overrideWithValue(true),
+  ]);
 
   const screen = ChannelPlanScreen(planId: 'p1');
   await tester.pumpWidget(

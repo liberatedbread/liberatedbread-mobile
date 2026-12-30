@@ -22,6 +22,7 @@ import 'package:liberated_bread_mobile/services/query_source_reader.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
+import '../helpers/container.dart';
 import '../helpers/demo_mode.dart';
 import '../helpers/host_rust_lib.dart';
 import '../helpers/vendored_spec.dart';
@@ -63,14 +64,11 @@ void main() {
 
   setUp(() {
     demoModeForThisTest();
-    app = ProviderContainer(
-      overrides: [
-        ...startDemo(),
-        specCodecProvider.overrideWithValue(codec),
-        deviceSpecsProvider.overrideWith((ref) => specs),
-      ],
-    );
-    addTearDown(app.dispose);
+    app = testContainer([
+      ...startDemo(),
+      specCodecProvider.overrideWithValue(codec),
+      deviceSpecsProvider.overrideWith((ref) => specs),
+    ]);
   });
 
   void testDevice(String description, Future<void> Function() body) =>

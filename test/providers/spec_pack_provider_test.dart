@@ -7,6 +7,7 @@ import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 
 import '../fakes/fake_spec_pack_service.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/container.dart';
 
 /// A service whose cache read blows up, to exercise the provider's
 /// degrade-to-empty catch (device matching must survive on bundled specs).
@@ -17,11 +18,9 @@ class _ThrowingSpecPackService extends FakeSpecPackService {
 }
 
 ProviderContainer _container(InMemorySettingsStore store) {
-  final container = ProviderContainer(
-    overrides: [prefsSettingsStoreProvider.overrideWith((ref) async => store)],
-  );
-  addTearDown(container.dispose);
-  return container;
+  return testContainer([
+    prefsSettingsStoreProvider.overrideWith((ref) async => store),
+  ]);
 }
 
 void main() {
@@ -99,14 +98,9 @@ void main() {
     test(
       'a cache-read failure degrades to an empty map, not an error',
       () async {
-        final container = ProviderContainer(
-          overrides: [
-            specPackServiceProvider.overrideWithValue(
-              _ThrowingSpecPackService(),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = testContainer([
+          specPackServiceProvider.overrideWithValue(_ThrowingSpecPackService()),
+        ]);
 
         expect(await container.read(cachedSpecPacksProvider.future), isEmpty);
       },

@@ -26,6 +26,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
 import '../helpers/demo_mode.dart';
 
 /// The ordinary app's folders, under one that is thrown away.
@@ -60,9 +61,7 @@ void main() {
   });
 
   ProviderContainer startedDemo() {
-    final container = ProviderContainer(overrides: startDemo());
-    addTearDown(container.dispose);
-    return container;
+    return testContainer(startDemo());
   }
 
   test('keeps its own preferences', () async {
@@ -123,8 +122,7 @@ void main() {
       image: Uint8List.fromList(List.generate(64, (i) => i ^ fill)),
       readAt: DateTime.utc(2026, 1, 1 + fill),
     );
-    final ordinary = ProviderContainer();
-    addTearDown(ordinary.dispose);
+    final ordinary = testContainer();
     final ordinaryStore = ordinary.read(codeplugBackupStoreProvider);
     await ordinaryStore.save(codeplug(1));
 

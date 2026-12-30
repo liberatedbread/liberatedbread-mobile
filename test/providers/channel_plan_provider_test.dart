@@ -8,6 +8,8 @@ import 'package:liberated_bread_mobile/providers/channel_plan_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/container.dart';
+
 RadioChannel _channel(String name, int rxHz) =>
     RadioChannel(name: name, rxFreqHz: rxHz, txFreqHz: rxHz);
 
@@ -32,11 +34,7 @@ void main() {
   Future<ProviderContainer> container() async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(c.dispose);
-    return c;
+    return testContainer([sharedPreferencesProvider.overrideWithValue(prefs)]);
   }
 
   test('starts with no plans', () async {
@@ -331,10 +329,9 @@ void main() {
         .appendChannels(plan.id, _channels(2), profile: _small);
     first.dispose();
 
-    final second = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(second.dispose);
+    final second = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+    ]);
     expect(second.read(channelPlansProvider), hasLength(1));
     expect(second.read(channelPlansProvider).single.channels, hasLength(2));
   });

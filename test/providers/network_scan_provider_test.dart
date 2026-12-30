@@ -12,6 +12,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/container.dart';
 
 final _spec = DeviceSpecDto(
   nameMatchers: const [],
@@ -66,14 +67,10 @@ NetworkDevice _device({
 );
 
 ProviderContainer _container(FakeSpecCodec codec) {
-  final c = ProviderContainer(
-    overrides: [
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => {'hue.yaml': 'dummy-yaml'}),
-    ],
-  );
-  addTearDown(c.dispose);
-  return c;
+  return testContainer([
+    specCodecProvider.overrideWithValue(codec),
+    deviceSpecsProvider.overrideWith((ref) => {'hue.yaml': 'dummy-yaml'}),
+  ]);
 }
 
 void main() {
@@ -101,18 +98,12 @@ void main() {
           spec: _spec,
           networkMatches: (_) => [_match(MatchConfidence.strong)],
         );
-        final c = ProviderContainer(
-          overrides: [
-            specCodecProvider.overrideWithValue(codec),
-            deviceSpecsProvider.overrideWith(
-              (ref) => {
-                'hue.yaml': 'dummy-yaml',
-                'pack:p/hue.yaml': 'pack-yaml',
-              },
-            ),
-          ],
-        );
-        addTearDown(c.dispose);
+        final c = testContainer([
+          specCodecProvider.overrideWithValue(codec),
+          deviceSpecsProvider.overrideWith(
+            (ref) => {'hue.yaml': 'dummy-yaml', 'pack:p/hue.yaml': 'pack-yaml'},
+          ),
+        ]);
 
         final guess = await c.read(
           networkGuessProvider(
