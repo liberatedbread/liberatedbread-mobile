@@ -581,8 +581,10 @@ class _NetworkMemberRow extends StatelessWidget {
   String _preRunSummary() {
     if (member.specYaml == null) return 'No spec matched this device';
     final ops = member.ops;
+    if (member.hubBlocked case final why?) return why;
     if (ops.isEmpty) return 'No group operations in its spec';
     return [
+      if (member.hub != null) everyLightOnBridge,
       for (final op in GroupOp.values.where(ops.contains)) op.label,
     ].join(' · ');
   }

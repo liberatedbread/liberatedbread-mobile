@@ -888,15 +888,19 @@ const Set<String> kGroupSendableTransports = {
 /// an entity's children are listed out of.
 const Set<String> _childListingTransports = {'http', 'tcp-json'};
 
-bool _groupSendable(NetworkEntityDto entity, NetworkActionDto action) =>
+bool _groupSendable(
+  NetworkEntityDto entity,
+  NetworkActionDto action,
+  Set<String> suppliedCredentials,
+) =>
     kGroupSendableTransports.contains(action.transport) &&
     // Nobody is asked anything while a group runs, so an action that has to
     // ask is not one of its actions. A grill's Turn off still is.
     !mayNeedConfirmation(action) &&
-    // Actions parameterized by pairing credentials need context a bulk send
-    // does not carry — the same visible-failure rule the renderer applies,
-    // applied before the send exists.
-    action.credentials.isEmpty &&
+    // Actions parameterized by pairing credentials need them from the caller,
+    // which has a paired hub's — the same visible-failure rule the renderer
+    // applies, applied before the send exists.
+    action.credentials.every((c) => suppliedCredentials.contains(c.name)) &&
     // A child's id is context the runner can get: a power strip lists its
     // outlets in the reply it is asked for anyway.
     (action.instanceParams.isEmpty ||
@@ -922,9 +926,16 @@ Iterable<NetworkEntityDto> _networkControlEntities(
 bool _isLockControl(String? key, String? deviceClass) =>
     key == 'lock' || deviceClass == 'lock';
 
-NetworkActionDto? _networkAction(NetworkEntityDto entity, String role) {
+NetworkActionDto? _networkAction(
+  NetworkEntityDto entity,
+  String role,
+  Set<String> suppliedCredentials,
+) {
   for (final action in entity.actions) {
-    if (action.role == role && _groupSendable(entity, action)) return action;
+    if (action.role == role &&
+        _groupSendable(entity, action, suppliedCredentials)) {
+      return action;
+    }
   }
   return null;
 }
@@ -942,9 +953,12 @@ NetworkActionDto? _networkAction(NetworkEntityDto entity, String role) {
 /// button, opened the percentage sheet, and resolved an empty plan: every
 /// member skipped, nothing sent, and the only feedback was a run that touched
 /// no device.
-NetworkActionDto? _networkBrightnessAction(NetworkEntityDto entity) {
+NetworkActionDto? _networkBrightnessAction(
+  NetworkEntityDto entity,
+  Set<String> suppliedCredentials,
+) {
   if (entity.platform != 'light') return null;
-  final action = _networkAction(entity, 'set_brightness');
+  final action = _networkAction(entity, 'set_brightness', suppliedCredentials);
   if (action == null || action.userParams.isEmpty) return null;
   return action;
 }
@@ -963,21 +977,31 @@ bool _hasReadableState(NetworkEntityDto entity) =>
 /// Which group operations these network [entities] support at all — the
 /// network sibling of [supportedGroupOps], feeding the same buttons and the
 /// same skip logic.
-Set<GroupOp> supportedNetworkGroupOps(List<NetworkEntityDto> entities) {
+///
+/// [suppliedCredentials] names what a stored pairing can fill in. A command
+/// that needs any other credential is not supported.
+Set<GroupOp> supportedNetworkGroupOps(
+  List<NetworkEntityDto> entities, {
+  Set<String> suppliedCredentials = const {},
+}) {
   final ops = <GroupOp>{};
   for (final entity in _networkControlEntities(entities)) {
-    if (_networkAction(entity, 'turn_on') != null) ops.add(GroupOp.turnOn);
-    if (_networkAction(entity, 'turn_off') != null ||
-        (_networkAction(entity, 'toggle') != null &&
+    if (_networkAction(entity, 'turn_on', suppliedCredentials) != null) {
+      ops.add(GroupOp.turnOn);
+    }
+    if (_networkAction(entity, 'turn_off', suppliedCredentials) != null ||
+        (_networkAction(entity, 'toggle', suppliedCredentials) != null &&
             _hasReadableState(entity))) {
       ops.add(GroupOp.turnOff);
     }
-    if (_networkBrightnessAction(entity) != null) {
+    if (_networkBrightnessAction(entity, suppliedCredentials) != null) {
       ops.add(GroupOp.setBrightness);
     }
-    if (_networkColorAction(entity) != null) ops.add(GroupOp.setColor);
-    if (_networkColorAction(entity) != null ||
-        _networkRainbowEffectAction(entity) != null) {
+    if (_networkColorAction(entity, suppliedCredentials) != null) {
+      ops.add(GroupOp.setColor);
+    }
+    if (_networkColorAction(entity, suppliedCredentials) != null ||
+        _networkRainbowEffectAction(entity, suppliedCredentials) != null) {
       ops.add(GroupOp.prideMode);
     }
   }
@@ -1045,9 +1069,12 @@ Map<String, String>? networkColorValues(NetworkActionDto action, Rgb color) {
 }
 
 /// The `set_color` a group can state a colour through, or null.
-NetworkActionDto? _networkColorAction(NetworkEntityDto entity) {
+NetworkActionDto? _networkColorAction(
+  NetworkEntityDto entity,
+  Set<String> suppliedCredentials,
+) {
   if (entity.platform != 'light') return null;
-  final action = _networkAction(entity, 'set_color');
+  final action = _networkAction(entity, 'set_color', suppliedCredentials);
   return action != null && networkColorValues(action, _askedColor) != null
       ? action
       : null;
@@ -1060,13 +1087,16 @@ const groupEffectParam = 'effect';
 /// way to reach an addressable strip whose spec offers effects and not
 /// colours. The index comes from the device, see
 /// [GroupNetworkPlan.rainbowEffects].
-NetworkActionDto? _networkRainbowEffectAction(NetworkEntityDto entity) {
+NetworkActionDto? _networkRainbowEffectAction(
+  NetworkEntityDto entity,
+  Set<String> suppliedCredentials,
+) {
   if (entity.platform != 'light' ||
       entity.isInstanced ||
-      _networkColorAction(entity) != null) {
+      _networkColorAction(entity, suppliedCredentials) != null) {
     return null;
   }
-  final action = _networkAction(entity, 'set_effect');
+  final action = _networkAction(entity, 'set_effect', suppliedCredentials);
   return action != null &&
           action.transport == 'http' &&
           action.userParams.contains(groupEffectParam)
@@ -1091,6 +1121,9 @@ GroupNetworkPlan resolveNetworkGroupPlan({
 
   /// The colour to set: this member's own, in pride mode.
   Rgb? color,
+
+  /// As on [supportedNetworkGroupOps].
+  Set<String> suppliedCredentials = const {},
 }) {
   assert(op.isCommand, 'read ops have no network resolution yet');
   final direct = <GroupNetworkSend>[];
@@ -1099,26 +1132,26 @@ GroupNetworkPlan resolveNetworkGroupPlan({
   for (final entity in _networkControlEntities(entities)) {
     switch (op) {
       case GroupOp.turnOn:
-        final action = _networkAction(entity, 'turn_on');
+        final action = _networkAction(entity, 'turn_on', suppliedCredentials);
         if (action != null) {
           direct.add(
             GroupNetworkSend(entity: entity, action: action, values: const {}),
           );
         }
       case GroupOp.turnOff:
-        final off = _networkAction(entity, 'turn_off');
+        final off = _networkAction(entity, 'turn_off', suppliedCredentials);
         if (off != null) {
           direct.add(
             GroupNetworkSend(entity: entity, action: off, values: const {}),
           );
           break;
         }
-        final toggle = _networkAction(entity, 'toggle');
+        final toggle = _networkAction(entity, 'toggle', suppliedCredentials);
         if (toggle != null && _hasReadableState(entity)) {
           gated.add(GroupNetworkGatedToggle(entity: entity, action: toggle));
         }
       case GroupOp.setBrightness:
-        final action = _networkBrightnessAction(entity);
+        final action = _networkBrightnessAction(entity, suppliedCredentials);
         if (action != null) {
           // Through the shared helper: this copy used to default a missing
           // max to 100 while the device screen's card defaulted to 255.
@@ -1136,16 +1169,16 @@ GroupNetworkPlan resolveNetworkGroupPlan({
           );
         }
       case GroupOp.setColor || GroupOp.prideMode:
-        final action = _networkColorAction(entity);
+        final action = _networkColorAction(entity, suppliedCredentials);
         final values = action == null || color == null
             ? null
             : networkColorValues(action, color);
         final effect = op == GroupOp.prideMode
-            ? _networkRainbowEffectAction(entity)
+            ? _networkRainbowEffectAction(entity, suppliedCredentials)
             : null;
         // Decided before the light is turned on for it.
         if (values == null && effect == null) break;
-        final on = _networkAction(entity, 'turn_on');
+        final on = _networkAction(entity, 'turn_on', suppliedCredentials);
         // A legacy LimitlessLED colour carries the zone's ON already; a
         // separate turn_on (itself three ONs) ahead of it would add rapid ONs
         // a bulb just powered up can take for an unlink sequence.
@@ -1181,9 +1214,14 @@ List<String> networkSwitchesToConfirm(
   GroupOp op,
   List<NetworkEntityDto> entities, {
   required String? category,
+  Set<String> suppliedCredentials = const {},
 }) {
   if (!groupOpAsksFirst(op, DeviceCategory.parse(category))) return const [];
-  final plan = resolveNetworkGroupPlan(op: op, entities: entities);
+  final plan = resolveNetworkGroupPlan(
+    op: op,
+    entities: entities,
+    suppliedCredentials: suppliedCredentials,
+  );
   return _namesToConfirm([
     for (final entity in [
       for (final send in plan.direct) send.entity,

@@ -155,6 +155,54 @@ void main() {
     });
   });
 
+  test('a command that needs a pairing is sendable once there is one', () {
+    final light = NetworkEntityDto(
+      name: 'Light',
+      platform: 'light',
+      stateCommand: 'Lights',
+      transport: 'http',
+      isInstanced: true,
+      options: const [],
+      actions: [
+        for (final (role, params) in [
+          ('turn_off', const <String>[]),
+          ('set_brightness', const ['bri']),
+        ])
+          NetworkActionDto(
+            role: role,
+            commandName: role,
+            transport: 'http',
+            userParams: params,
+            readBack: const [],
+            credentials: const [
+              NetworkSourceParamDto(param: 'user', name: 'username'),
+            ],
+            instanceParams: const [
+              NetworkSourceParamDto(param: 'id', name: 'id'),
+            ],
+          ),
+      ],
+    );
+    for (final (supplied, ops) in [
+      (<String>{}, <GroupOp>{}),
+      ({'clientkey'}, <GroupOp>{}),
+      ({'username'}, {GroupOp.turnOff, GroupOp.setBrightness}),
+    ]) {
+      expect(
+        supportedNetworkGroupOps([light], suppliedCredentials: supplied),
+        ops,
+      );
+      expect(
+        resolveNetworkGroupPlan(
+          op: GroupOp.turnOff,
+          entities: [light],
+          suppliedCredentials: supplied,
+        ).isEmpty,
+        ops.isEmpty,
+      );
+    }
+  });
+
   group('resolveNetworkGroupPlan for turn-off', () {
     test('a discrete off is a direct send, and the toggle is not added', () {
       final plan = resolveNetworkGroupPlan(

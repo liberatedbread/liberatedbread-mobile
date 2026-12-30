@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Set one colour on a whole group of lights**, Bluetooth and Wi-Fi together. A
   light that cannot show the colour is left as it was, and says so. Not yet
   tried on real hardware.
+- **A paired Hue bridge can join a group of lights.** The group then switches
+  and dims every light on that bridge. Not yet tried on real hardware.
 - **IKEA gateway scenes.** Each room's scenes are under it, to recall with a
   tap. Not yet tried on real hardware.
 - **Add a remote or sensor to an IKEA gateway, or restart the gateway**, from

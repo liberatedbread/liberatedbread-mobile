@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
+import '../core/hue_bridge_id.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../services/device_group_store.dart';
+import '../services/group_runner.dart' show everyLightOnBridge;
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/snack.dart';
@@ -151,7 +153,7 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
             name: device.name,
             category: DeviceCategory.parse(device.category),
             fallbackIcon: Icons.memory,
-            detail: device.id,
+            detail: null,
           ),
       for (final device in ref.watch(savedNetworkDevicesProvider))
         if (isGroupable(device.category))
@@ -160,7 +162,9 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
             name: device.name,
             category: DeviceCategory.parse(device.category),
             fallbackIcon: Icons.router_outlined,
-            detail: device.host,
+            detail: advertisedHueBridgeId(device.txt['bridgeid']) == null
+                ? null
+                : everyLightOnBridge,
           ),
     ];
     // Counted over the visible rows only. _selected is seeded with every
@@ -211,9 +215,11 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
             for (final device in candidates) ...[
               _PickRow(
                 name: device.name,
-                detail: device.detail,
                 icon: device.category?.icon ?? device.fallbackIcon,
-                categoryLabel: device.category?.label,
+                subtitle:
+                    device.detail ??
+                    device.category?.label ??
+                    'Kind not known yet',
                 selected: _selected.contains(device.memberId),
                 onChanged: (selected) => setState(() {
                   selected
@@ -253,17 +259,15 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
 /// from two stores whose records share nothing but what this row draws.
 class _PickRow extends StatelessWidget {
   final String name;
-  final String detail;
   final IconData icon;
-  final String? categoryLabel;
+  final String subtitle;
   final bool selected;
   final ValueChanged<bool> onChanged;
 
   const _PickRow({
     required this.name,
-    required this.detail,
     required this.icon,
-    required this.categoryLabel,
+    required this.subtitle,
     required this.selected,
     required this.onChanged,
   });
@@ -302,7 +306,7 @@ class _PickRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
-            categoryLabel ?? 'Kind not known yet',
+            subtitle,
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

@@ -9,6 +9,7 @@ import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/screens/group_edit_screen.dart';
 import 'package:liberated_bread_mobile/services/device_group_store.dart';
+import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 late SharedPreferences _prefs;
@@ -57,6 +58,28 @@ void main() {
     expect(find.text('Wave'), findsOneWidget);
     // The OBD dongle is a serial bridge into a car, not a group member.
     expect(find.text('Dongle'), findsNothing);
+  });
+
+  testWidgets('a bridge is offered as every light behind it', (tester) async {
+    await SavedNetworkDeviceStore(_prefs).save(
+      SavedNetworkDevice(
+        id: 'hub',
+        name: 'Bridge',
+        lastSeen: DateTime(2026),
+        host: '192.0.2.9',
+        txt: const {'bridgeid': '001788fffeaabbcc'},
+        category: 'hub',
+      ),
+    );
+    await tester.pumpWidget(_wrap());
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.widgetWithText(CheckboxListTile, 'Bridge'),
+        matching: find.text('Every light on this bridge'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('creating a group needs a name and at least one member', (

@@ -17,6 +17,9 @@ import '../widgets/led_image_widget.dart' show maxInitialFixedCanvas;
 import 'ble_connect_within.dart';
 import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
+import 'hub_credential_store.dart';
+import 'hub_http_client.dart';
+import 'hue_bridge_vocabulary.dart';
 import 'network_command_sender.dart';
 import 'panel_size_query.dart';
 import 'saved_network_device_store.dart';
@@ -67,6 +70,17 @@ class GroupMember {
   }
 }
 
+/// What a group is told of a hub it has in it: which bridge the sighting said
+/// it was, null when it did not say, and the names of what a stored pairing
+/// with it can fill in, none being no pairing. The secrets are read when a run
+/// needs them.
+typedef HubGroupPairing = ({String? bridgeId, Set<String> supplied});
+
+const _hubNotPaired = 'Pair this bridge first';
+
+/// A pairing is filed under the bridge's id, which only some scans hear.
+const _hubNotNamed = 'Scan for this bridge again first';
+
 /// One Wi-Fi device taking part in a group run — the network counterpart of
 /// [GroupMember]. Everything a run needs is resolved before it starts:
 /// [record] carries the cached address, [specYaml]/[entities] the resolved
@@ -97,7 +111,17 @@ class NetworkGroupMember {
   /// run that leaves it out is not the same exchange, whatever the wiring
   /// comment says.
   final NetworkCapabilitiesDto? capabilities;
+
+  /// Set for a hub, whose place in a group is every light behind it.
+  final HubGroupPairing? hub;
   final Set<GroupOp> ops;
+
+  /// Why a hub has no part in a run, or null when it has one.
+  String? get hubBlocked => switch (hub) {
+    null => null,
+    (bridgeId: null, supplied: _) => _hubNotNamed,
+    (bridgeId: _, :final supplied) => supplied.isEmpty ? _hubNotPaired : null,
+  };
 
   NetworkGroupMember({
     required this.memberId,
@@ -108,10 +132,14 @@ class NetworkGroupMember {
     this.capabilities,
     this.entities = const [],
     this.stateProbes = const [],
+    this.hub,
   }) : ops = DeviceCategory.parse(category) == DeviceCategory.lock
            ? const <GroupOp>{}
            : {
-               ...supportedNetworkGroupOps(entities),
+               ...supportedNetworkGroupOps(
+                 entities,
+                 suppliedCredentials: hub?.supplied ?? const {},
+               ),
                // A Wi-Fi popled panel shows pride as a picture, which no
                // entity states: its light has no colour to set.
                if (isPopledPanel(capabilities)) GroupOp.prideMode,
@@ -120,7 +148,12 @@ class NetworkGroupMember {
   /// [GroupMember.toConfirm] for a Wi-Fi member. Nothing for one the run leaves
   /// out ([ops]), like a lock.
   List<String> toConfirm(GroupOp op) => ops.contains(op)
-      ? networkSwitchesToConfirm(op, entities, category: category)
+      ? networkSwitchesToConfirm(
+          op,
+          entities,
+          category: category,
+          suppliedCredentials: hub?.supplied ?? const {},
+        )
       : const [];
 }
 
@@ -177,6 +210,16 @@ const _notConfirmed = 'Needs your OK. Open it first';
 
 /// Another colour would have gone out: a light told only a hue has no white.
 const _colorNotShown = 'Cannot show this colour';
+
+/// What picking a bridge for a group picks.
+const everyLightOnBridge = 'Every light on this bridge';
+
+/// What [NetworkGroupRunner._sendDirect] got done, and what of it failed.
+typedef _DirectResult = ({
+  int sent,
+  int tried,
+  List<(Object, StackTrace)> failed,
+});
 
 /// Resolves a spec for a member the app has no stored match for, from what
 /// discovery found — the same matching the device screen would do on connect.
@@ -849,12 +892,23 @@ class NetworkGroupRunner {
   final Future<void> Function(SavedNetworkDevice record, List<String> variants)?
   _recordVariants;
 
+  /// The pinned client a hub is spoken to with, and the pairings it is spoken
+  /// to under. Null in a fixture with no hub in it.
+  final HubHttpClient? _hubClient;
+  final HubCredentialStore? _hubCredentials;
+
+  /// Between two writes to one hub, which passes them on over a radio that
+  /// takes about ten a second.
+  static const hubWritePause = Duration(milliseconds: 100);
+
   NetworkGroupRunner({
     required this._codec,
     required this._soap,
     required this._senderFor,
     this._credentialsFor,
     this._recordVariants,
+    this._hubClient,
+    this._hubCredentials,
   });
 
   /// [firstPosition] and [confirmed] as on [GroupRunner.run].
@@ -990,6 +1044,18 @@ class NetworkGroupRunner {
     }
     final specYaml = member.specYaml;
     if (specYaml == null) return skip('No spec matched this device');
+    if (member.hub case final hub?) {
+      return _runHub(
+        op,
+        member,
+        hub.bridgeId,
+        specYaml,
+        brightnessPercent,
+        color,
+        stop,
+        confirmed: confirmed,
+      );
+    }
     if (!member.ops.contains(op)) {
       return skip("Not supported by this device's spec");
     }
@@ -1069,36 +1135,15 @@ class NetworkGroupRunner {
         );
       }
 
-      var sent = 0;
-      // Of the things one entity stands for, like the outlets of a strip.
-      var childrenTried = 0;
-      final childrenFailed = <(Object, StackTrace)>[];
-      for (final send in plan.direct) {
-        if (stop.stopped) break;
-        final children = await _children(send, specYaml, sender, replies);
-        for (final child in children) {
-          if (stop.stopped) break;
-          if (children.length > 1) childrenTried++;
-          try {
-            await sender.sendAction(send.action, {
-              ...send.values,
-              ...child,
-            }, description: description);
-            sent++;
-          } catch (e, st) {
-            // One outlet's failure must not leave the rest of them on.
-            if (children.length == 1) rethrow;
-            Log.net.debug('one part of ${member.memberId} failed: $e');
-            childrenFailed.add((e, st));
-          }
-        }
-      }
-      if (childrenFailed.firstOrNull case (
-        final error,
-        final trace,
-      ) when sent == 0) {
-        Error.throwWithStackTrace(error, trace);
-      }
+      final direct = await _sendDirect(
+        member,
+        plan.direct,
+        stop,
+        children: (send) => _children(send, specYaml, sender, replies),
+        send: (action, values) =>
+            sender.sendAction(action, values, description: description),
+      );
+      var sent = direct.sent;
 
       var effectsMissing = 0;
       for (final effect in plan.rainbowEffects) {
@@ -1137,13 +1182,7 @@ class NetworkGroupRunner {
         }
       }
 
-      if (childrenFailed.firstOrNull case (final error, _)) {
-        return GroupRunEvent.failed(
-          member.memberId,
-          '${childrenFailed.length} of its $childrenTried parts did not '
-          'do this. ${_failureText(error, op, member)}',
-        );
-      }
+      if (_partsFailed(direct, op, member) case final failed?) return failed;
       // A strip whose rainbow could not be found got, at most, switched on:
       // "1 command sent" would read as the rainbow showing, and "Cancelled"
       // as the user's doing.
@@ -1174,6 +1213,165 @@ class NetworkGroupRunner {
     }
   }
 
+  /// Every light behind a paired hub, one write each.
+  Future<GroupRunEvent> _runHub(
+    GroupOp op,
+    NetworkGroupMember member,
+    String? bridgeId,
+    String specYaml,
+    double? brightnessPercent,
+    Rgb? color,
+    StopSignal stop, {
+    required bool confirmed,
+  }) async {
+    GroupRunEvent skip(String detail) =>
+        GroupRunEvent.skipped(member.memberId, detail);
+    final client = _hubClient;
+    final host = member.record.host;
+    try {
+      if (bridgeId == null) return skip(_hubNotNamed);
+      final paired = await _hubCredentials?.credentials(bridgeId);
+      if (paired == null || client == null) return skip(_hubNotPaired);
+      final supplied = HueBridgeVocabulary.suppliedBy(paired);
+      if (!confirmed &&
+          networkSwitchesToConfirm(
+            op,
+            member.entities,
+            category: member.category,
+            suppliedCredentials: supplied,
+          ).isNotEmpty) {
+        return skip(_notConfirmed);
+      }
+      final plan = resolveNetworkGroupPlan(
+        op: op,
+        entities: member.entities,
+        brightnessPercent: brightnessPercent,
+        color: color,
+        suppliedCredentials: supplied,
+      );
+      if (plan.direct.isEmpty) {
+        return skip("Not supported by this device's spec");
+      }
+      // An address can have come to belong to another bridge, and this one's
+      // key is not for it.
+      if (await HueBridgeVocabulary.confirmedBridgeId(client, host) !=
+          bridgeId) {
+        throw HubTlsException('another bridge answered for $bridgeId');
+      }
+
+      final replies = <String, String>{};
+      var first = true;
+      final result = await _sendDirect(
+        member,
+        plan.direct,
+        stop,
+        children: (send) async {
+          final command = send.entity.stateCommand;
+          final reply = replies[command] ??= await client.send(
+            host,
+            bridgeId,
+            await _codec.renderNetworkHttpStateRequest(
+              specYaml: specYaml,
+              stateCommand: command,
+              values: HueBridgeVocabulary.credentialValues(
+                send.entity.actions,
+                paired,
+              ),
+            ),
+          );
+          return _childValues(send, specYaml, reply);
+        },
+        send: (action, values) async {
+          if (!first) await Future<void>.delayed(hubWritePause);
+          first = false;
+          final request = await _codec.renderNetworkHttpCommand(
+            specYaml: specYaml,
+            commandName: action.commandName,
+            values: {
+              ...HueBridgeVocabulary.credentialValues([action], paired),
+              ...values,
+            },
+          );
+          await client.send(host, bridgeId, request);
+        },
+      );
+      if (_partsFailed(result, op, member) case final failed?) return failed;
+      if (result.sent == 0) {
+        return skip(
+          stop.stopped ? 'Cancelled' : 'No lights on this bridge yet',
+        );
+      }
+      return GroupRunEvent(
+        deviceId: member.memberId,
+        status: GroupDeviceStatus.ok,
+        detail: stop.stopped
+            ? '${result.sent} commands sent'
+            : 'Sent to every light on this bridge',
+      );
+    } catch (e) {
+      return GroupRunEvent.failed(member.memberId, _failureText(e, op, member));
+    }
+  }
+
+  /// Send each of [sends] to every one of the things it stands for.
+  Future<_DirectResult> _sendDirect(
+    NetworkGroupMember member,
+    List<GroupNetworkSend> sends,
+    StopSignal stop, {
+    required Future<List<Map<String, String>>> Function(GroupNetworkSend send)
+    children,
+    required Future<void> Function(
+      NetworkActionDto action,
+      Map<String, String> values,
+    )
+    send,
+  }) async {
+    var sent = 0;
+    // Of the things one entity stands for, like the outlets of a strip.
+    var tried = 0;
+    final failed = <(Object, StackTrace)>[];
+    for (final each in sends) {
+      if (stop.stopped) break;
+      final targets = await children(each);
+      for (final target in targets) {
+        if (stop.stopped) break;
+        if (targets.length > 1) tried++;
+        try {
+          await send(each.action, {...each.values, ...target});
+          sent++;
+        } catch (e, st) {
+          // One outlet's failure must not leave the rest of them on.
+          if (targets.length == 1 || _hubGone(e)) rethrow;
+          Log.net.debug('one part of ${member.memberId} failed: $e');
+          failed.add((e, st));
+        }
+      }
+    }
+    if (failed.firstOrNull case (final error, final trace) when sent == 0) {
+      Error.throwWithStackTrace(error, trace);
+    }
+    return (sent: sent, tried: tried, failed: failed);
+  }
+
+  /// Nothing more sent to this hub could arrive, and each try takes its time.
+  static bool _hubGone(Object error) =>
+      error is HubUnreachableException ||
+      error is HubAuthException ||
+      error is HubTlsException;
+
+  static GroupRunEvent? _partsFailed(
+    _DirectResult result,
+    GroupOp op,
+    NetworkGroupMember member,
+  ) => switch (result.failed.firstOrNull) {
+    null => null,
+    (final error, _) => GroupRunEvent.failed(
+      member.memberId,
+      '${result.failed.length} of its ${result.tried} parts did not '
+      'do this. ${_failureText(error, op, member)}',
+    ),
+  };
+
   static String _failureText(
     Object error,
     GroupOp op,
@@ -1181,7 +1379,13 @@ class NetworkGroupRunner {
   ) => friendlyErrorText(
     error,
     context: 'group ${op.name} on ${member.memberId}',
-    fallback: 'Could not reach this device.',
+    fallback: switch (error) {
+      HubAuthException() =>
+        'The bridge no longer recognises this app. Pair again.',
+      HubTlsException() =>
+        'This may not be the bridge you paired with. Open it to see more.',
+      _ => 'Could not reach this device.',
+    },
     log: Log.net,
   );
 
@@ -1266,6 +1470,14 @@ class NetworkGroupRunner {
           transport: send.action.transport,
         ))?.raw;
     if (reply == null) return const [];
+    return _childValues(send, specYaml, reply);
+  }
+
+  Future<List<Map<String, String>>> _childValues(
+    GroupNetworkSend send,
+    String specYaml,
+    String reply,
+  ) async {
     final children = await _codec.listNetworkInstances(
       specYaml: specYaml,
       entityName: send.entity.name,
@@ -1273,7 +1485,7 @@ class NetworkGroupRunner {
     );
     return [
       for (final child in children)
-        {for (final param in params) param.param: child.id},
+        {for (final param in send.action.instanceParams) param.param: child.id},
     ];
   }
 
