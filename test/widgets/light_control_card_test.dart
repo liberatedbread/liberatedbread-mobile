@@ -1139,14 +1139,59 @@ void main() {
         find.byKey(const ValueKey('light-effect-param:speed')),
         findsOneWidget,
       );
-      expect(find.text('Speed 5'), findsOneWidget);
+      // Midway: the slowest a device goes may be not at all.
+      expect(find.text('Speed 53'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('light-effect-picker')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Effect 2').last);
       await tester.pumpAndSettle();
-      expect(codec.encodeCalls.single.params, {'mode': 2.0, 'speed': 5.0});
+      expect(codec.encodeCalls.single.params, {'mode': 2.0, 'speed': 53.0});
     });
+
+    testWidgets(
+      'beside a mode, picks the effect, and either one resends both',
+      (tester) async {
+        final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+        const range = ParameterDto(
+          name: 'effect',
+          valueType: 'uint8',
+          min: 0,
+          max: 9,
+          userSettable: true,
+        );
+        await tester.pumpWidget(
+          _wrap(
+            entity(const ['mode', 'effect']),
+            codec: codec,
+            ble: FakeBleService(),
+            spec: spec(const [
+              ParameterDto(
+                name: 'mode',
+                valueType: 'uint8',
+                min: 1,
+                max: 7,
+                userSettable: true,
+              ),
+              range,
+            ]),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('light-effect-picker')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Effect 3').last);
+        await tester.pumpAndSettle();
+        await tester.drag(
+          find.byKey(const ValueKey('light-effect-param:mode')),
+          const Offset(900, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(codec.encodeCalls.map((c) => c.params), [
+          {'mode': 1.0, 'effect': 3.0},
+          {'mode': 7.0, 'effect': 3.0},
+        ]);
+      },
+    );
 
     testWidgets('an effect value with no declared shape stays a named note', (
       tester,

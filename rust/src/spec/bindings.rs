@@ -483,6 +483,10 @@ fn resolve_bound_value<'a>(
             .or_else(|| {
                 (role == SET_VALUE_ROLE && fixed.is_empty())
                     .then(|| qualify_read_back(entity, service, characteristic, name, command))?
+            })
+            .or_else(|| {
+                (role == SET_EFFECT.role && fixed.is_empty())
+                    .then(|| qualify_effect(service, characteristic, name, command))?
             });
         Some(action)
     })
@@ -540,6 +544,59 @@ fn qualify_defaulted<'a>(
         min: declared.min,
         max: declared.max,
         fixed_values: fixed.to_vec(),
+        needs_current: false,
+    })
+}
+
+/// An effect that goes out with something else to choose: Happy Lighting's
+/// `set_mode` (`mode`, `speed`), an SP6xxE's `mode` and `effect`.
+///
+/// Two values are ambiguous for a role with one control. An effect has a card
+/// that draws a picker and a slider for each of the rest, so all that has to be
+/// known is how far each goes: whole numbers, with bounds or a list, as sent.
+fn qualify_effect<'a>(
+    service: &'a Service,
+    characteristic: &'a Characteristic,
+    name: &'a str,
+    command: &'a Command,
+) -> Option<ResolvedAction<'a>> {
+    if command.advanced
+        || unsupported_write_kind(characteristic, command).is_some()
+        || !is_writable(characteristic)
+    {
+        return None;
+    }
+    let params = &command.parameters.as_ref()?.params;
+    let mut open: Vec<&str> = Vec::new();
+    for element in command.template.as_ref()? {
+        let TemplateElement::Param(param) = element else {
+            continue;
+        };
+        let declared = params.get(param.as_str())?;
+        if !declared.is_user_settable() || open.contains(&param.as_str()) {
+            continue;
+        }
+        let bounded = matches!((declared.min, declared.max), (Some(min), Some(max)) if min < max)
+            || declared.allowed.as_ref().is_some_and(|a| !a.is_empty());
+        if !bounded
+            || declared.value_type.integer_range().is_none()
+            || declared.value_type == ValueType::Float32
+            || declared.scale.is_some()
+            || declared.value_offset.is_some()
+        {
+            return None;
+        }
+        open.push(param);
+    }
+    (open.len() > 1).then_some(ResolvedAction {
+        role: SET_EFFECT.role,
+        service,
+        characteristic,
+        command_name: Some(name),
+        user_params: open,
+        min: None,
+        max: None,
+        fixed_values: Vec::new(),
         needs_current: false,
     })
 }
@@ -2634,6 +2691,69 @@ entities:
 
     fn roles(actions: &[ResolvedAction<'_>]) -> Vec<&'static str> {
         actions.iter().map(|a| a.role).collect()
+    }
+
+    /// An effect picked together with something else, which the light's card
+    /// draws, and the two shapes no card could.
+    #[test]
+    fn an_effect_may_bring_its_other_settings() {
+        let resolved = |template: &str, parameters: &str| {
+            let spec = spec_with(
+                r#"
+  - name: Strip
+    platform: light
+    commands:
+      set_effect: set_mode
+"#,
+                &format!(
+                    r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Control
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Write
+        properties: [write]
+        commands:
+          set_mode:
+            description: An effect
+            template: [187, {template}]
+            parameters:
+{parameters}
+"#
+                ),
+            );
+            actions_for(&spec)
+                .iter()
+                .map(|a| (a.role, a.user_params.join(","), a.min, a.max))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            resolved(
+                r#""{mode}", "{pad}", "{speed}""#,
+                "              mode: {type: uint8, min: 0, max: 255}
+              pad: {type: uint8, default: 0}
+              speed: {type: uint8, min: 0, max: 255}"
+            ),
+            [("set_effect", "mode,speed".to_string(), None, None)]
+        );
+        for rest in [
+            "{type: uint8}",
+            "{type: bytes, max_length: 4}",
+            "{type: float32, min: 0, max: 1}",
+            "{type: uint8, min: 0, max: 100, scale: 0.1}",
+        ] {
+            assert_eq!(
+                resolved(
+                    r#""{mode}", "{rest}""#,
+                    &format!(
+                        "              mode: {{type: uint8, min: 0, max: 255}}
+              rest: {rest}"
+                    )
+                ),
+                [],
+                "{rest}"
+            );
+        }
     }
 
     /// example-bulb's shape: explicit role map, fixed on/off, parameterized

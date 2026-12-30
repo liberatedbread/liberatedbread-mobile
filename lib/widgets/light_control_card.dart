@@ -99,8 +99,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   double? _effectValue;
 
   /// Positions of the effect command's other knobs (a speed, say), by
-  /// parameter name. Each starts at its declared minimum, shown beside it.
+  /// parameter name, once moved; see [_extraValue].
   final Map<String, double> _effectExtras = {};
+
+  /// Where one of those knobs stands, shown beside it: at its minimum until
+  /// moved, but for a speed, whose minimum may be an effect standing still.
+  double _extraValue(ParameterDto p) =>
+      _effectExtras[p.name] ??
+      (p.name == 'speed' ? ((p.min! + p.max!) / 2).roundToDouble() : p.min!);
 
   /// The white last picked here, as the command takes it.
   double? _white;
@@ -253,6 +259,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     if (open.isEmpty) return null;
     final picker =
         open.where((p) => p.allowed?.isNotEmpty ?? false).firstOrNull ??
+        // Beside a `mode` it is the effect that is picked by number.
+        open.where((p) => p.name.startsWith('effect')).firstOrNull ??
         open.where((p) => _effectParamNames.contains(p.name)).firstOrNull ??
         open.first;
     final choices = _effectChoices(picker);
@@ -442,7 +450,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
       effect.action,
       extra: {
         effect.param: value,
-        for (final p in effect.extras) p.name: _effectExtras[p.name] ?? p.min!,
+        for (final p in effect.extras) p.name: _extraValue(p),
       },
     );
   }
@@ -842,10 +850,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                           '${humanizeName(p.name)} ${v.round()}',
                       min: p.min!,
                       max: p.max!,
-                      value: (_effectExtras[p.name] ?? p.min!).clamp(
-                        p.min!,
-                        p.max!,
-                      ),
+                      value: _extraValue(p),
                       onChanged: _sending
                           ? null
                           : (v) => setState(
@@ -856,7 +861,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                   ),
                   Text(
                     '${humanizeName(p.name)} '
-                    '${(_effectExtras[p.name] ?? p.min!).round()}',
+                    '${_extraValue(p).round()}',
                     style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),

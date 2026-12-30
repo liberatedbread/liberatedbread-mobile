@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   yet tried on real hardware.
 - **Type a number that has no upper limit**, such as an Anova cooker's timer,
   which moved one minute per tap. Not yet tried on real hardware.
+- **Effects on Happy Lighting strips and BanlanX SP6xxE controllers**, with
+  their speed or mode beside them. Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.
