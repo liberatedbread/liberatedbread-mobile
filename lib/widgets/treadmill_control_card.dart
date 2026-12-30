@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_keys.dart';
 import '../core/error_text.dart';
+import '../core/hex.dart';
 import '../core/value_format.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/device_spec_match_provider.dart';
@@ -154,7 +155,8 @@ _resolve(
     final commandName = action?.commandName;
     if (action == null || commandName == null) return null;
     for (final c in commands) {
-      if (c.charUuid.toLowerCase() == action.characteristicUuid.toLowerCase() &&
+      if (normalizeUuid(c.charUuid) ==
+              normalizeUuid(action.characteristicUuid) &&
           c.command.name == commandName) {
         return c;
       }
