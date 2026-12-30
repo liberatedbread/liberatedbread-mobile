@@ -25,11 +25,10 @@ const _plant = 'C4:7C:8D:61:22:04';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late bool rustReady;
   late MockBleService ble;
   late ProviderContainer app;
 
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -44,10 +43,7 @@ void main() {
 
   void testDevice(String description, Future<void> Function() body) =>
       test(description, () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         await body();
       });
 

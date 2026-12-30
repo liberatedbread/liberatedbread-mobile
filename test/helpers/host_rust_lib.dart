@@ -46,6 +46,7 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
+import 'package:flutter_test/flutter_test.dart' show markTestSkipped, setUpAll;
 import 'package:liberated_bread_mobile/src/rust/frb_generated.dart'
     show RustLib;
 
@@ -238,6 +239,36 @@ Future<bool> initHostRustLib() async {
         : RustLib.init(externalLibrary: ExternalLibrary.open(path)),
     requireLoaded: _envFlag('LB_REQUIRE_RUST_LIB'),
   );
+}
+
+/// Whether the host Rust library is loaded in this isolate.
+///
+/// The one flag every FFI-backed suite used to keep for itself (`rustReady`,
+/// `rust`, `native`, ...), each set from [initHostRustLib] in its own
+/// `setUpAll`. For the rare place that must branch without marking a test
+/// skipped: a `setUpAll` that only loads a spec when there is a codec to load
+/// it with, or a body whose `setUp` has already done the marking.
+bool get hostRustLibLoaded => RustLib.instance.initialized;
+
+/// Loads the host Rust library once before the tests of the enclosing scope.
+///
+/// Call it at a scope that encloses every test using [skipUnlessRust] — the top
+/// of `main()` unless the suite has a reason to be narrower. A test outside
+/// that scope would find nothing loaded and skip, silently, on a bare
+/// `flutter test`; LB_REQUIRE_RUST_LIB cannot catch that, since it only
+/// throws from inside [initHostRustLib].
+void useHostRustLib() => setUpAll(initHostRustLib);
+
+/// Marks the running test skipped, and returns true, when the host Rust
+/// library is not loaded. Use as `if (skipUnlessRust()) return;`.
+///
+/// One wording for one condition: this guard was hand-written some three
+/// hundred times under six different messages. Under LB_REQUIRE_RUST_LIB=1
+/// it never skips, because [initHostRustLib] has already thrown.
+bool skipUnlessRust() {
+  if (hostRustLibLoaded) return false;
+  markTestSkipped('host Rust library unavailable');
+  return true;
 }
 
 /// The load loop behind [initHostRustLib], with the FFI entry point injected

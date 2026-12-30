@@ -27,8 +27,7 @@ Future<Object?> failureOf(Future<Object?> sent) async {
 }
 
 void main() {
-  late bool rust;
-  setUpAll(() async => rust = await initHostRustLib());
+  useHostRustLib();
 
   late FakePillBox box;
   late FakeClassicLinks links;
@@ -39,7 +38,7 @@ void main() {
     String spec = 'quin-pillcalendar',
     String name = 'A170',
   }) => test(description, () {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     box = FakePillBox();
     links = FakeClassicLinks(reply: box.answer);
     fakeAsync((async) {

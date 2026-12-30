@@ -33,8 +33,7 @@ import '../helpers/host_rust_lib.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
 
   Future<ProviderContainer> container() async {
     SharedPreferences.setMockInitialValues({});
@@ -132,10 +131,7 @@ void main() {
   for (final named in [true, false]) {
     test('a device the scan list names opens as that device, '
         '${named ? 'its name heard' : 'its name not heard'}', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       await expectListAndScreenAgree(named: named, remember: noteSighting);
     });
   }
@@ -146,10 +142,7 @@ void main() {
     // because those say they advertise the service it was advertising.
     test('a device is taken for no less by advertising a service of its own, '
         '${named ? 'its name heard' : 'its name not heard'}', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final c = await container();
       final catalogue = await c.read(specCatalogueProvider.future);
       var tried = 0;
@@ -190,10 +183,7 @@ void main() {
   }
 
   test('and opens as it again from Saved, by what its record kept', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     await expectListAndScreenAgree(
       named: false,
       remember: (c, unit) async {

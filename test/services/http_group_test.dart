@@ -78,12 +78,10 @@ final _codec = RealSpecCodec();
 void main() {
   late String yaml;
   late DeviceSpecDto spec;
-  var rust = false;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    rust = await initHostRustLib();
-    if (!rust) return;
+    if (!await initHostRustLib()) return;
     yaml = File(
       'vendor/protocol-specs/device-specs/devices/elgato-key-light.yaml',
     ).readAsStringSync();
@@ -129,7 +127,7 @@ void main() {
   }
 
   test('is asked all three, and switched', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final light = _KeyLight(const {});
     final event = await turnOff(light);
 
@@ -144,7 +142,7 @@ void main() {
     ('left waiting', const ControlTimeoutException()),
   ]) {
     test('is switched though one question is $label', () async {
-      if (!rust) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       for (final path in [_accessory, _battery]) {
         final light = _KeyLight({path: failure});
         final event = await turnOff(light);
@@ -156,7 +154,7 @@ void main() {
   }
 
   test('is not asked again when there is nobody there', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final light = _KeyLight({
       for (final path in [_settings, _accessory, _battery]) path: _nobodyThere,
     });

@@ -353,11 +353,9 @@ void main() {
   });
 
   group('the header layout the client reads (R-160)', () {
-    late final bool rustReady;
-
     setUpAll(() async {
       TestWidgetsFlutterBinding.ensureInitialized();
-      rustReady = await initHostRustLib();
+      await initHostRustLib();
     });
 
     test(
@@ -368,10 +366,7 @@ void main() {
         // not load — main() carries on without it by design. What that offset
         // must not do is drift away from `lifx::parse_header`, so this decodes
         // a crafted frame through Rust and requires the two to agree.
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         for (final sequence in [1, 42, 255]) {
           final frame = Uint8List(36);
           frame[23] = sequence;
@@ -387,10 +382,7 @@ void main() {
     );
 
     test('Rust writes the message type where the client reads it', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final frame = await buildLifxZonesRequest(
         targetMac: '',
         start: 0,
@@ -402,10 +394,7 @@ void main() {
     });
 
     test('a datagram too short to be a LIFX frame yields nothing', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       expect(await lifxReplySequence(datagram: Uint8List(8)), isNull);
     });
   });

@@ -91,11 +91,7 @@ class _Pax extends FakeBleService {
 }
 
 void main() {
-  late bool rustReady;
-
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   PaxBleClient client(_Pax unit) => PaxBleClient(
     ble: unit,
@@ -105,7 +101,7 @@ void main() {
   );
 
   test('a PAX 3 reads temperature and battery', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final unit = _Pax(answers: [_temperature, _battery]);
     final reader = client(unit);
     final reading = await reader
@@ -129,7 +125,7 @@ void main() {
   test(
     'an Era Pro is refused before anything is subscribed or written',
     () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final unit = _Pax(services: const [_service, _dis, _enrollment]);
       final reader = client(unit);
       await expectLater(
@@ -149,7 +145,7 @@ void main() {
   );
 
   test('a unit that answers garbage is reported, not shown', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final unit = _Pax(answers: [List.filled(20, 0xEE), List.filled(3, 1)]);
     final reader = client(unit);
     await expectLater(
@@ -165,7 +161,7 @@ void main() {
   });
 
   test('a unit that answers nothing is reported', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final unit = _Pax(notifies: false);
     final reader = client(unit);
     await expectLater(

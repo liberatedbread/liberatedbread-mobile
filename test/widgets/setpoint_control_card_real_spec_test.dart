@@ -35,21 +35,20 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final codec = RealSpecCodec();
-  late final bool rustReady;
   late final String cometYaml;
   late final String hotwiredYaml;
   late final DeviceSpecDto comet;
   late final DeviceSpecDto hotwired;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     cometYaml = await rootBundle.loadString(
       '$_devices/eurotronic-comet-blue.yaml',
     );
     hotwiredYaml = await rootBundle.loadString(
       '$_devices/hotwired-heated-gear.yaml',
     );
-    if (rustReady) {
+    if (hostRustLibLoaded) {
       comet = await codec.loadDeviceSpec(cometYaml);
       hotwired = await codec.loadDeviceSpec(hotwiredYaml);
     }
@@ -80,10 +79,7 @@ void main() {
   testWidgets('a vendored climate entity arrives with its bounds and action', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
 
     final entity = comet.entities.firstWhere(
       (e) => e.name == 'Radiator Thermostat',
@@ -105,10 +101,7 @@ void main() {
   testWidgets('dialling the card writes the real setpoint frame', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
 
     final entity = comet.entities.firstWhere(
       (e) => e.name == 'Radiator Thermostat',
@@ -139,10 +132,7 @@ void main() {
   testWidgets('heated gear gets a slider for its level, and Off is one tap', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
 
     final entity = hotwired.entities.firstWhere((e) => e.name == 'Heat Level');
     final ble = FakeBleService();

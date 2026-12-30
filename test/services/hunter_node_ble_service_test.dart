@@ -99,8 +99,7 @@ Matcher _says(String part) => throwsA(
 );
 
 void main() {
-  var rustReady = false;
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
 
   late ScriptedBleService radio;
   late _Unit unit;
@@ -108,7 +107,7 @@ void main() {
   String? pin;
 
   setUp(() async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     pin = '1234';
     radio = ScriptedBleService(servicesToReturn: _controller);
     unit = _Unit(radio);
@@ -128,7 +127,7 @@ void main() {
       ble.writeCharacteristic('d', _msg, _request, utf8.encode(body));
 
   test('the PIN is proved once and requests go in 20-byte pieces', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     await send(_start);
     await send(_stop);
     expect(unit.logins, 1);
@@ -144,7 +143,7 @@ void main() {
   });
 
   test('a reply in pieces reaches subscribers whole', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     final heard = <String>[];
     final listening = ble
         .subscribeCharacteristic('d', _msg, _response)
@@ -156,7 +155,7 @@ void main() {
   });
 
   test('without a PIN nothing is written at all', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     pin = null;
     await expectLater(send(_stop), _says('PIN'));
     pin = '12';
@@ -165,7 +164,7 @@ void main() {
   });
 
   test('a wrong PIN is not offered twice, and a new one is', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     pin = '0000';
     await expectLater(send(_read), _says('did not accept the PIN'));
     await expectLater(send(_read), _says('did not accept the PIN'));
@@ -176,7 +175,7 @@ void main() {
   });
 
   test('a challenge that cannot be answered is asked for again', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     unit.challenges = [
       [0xae, 0, 0, 0xbe, 0, 0],
       [0xae, 0, 0x98, 0xbe, 0, 0],
@@ -186,20 +185,20 @@ void main() {
   });
 
   test('a start nobody confirmed is sent once and said to be open', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     unit.replies.remove(_start);
     await expectLater(send(_start), _says('may be watering'));
     expect(unit.requests, [_start]);
   });
 
   test('a refused start says so', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     unit.replies[_start] = '{"Status":3}';
     await expectLater(send(_start), _says('did not accept'));
   });
 
   test('stop overtakes a start in flight and drops the one behind', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     await send(_read);
     unit.requests.clear();
     unit.replies.remove(_start);
@@ -223,7 +222,7 @@ void main() {
   });
 
   test('a new link logs in again', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     await send(_read);
     radio.drop();
     await send(_read);
@@ -231,7 +230,7 @@ void main() {
   });
 
   test('a link lost mid-request fails it', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     unit.replies.remove(_read);
     final failed = expectLater(
       send(_read),
@@ -243,7 +242,7 @@ void main() {
   });
 
   test('nothing else is written to a controller', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     await expectLater(send('{"HunterCustom":{}}'), _says('not a request'));
     await expectLater(
       ble.writeCharacteristic('d', HunterNodeBleService.pinService, _pin, [1]),
@@ -253,7 +252,7 @@ void main() {
   });
 
   test('another UART device keeps its UART, and gets no watering', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     final other = ScriptedBleService(servicesToReturn: [_uart]);
     final over = HunterNodeBleService(other, pinOf: (_) async => pin);
     await over.writeCharacteristic('d', _msg, _request, [1, 2]);

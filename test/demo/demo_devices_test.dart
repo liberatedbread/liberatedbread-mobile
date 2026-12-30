@@ -49,13 +49,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final codec = RealSpecCodec();
-  late bool rustReady;
   late Map<String, String> specs;
   late List<NetworkDevice> found;
   late ProviderContainer app;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     specs = await bundledSpecs();
     found = await MockNetworkScanService()
         .scan(timeout: Duration.zero)
@@ -76,10 +75,7 @@ void main() {
 
   void testDevice(String description, Future<void> Function() body) =>
       test(description, () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         await body();
       });
 

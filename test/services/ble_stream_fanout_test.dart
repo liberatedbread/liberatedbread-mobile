@@ -30,12 +30,11 @@ const _frame = [0x40, 2, 0, 0x31, 0x20, 0xa0, 0x8c, 0x7f, 1];
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late EmulatedBleAdapter ble;
-  late bool rustReady;
   late String yaml;
 
   setUpAll(() async {
     ble = EmulatedBleAdapter.install();
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = File(
       'vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml',
     ).readAsStringSync();
@@ -76,7 +75,7 @@ void main() {
             bytes,
           ) {
             seen[i].add(bytes);
-            if (rustReady) {
+            if (hostRustLibLoaded) {
               decodes[i].add(
                 codec.decodeValue(
                   specYaml: yaml,
@@ -104,7 +103,7 @@ void main() {
         );
       }
 
-      if (rustReady) {
+      if (hostRustLibLoaded) {
         for (final mine in decodes) {
           final answers = await Future.wait(mine);
           expect(answers.first, isEmpty, reason: 'the head alone is partial');

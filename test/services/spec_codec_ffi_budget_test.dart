@@ -47,21 +47,17 @@ Future<({int syncUs, int totalUs})> _timed(Future<void> Function() body) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
   late final Map<String, String> specs;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     specs = await bundledSpecs();
   });
 
   test(
     'loading the catalogue does not block the isolate in one burst',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final codec = RealSpecCodec();
       final yamlBytes = specs.values.fold(0, (n, y) => n + y.length);
 
@@ -106,10 +102,7 @@ void main() {
   test(
     'matching a connected device sends two strings, not the catalogue',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final codec = RealSpecCodec();
       final catalogue = await codec.loadCatalogue(specs);
       final dtos = <DeviceSpecDto>[
@@ -167,10 +160,7 @@ void main() {
   );
 
   test('a notification decode does not re-send the spec', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // The largest bundled specs are the ones that hurt: a chatty notify
     // characteristic on an 85 KB spec re-encoded it per packet per widget.
     final biggest = specs.entries.toList()

@@ -27,22 +27,21 @@ import '../helpers/host_rust_lib.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final codec = RealSpecCodec();
-  late final bool rustReady;
   late final String yaml;
   late final DeviceSpecDto spec;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/'
       'jlx-laser-distance-meter.yaml',
     );
-    if (rustReady) spec = await codec.loadDeviceSpec(yaml);
+    if (hostRustLibLoaded) spec = await codec.loadDeviceSpec(yaml);
   });
 
   testWidgets('a reading is listed, and listed again next time', (
     tester,
   ) async {
-    if (!rustReady) return markTestSkipped('host Rust library not loaded');
+    if (skipUnlessRust()) return;
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

@@ -33,21 +33,20 @@ const _wakeup = '00000a30-0000-1000-8000-00805f9b34fb';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
   late final String yaml;
   late final DeviceSpecDto spec;
   late final String braunYaml;
   late final DeviceSpecDto braunSpec;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/foreo-peach-2.yaml',
     );
     braunYaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/braun-silk-expert-pro5.yaml',
     );
-    if (rustReady) {
+    if (hostRustLibLoaded) {
       spec = await RealSpecCodec().loadDeviceSpec(yaml);
       braunSpec = await RealSpecCodec().loadDeviceSpec(braunYaml);
     }
@@ -56,10 +55,7 @@ void main() {
   testWidgets('unknown service keeps typed IPL commands usable', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     expect(spec.protocolHandler, 'ipl_foreo');
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1;
@@ -171,10 +167,7 @@ void main() {
   testWidgets('Braun setup actions do not leak into generic commands', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     const braunCommand = 'a0f03c00-5047-4d53-8208-4f72616c2d42';
     const services = [
       BleDiscoveredService(uuid: braunCommand, characteristics: []),

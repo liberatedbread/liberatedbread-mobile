@@ -28,8 +28,7 @@ import '../helpers/host_rust_lib.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
 
   bool hasOwnPanel(CatalogueSpec spec) =>
       enphaseKeyOf(spec) != null ||
@@ -38,10 +37,7 @@ void main() {
       classicStreamFoundOverBle(spec) != null;
 
   test('what the user says a device is decides whose panel it gets', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final c = ProviderContainer(

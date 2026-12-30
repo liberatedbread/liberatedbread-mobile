@@ -104,11 +104,10 @@ class _Way implements E1Link {
 
 void main() {
   final codec = FakeSpecCodec();
-  late bool native;
-  setUpAll(() async => native = await initHostRustLib());
+  useHostRustLib();
 
   test('it signs in, listens where the printer speaks, and is heard', () async {
-    if (!native) return markTestSkipped('no host Rust library');
+    if (skipUnlessRust()) return;
     final broker = _Broker();
     final logged = captureLog();
     final heard = <E1Message>[];
@@ -290,7 +289,7 @@ void main() {
 
     test('the same frames go out on the command channel and are heard on '
         'the printer\'s', () async {
-      if (!native) return markTestSkipped('no host Rust library');
+      if (skipUnlessRust()) return;
       final sessions = <_Session>[];
       final asked = <(String, String?)>[];
       final found = <String>[];
@@ -351,7 +350,7 @@ void main() {
 
     test('a session the printer ended, or an old one, gives way to a new '
         'one', () async {
-      if (!native) return markTestSkipped('no host Rust library');
+      if (skipUnlessRust()) return;
       final sessions = <_Session>[];
       var now = DateTime(2026);
       final heard = <E1Message>[];
@@ -386,7 +385,7 @@ void main() {
     });
 
     test('a printer that has left the network closes the link', () async {
-      if (!native) return markTestSkipped('no host Rust library');
+      if (skipUnlessRust()) return;
       var there = true;
       var now = DateTime(2026);
       final link = await E1LocalLink.open(

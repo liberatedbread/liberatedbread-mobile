@@ -13,15 +13,14 @@ import '../helpers/host_rust_lib.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final codec = RealSpecCodec();
-  var rust = false;
-  setUpAll(() async => rust = await initHostRustLib());
+  useHostRustLib();
 
   String yamlOf(String name) => File(
     'vendor/protocol-specs/device-specs/devices/$name.yaml',
   ).readAsStringSync();
 
   test('the slow cooker and the smart plugs are asked about', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wemo = yamlOf('wemo-devices');
     final wemoKind = (await codec.loadDeviceSpec(wemo)).category;
     final govee = await codec.loadDeviceSpec(yamlOf('govee-h5080-plug'));
@@ -44,7 +43,7 @@ void main() {
   });
 
   test('a TV and a light are not', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     for (final name in ['sony-bravia', 'elgato-key-light']) {
       final yaml = yamlOf(name);
       final controls = (await codec.networkEntitiesForDevice(

@@ -25,10 +25,10 @@ void main() {
     'vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml',
   ).readAsStringSync();
   late DeviceSpecDto spec;
-  late bool rust;
   setUpAll(() async {
-    rust = await initHostRustLib();
-    if (rust) spec = await RealSpecCodec().loadDeviceSpec(yaml);
+    if (await initHostRustLib()) {
+      spec = await RealSpecCodec().loadDeviceSpec(yaml);
+    }
   });
 
   Future<void> show(
@@ -71,7 +71,7 @@ void main() {
   testWidgets('a pill box: warned about, connected to, read and set', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final box = FakePillBox();
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links);
@@ -154,7 +154,7 @@ void main() {
   testWidgets('daily alarms: added, sent whole, switched off and deleted', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final box = FakePillBox();
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links);
@@ -264,7 +264,7 @@ void main() {
   testWidgets('a model that only rings daily is offered nothing else', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final box = FakePillBox();
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links, name: 'A1310');
@@ -297,7 +297,7 @@ void main() {
   testWidgets('a device that does not answer is tried once, then on request', (
     tester,
   ) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final links = FakeClassicLinks()
       ..connectError = const ClassicLinkException('Nobody there.');
     await show(tester, links);
@@ -312,7 +312,7 @@ void main() {
   });
 
   testWidgets('where no such link can be opened, it says why', (tester) async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     await show(tester, const ClassicLinkService.unavailable('Not on this.'));
     await tester.tap(find.textContaining('I understand'));
     await tester.pumpAndSettle();

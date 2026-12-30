@@ -114,11 +114,7 @@ class _Wheel extends FakeBleService {
 }
 
 void main() {
-  late bool rustReady;
-
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   InMotionBleClient client(_Wheel wheel) => InMotionBleClient(
     ble: wheel,
@@ -128,7 +124,7 @@ void main() {
   );
 
   test('a V11 is identified and its telemetry read', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wheel = _Wheel();
     final reader = client(wheel);
     final reading = await reader
@@ -163,7 +159,7 @@ void main() {
   test(
     'a legacy wheel is refused before anything is subscribed or written',
     () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final wheel = _Wheel(services: const [_legacy, _legacyWrite]);
       await expectLater(
         client(wheel).watch(),
@@ -175,7 +171,7 @@ void main() {
   );
 
   test('a wheel that answers garbage is reported', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wheel = _Wheel(answers: _Answers.garbage);
     await expectLater(
       client(wheel).watch(),
@@ -194,7 +190,7 @@ void main() {
   });
 
   test('a wheel that answers nothing is reported', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final wheel = _Wheel(answers: _Answers.nothing);
     await expectLater(
       client(wheel).watch(),
@@ -209,7 +205,7 @@ void main() {
   });
 
   test('a model whose layout the spec does not state is not decoded', () async {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     // Series 9, type 9: code 99, which the spec does not list. Its checksum
     // is right, so the frame is read and the model refused, not dropped.
     final body = _hex('11088201020909020100');

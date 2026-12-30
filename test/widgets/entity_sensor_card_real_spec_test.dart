@@ -66,7 +66,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final codec = RealSpecCodec();
-  late final bool rustReady;
   late final String yaml;
   late final DeviceSpecDto spec;
   late final String gerbingYaml;
@@ -77,14 +76,14 @@ void main() {
   // fake clock does not advance for it — an await on one inside a test hangs
   // until the ten-minute timeout rather than resolving.
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/airthings-wave-family.yaml',
     );
     gerbingYaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/gerbing-thermogauge.yaml',
     );
-    if (rustReady) {
+    if (hostRustLibLoaded) {
       spec = await codec.loadDeviceSpec(yaml);
       gerbing = await codec.loadDeviceSpec(gerbingYaml);
     }
@@ -93,10 +92,7 @@ void main() {
   testWidgets('renders a vendored spec\'s temperature in degrees, not counts', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
 
     // The SIG-characteristic binding specifically: upstream now lists the
     // combined-packet temperature bindings first (they are the
@@ -170,10 +166,7 @@ void main() {
     testWidgets('the SIG $name reads at a person\'s resolution', (
       tester,
     ) async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final entity = spec.entities.firstWhere(
         (e) => e.name == name && e.stateCharacteristic == uuid,
       );
@@ -206,10 +199,7 @@ void main() {
   testWidgets('every entity the spec declares resolves to a decodable reading', (
     tester,
   ) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
 
     // The full per-variant catalogue: radon bound four ways (Gen 1's three
     // dedicated characteristics, Gen 2's and Plus's combined packets),
@@ -226,10 +216,7 @@ void main() {
 
   testWidgets('a combined-packet entity picks its own field out of the record '
       'and gets a verdict', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
 
     // Wave Plus CO₂ lives at offset 12 of the 20-byte combined record —
     // there is no dedicated CO₂ characteristic. The entity's
@@ -291,10 +278,7 @@ void main() {
       // the screen. A raw 100 rendered as "50.0" — wrong by the entire offset,
       // and wrong in the direction that still looks like a temperature, so
       // nothing about the reading said it was broken.
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
 
       const service = 'ab06bd90-cc16-11e4-8830-0800200c9a66';
       const tempChar = 'ab06bd91-cc16-11e4-8830-0800200c9a66';

@@ -20,11 +20,7 @@ import '../helpers/uv5r_image.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
-
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   ToneDto noTone() => const ToneDto(
     mode: 'none',
@@ -52,7 +48,7 @@ void main() {
   );
 
   test('every Rust model has a Dart profile, and they agree', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
 
     // Two tables describing one radio is exactly the arrangement that drifts.
     // A capacity that disagrees would cap a plan short or overrun the
@@ -83,7 +79,7 @@ void main() {
   });
 
   test('a UV-82HP is told from a UV-5R by its firmware string', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     // Both answer the UV-82's ident; CHIRP's basetype match on the firmware
     // is what names the HP. Fails without the check.
     await uv5RCheckFirmware(modelId: 'uv-82hp', firmware: 'N82-3');
@@ -102,7 +98,7 @@ void main() {
   });
 
   test('the read plan covers the whole image exactly once', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
 
     final plan = await radioReadPlan(modelId: 'uv-5r-mini');
     expect(plan, isNotEmpty);
@@ -122,7 +118,7 @@ void main() {
   // A copy with its settings erased is refused, and RadioCodeplug knows
   // where those start. The codec is what decides it.
   test('settings start where RadioCodeplug looks for them', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     var checked = 0;
     for (final profile in radioProfiles.where((p) => p.isProgrammable)) {
       final plan = profile.programmingFamily == ProgrammingFamily.serialUv5r
@@ -160,7 +156,7 @@ void main() {
   });
 
   test('the Bluetooth write plan takes bigger blocks than a read', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
 
     final read = await radioReadPlan(modelId: 'uv-5r-mini');
     final write = await radioWritePlan(modelId: 'uv-5r-mini');
@@ -175,7 +171,7 @@ void main() {
   });
 
   test('a UV-32 has no Bluetooth write plan until a capture', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     // It was sent the Minis' padded 0x80 frames, writing 0xFF over memory
     // past each region (0xA2C0-0xA2FF, 0xD040-0xD07F) that nobody reads or
     // backs up. Refused before anything is sent; reads still work.
@@ -187,12 +183,12 @@ void main() {
   });
 
   test('an unknown model is an error, not an empty plan', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     expect(() => radioReadPlan(modelId: 'nokia-3310'), throwsA(anything));
   });
 
   test('a read reply round-trips through the parser', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
 
     // Build a reply the way a radio would: the echoed header, then the
     // payload with the substitution applied. There is no encode entry point,
@@ -214,7 +210,7 @@ void main() {
   });
 
   test('a Bluetooth write frame is always 0x80, padded with 0xFF', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
 
     // The Mini's regions end in 0x40-byte blocks, and a write frame saying
     // 0x40 is never acked over the radio's Bluetooth (CHIRP issue 12251).
@@ -232,7 +228,7 @@ void main() {
   });
 
   test('a reply for the wrong address is refused', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
 
     final reply = <int>[0x52, 0x12, 0x34, 0x40, ...List.filled(0x40, 0)];
     expect(
@@ -242,12 +238,12 @@ void main() {
   });
 
   test('the expected reply length includes the header', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     expect(await radioReadReplyLen(len: 0x40), 0x44);
   });
 
   test('acks are recognised', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     expect(await radioIsAck(reply: [0x06]), isTrue);
     expect(await radioIsAck(reply: [0x15]), isFalse);
     expect(await radioIsAck(reply: []), isFalse);
@@ -256,7 +252,7 @@ void main() {
   test(
     'the handshake is three steps with the model\'s reply lengths',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
 
       // CHIRP: M answers 15 bytes on the UV17Pro branch and 7 on the
       // UV17ProGPS branch the UV-32 inherits. One table for all of them left
@@ -282,7 +278,7 @@ void main() {
   );
 
   test('the UV-5G Mini tries the v0.05 magic before the v0.01 one', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     final magics = await radioIdentMagics(modelId: 'uv-5g-mini');
     expect(
       [for (final m in magics) String.fromCharCodes(m)],
@@ -293,7 +289,7 @@ void main() {
   test(
     'an image of the wrong size is caught before it is written back',
     () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
 
       expect(
         await radioImageIsComplete(imageLen: 0x8240, modelId: 'uv-5r-mini'),
@@ -309,7 +305,7 @@ void main() {
   );
 
   test('a short image is refused rather than read past', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    if (skipUnlessRust()) return;
     expect(
       () => radioDecodeChannels(image: [1, 2, 3], modelId: 'uv-5r-mini'),
       throwsA(anything),
@@ -318,7 +314,7 @@ void main() {
 
   group('the UV-5R family', () {
     test('a write sends only the blocks that changed', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final base = await blankUv5rImage();
       final updated = await uv5REncodeChannels(
         image: base,
@@ -334,7 +330,7 @@ void main() {
     });
 
     test('band limits cross with their layout', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final applied = await uv5RApplyBandLimits(
         image: await blankUv5rImage(firmware: 'BFB290'),
         limits: const BandLimitsDto(
@@ -351,7 +347,7 @@ void main() {
     });
 
     test('limits are carried from one image to another', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       Future<Uint8List> holding(int upperMhz) async => uv5RApplyBandLimits(
         image: await blankUv5rImage(),
         limits: BandLimitsDto(
@@ -385,7 +381,7 @@ void main() {
     });
 
     test('a radio this family does not cover is refused', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       await expectLater(uv5RIdentMagics(modelId: 'uv-5g'), throwsA(anything));
     });
   });

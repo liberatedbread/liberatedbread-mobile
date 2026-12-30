@@ -436,18 +436,17 @@ void main() {
   });
 
   group('with the real Rust codec', () {
-    late bool rustReady;
     late String yaml;
 
     setUpAll(() async {
-      rustReady = await initHostRustLib();
+      await initHostRustLib();
       yaml = await rootBundle.loadString(
         'vendor/protocol-specs/device-specs/devices/fisher-price-lumalou.yaml',
       );
     });
 
     test('the spec\'s receive vector opens across the FFI', () {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       const codec = RustMpidCodec();
       expect(codec.channels().txUuid, _tx);
       expect(
@@ -482,7 +481,7 @@ void main() {
     });
 
     test('a garbage token is refused across the FFI', () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       await expectLater(
         const RustMpidCodec().startSession(List.filled(192, 0)),
         throwsA(anything),
@@ -492,7 +491,7 @@ void main() {
     test(
       'group pride mode puts the night light on its rainbow preset',
       () async {
-        if (!rustReady) return markTestSkipped('Rust lib not loaded');
+        if (skipUnlessRust()) return;
         final specCodec = RealSpecCodec();
         final spec = await specCodec.loadDeviceSpec(yaml);
         expect(supportedGroupOps(spec), contains(GroupOp.prideMode));

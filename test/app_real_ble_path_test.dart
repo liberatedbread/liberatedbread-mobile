@@ -134,11 +134,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late EmulatedBleAdapter ble;
-  late bool rustReady;
 
   setUpAll(() async {
     ble = EmulatedBleAdapter.install();
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
   });
 
   setUp(() async {
@@ -231,10 +230,7 @@ void main() {
   // isolation three separate cases would buy.
   testWidgets('a discovered device matches its spec, and its typed command reaches '
       'the peripheral as bytes', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded; spec matching needs the FFI codec');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final bulb = ble.add(
       EmulatedPeripheral.bulb(id: _bulbId, name: 'ACME_Living_Room'),
     );

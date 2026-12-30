@@ -104,12 +104,10 @@ void main() {
     });
   });
 
-  late final bool rustReady;
   late final List<({DeviceSpecDto spec, String yaml})> parsed;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
-    if (!rustReady) return;
+    if (!await initHostRustLib()) return;
     final codec = RealSpecCodec();
     parsed = [
       for (final file in const ['wemo-devices.yaml', 'lifx-z.yaml'])
@@ -144,10 +142,7 @@ void main() {
   }
 
   test('the catalogue yields exactly the two adoptable families', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(_FakeScanner(const []));
     final devices = await container.read(adoptableDevicesProvider.future);
 
@@ -169,10 +164,7 @@ void main() {
   /// type alone offered them all "Set up Wi-Fi" and then sent LIFX
   /// access-point packets at an Aqara hub.
   test('a softap_udp spec that is not LIFX is not adoptable', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final codec = RealSpecCodec();
     final others = <({DeviceSpecDto spec, String yaml})>[];
     for (final file in const [
@@ -246,10 +238,7 @@ void main() {
   test(
     'a later duplicate (an installed pack) overrides the bundled copy',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final wemo = parsed.first;
       // The pack copy differs in a field the PROFILE carries, not just in its
       // YAML text — otherwise the test cannot tell which copy produced the
@@ -299,10 +288,7 @@ void main() {
   );
 
   test('a visible Wemo setup SSID is matched to the Wemo family', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(
       _FakeScanner(const ['SomeCafeWiFi', 'Wemo.Mini.4A2']),
     );
@@ -312,10 +298,7 @@ void main() {
   });
 
   test('a visible LIFX setup SSID is matched to the LIFX family', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(_FakeScanner(const ['LIFX Z 04A3C1']));
     final nearby = await container.read(nearbySetupNetworkProvider.future);
     expect(nearby, isNotNull);
@@ -323,10 +306,7 @@ void main() {
   });
 
   test('nothing matching yields no hint', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     final container = containerWith(
       _FakeScanner(const ['HomeNetwork', 'Starbucks', 'MyPhone']),
     );
@@ -335,10 +315,7 @@ void main() {
   });
 
   test('disposing the provider stops the Wi-Fi polling', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // The hint used to be an async* loop over Stream.periodic, which only
     // observes cancellation at a yield — and it yielded only when the match
     // CHANGED. With no setup network in sight (the common case) it never
@@ -380,10 +357,7 @@ void main() {
   });
 
   test('a platform that cannot enumerate Wi-Fi never hints', () async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     // isSupported false — the iOS/desktop reality. The hint is null without
     // ever polling, so the icon simply never animates there.
     final container = containerWith(WifiNetworkScanner(isSupported: false));

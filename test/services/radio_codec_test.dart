@@ -78,11 +78,8 @@ void main() {
   // One init for the whole file: RustLib.init refuses to run twice in an
   // isolate, so a second group with its own setUpAll would read the
   // library as unavailable and skip every native test it holds.
-  late bool rustReady;
 
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   group('channel conversion', () {
     const channel = RadioChannel(
@@ -246,7 +243,7 @@ void main() {
     test(
       'decodes what the codec encoded, through the native library',
       () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         const channels = [
           RadioChannel(name: 'ONE', rxFreqHz: 146520000, txFreqHz: 146520000),
           RadioChannel(
@@ -281,7 +278,7 @@ void main() {
     );
 
     test('a cable radio decodes through its own codec', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final image = await rust.uv5REncodeChannels(
         image: await blankUv5rImage(),
         channels: [
@@ -317,7 +314,7 @@ void main() {
     // decode through the real codec shows what a radio would hand back.
     for (final profile in [uv5rMiniProfile, uv5rProfile]) {
       test('${profile.id}: a skip and a DCS 645 survive the codec', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         const channels = [
           RadioChannel(name: 'SCAN', rxFreqHz: 146520000, txFreqHz: 146520000),
           RadioChannel(
@@ -356,7 +353,7 @@ void main() {
     ];
 
     test('encodes for a Bluetooth radio what its driver sends', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final base = await _blank(uv5rMiniProfile);
       final encoded = await const CodeplugEncoder().encode(
         base,
@@ -377,7 +374,7 @@ void main() {
     });
 
     test('encodes for a cable radio what its driver sends', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final base = RadioCodeplug(
         modelId: uv5rProfile.id,
         image: await blankUv5rImage(),
@@ -407,7 +404,7 @@ void main() {
 
     test('leaves the UV-5G Mini\'s fixed GMRS channels as read, and reads '
         'and writes a plan from slot 31', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // CHIRP's UV5GMini makes slots 1-30 its fixed GMRS plan. The app wrote
       // a plan over them from slot 1, and read them into the plan, which
       // then wrote them again after it. Fails on the slot-1 codec.
@@ -456,7 +453,7 @@ void main() {
     });
 
     test('refuses more channels than the radio has slots', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       final tooMany = [
         for (var i = 0; i <= uv5rProfile.channelCapacity; i++)
           RadioChannel(name: 'C$i', rxFreqHz: 146520000, txFreqHz: 146520000),
@@ -472,7 +469,7 @@ void main() {
     });
 
     test('a UV-32 channel moved by a delete keeps its own power', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // Slots High, Medium, Low; delete the first and write. The level used
       // to follow the slot, so the Low channel went out Medium (5 W) and the
       // Medium one went out Low.
@@ -509,7 +506,7 @@ void main() {
 
     test('a Low read at an unlisted index keeps it when the channel above '
         'it is deleted from the plan', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       // Under the two-level UV-5R profile, slots M (1) and L (2) both read
       // Low. Delete M from the plan and write: L lands on M's record and
       // must still go out as its own 2, not as the record's 1 -- the
@@ -624,9 +621,7 @@ void main() {
       test(
         'is never taken from the radio for a Low that carries none',
         () async {
-          if (!rustReady) {
-            return markTestSkipped('host Rust library unavailable');
-          }
+          if (skipUnlessRust()) return;
           // A plan stored before the index was carried, a Low made in the
           // app, and a High set back to Low in the editor all reach the codec
           // with no index. On a two-level UV-5R they are its Low, 1, even
@@ -652,7 +647,7 @@ void main() {
       );
 
       test('a stray 2 on a true UV-5R stays only on its own channel', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         // The channel read with the 2 goes back as 2 -- the radio's own
         // record, repeated -- and a new Low beside it is the UV-5R's 1.
         // Fails on the aliased-Low rule, which wrote the new Low as 2 too.
@@ -670,7 +665,7 @@ void main() {
       });
 
       test('read from one radio is not written to another', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         // An HP's Low (2) in a plan written to a plain UV-5R under the same
         // profile id, or to a Mini from the device screen's picker. Those
         // list only 0 and 1, and CHIRP reads 2 as High. Fails on the
@@ -708,7 +703,7 @@ void main() {
       );
 
       test('reads and writes High, Med and Low at 0, 1 and 2', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         // CHIRP BaofengUV82HPRadio: UV5R_POWER_LEVELS3, indexed in order.
         // Fails without the UV-82HP model: no such profile or codec row.
         final base = RadioCodeplug(
@@ -749,7 +744,7 @@ void main() {
       });
 
       test('its image is not read as a UV-5R\'s', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         // Its Med would read as Low through the two-level table.
         final hp = RadioCodeplug(
           modelId: uv5rProfile.id,
@@ -764,7 +759,7 @@ void main() {
     });
 
     test('a radio without medium is written low for it', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      if (skipUnlessRust()) return;
       const medium = RadioChannel(
         name: 'M',
         rxFreqHz: 146520000,
@@ -778,7 +773,7 @@ void main() {
     for (final profile in [uv5rMiniProfile, uv32Profile, uv5rProfile]) {
       test('${profile.id}: a factory image is the model\'s length and has no '
           'channels', () async {
-        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        if (skipUnlessRust()) return;
         final factory = await _blank(profile);
         final expectedLen = switch (profile.programmingFamily) {
           ProgrammingFamily.serialUv5r => await rust.uv5RImageLen(),

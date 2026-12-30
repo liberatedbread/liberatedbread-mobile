@@ -58,20 +58,16 @@ const _services = [
 ];
 
 void main() {
-  var rustReady = false;
   late String yaml;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/orbit-bhyve-ble.yaml',
     );
   });
 
   testWidgets('a B-hyve timer is set up, then opened and shut', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     tester.view.physicalSize = const Size(800, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

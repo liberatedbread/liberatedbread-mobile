@@ -46,20 +46,16 @@ const _services = [
 ];
 
 void main() {
-  var rustReady = false;
   late String yaml;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     yaml = await rootBundle.loadString(
       'vendor/protocol-specs/device-specs/devices/casambi-classic-ble.yaml',
     );
   });
 
   testWidgets('a Classic light is switched from its card', (tester) async {
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

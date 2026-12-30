@@ -21,12 +21,10 @@ const _svc = DohmBleService.serviceUuid;
 const _char = DohmBleService.channelUuid;
 
 void main() {
-  var rustReady = false;
   late DeviceSpecDto spec;
   late String yaml;
   setUpAll(() async {
-    rustReady = await initHostRustLib();
-    if (!rustReady) return;
+    if (!await initHostRustLib()) return;
     yaml = await vendoredSpec('yogasleep-dohm-connect.yaml');
     spec = await RealSpecCodec().loadDeviceSpec(yaml);
   });
@@ -37,7 +35,7 @@ void main() {
   List<String> sent() => [for (final w in radio.writes) ascii.decode(w.value)];
 
   setUp(() {
-    if (!rustReady) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     radio = ScriptedBleService();
     replies = {
       r'i$': r'I,00532A$',
@@ -78,13 +76,13 @@ void main() {
           .then((bytes) => ble.writeCharacteristic('d', _svc, _char, bytes));
 
   test('the spec and the layer mean the same characteristic', () {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     expect(action('power_on').serviceUuid, _svc);
     expect(action('power_on').characteristicUuid, _char);
   });
 
   test('the ID is learned once and every command carries it', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     replies[r'M,00532A,1$'] = r'OK$';
     replies[r'S,00532A,3$'] = r'OK$';
     await send('power_on');
@@ -93,7 +91,7 @@ void main() {
   });
 
   test('a refusal and a silence are each said to be one', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     replies[r'M,00532A,1$'] = r'Failed 03$';
     await expectLater(
       send('power_on'),
@@ -118,14 +116,14 @@ void main() {
   });
 
   test('a machine that never says its ID is sent nothing else', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     replies.clear();
     await expectLater(send('power_on'), throwsA(isA<DeviceReplyException>()));
     expect(sent(), [r'i$', r'i$', r'i$']);
   });
 
   test('a line in pieces is one reply, and subscribers get it whole', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     final heard = <String>[];
     final listening = ble
         .subscribeCharacteristic('d', _svc, _char)
@@ -155,7 +153,7 @@ void main() {
   });
 
   test('off goes ahead of what waits, and drops what was waiting', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     bePatient();
     replies[r'M,00532A,1$'] = r'OK$';
     replies[r'M,00532A,0$'] = r'OK$';
@@ -176,7 +174,7 @@ void main() {
   test(
     'a dropped link fails what waits, and the next one asks again',
     () async {
-      if (!rustReady) return;
+      if (!hostRustLibLoaded) return;
       bePatient();
       replies.remove(r'm,00532A$');
       final reading = send('get_power');
@@ -195,7 +193,7 @@ void main() {
   );
 
   test('other services pass through', () async {
-    if (!rustReady) return;
+    if (!hostRustLibLoaded) return;
     await ble.writeCharacteristic('d', 'svc', 'chr', [1]);
     await ble.writeCharacteristicPackets('d', 'svc', 'chr', [
       [2],

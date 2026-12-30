@@ -100,10 +100,9 @@ BleDiscoveredService _service(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late bool rustReady;
   late SharedPreferences prefs;
 
-  setUpAll(() async => rustReady = await initHostRustLib());
+  useHostRustLib();
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
@@ -132,7 +131,7 @@ void main() {
 
     test('a standard device is not taken for a product that shares its '
         'service', () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       for (final services in [
         // Was a Xiaomi thermometer.
         [
@@ -156,7 +155,7 @@ void main() {
 
     test('a product named by its advertisement or its own service still '
         'is', () async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final thermometer = await opened('ATC_123456', [
         _service('181a', ['2a6e', '2a6f']),
       ]);
@@ -216,7 +215,7 @@ void main() {
     testWidgets('a heart rate strap shows its heart rate, first', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final notify = StreamController<List<int>>.broadcast();
       addTearDown(notify.close);
       await show(tester, FakeBleService(notifyStream: notify.stream), [
@@ -241,7 +240,7 @@ void main() {
     testWidgets('a cadence sensor turns its totals into a cadence', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final notify = StreamController<List<int>>.broadcast();
       addTearDown(notify.close);
       await show(tester, FakeBleService(notifyStream: notify.stream), [
@@ -259,7 +258,7 @@ void main() {
     testWidgets('a glucose meter is listened to before it is asked', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final notify = StreamController<List<int>>.broadcast();
       addTearDown(notify.close);
       final ble = FakeBleService(notifyStream: notify.stream);
@@ -290,7 +289,7 @@ void main() {
     });
 
     testWidgets('a key finder can be made to alert', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final ble = FakeBleService();
       await show(tester, ble, [
         _service('1802', ['2a06'], write: true),
@@ -333,7 +332,7 @@ void main() {
     );
 
     testWidgets('a treadmill is started, sped up and stopped', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(
@@ -386,7 +385,7 @@ void main() {
     testWidgets('a treadmill that gives no speed range gets no speed slider', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       await show(tester, FakeBleService(), [
         BleDiscoveredService(
           uuid: _uuid('1826'),
@@ -408,7 +407,7 @@ void main() {
     testWidgets('a bike is started from the list, and says no out loud', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(0x80, answers)..result = 2;
@@ -447,7 +446,7 @@ void main() {
     });
 
     testWidgets('a power meter is zeroed', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(0x20, answers);
@@ -470,7 +469,7 @@ void main() {
     });
 
     testWidgets('a clock is set to the time on the phone', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final ble = FakeBleService();
       await withClock(Clock.fixed(DateTime(2026, 12, 27, 21, 5, 9)), () async {
         await show(tester, ble, [
@@ -493,7 +492,7 @@ void main() {
     testWidgets('each output of an I/O module is switched on its own', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final semantics = tester.ensureSemantics();
       final [first, second] = [_uuid('2a56'), '${_uuid('2a56')}#1'];
       final dial = _uuid('2a58');
@@ -582,7 +581,7 @@ void main() {
     testWidgets('an output that does not say what it is cannot be switched', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       await show(tester, FakeBleService(), [
         BleDiscoveredService(
           uuid: _uuid('1815'),
@@ -596,7 +595,7 @@ void main() {
     testWidgets('a volume command echoes the counter just read', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final state = [128, 0, 41];
       final ble = FakeBleService(readValues: {_uuid('2b7d'): state});
       await show(tester, ble, [
@@ -622,7 +621,7 @@ void main() {
 
     testWidgets('a glucose sensor shows its reading, and starting a session '
         'asks', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final answers = StreamController<List<int>>.broadcast();
       addTearDown(answers.close);
       final ble = _Machine(
@@ -668,7 +667,7 @@ void main() {
     });
 
     testWidgets('a keyboard is left to the phone', (tester) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final ble = FakeBleService(
         readValues: {
           _uuid('2a19'): [80],
@@ -696,7 +695,7 @@ void main() {
     testWidgets('a second service of one kind is not shown as the first', (
       tester,
     ) async {
-      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final input = BleDiscoveredService(
         uuid: _uuid('1843'),
         characteristics: [_char('2b7a', read: true)],

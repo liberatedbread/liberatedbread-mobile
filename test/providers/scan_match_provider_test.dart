@@ -530,11 +530,10 @@ void main() {
     // company id and every Apple advertisement carries it. Through the real
     // codec and the real spec, so the whole path — identity projection,
     // record marshalling, Rust matcher — is what is under test.
-    late final bool rustReady;
     late final String nukiYaml;
 
     setUpAll(() async {
-      rustReady = await initHostRustLib();
+      await initHostRustLib();
       nukiYaml = await rootBundle.loadString(
         'vendor/protocol-specs/device-specs/devices/nuki-smart-lock.yaml',
       );
@@ -560,10 +559,7 @@ void main() {
     test(
       'an Apple device carrying only the company id is not a Nuki',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         final guess = await guessFor(
           _device(
             name: '',
@@ -576,10 +572,7 @@ void main() {
     );
 
     test('a paired lock\'s iBeacon is a Strong Nuki', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final guess = await guessFor(
         _device(
           name: '',
@@ -595,8 +588,7 @@ void main() {
 
   group('a tie on the production codec', () {
     // Two specs that fit the same name, one of which also declares a service.
-    late final bool rustReady;
-    setUpAll(() async => rustReady = await initHostRustLib());
+    useHostRustLib();
 
     const battery = '0000180f-0000-1000-8000-00805f9b34fb';
     const vendor = '0000ec88-0000-1000-8000-00805f9b34fb';
@@ -644,20 +636,14 @@ ${service == null ? '' : '    service_uuids:\n      - "$service"\n'}services:
     }
 
     test('is not broken by a service everything has', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final guess = await guessWith(battery);
       expect(guess!.otherMatches, 1);
       expect(guess.namesAProduct, isFalse);
     });
 
     test("is broken by the maker's own service", () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final guess = await guessWith(vendor);
       expect(guess!.namesAProduct, isTrue);
       expect(guess.label, 'Tie Sensor A');

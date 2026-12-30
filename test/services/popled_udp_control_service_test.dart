@@ -100,11 +100,8 @@ List<List<int>> _ack(_Heard frame, [int status = 0]) => [
 
 void main() {
   final codec = RealSpecCodec();
-  late final bool rustReady;
 
-  setUpAll(() async {
-    rustReady = await initHostRustLib();
-  });
+  useHostRustLib();
 
   PopledUdpClient client() => PopledUdpClient(
     codec,
@@ -112,13 +109,8 @@ void main() {
     attempts: 2,
   );
 
-  bool skip() {
-    if (!rustReady) markTestSkipped('Rust lib not loaded');
-    return !rustReady;
-  }
-
   test('frames rise from 1, one per command, each acknowledged', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start(_ack);
     addTearDown(panel.close);
     final c = client();
@@ -137,7 +129,7 @@ void main() {
   });
 
   test('a long frame goes whole, in one datagram', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start(_ack);
     addTearDown(panel.close);
 
@@ -149,7 +141,7 @@ void main() {
   });
 
   test('silence is resent with the same sequence, then reported', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start((_) => const []);
     addTearDown(panel.close);
 
@@ -167,7 +159,7 @@ void main() {
   });
 
   test('garbage is waited past, not taken for an answer', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start(
       (frame) => [
         [0x01, 0x02, 0x03],
@@ -198,7 +190,7 @@ void main() {
   });
 
   test('a reply behind an outer length is read too', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start(
       (frame) => [
         _prefixed(_frame(frame.seq, [0x81, 0x82, 0x00])),
@@ -210,7 +202,7 @@ void main() {
   });
 
   test('a refusal is reported with its status', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start((frame) => _ack(frame, 3));
     addTearDown(panel.close);
     await expectLater(
@@ -226,7 +218,7 @@ void main() {
   });
 
   test('the panel states its size, split across datagrams', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start((frame) {
       final answer = _frame(frame.seq, [
         0x81, 0x83, 0x1B, 0x04, 0x00, 0x40, 0x00, 0x20, //
@@ -245,7 +237,7 @@ void main() {
   });
 
   test('an upload goes body by body, each waiting for its ack', () async {
-    if (skip()) return;
+    if (skipUnlessRust()) return;
     final panel = await _FakePanel.start(_ack);
     addTearDown(panel.close);
     final progress = <int>[];

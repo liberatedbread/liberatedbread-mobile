@@ -1190,8 +1190,7 @@ void main() {
   });
 
   group('packShadowedBuiltInsProvider on the production codec', () {
-    late final bool rustReady;
-    setUpAll(() async => rustReady = await initHostRustLib());
+    useHostRustLib();
 
     String spec(String name, {String category = 'light'}) =>
         '''
@@ -1230,19 +1229,13 @@ services:
     }
 
     test('a verbatim pack copy is reported, and loaded once', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final packs = {SpecPackService.specKey('A', 'x.yaml'): spec('Widget')};
       expect(await shadowedBy('A', packs), ['Widget (Acme)']);
     });
 
     test('pack A verbatim then pack B changed: both are reported', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final packs = {
         SpecPackService.specKey('A', 'x.yaml'): spec('Widget'),
         SpecPackService.specKey('B', 'x.yaml'): spec(

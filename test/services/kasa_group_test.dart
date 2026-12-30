@@ -121,12 +121,10 @@ const _memberId = 'net:mac:50:c7:bf:00:12:34';
 void main() {
   late String yaml;
   late DeviceSpecDto spec;
-  var rust = false;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    rust = await initHostRustLib();
-    if (!rust) return;
+    if (!await initHostRustLib()) return;
     yaml = File(
       'vendor/protocol-specs/device-specs/devices/tplink-kasa-smart-plug.yaml',
     ).readAsStringSync();
@@ -199,7 +197,7 @@ void main() {
   });
 
   test('a plug is sent its own command and nobody else\'s', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug();
     final event = await run(await homeWith(device), GroupOp.turnOff);
 
@@ -210,7 +208,7 @@ void main() {
   });
 
   test('a bulb is sent the bulb\'s', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = _Kasa({
       'err_code': 0,
       'model': 'KL110(US)',
@@ -233,7 +231,7 @@ void main() {
   });
 
   test('a strip has every outlet switched, each by its own id', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = _Kasa({
       'err_code': 0,
       'model': 'HS300(US)',
@@ -278,7 +276,7 @@ void main() {
     ),
   ]) {
     test('the rest of a strip is switched when one outlet $label', () async {
-      if (!rust) return markTestSkipped('Rust lib not loaded');
+      if (skipUnlessRust()) return;
       final device = strip();
       fail(device, '8006AA01');
       final event = await run(await homeWith(device), GroupOp.turnOff);
@@ -290,7 +288,7 @@ void main() {
   }
 
   test('a strip that refuses outright only says why', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = strip();
     device.refusing = {for (final o in device.outlets) '${o['id']}'};
     final event = await run(await homeWith(device), GroupOp.turnOff);
@@ -304,7 +302,7 @@ void main() {
   });
 
   test('brightness on a plug is skipped, and not offered again', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug();
     final container = await homeWith(device);
     // Nobody has heard from it yet, so it could be any of them.
@@ -321,7 +319,7 @@ void main() {
   });
 
   test('a bulb is asked about only until it has said it is one', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     for (final (device, after) in [
       (
         _Kasa({
@@ -351,7 +349,7 @@ void main() {
 
   test('a plug that was a bulb last time is left alone until the user has been '
       'asked about it', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug();
     final container = await homeWith(device);
     await container.read(savedNetworkDevicesProvider.notifier).recordVariants(
@@ -373,7 +371,7 @@ void main() {
   });
 
   test('an unplugged one says so', () async {
-    if (!rust) return markTestSkipped('Rust lib not loaded');
+    if (skipUnlessRust()) return;
     final device = plug()..pluggedIn = false;
     final event = await run(await homeWith(device), GroupOp.turnOff);
 

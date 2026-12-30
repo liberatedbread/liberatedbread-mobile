@@ -97,12 +97,11 @@ String entryDigest(CatalogueSpec e) => [
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late final bool rustReady;
   late final Map<String, String> specs;
   late final RealSpecCodec codec;
 
   setUpAll(() async {
-    rustReady = await initHostRustLib();
+    await initHostRustLib();
     specs = await bundledSpecs();
     codec = RealSpecCodec();
   });
@@ -117,10 +116,7 @@ void main() {
   test(
     'the handle catalogue and the by-value catalogue see the same specs',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final handled = await codec.loadCatalogue(specs);
       final byValue = await FallbackSpecCatalogue.load(codec, specs);
 
@@ -155,10 +151,7 @@ void main() {
     // reads it off this identity before connecting. One synthetic spec that
     // declares it, loaded both ways, keeps the check independent of the
     // catalogue.
-    if (!rustReady) {
-      markTestSkipped('Rust lib not loaded');
-      return;
-    }
+    if (skipUnlessRust()) return;
     const yaml = '''
 device:
   name: "Raw ATT Meter"
@@ -187,10 +180,7 @@ services: []
   test(
     'both catalogues match every spec\'s own device the same way',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final handled = await codec.loadCatalogue(specs);
       final byValue = await FallbackSpecCatalogue.load(codec, specs);
 
@@ -284,10 +274,7 @@ services: []
   test(
     'specAt returns what loadDeviceSpec returns, and holds the parse',
     () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final catalogue = await codec.loadCatalogue(specs);
       // A spread across the catalogue rather than all of it: building 200 full
       // DTOs is the cost this whole change exists to avoid paying, and the
@@ -322,10 +309,7 @@ services: []
     test(
       'a decode through a handle matches a decode through the YAML',
       () async {
-        if (!rustReady) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
+        if (skipUnlessRust()) return;
         final yaml = specs[bulb]!;
         final handle = await handles.loadSpec(yaml: yaml);
         for (final bytes in const [
@@ -362,10 +346,7 @@ services: []
     );
 
     test('the codec decodes the same values once it holds the parse', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final yaml = specs[bulb]!;
       // Cold: nothing held, so this one goes by value.
       final cold = await codec.decodeValue(
@@ -388,10 +369,7 @@ services: []
     });
 
     test('one packet is decoded once however many widgets ask', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final yaml = specs[bulb]!;
       // Its own codec, so the memo's bookkeeping is this test's alone.
       final owned = RealSpecCodec();
@@ -434,10 +412,7 @@ services: []
     });
 
     test('a disposed handle refuses to be used again', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final handle = await handles.loadSpec(yaml: specs[bulb]!);
       expect(handle.isDisposed, isFalse);
       expect((await handle.dto()).deviceName, isNotEmpty);
@@ -453,10 +428,7 @@ services: []
     });
 
     test('the codec stops serving a handle its owner disposed', () async {
-      if (!rustReady) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
+      if (skipUnlessRust()) return;
       final yaml = specs[bulb]!;
       final owned = RealSpecCodec();
       final handle = await handles.loadSpec(yaml: yaml);
