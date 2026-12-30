@@ -28,6 +28,7 @@ import 'soap_control_service.dart';
 import 'spec_codec.dart';
 import 'tls_trust.dart';
 import 'tuya_control_service.dart';
+import 'twinkly_session.dart';
 import 'yeelight_control_service.dart';
 
 /// Reads the credentials stored for one device, name → value.
@@ -940,7 +941,17 @@ class NetworkCommandSender {
   /// refuses it over the session). Every non-Roku device has only the plain
   /// path: [openSignedSession] returns null and this is a plain send on the
   /// discovered port.
-  Future<String> sendHttpRequest(HttpRequestDto request) async {
+  ///
+  /// A Twinkly is logged in to first; see [TwinklySession].
+  Future<String> sendHttpRequest(HttpRequestDto request) =>
+      _twinkly?.send(request) ?? _sendHttpRequest(request);
+
+  late final TwinklySession? _twinkly =
+      capabilities?.signedSession == TwinklySession.signedSession
+      ? TwinklySession(_sendHttpRequest)
+      : null;
+
+  Future<String> _sendHttpRequest(HttpRequestDto request) async {
     // The gate every other path here has. A send that starts after close()
     // — a poll or a group-run continuation already past its await when the
     // screen disposed — re-registered the host's TLS policy through

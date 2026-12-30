@@ -187,6 +187,33 @@ void main() {
     },
   );
 
+  test('a Twinkly is logged in to before it is sent anything', () async {
+    final paths = <String>[];
+    final s = sender(
+      capabilities: const NetworkCapabilitiesDto(
+        mqttClientIdGenerated: false,
+        signedSession: 'xled',
+        tlsSelfSigned: false,
+        advertisedPortUnreliable: false,
+      ),
+      withCodec: FakeSpecCodec()
+        ..networkHttpRequest = (_, _) => const HttpRequestDto(
+          method: 'POST',
+          path: '/xled/v1/led/mode',
+          body: '{}',
+        ),
+      httpClient: MockClient((request) async {
+        paths.add(request.url.path);
+        return http.Response(
+          '{"authentication_token": "t", "challenge-response": "r"}',
+          200,
+        );
+      }),
+    );
+    await s.sendAction(action('turn_on', 'turn_on'), {});
+    expect(paths, ['/xled/v1/login', '/xled/v1/verify', '/xled/v1/led/mode']);
+  });
+
   test('what a command carries back is read from the device first', () async {
     final asked = <String>[];
     final rendering = FakeSpecCodec()
