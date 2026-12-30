@@ -64,6 +64,12 @@ Broadcast ASCII `HF-A11ASSISTHREAD` to UDP 48899 → reply
 string). The v6 session handshake on UDP 5987/8899 is **not** answered by this
 unit — it is a legacy-generation bridge.
 
+The discovery reply does not say which generation a bridge is. To find out,
+send the v6 session request to UDP 5987
+(`protocol_details.limitlessled_protocol.v6.generation_check`). A 22-byte reply
+starting `28 00 00 00 11 00 02` means v6. Silence means legacy, or no bridge.
+The v6 side comes from the published documents and has not been seen here.
+
 ### Legacy commands (v1–v5, port 8899)
 
 Every command is 3 bytes: `<cmd> <arg> 0x55` (`arg` = 0x00 except brightness

@@ -401,7 +401,7 @@ nav:
           - Coway Airmega Wi-Fi Purifiers (local server): devices/coway-air-purifier-local.md
           - "Nest Learning Thermostat Gen 2 (NoLongerEvil v7 host server)": devices/nest-learning-thermostat-gen2-nolongerevil.md
           - iRobot Roomba (Wi-Fi models): devices/irobot-roomba.md
-          - "iRobot Roomba V4 (105/205/Combo 405/Max 705 Vac)": devices/irobot-roomba-v4.md
+          - "iRobot Roomba V4 (2025 line)": devices/irobot-roomba-v4.md
           - "Neato Botvac Connected / D3–D7 (serial, via bridge)": devices/neato-botvac-d-series.md
           - LIFX Z: devices/lifx-z.md
           - Lutron Caseta Smart Bridge 2: devices/lutron-caseta-smart-bridge.md
@@ -544,6 +544,7 @@ nav:
       - Missing Devices (2026-09 survey): research/missing-devices.md
       - Bluetooth Leads (2026-12): research/bluetooth-leads-2026-12.md
       - Weekly Device Sweeps: research/weekly-sweeps.md
+      - "Withings Scales: Public Research": research/withings-wpp-landscape.md
       - Clean-room Rules: CLEANROOM_RULES.md
       - Auto-detection Workflow: AUTODETECTION.md
       - APK Decompile Playbook: APK_DECOMPILE_PLAYBOOK.md

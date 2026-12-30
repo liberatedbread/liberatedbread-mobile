@@ -25,6 +25,7 @@ Usage::
 
     python scripts/router_setup.py scan                # look around, no login needed
     python scripts/router_setup.py scan openwrt root@192.168.1.1    # with the lease list
+    python scripts/router_setup.py irobot              # ask iRobot which robots you have
     python scripts/router_setup.py setup openwrt root@192.168.1.1
     python scripts/router_setup.py setup routeros admin@192.168.88.1
     python scripts/router_setup.py setup dnsmasq --leases dhcp.leases
@@ -33,9 +34,10 @@ Usage::
     python scripts/router_setup.py check               # is it blocking anything?
     python scripts/router_setup.py undo
 
-Your choices are saved in ``router-setup/devices.yaml``, which git ignores
-because it holds your own devices' addresses. Edit it and run ``apply`` to
-change your mind. See docs/router-setup.md.
+Your choices are saved in ``router-setup/devices.yaml``. Edit it and run
+``apply`` to change your mind. Git ignores that folder, because it holds your own
+devices' addresses, and your robots' passwords once you run ``irobot``. See
+docs/router-setup.md.
 
 Rules match a device's MAC address, not its IP: that covers IPv6, where a device
 picks its own addresses and changes them, and it survives a new lease.
@@ -56,6 +58,7 @@ import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from getpass import getpass
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -67,8 +70,10 @@ if __name__ == "__main__" and (sys.version_info < (3, 10) or not find_spec("yaml
 
 import yaml
 
+import _irobot as irobot
 import _lan_inventory as lan
 from _specs import load_specs
+from _token_flow import FlowError
 from generate_blocklists import Rule, load_entries, select
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -816,6 +821,8 @@ def send(setup: Setup, script: str) -> tuple[bool, str]:
 
 
 def title(dev: lan.Device, specs: dict[str, dict]) -> str:
+    if dev.title:
+        return dev.title
     if dev.spec:
         return specs[dev.spec]["device"].get("name", dev.spec)
     return "Unknown device"
@@ -834,6 +841,7 @@ def about(dev: lan.Device) -> str:
 def show(devices: list[lan.Device], specs: dict[str, dict], first: int = 1) -> None:
     for n, dev in enumerate(devices, first):
         what = [title(dev, specs), about(dev)] if dev.spec or not dev.protected else []
+        what += ["needs its vendor's cloud"] if dev.spec and needs_cloud(specs[dev.spec]) else []
         what += [f"{dev.protected}, left alone"] if dev.protected else []
         print(f"{n:3}  {dev.ip or '?':15}  {(lan.clean(dev.hostname) or '-')[:28]:28}  {', '.join(what)}")
 
@@ -854,22 +862,36 @@ def suggest(dev: lan.Device, specs: dict[str, dict], updates: dict[str, int]) ->
     return "u" if dev.spec in updates else "n"
 
 
-def warnings(stem: str, spec: dict) -> list[str]:
-    """What to know before cutting this device off."""
-    out = []
+CHECK_FIRST = "a model we don't know, so check that you can control it from Liberated Bread before you block it"
+
+
+def needs_cloud(spec: dict) -> bool:
+    """Whether its spec knows no way for every model of it to do without the vendor."""
     access = spec.get("local_access") or {}
-    status = access.get("status")
+    return (
+        bool((spec.get("cloud") or {}).get("required"))
+        or access.get("status") == "none_known"
+        or access.get("internet_block_safe") is False
+    )
+
+
+def warnings(dev: lan.Device, specs: dict[str, dict]) -> list[str]:
+    """What to know before cutting this device off."""
+    if not dev.spec:
+        return [f"This is {CHECK_FIRST}."] if dev.title else []
+    out, spec = [], specs[dev.spec]
+    mixed = (spec.get("local_access") or {}).get("internet_block_safe") is False
     if spec["device"].get("category") in STREAMERS:
         out.append("Streaming apps on it need the internet, so 'i' stops those too.")
-    if access.get("internet_block_safe") is False:
+    if mixed and not dev.title:  # with a title, we know which model it is
         out.append("Local control is model-specific. Identify the exact model before blocking it; some variants need the vendor's cloud.")
-    elif (spec.get("cloud") or {}).get("required") or status == "none_known":
-        out.append("Its spec knows no way to control it without the vendor's cloud. Blocked, it may do nothing.")
+    elif needs_cloud(spec):
+        out.append("Its spec knows no way to do without the vendor's cloud. Blocked, it may do nothing.")
     elif any(m.get("cloud") for m in (spec["device"].get("setup") or {}).get("methods") or []):
         out.append(
             "Finish adding it in Liberated Bread before you block it, and check that you can control it "
             "from there: some of its setup goes through the vendor's cloud, and some models can't do "
-            f"without it. See device-specs/devices/{stem}.yaml."
+            f"without it. See device-specs/devices/{dev.spec}.yaml."
         )
     return out
 
@@ -901,7 +923,7 @@ class Asker:
         print("  d  give it a DNS server you choose, such as your Pi-hole")
         print("  f  only fix its address, so you can add it by IP")
         print("  n  leave it alone")
-        for text in warnings(dev.spec, self.specs[dev.spec]) if dev.spec else []:
+        for text in warnings(dev, self.specs):
             print(f"  Note: {text}")
         if dev.private_mac:
             print("  Note: it uses a private MAC address. If that changes, these rules stop matching it.")
@@ -1000,10 +1022,33 @@ def summary(plan: Plan) -> list[str]:
 # ------------------------------------------------------------------------ commands
 
 
+def name_robots(
+    devices: list[lan.Device], answers: list[lan.Answer], robots: list[irobot.Robot], specs: dict[str, dict]
+) -> list[irobot.Robot]:
+    """Say which devices are which robots. Returns those on the iRobot account that aren't there."""
+    replies = {a.ip: a for a in answers if a.spec == irobot.SPECS[0]}
+    seen = set()
+    for dev in devices:
+        reply = replies.get(dev.ip)
+        names = f"{dev.hostname} {reply.name if reply else ''}"  # the router may have a name of its own for it
+        if robot := next((r for r in robots if r.goes_by(names)), None):
+            seen.add(robot.blid)
+            how, rank = "your iRobot account", lan.BY_ACCOUNT
+        elif reply and (robot := irobot.introduced(reply.said, specs)):
+            how, rank = reply.how, reply.rank
+        else:
+            continue
+        dev.title = robot.title
+        # Every Roomba answers to the same name and probe, so now the model decides, and we may not know it.
+        dev.matches = [lan.Match(robot.spec, how, rank)] if robot.spec else []
+    return [robot for robot in robots if robot.blid not in seen]
+
+
 def find_devices(
     setup: Setup, args: argparse.Namespace, specs: dict[str, dict]
 ) -> tuple[list[lan.Device], str]:
     """What is on the network, and a hint about what may be missing from it."""
+    robots = irobot.load(OUT / "robots.yaml", specs)
     leases: list[lan.Device] = []
     if args.leases:
         leases = lan.parse_leases(Path(args.leases).read_text(encoding="utf-8", errors="replace"))
@@ -1031,19 +1076,28 @@ def find_devices(
     near = sorted((d for d in lan.neighbours() if d.ip in here), key=lambda d: d.ip != here.router)
     protect = {ip: "the router" for ip in [*routers, here.router] if ip} | {here.me: "this computer"}
     devices = lan.inventory(leases, near, answers, specs, protect, names)
+    hints = []
+    if absent := name_robots(devices, answers, robots, specs):
+        hints.append("On your iRobot account, but not recognised here:\n" + "\n".join(f"  {r.title}" for r in absent))
+    if not robots and any(d.spec in irobot.SPECS and not d.title for d in devices):
+        hints.append(
+            "Some Roombas can't do without iRobot's cloud, and one here didn't say which model it is.\n"
+            "Wake it and scan again, or ask your iRobot account:\n"
+            "  python scripts/router_setup.py irobot"
+        )
     if all(d.protected for d in devices):
-        return devices, (
+        hints.append(
             "Nothing else answered. Is this computer on the same network as your devices?\n"
             "A guest network, a VPN, a virtual machine or WSL keeps it apart from them."
         )
-    if not leases:
-        return devices, (
+    elif not leases:
+        hints.append(
             "Something missing? A device that is asleep doesn't answer, and a docked Roomba sleeps.\n"
             "Press its button and scan again. Or read the list your router keeps, which has them all.\n"
             "For OpenWrt (docs/router-setup.md has MikroTik and Pi-hole):\n"
             f"  python scripts/router_setup.py scan openwrt root@{here.router or '192.168.1.1'}"
         )
-    return devices, ""
+    return devices, "\n\n".join(hints)
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
@@ -1054,6 +1108,34 @@ def cmd_scan(args: argparse.Namespace) -> int:
     show(devices, specs)
     if hint:
         print(f"\n{hint}")
+    return 0
+
+
+def cmd_irobot(args: argparse.Namespace) -> int:
+    path, specs = OUT / "robots.yaml", load_specs()
+    saved = irobot.load(path, specs)
+    print("This signs in to your iRobot account to see which robots are on it. The account's")
+    print("password goes to iRobot's sign-in and nowhere else, and it is not saved.")
+    try:
+        found = irobot.sign_in(input("Email: ").strip(), getpass("Password: "), specs)
+    except FlowError as err:
+        raise SystemExit(f"\nThat didn't work: {err}\n{irobot.ADVICE.get(err.meaning, irobot.OTHER_ADVICE)}") from None
+    if not found:
+        raise SystemExit("\nThere are no robots on that account.")
+    print()
+    for robot in found:
+        if not robot.spec:
+            verdict = CHECK_FIRST
+        elif needs_cloud(specs[robot.spec]):
+            verdict = "needs iRobot's cloud, so don't block it"
+        else:
+            verdict = "can be controlled without iRobot's cloud"
+        print(f"  {robot.title}: {verdict}")
+    irobot.save(list({robot.blid: robot for robot in [*saved, *found]}.values()), path)
+    print(f"\nSaved in {path}, with each robot's own password, so keep that file to yourself.")
+    if any(robot.spec == irobot.SPECS[0] for robot in found):
+        print('To add one in Liberated Bread, choose "I already have the BLID and password" and copy them from there.')
+    print("Next, find them on your network: python scripts/router_setup.py scan")
     return 0
 
 
@@ -1172,6 +1254,7 @@ def main(argv: list[str] | None = None) -> int:
         p.set_defaults(run=run)
         p.add_argument("--dry-run", action="store_true", help="print the script, change nothing")
     sub.add_parser("check", help="ask the router whether it is blocking anything").set_defaults(run=cmd_check)
+    sub.add_parser("irobot", help="ask your iRobot account which robots you have").set_defaults(run=cmd_irobot)
     args = parser.parse_args((sys.argv[1:] if argv is None else argv) or ["--help"])
     try:
         return args.run(args)

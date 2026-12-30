@@ -65,9 +65,10 @@ class Match:
         return self.rank >= SURE
 
 
-# A name the device gave itself, or a reply to a question only it answers, is
-# evidence. A MAC prefix is a hint: it names whoever made the radio.
-BY_NAME, BY_PROBE, BY_SERVICE, BY_SHARED_SERVICE, SURE, HINT = 5, 5, 4, 3, 3, 1
+# Your account with a vendor knows best. A name the device gave itself, or a reply
+# to a question only it answers, is evidence too. A MAC prefix is a hint: it names
+# whoever made the radio.
+BY_ACCOUNT, BY_NAME, BY_PROBE, BY_SERVICE, BY_SHARED_SERVICE, SURE, HINT = 6, 5, 5, 4, 3, 3, 1
 
 
 @dataclass
@@ -78,6 +79,7 @@ class Device:
     vendor: str = ""
     matches: list[Match] = field(default_factory=list)
     protected: str = ""  # why this one must never be blocked
+    title: str = ""  # its own name and model, where we can find them out
 
     @property
     def best(self) -> Match | None:
@@ -102,6 +104,13 @@ class Answer:
     spec: str
     how: str
     rank: int
+    said: dict = field(default_factory=dict, compare=False)  # its reply, if that is a JSON object
+
+    @property
+    def name(self) -> str:
+        """The host name it gives for itself. A Roomba's has its id in it."""
+        name = self.said.get("hostname")
+        return name if isinstance(name, str) else ""
 
 
 # ------------------------------------------------------------------ names and MACs
@@ -501,6 +510,15 @@ def reply_fits(method: dict, data: bytes) -> bool | None:
     return None
 
 
+def _said(data: bytes) -> dict:
+    """What a reply says, if it is a JSON object."""
+    try:
+        said = json.loads(data)
+    except (ValueError, RecursionError):
+        return {}
+    return said if isinstance(said, dict) else {}
+
+
 def udp_probes(specs: dict[str, dict]) -> dict[int, list[tuple[str, dict]]]:
     """Every UDP discovery method that can be asked or overheard, by local port."""
     out: dict[int, list[tuple[str, dict]]] = {}
@@ -553,7 +571,7 @@ def udp_answers(
             fits = [(stem, reply_fits(udp, data)) for stem, udp in asks]
             sure = [stem for stem, ok in fits if ok]
             maybe = [] if sure else [stem for stem, ok in fits if ok is None]
-            out += [Answer(ip, stem, "its reply to a probe", BY_PROBE) for stem in sure]
+            out += [Answer(ip, stem, "its reply to a probe", BY_PROBE, _said(data)) for stem in sure]
             out += [Answer(ip, stem, "a reply on its port", HINT) for stem in maybe]
     return out
 
@@ -620,7 +638,7 @@ def inventory(
     A device that only the router's DNS knows about gets a row without a MAC, if
     its name says what it is.
     """
-    names = names or {}
+    names = {a.ip: a.name for a in answers if a.name} | (names or {})
     found: dict[str, Device] = {}
     for dev in [*leases, *seen]:
         have = found.setdefault(dev.mac, dev)

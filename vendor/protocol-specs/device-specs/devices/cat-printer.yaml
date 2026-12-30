@@ -431,6 +431,49 @@ services:
         name: "AE3C"
         properties: ["notify"]
 
+protocol_details:
+  # The parts of a print that are not one command's bytes. Step 2 and the
+  # feed step depend on the model; `models` below says which.
+  model_flags:
+    verification: "reported"
+    basis: "NaitLee/Cat-Printer, printer_lib/models.py"
+    new_kind: ["GB03"]
+    problem_feeding: ["MX05", "MX06", "MX08", "MX09", "MX10"]
+  job_sequence:
+    verification: "reported"
+    basis: "NaitLee/Cat-Printer, printer.py"
+    steps:
+      - { command: "get_device_state" }
+      - { command: "start_printing_new", when: "new_kind", otherwise: "get_device_state" }
+      - { command: "set_dpi_as_200" }
+      - { command: "set_speed", parameters: { speed: 32 } }
+      - { command: "set_energy", parameters: { energy: 12288 } }
+      - { command: "apply_energy" }
+      - { command: "update_device" }
+      - { command: "start_lattice" }
+      - { command: "draw_bitmap", repeat: "once per row, top to bottom" }
+      - { command: "end_lattice" }
+      - { command: "set_speed", parameters: { speed: 8 } }
+      - { command: "feed_paper", parameters: { rows: 128 }, unless: "problem_feeding", otherwise: "draw_bitmap with 48 zero bytes, 128 times" }
+      - { command: "get_device_state" }
+  flow_control:
+    verification: "reported"
+    basis: "NaitLee/Cat-Printer; rbaron/catprinter waits for the same resume frame"
+    characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    match: "the whole notification"
+    pause_hex: "5178ae0101001070ff"
+    resume_hex: "5178ae0101000000ff"
+    rule: "After pause, send nothing until resume."
+  run_length_row:
+    verification: "reported"
+    basis: "rbaron/catprinter, cmds.py"
+    command_id: 0xBF
+    frame: "51 78 BF 00 <payload length> 00 <payload> <crc8 of payload> FF"
+    payload: "One byte per run, from the left: bit 7 is the colour (1 = black), bits 0-6 the run length, 1 to 127. Split longer runs."
+    use_when: "The payload is 48 bytes or less. Otherwise send the row with draw_bitmap."
+    bit_reversal: "None: the runs are in pixel order."
+    example: { row: "10 black, 374 white", payload_hex: "8a7f7f78", frame_hex: "5178bf0004008a7f7f7883ff" }
+
 entities:
   - platform: "cover"
     name: "Print Feed"
@@ -438,7 +481,7 @@ entities:
 
 remaining_unknowns:
   - "set_energy byte order is declared little-endian on NaitLee's authority (and WerWolv's decompile); rbaron sends big-endian and also prints. Nobody has compared the two on one unit at a fixed darkness, so which the firmware actually reads is unresolved — a threshold value swaps silently rather than failing."
-  - "The 0xBF run-length row (rbaron) is not declared as a command: its payload length varies per row and the parameter vocabulary has no payload-length role, only a whole-packet one."
+  - "The 0xBF run-length row (rbaron) is described in protocol_details.run_length_row and not declared as a command: its payload length varies per row and the parameter vocabulary has no payload-length role, only a whole-packet one. Which models accept it is not recorded."
   - "None of the command bytes has been run against hardware by this project; every `verification: reported` rests on the open-source clients and captures named in the TX characteristic notes."
 
 helpful_urls:

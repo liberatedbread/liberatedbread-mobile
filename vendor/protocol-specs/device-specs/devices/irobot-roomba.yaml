@@ -45,6 +45,7 @@ device:
   category: "robot"
   type: "robot vacuum"
   transport: "mqtts"
+  aliases: ["Roomba 675", "Roomba Combo Essential", "Roomba Vac Essential", "Roomba Combo 10 Max", "Braava jet m6"]
   notes: >
     Wi-Fi Roombas run an MQTT broker on the robot itself: TLS on TCP 8883,
     username = BLID (the robot's hex id), password = a per-device secret.
@@ -64,13 +65,14 @@ device:
     connection evicts the old one, so a polling client must connect, read and
     disconnect rather than hold the socket — that is why Home Assistant's
     integration is `local_polling` and why dorita980 tells callers to `.end()`.
-    And the 2025 model line (Roomba 105/205, Combo 405 — the "V4 protocol"
-    reboot) refuses connections on 8883 outright. The legacy local protocol
-    in this spec does not apply to them; their separate cloud custom-authorizer
-    flow is documented in irobot-roomba-v4.yaml.
+    And the 2025 line (the "V4 protocol" reboot, such as the 105, 205, 405, 505
+    and 705) has no local control to rely on. The local protocol in this spec
+    does not apply to it; its separate cloud flow is in irobot-roomba-v4.yaml,
+    with the list of its models.
 
-    Coverage here is the 690/890, 960/980, e5/e6, i3–i8, j7/j9 and s9
-    generations, plus the Braava jet m6, which speak the same protocol.
+    `variants` lists the models this spec covers. Firmware 2.x (the 900 series)
+    and 3.x (the i, j and s series) answer the same commands, but newer firmware
+    no longer reports the robot's x/y `pose`, so read its mission state instead.
 
   identification:
     # The strong, honest signal: a device is a Roomba because it ANSWERED the
@@ -86,7 +88,8 @@ device:
     # robot sleeps and answers nothing. The robot gives the same name in its
     # discovery reply (see `hostname` below), and Home Assistant's roomba
     # integration looks for both (homeassistant/components/roomba/manifest.json).
-    # Whether the 2025 models in irobot-roomba-v4.yaml use it is not known.
+    # The 2025 models in irobot-roomba-v4.yaml give `iRobot-<blid>` in their reply
+    # too, so the name alone doesn't prove that this spec covers a robot.
     dhcp_hostnames:
       - "irobot-*"
       - "roomba-*"
@@ -136,6 +139,10 @@ device:
             can still start such a robot, but over iRobot's cloud, which the
             robot keeps a connection to. No way to wake one from the LAN is
             documented.
+
+            Look up the reply's `sku` in `variants` before you offer local
+            control. The 2025 models answer the same probe in the same way, and
+            their numbers are in irobot-roomba-v4.yaml.
 
             If the robot's address is known, from the router's lease list for
             instance, send the probe there as well as to the broadcast address,
@@ -341,7 +348,7 @@ device:
             - name: "country_code"
               kind: "region"
               required: true
-              description: "Two-letter country code of the account's region, e.g. US. A code iRobot does not serve answers 200 with no gigya block; fall back to US."
+              description: "Two-letter country code. Send US: every country iRobot serves got the same endpoints when we looked (see discover)."
             - name: "email"
               kind: "email"
               required: true
@@ -371,9 +378,9 @@ device:
                 http_status: 200
               verification: "reported"
               notes: >
-                Checked against the live US reply on 2026-12-03. A country code
-                iRobot does not serve still returns 200, but with no gigya block
-                — treat that as 'use US', not as an API change.
+                Checked live on 2026-12-27: US, DE, GB, JP, AU and BR all got the
+                same reply. CN, which iRobot does not serve, got a 200 with no
+                gigya block — treat that as 'use US', not as an API change.
             - id: "gigya_login"
               name: "Identity-provider sign-in"
               method: "POST"
@@ -400,9 +407,13 @@ device:
                 equals: 0
               outcomes:
                 - reply_path: "errorCode"
-                  in: [403041, 403042]
+                  equals: 403042
                   meaning: "bad_credentials"
-                  remedy: "Wrong email or password; the body's errorMessage says which."
+                  remedy: "Wrong email or password. Show the reply's errorDetails: a locked account can get this code too."
+                - reply_path: "errorCode"
+                  in: [403041, 403120]
+                  meaning: "account_locked"
+                  remedy: "Disabled, or locked for a while after too many tries. Show errorDetails and wait: another try can extend it."
               verification: "reported"
               notes: "Form-encoded (application/x-www-form-urlencoded). Gigya answers errorCode 0 with UID, UIDSignature and signatureTimestamp on success."
             - id: "irobot_login"
@@ -427,13 +438,17 @@ device:
                 http_status: 200
               outcomes:
                 - http_status: 401
-                  meaning: "bad_credentials"
+                  meaning: "reauthenticate"
                   remedy: "The Gigya assertion was rejected; re-run the Gigya login."
                 - http_status: 500
                   meaning: "other"
                   remedy: "iRobot reports a refusal as HTTP 500 with a JSON `reason` (e.g. an unsupported region, or an account with no robots); surface that reason rather than treating it as a server fault."
               verification: "reported"
-              notes: "JSON body. The reply's robots map is read out by result, below."
+              notes: >
+                JSON body. The reply's robots map is read out by result, below. A
+                refusal can also be a 200 with an `errorMessage` and no `robots`.
+                One about an MQTT slot means too many sessions at once: close the
+                iRobot app, or try again later.
           result:
             container: "map"
             from: "irobot_login"
@@ -450,7 +465,7 @@ device:
               maps each deployment id to its own block, and `current_deployment`
               names the one to use. There is no top-level `httpBase`. The Gigya
               sign-in host is `accounts.` + datacenter_domain, not the domain
-              itself. Checked against the live US reply on 2026-12-03.
+              itself. Checked live on 2026-12-27.
             actor: "client"
             request:
               protocol: "http"
@@ -611,25 +626,56 @@ device:
       that fail independently and present identically as a timeout. Getting
       the credential is the whole of the difficulty; once stored, local
       control needs no account and no further pairing.
+  # `model_prefix` is the start of iRobot's own model number: `sku` in the account
+  # reply and in the UDP reply, in capitals on some models and not on others. The
+  # two characters tell the generations apart, and one would not (an R9 is a 900,
+  # an R2 a 575 that needs the cloud).
+  #
+  # From the lists that Home Assistant, dorita980 and roombapy-prime keep, which go
+  # partly by owners' reports. The Vac Essential is here because it is the Combo
+  # Essential's twin, not on a report of its own. A number that is neither here nor
+  # in irobot-roomba-v4.yaml is unknown, so test it before you count on local
+  # control. R1 is one of those (the first Roomba Combo, R111840).
+  #
+  # Go by the number, not the name. Two robots are sold as Roomba 675: one of the
+  # 600 series (R675...), which this spec covers, and a 2025 Combo (V1...).
   variants:
-    - model: "690, 890, 960, 980, e5, e6, i3–i8, j7, j9, s9"
-      name: "Local-MQTT vacuum generation"
-      characteristics:
-        - "Local MQTT broker on TCP 8883; the discovery, credential, command-envelope and state transport in this spec apply."
-        - "Firmware 2.x (900-series lineage) and 3.x (i/j/s lineage) both answer the same command vocabulary."
-        - "Newer firmware in this generation stops reporting the robot's x/y `pose`; read mission state instead of position."
+    - {model: "Roomba 600 series", identification: {model_prefix: "R6"}}
+    - {model: "Roomba 800 series", identification: {model_prefix: "R8"}}
+    - {model: "Roomba 900 series", identification: {model_prefix: "R9"}}
+    - {model: "Roomba e5", identification: {model_prefix: "e5"}}
+    - {model: "Roomba e6", identification: {model_prefix: "e6"}}
+    - {model: "Roomba i1", identification: {model_prefix: "i1"}}
+    - {model: "Roomba i3", identification: {model_prefix: "i3"}}
+    - {model: "Roomba i4", identification: {model_prefix: "i4"}}
+    - {model: "Roomba i5", identification: {model_prefix: "i5"}}
+    - {model: "Roomba i6", identification: {model_prefix: "i6"}}
+    - {model: "Roomba i7", identification: {model_prefix: "i7"}}
+    - {model: "Roomba i8", identification: {model_prefix: "i8"}}
+    - {model: "Roomba j5", identification: {model_prefix: "j5"}}
+    - {model: "Roomba j6", identification: {model_prefix: "j6"}}
+    - {model: "Roomba j7", identification: {model_prefix: "j7"}}
+    - {model: "Roomba j8", identification: {model_prefix: "j8"}}
+    - {model: "Roomba j9", identification: {model_prefix: "j9"}}
+    - {model: "Roomba s9", identification: {model_prefix: "s9"}}
+    - {model: "Roomba Combo j7", identification: {model_prefix: "c7"}}
+    - {model: "Roomba Combo j9", identification: {model_prefix: "c9"}}
+    - {model: "Roomba Combo 10 Max", identification: {model_prefix: "x0"}}
+    - {model: "Roomba Vac Essential", identification: {model_prefix: "q0"}}
+    - {model: "Roomba Combo Essential", identification: {model_prefix: "y0"}}
     - model: "Braava jet m6"
       name: "Local-MQTT mopping generation"
+      identification: {model_prefix: "m6"}
       characteristics:
-        - "Shares discovery, BLID/password authentication and MQTT framing with the vacuum generation."
+        - "Shares discovery, BLID/password authentication and MQTT framing with the vacuums."
         - "Vacuum-only commands, bin sensors and cleaning settings are not implied; mopping-specific behavior is outside this spec."
-    - model: "105, 205, Combo 405 (2025 line, 'V4 protocol')"
-      name: "Cloud-only generation"
+    # Not covered. Named here so that nobody takes this spec for theirs.
+    - model: "104, 105, 205, 405, 505, 705 and the rest of the 2025 line ('V4 protocol')"
+      name: "2025 line, not covered by this spec"
       characteristics:
-        - "DUD for local control: refuses connections on 8883 outright — connection refused, not a timeout."
-        - "Cloud credentials are still retrievable, but there is no local broker to use them against."
-        - "Reported against firmware p25-105 (Home Assistant community, 2026-04); no local path known."
-        - "For the separate cloud custom-authorizer protocol, see irobot-roomba-v4.yaml and docs/devices/irobot-roomba-v4.md."
+        - "DUD for local control: a 104 and a 105 refused connections on 8883 outright, and nobody has a dependable way in on the others."
+        - "The account route still returns a password for them. So far it has only worked for local control on a 705 Vac, in a client with a changed TLS library."
+        - "For the separate cloud custom-authorizer protocol and the 705, see irobot-roomba-v4.yaml and docs/devices/irobot-roomba-v4.md."
 
 # Names the consumer-side handler that drives this device. The local protocol
 # is MQTT-over-TLS with a push state stream, which no generic YAML-driven
@@ -1075,7 +1121,7 @@ cloud:
   vendor_service: "iRobot IoT (AWS IoT backend, Gigya identity)"
   hosts:
     - "https://disc-prod.iot.irobotapi.com"
-    - "https://unauth2.prod.iot.irobotapi.com"
+    - "https://unauth3.prod.iot.irobotapi.com"
     - "https://accounts.us1.gigya.com"
   auth:
     type: "other"
@@ -1131,23 +1177,27 @@ cloud:
         /v1/discover/endpoints here for the regional Gigya key and API base
         (dorita980's cloud password flow). Nothing public shows the robot
         itself calling it.
-    - host: "unauth2.prod.iot.irobotapi.com"
+    - host: "unauth3.prod.iot.irobotapi.com"
       contacted_by: "app"
       roles: ["account"]
       when_blocked:
         impact: "none"
         effect: "The iRobot sign-in (/v2/login) that returns the robot list and local password fails on this network."
       verification: "reported"
-      basis: "The iRobot API base the discovery call hands back in dorita980's cloud password flow."
+      basis: >
+        The iRobot API base of the current deployment, as the discovery call gave
+        it on 2026-12-27. The same reply still lists unauth1 and unauth2 for older
+        deployments.
     - host: "accounts.us1.gigya.com"
       contacted_by: "app"
       roles: ["account"]
-      region: "US"
       when_blocked:
         impact: "none"
         effect: "The Gigya identity sign-in that starts the account route fails on this network."
       verification: "reported"
-      basis: "The US Gigya base the discovery call hands back in dorita980's cloud password flow; other regions get their own."
+      basis: >
+        The Gigya base the discovery call hands back. On 2026-12-27 it was the same
+        for all six countries we asked for (US, DE, GB, JP, AU and BR).
   notes: >
     The names in `egress` are all the account route's, not the robot's: a
     DNS list built from them breaks the password route and leaves the robot

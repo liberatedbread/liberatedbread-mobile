@@ -1,4 +1,4 @@
-"""LOY AA55 control vectors and BLE-versus-UDP framing boundaries."""
+"""LOY AA55 control vectors, and the bare frame every LOY transport sends."""
 
 from pathlib import Path
 
@@ -45,12 +45,10 @@ def test_brightness_audit_vectors_match_shared_tlv_layout():
         (2, 6, "set_6_example_hex"),
         (3, 7, "restore_7_example_hex"),
     ):
-        assert aa55(sequence, 2, bytes([6, 2, 0, level])) == bytes.fromhex(
-            details[key]
-        )
+        assert aa55(sequence, 2, bytes([6, 2, 0, level])) == bytes.fromhex(details[key])
 
 
-def test_loy_ble_framing_is_variant_specific_but_all_subscribe():
+def test_loy_ble_writes_are_bare_frames_and_all_subscribe():
     for name in (
         "autobaba-led-backpack",
         "led-space",
@@ -59,8 +57,7 @@ def test_loy_ble_framing_is_variant_specific_but_all_subscribe():
         spec = load(name)
         write = spec["services"][0]["characteristics"][1]
         assert write["uuid"] == "0000fff2-0000-1000-8000-00805f9b34fb"
-        expected_prefix = name != "autobaba-led-backpack"
-        assert write["framing"]["length_prefix"] is expected_prefix
+        assert write["framing"]["length_prefix"] is False
         assert spec["initialization"][0] == {
             "characteristic": "0000fff1-0000-1000-8000-00805f9b34fb",
             "subscribe": True,
@@ -70,21 +67,36 @@ def test_loy_ble_framing_is_variant_specific_but_all_subscribe():
         assert "1-15" in brightness["description"]
 
 
-def test_public_loy_power_capture_has_outer_length_and_inner_checksum():
-    inner = aa55(3, 2, bytes.fromhex("04 02 00 01"))
-    expected = bytes.fromhex(
-        "10 00 aa 55 ff ff 0a 00 03 00 c1 02 04 02 00 01 d4 03"
-    )
-    assert len(inner).to_bytes(2, "little") + inner == expected
-    assert int.from_bytes(expected[:2], "little") == len(expected) - 2 == 16
-    assert int.from_bytes(expected[-2:], "little") == sum(expected[2:-2]) & 0xFFFF
+def test_documented_power_on_is_the_bare_frame():
+    frame = aa55(3, 2, bytes.fromhex("04 02 00 01")).hex(" ")
+    for name in ("led-space", "nyan-bt-image-controller"):
+        write = load(name)["services"][0]["characteristics"][1]
+        notes = " ".join(write["notes"].split())
+        assert f" is {frame}. " in notes
+        guide = (ROOT / "docs" / "devices" / f"{name}.md").read_text(encoding="utf-8")
+        assert f"`{frame}`" in guide
+        assert f"10 00 {frame}" not in notes + guide
 
 
-def test_led_space_retains_udp_and_ble_length_prefixes():
+def test_led_space_probe_is_one_bare_frame():
     spec = load("led-space")
+    probe = spec["device"]["discovery"]["methods"][0]["udp_broadcast"]["probe_hex"]
+    assert bytes.fromhex(probe) == aa55(1, 3, bytes.fromhex("0a 00"))
     udp = spec["protocol_details"]["popled_wifi_protocol"]["transport"]["udp"]
-    assert "outer u16-LE length prefix" in udp["framing"]
-    ble = spec["services"][0]["characteristics"][1]
-    assert ble["framing"]["length_prefix"] is True
-    assert "AUTOBABA is the separately capture-proven" in ble["notes"]
-    assert ble["commands"]["set_brightness"]["verification"] == "reported"
+    assert udp["datagram_prefix"] == "none"
+    assert udp["frames_per_datagram"] == 1
+    # Read from the app, not heard from a panel.
+    assert udp["verification"] == "reported"
+
+
+def test_every_loy_panel_can_be_asked_for_power_and_brightness():
+    readback = load("autobaba-led-backpack")["protocol_details"]["power_and_brightness_readback"]
+    for name in ("led-space", "nyan-bt-image-controller"):
+        commands = load(name)["services"][0]["characteristics"][1]["commands"]
+        for command, key in (
+            ("get_power_state", "get_power"),
+            ("get_brightness", "get_brightness"),
+        ):
+            assert bytes(commands[command]["value"]) == bytes.fromhex(
+                readback[key]["query_body_hex"]
+            )

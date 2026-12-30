@@ -6,6 +6,8 @@
 #   - Danielhiversen/flux_led (LGPL-3.0) — the de-facto reference client
 #     (Home Assistant uses it); protocol.py carries the command bytes.
 #   - vikstrous/zengge-lightcontrol — the port-5577 + UDP-48899 write-up.
+#   - Static reading of the Magic Home Android app (com.zengge.wifi), for the
+#     order of the Wi-Fi setup commands. Behaviour only.
 
 device:
   name: "Magic Home / Zengge Wi-Fi LED Controller"
@@ -128,7 +130,8 @@ device:
         verified: false
         description: >
           Join the module's setup AP and drive the UDP 48899 config channel:
-          send "HF-A11ASSISTHREAD", wait for "+ok", then set the home SSID and
+          send "HF-A11ASSISTHREAD", wait for its "ip,mac,module" reply, send
+          "+ok", then set the home SSID and
           passphrase with the module's AT-style commands. The module reboots
           onto the home network and answers on TCP 5577.
         softap:
@@ -141,10 +144,32 @@ device:
         steps:
           - action: "Power a new/reset controller and join its setup AP (LEDnetXXXX, passphrase 88888888 unless the owner changed it)."
             actor: "user"
-          - action: "On UDP 48899, send 'HF-A11ASSISTHREAD'; expect '+ok'."
+          - action: "On UDP 48899, send 'HF-A11ASSISTHREAD'; expect 'ip,mac,module'."
             actor: "client"
-          - action: "Send the AT-style commands that set the home SSID/passphrase."
+          - action: "Send '+ok', then the AT commands that set the home network, in the order protocol_details.zengge_lan_protocol.wifi_setup gives."
             actor: "client"
+            request:
+              protocol: "udp"
+              action: "AT+WSSSID, AT+WSKEY, AT+WMODE, AT+Z to port 48899"
+              arguments:
+                - name: "ssid"
+                  role: "ssid"
+                  type: "string"
+                  description: "Home network name, as it stands, in AT+WSSSID."
+                  required: true
+                - name: "auth"
+                  type: "string"
+                  description: "OPEN, WPAPSK or WPA2PSK, first value of AT+WSKEY."
+                  required: true
+                - name: "cipher"
+                  type: "string"
+                  description: "NONE, WEP, TKIP or AES, second value of AT+WSKEY."
+                  required: true
+                - name: "key"
+                  role: "passphrase"
+                  type: "string"
+                  description: "Passphrase, third value of AT+WSKEY, in the clear. See key_escaping."
+                  required: true
             expect: "The module reboots and joins the home Wi-Fi; TCP 5577 answers."
     factory_reset:
       applicable: true
@@ -250,6 +275,30 @@ protocol_details:
     discovery:
       transport: "UDP, port 48899"
       handshake: "Broadcast ASCII 'HF-A11ASSISTHREAD'; module answers with one line, 'ip,mac,module' (see device.discovery). '+ok' prefixes the replies to the AT commands that may follow on the same port. Same channel configures the home SSID/passphrase."
+    wifi_setup:
+      verification: "reported"
+      basis: "Static reading of the Magic Home Android app (com.zengge.wifi) 1.9.8, XAPK sha256 4a24afb5c3ac66fcae0b3b5886a7092d23b3951114c56f33730c6fe44a24ce0c. Not tried on hardware. AT+Z and the port are also in flux_led."
+      transport: "UDP, port 48899, to the module's address on its setup network"
+      encoding: "ASCII/UTF-8 text. AT commands end in one CR (0d); the hello and '+ok' have no ending."
+      steps:
+        - {send: "HF-A11ASSISTHREAD", reply: "ip,mac,module", timeout_ms: 5000, attempts: 2}
+        - {send: "+ok", reply: "none"}
+        - {send: "AT+WSSSID={ssid}\r", reply: "any", timeout_ms: 8000}
+        - {send: "AT+WSKEY={auth},{cipher},{key}\r", reply: "any", timeout_ms: 8000, wait_before_ms: 100}
+        - {send: "AT+WMODE=STA\r", reply: "any", timeout_ms: 8000, wait_before_ms: 100}
+        - {send: "AT+Z\r", reply: "none", repeat: 3, spacing_ms: 800}
+      reply_check: "The app waits for a reply to each AT command but does not look at it. Reads answer +ok=<value>; what a refused write answers is not recorded."
+      on_failure: "Send AT+Q (with CR) to leave command mode."
+      auth_and_cipher:
+        - {network: "WPA2-PSK", auth: "WPA2PSK", cipher: "AES, or TKIP if the network offers TKIP"}
+        - {network: "WPA-PSK", auth: "WPAPSK", cipher: "AES, or TKIP if the network offers TKIP"}
+        - {network: "WEP", auth: "OPEN", cipher: "WEP"}
+        - {network: "open", auth: "OPEN", cipher: "NONE"}
+      key_escaping:
+        module_name_starts_with_AK: "Send the key as it stands. The app always uses WPA2PSK and AES here."
+        other_modules: {"=": '\\3D', ",": '\\2C'}
+        note: "Two backslashes, then the two hex digits. The module name is the third value of the hello reply. The SSID is not escaped."
+      cloud_command: "The app may also send AT+SOCKB, which points the module at the vendor's cloud. Leave it out."
     cloud_note: >
       Cloud path (not needed locally): bulbs tunnel to wifi.magichue.net:8805,
       AES256 with a shared secret. Local TCP 5577 is wholly independent of it.

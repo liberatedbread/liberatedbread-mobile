@@ -7,9 +7,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = yaml.safe_load(
-    (ROOT / "device-specs" / "devices" / "iledcolor-led-panel.yaml").read_text(
-        encoding="utf-8"
-    )
+    (ROOT / "device-specs" / "devices" / "iledcolor-led-panel.yaml").read_text(encoding="utf-8")
 )
 
 
@@ -56,20 +54,14 @@ def test_fixed_command_checksums():
         assert command["verification"] == "confirmed"
         _assert_big_endian_sum(command["value"])
 
-    assert commands["connect"]["value"] == list(
-        bytes.fromhex("54 0d 00 03 00 00 64")
-    )
-    assert commands["end_stream"]["value"] == list(
-        bytes.fromhex("54 01 00 03 01 00 59")
-    )
+    assert commands["connect"]["value"] == list(bytes.fromhex("54 0d 00 03 00 00 64"))
+    assert commands["end_stream"]["value"] == list(bytes.fromhex("54 01 00 03 01 00 59"))
 
 
 def test_advertised_geometry_offsets():
     feature = SPEC["features"][0]
     advertisement = feature["resolution_advertisement"]
-    manufacturer_value = bytes.fromhex(
-        "42 44 02 00 40 00 20 03 00 00 0d 00 3d 00 44 00 00 00"
-    )
+    manufacturer_value = bytes.fromhex("42 44 02 00 40 00 20 03 00 00 0d 00 3d 00 44 00 00 00")
 
     # schema.json: each offset is ONE byte of the manufacturer-data value,
     # which is how the mobile client reads it. The u16 fields are big-endian,
@@ -96,24 +88,17 @@ def test_vendor_native_animation_uses_raw_rgb_frames():
     assert native["item_bytes"] == 18460
     assert native["stream_body_bytes"] == 18484
     assert native["logical_transfer_bytes"] == 18508
-    assert native["item_bytes"] == (
-        native["item_header_bytes"] + 3 * 32 * 64 * 3 + 3 * 2
-    )
+    assert native["item_bytes"] == (native["item_header_bytes"] + 3 * 32 * 64 * 3 + 3 * 2)
     assert native["stream_body_bytes"] == 4 + 4 + 16 + native["item_bytes"]
     assert native["logical_transfer_bytes"] == (
-        native["start_packet_bytes"]
-        + native["stream_body_bytes"]
-        + native["end_packet_bytes"]
+        native["start_packet_bytes"] + native["stream_body_bytes"] + native["end_packet_bytes"]
     )
     assert native["transport_bytes_with_chunk_headers"] == (
-        native["logical_transfer_bytes"]
-        + native["chunks"] * native["chunk_packet_overhead_bytes"]
+        native["logical_transfer_bytes"] + native["chunks"] * native["chunk_packet_overhead_bytes"]
     )
     assert native["chunks"] == 38
     assert native["chunk_payload_bytes"] == 492
-    assert "restored the old program" in upload["legacy_acknowledged_gif_example"][
-        "caveat"
-    ]
+    assert "restored the old program" in upload["legacy_acknowledged_gif_example"]["caveat"]
 
 
 def test_crc32c_check_value():
@@ -134,6 +119,62 @@ def test_native_stream_encodes_to_the_documented_crc_length_and_hash():
     # handle 00, length = payload + 8, u32 sequence, u16 chunk length
     first = b"\x54\x00" + (size + 8).to_bytes(2, "big") + bytes(4) + size.to_bytes(2, "big")
     assert first.hex() == native["first_chunk_header_hex"]
+
+
+def _item_header(
+    item_type: int, frames: int, stay: int, width: int = 32, height: int = 64
+) -> bytes:
+    """The vendor plugin's item header: one layout for every item type."""
+    box = b"".join(v.to_bytes(2, "big") for v in (0, 0, width, height))
+    return (
+        box
+        + bytes(3)
+        + bytes([item_type])
+        + frames.to_bytes(2, "big")
+        + bytes([0, 1, stay, 0, 100])
+        + bytes(3)
+    )
+
+
+def test_still_program_uses_the_22_byte_item_header():
+    upload = SPEC["protocol_details"]["live_upload"]
+    still = upload["still_program_example"]
+    header = _item_header(item_type=1, frames=1, stay=50)
+    assert header.hex() == still["item_header_hex"]
+    assert len(header) == still["item_header_bytes"] == upload["item_layouts"]["header_bytes"] == 22
+    # The animation example uses the same layout.
+    assert _item_header(2, 3, 1).hex() == upload["native_animation_example"]["item_header_hex"]
+
+    item = header + bytes(still["frame_rgb"][0]) * (32 * 64)
+    assert len(item) == still["item_bytes"]
+    crc = _crc32c(item).to_bytes(4, "big")
+    assert crc.hex() == still["item_data_crc32c"]
+    stream = crc + b"\x01" + bytes(19) + item
+    assert len(stream) == still["stream_body_bytes"]
+    assert sha256(stream).hexdigest() == still["stream_body_sha256"]
+    chunks, rest = divmod(len(stream), still["chunk_payload_bytes"])
+    assert (chunks + 1, rest) == (still["chunks"], still["last_chunk_payload_bytes"])
+
+    start = b"\x54\x06\x00\x0d" + crc + len(stream).to_bytes(4, "big") + bytes(3)
+    start += (sum(start) & 0xFFFF).to_bytes(2, "big")
+    assert start.hex() == still["start_request_hex"]
+
+
+def test_item_header_fields_cover_the_header_without_gaps():
+    layout = SPEC["protocol_details"]["live_upload"]["item_layouts"]
+    size = {"uint8": 1, "uint16": 2}
+    end = 0
+    for field in layout["header_fields"]:
+        assert field["offset"] == end
+        end += field["length"] if "length" in field else size[field["type"]]
+    assert end == layout["header_bytes"]
+
+
+def test_the_still_that_was_sent_is_marked_as_two_bytes_short():
+    sent = SPEC["protocol_details"]["live_upload"]["static_program_example"]
+    assert len(sent["metadata_u16_be"]) * 2 == sent["item_header_bytes"] == 20
+    assert sent["image_data_bytes"] == 20 + 32 * 64 * 3
+    assert "not a layout to copy" in " ".join(sent["notes"].split())
 
 
 def test_live_upload_record_stays_apart_from_the_worked_example():
@@ -183,9 +224,7 @@ def test_start_request_vector_matches_documented_transfer():
 def test_guide_default_password_checksum_matches_spec():
     packet = _commands()["test_pass_default"]["value"]
     _assert_big_endian_sum(packet)
-    guide = (ROOT / "docs" / "devices" / "iledcolor-led-panel.md").read_text(
-        encoding="utf-8"
-    )
+    guide = (ROOT / "docs" / "devices" / "iledcolor-led-panel.md").read_text(encoding="utf-8")
     expected = " ".join(f"{byte:02x}" for byte in packet)
     assert expected in guide
     assert "54 0f 00 08 00 00 00 00 00 00 00 6f" not in guide

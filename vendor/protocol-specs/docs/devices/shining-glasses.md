@@ -40,6 +40,7 @@ Bluetooth-controlled LED glasses. Uses **identical protocol** to [Shining Mask](
 - **Algorithm**: AES-128 (native `libAES.so`, `keyExpansionDefault()`)
 - **Mode**: ECB, fixed default key baked into native library
 - **Block size**: 16 bytes (all commands are exactly 16 bytes)
+- **Padding**: any bytes. The first byte gives the length and the rest is ignored. The vendor app sends random bytes, or zeros on DATS and DATCP
 - **Key**: Same as Shining Mask (see [GoneUp/mask-go](https://github.com/GoneUp/mask-go) for published key)
 
 ### Device Discovery
@@ -60,8 +61,8 @@ See [Shining Mask](shining-mask.md) for full command table — protocol is ident
 | Select image | `[0x05, 'I','M','A','G', index]` | Show built-in image |
 | Set FG color | `[0x06, 'F','C', flag, R, G, B]` | Set text foreground color |
 | Set BG color | `[0x06, 'B','C', flag, R, G, B]` | Set text background color |
-| Enter DIY mode | `[0x06, 'S',0x34,'V','E','W', 1]` | Single-frame DIY drawing |
-| Exit DIY (save) | `[0x06, 'S',0x34,'V','E','W', 2]` | Save and exit DIY |
+| Enter DIY mode | `[0x06, 'S','M','V','E','W', 1]` | Single-frame DIY drawing |
+| Exit DIY (save) | `[0x06, 'S','M','V','E','W', 2]` | Save and exit DIY |
 | Play DIY | `[0x04, 'P','L','A','Y']` | Play saved DIY animation |
 
 ### Data Transfer Protocol

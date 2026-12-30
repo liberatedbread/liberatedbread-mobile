@@ -54,9 +54,8 @@ The **Matter path needs no Yeelight account**: commission the lamp with any
 Matter controller (Google Home, Apple Home, Home Assistant) using the QR
 code on the dock. The vendor-app path exists but the app build audited here
 cannot drive it, so which current app manages the cube is an open question.
-Whether TCP 55443 needs an explicit "LAN control" toggle on cube firmware is
-not verified on hardware here, but a community cube driver lists LAN Control
-as a prerequisite, so plan on switching it on in the vendor app.
+TCP 55443 needs **LAN Control** switched on in the vendor app first. Two
+community cube projects say so; it has not been checked on a cube here.
 
 **Factory reset**: **not recovered**. The manual text available did not
 yield a procedure and the app has no cube code to read one from. Candidates,
@@ -89,7 +88,7 @@ Single-line JSON documents terminated by `\r\n`, both directions, on TCP
 55443. Requests `{"id":N,"method":"<name>","params":[...]}`; replies echo the
 `id` with `result` or `error`; the lamp pushes
 `{"method":"props","params":{...}}` on state change. No authentication once
-LAN control is on. Rate limit ~60 commands/minute unless music mode is active.
+LAN Control is on. Rate limit ~60 commands/minute unless music mode is active.
 For music mode the client first opens a **TCP listener**, then sends
 `set_music` with that address and port; the lamp connects back over TCP for
 subsequent high-rate JSON. It is not a UDP channel. Queries and property
@@ -131,8 +130,7 @@ The Yeelight cloud is **alive** (checked 2026-08-18) but **optional**
 
 Keep-alive guidance: **no keep-alive needed**. Block the lamp from the
 internet at the router if you like — local control is unaffected. Do enable
-LAN control while the app/cloud path still works (in case your firmware
-requires the toggle), and prefer Matter commissioning for new setups so the
+LAN Control while the app/cloud path still works (port 55443 needs it), and prefer Matter commissioning for new setups so the
 Yeelight account is never in the loop. In Home Assistant, the core
 `yeelight` integration covers basic on/off/colour;
 [YeelightMatrix](https://github.com/VladFlorinIlie/YeelightMatrix) adds the

@@ -1,4 +1,4 @@
-# iRobot Roomba V4 family
+# iRobot Roomba V4 family (the 2025 line)
 
 > **Status**: Cloud and model-specific local protocols documented from static analysis and public implementations; not replayed by this project
 > **Protocol**: Gigya + `/v2/login` + cloud custom authorizer; W155040 also has local MQTT
@@ -7,24 +7,66 @@
 
 ## Overview
 
-Reports for Roomba **104 Combo, 105, 205 and Combo 405** found no local
-BLID/password MQTT listener on TCP 8883, so the legacy
-[iRobot Roomba local-MQTT spec](irobot-roomba.md) does not apply to them. That
-holds even for one that answers UDP discovery, as
+Apps control the 2025 Roombas through iRobot's cloud, with the **V4 cloud
+protocol**, so **don't block one from the internet**. Reports for Roomba **104
+Combo, 105, 205 and Combo 405** found no local BLID/password MQTT listener on TCP
+8883, so the legacy [iRobot Roomba local-MQTT spec](irobot-roomba.md) does not
+apply to them. That holds even for one that answers UDP discovery, as
 [a 104 Combo does](https://community.home-assistant.io/t/1017110). Their V4
 cloud path uses account login, deployment-specific AWS IoT, short-lived
 custom-authorizer credentials and a separate command topic.
 
 The result does not generalize to every 2025 robot. Public hardware-tested
 research on **Roomba Max 705 Vac (W155040)** reports both this cloud path and a
-local BLID/password MQTT broker on TCP 8883. Its preserved 8.6.2 / host 3.8.126
-firmware independently contains a local command path. Model and firmware must
-therefore be identified before choosing a transport.
+[local BLID/password MQTT broker](#w155040-local-mqtt-and-ble-setup) on TCP 8883.
+Its preserved 8.6.2 / host 3.8.126 firmware independently contains a local command
+path. Model and firmware must therefore be identified before choosing a transport.
 
 Public implementations report working login, custom-authorizer MQTT, mission
 commands and shadow reads. Static analysis of iRobot Home 7.18.0 establishes
 that the backend supplies the IoT signature: native login-response code only
 copies it and contains no client-side derivation.
+
+## Is yours one of these?
+
+The start of iRobot's model number says so. A
+[scan](../router-setup.md#look-around-first) shows it for a robot that is awake, and
+[your iRobot account](../router-setup.md#roombas-ask-your-irobot-account) has it for
+the others:
+
+| Starts with | Roomba |
+|---|---|
+| `Q3` | 105 Vac |
+| `Y3` | 104/105 Combo |
+| `Q4` | 115 Vac |
+| `Y4` | 115 Combo |
+| `Q5` | 125 Vac |
+| `U1` | 205 Vac |
+| `L1` | 205 Combo |
+| `F1` | Mini |
+| `F2` | Mini |
+| `G1` | 405 Combo |
+| `G2` | 415 Combo |
+| `K1` | 504 Vac |
+| `N1` | 505 Combo |
+| `N2` | 515 Combo |
+| `R2` | 575 Combo |
+| `V1` | 615/675 Combo |
+| `W1` | 705 Vac |
+| `X1` | 705 Combo |
+| `W2` | 715 Vac |
+| `W3` | 725 Combo |
+| `X2` | 775 Combo |
+| `Z1` | 875 |
+| `Z2` | 925 |
+
+Go by the number, not the name: the older Roomba 675 (`R675…`) works locally. So do
+the Combo Essential, the Combo 10 Max and the others in
+[the local spec](irobot-roomba.md). A number in neither list is one nobody has told
+us about.
+
+The list is from roombapy-prime. Owners have reported `G1`, `N1`, `W1`, `Y3` and
+`Y4` from real robots. The rest comes from the vendor app.
 
 ## Authentication flow
 
@@ -186,6 +228,10 @@ This section is limited to **Roomba Max 705 Vac (W155040)** and the public
 
 - UDP 5678 discovery returns identity. TCP 8883 then provides standard MQTT
   3.1.1 over TLS with the BLID as client ID/username and the per-robot password.
+- Don't expect the port to be open. roombapy-prime
+  [reports](https://github.com/johnnyh1975/roombapy-prime) for the same firmware
+  (`p25-705+9.3.6`, seen on a W155020 too) that Bluetooth setup opens it and a
+  reboot closes it again.
 - Local commands use topic `cmd` and
   `{"command":"start","time":1700000000,"initiator":"localApp"}`. Public tests
   cover start/clean/pause/resume/dock/stop/find/reset. Commands are
@@ -200,6 +246,9 @@ This section is limited to **Roomba Max 705 Vac (W155040)** and the public
   Wi-Fi re-provisioning fields with a physical-button gate. Public firmware
   analysis finds no dedicated provisioned-robot BLE motion channel; local
   motion uses MQTT.
+
+That is one project's result on one model, so it is a lead to follow and no reason
+to cut a 705 off from the internet.
 
 ## Firmware update
 
@@ -243,7 +292,9 @@ Remaining work:
 ## References
 
 - [roomba-v4 public protocol and controller](https://github.com/lvigilantecorreo-commits/roomba-v4)
-- [roombapy-prime](https://github.com/johnnyh1975/roombapy-prime/tree/c867d89f92e812d5e3644d33c7cdd32276987848)
+- [roombapy-prime](https://github.com/johnnyh1975/roombapy-prime/tree/c867d89f92e812d5e3644d33c7cdd32276987848),
+  and [its current README](https://github.com/johnnyh1975/roombapy-prime) for the
+  model numbers and the 705's local port
 - [irobot-explore](https://github.com/samm-git/irobot-explore)
 - [iRobot Roomba Max 705 Vac + AutoEmpty Dock Owner's Guide](https://images.thdstatic.com/catalog/pdfImages/eb/eb4b174d-3108-460c-ac68-a0c53dccf852.pdf)
 - [dorita980, for pre-V4 local MQTT](https://github.com/koalazak/dorita980)

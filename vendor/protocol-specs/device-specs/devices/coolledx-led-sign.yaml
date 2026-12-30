@@ -60,9 +60,12 @@ device:
     0x0C invert, 0x0D clear and 0x1F query were observed on a CoolLEDM, not a CoolLEDX.
     Note 0x0D also exists on the basic protocol, but as password verify — see
     verify_password below.
-    The text/image/animation payload bodies are client-rendered bitmaps and are NOT
-    specified here; see the coolledx-driver render module.
-    Source: github.com/UpDryTwist/coolledx-driver (original RE credited to CrimsonClyde).
+    The client draws text, pictures and animations itself and sends the pixels;
+    protocol_details.content_upload gives the layouts.
+    Sources: github.com/UpDryTwist/coolledx-driver (original RE credited to CrimsonClyde)
+    and github.com/schulzad/coolled-sign-controller, which reports pictures, animations,
+    scrolling text, mode, speed and brightness working on a 64x16 7-color CoolLEDX with
+    firmware 6. This project has not tested a sign.
 
     APP AUDIT (2026-08, static analysis of the vendor app — app-derived, not hardware-verified):
     CHUNKED TRANSFER: large payloads are split into 128-byte chunks, each sent as its
@@ -72,7 +75,10 @@ device:
     body bytes. The device ACKs every chunk with a 5-byte notification — byte 0 echoes
     the data type, bytes 2-3 carry the chunk index (big-endian), byte 4 the status
     (ERROR CODES above) — and the app sends the next chunk only after a success status.
-    A transfer opens with the 0x0A begin-transfer command.
+    No begin-transfer command is needed first: neither public client sends 0x0A, and
+    the uploads that worked on the 64x16 sign went without it. The app's only two
+    senders of it found are the draw and text screens of another sign, the 5x36 one.
+    That corrects an earlier claim here that every transfer opens with it.
     CONNECTION: the app requests MTU 247 and paces writes 15 ms apart.
     PASSWORD: 0x0D verify / 0x0E set exist on the basic protocol. The app applies them
     to CoolLEDS always and to CoolLEDX only when a password has been configured, so a
@@ -247,19 +253,19 @@ services:
               bars:
                 type: "bytes"
           set_text:
-            description: "Set text. Payload is a client-rendered text bitmap sized to the advertised geometry."
+            description: "One chunk of text drawn by the client. `bitmap` is the chunk body of protocol_details.content_upload.chunk; the text layout is there too."
             template: [0x02, "{bitmap}"]
             parameters:
               bitmap:
                 type: "bytes"
           set_image:
-            description: "Set a still image. Payload is a client-rendered bitmap sized to the advertised geometry."
+            description: "One chunk of a still picture. `bitmap` is the chunk body of protocol_details.content_upload.chunk, not bare pixels."
             template: [0x03, "{bitmap}"]
             parameters:
               bitmap:
                 type: "bytes"
           set_animation:
-            description: "Set a multi-frame animation. Payload is client-rendered frames."
+            description: "One chunk of a looping animation. `frames` is the chunk body of protocol_details.content_upload.chunk, not bare pixels."
             template: [0x04, "{frames}"]
             parameters:
               frames:
@@ -305,8 +311,11 @@ services:
             value: [0x09, 0x00]
           begin_transfer:
             description: >
-              Begin transfer (0x0A). App-confirmed (2026-08 audit): sent once, with
-              no payload, before a chunked text/image/animation upload.
+              Begin transfer (0x0A), with no payload. Do not send it before an upload
+              to a CoolLEDX: the public clients do not, and their uploads work. In the
+              vendor app it was found only on the draw and text screens of the 5x36
+              sign. What a sign answers to it is not known.
+            verification: "reported"
             value: [0x0A]
           verify_password:
             description: >
@@ -364,7 +373,29 @@ services:
               absent on this family.
             value: [0x15]
 
+protocol_handler: "coolledx"
+
 features:
+  # `format` is left out: none of the schema's values fits one bit per pixel
+  # for each of three colours. protocol_details.content_upload has the layout.
+  - type: "image_upload"
+    variants: ["CoolLEDX"]
+    resolution_source: "device_reported"
+    animation: true
+    max_palette_colors: 8
+    max_payload_bytes: 30720
+    default_frame_interval_ms: 512
+    session_open: []
+    verification: "reported"
+    notes: >
+      Pictures go out with set_image and animations with set_animation, in the
+      layout of protocol_details.content_upload. Eight colours: each of red,
+      green and blue is on or off. The size is in the advertisement (GEOMETRY
+      above): height at byte 6 and width at bytes 7-8 of the manufacturer data.
+      There is no resolution_advertisement here because that data starts with
+      the sign's own address and no fixed company id is known. The 30720-byte
+      limit was measured on one 64x16 sign with firmware 6. 512 ms is the
+      public driver's default frame time.
   - type: "firmware_update"
     dfu:
       mechanisms: ["custom"]
@@ -404,6 +435,95 @@ protocol_details:
       payload_hex: "08 03"
       frame_hex: "01 00 02 06 08 02 07 03"
       notes: "The 2 in the length is escaped too."
+  content_upload:
+    verification: "reported"
+    basis: >
+      Both public clients build the same bytes. coolled-sign-controller reports
+      them displayed on a 64x16 7-color CoolLEDX with firmware 6. Not run here.
+    byte_order: "big"
+    order: ["chunk 0", "wait for its reply", "next chunk"]
+    chunk:
+      max_data_bytes: 128
+      fields:
+        - { name: "command", length: 1, notes: "02 text, 03 picture, 04 animation" }
+        - { name: "reserved", length: 1, value_hex: "00" }
+        - { name: "total_length", length: 2, notes: "Bytes of the whole content, all chunks together" }
+        - { name: "chunk_index", length: 2, notes: "From 0" }
+        - { name: "chunk_length", length: 1, notes: "Bytes of data in this chunk" }
+        - { name: "data", notes: "Up to 128 bytes of the content" }
+        - { name: "checksum", length: 1, notes: "XOR of every byte after the command byte and before this one" }
+      notes: "Each chunk is one payload for the frame above, with its own length, escaping, 01 and 03."
+    reply:
+      fields:
+        - { name: "command", offset: 0, length: 1 }
+        - { name: "reserved", offset: 1, length: 1 }
+        - { name: "chunk_index", offset: 2, length: 2 }
+        - { name: "status", offset: 4, length: 1, notes: "00 success; the others are under ERROR CODES in device.notes" }
+      notes: "Arrives on FFF1 inside the same 01...03 frame. Only status 00 was seen on the tested sign."
+    pixels:
+      bits_per_pixel_per_plane: 1
+      planes: ["red", "green", "blue"]
+      scan: "Columns left to right, each column top to bottom, 8 pixels to a byte, top pixel in the high bit."
+      threshold: "A bit is 1 when the colour value is 128 or more."
+      height_multiple: 8
+      plane_bytes: "width * height / 8"
+    picture:
+      command: "set_image"
+      content: ["24 zero bytes", "plane bytes in total: u16", "red plane", "green plane", "blue plane"]
+      then: "Send set_mode 1 (static) after it, or the picture keeps the scroll of the last text."
+    animation:
+      command: "set_animation"
+      content: ["24 zero bytes", "frame count: u8", "milliseconds per frame: u16", "red planes of every frame", "green planes of every frame", "blue planes of every frame"]
+      max_content_bytes: 30720
+      notes: >
+        One time for the whole animation. It loops by itself. The limit counts
+        the 27 bytes before the planes: at 64x16, 79 frames (30363 bytes) were
+        taken and 80 (30747) were refused with a length error. Do not declare
+        more frames than you send; the sign then shows raw flash.
+    text:
+      command: "set_text"
+      content: ["24 zero bytes", "character count: u8", "character_slots", "plane bytes in total: u16", "red plane", "green plane", "blue plane"]
+      character_slots:
+        length: 80
+        used_hex: "30"
+        unused_hex: "00"
+        notes: >
+          One byte 0x30 for each character, from the start, then zeros. It is
+          0x30 whatever the character is: this field does not say which text
+          it is. The sign shows the drawn planes that follow, so different
+          texts of the same length differ only there. Past 80 characters every
+          slot is used. Past 255 the open-source driver makes the count two
+          bytes and the slots 79, and warns that some signs may refuse it.
+      notes: "The planes hold the whole drawn line and may be wider than the sign; set_mode picks the scroll and set_speed its rate, where a higher value is faster."
+    picture_example:
+      provenance: "Computed from the rules above, not captured."
+      width: 2
+      height: 8
+      pixels: "Left column red. Right column black with a white top pixel."
+      content_hex: "0000000000000000000000000000000000000000000000000006ff8000800080"
+      frame_hex: "01002802070000200000200000000000000000000000000000000000000000000000000006ff80008000807903"
+    text_example:
+      provenance: "Computed from the rules above, not captured."
+      characters: 2
+      width: 2
+      height: 8
+      pixels: "The same drawing as picture_example, sent as a two-character text."
+      content_hex: "0000000000000000000000000000000000000000000000000230300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006ff8000800080"
+      frame_hex: "0100790206000071000071000000000000000000000000000000000000000000000000020630300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006ff80008000807b03"
+    animation_example:
+      provenance: "Computed from the rules above, not captured."
+      width: 1
+      height: 8
+      frame_ms: 500
+      pixels: "Frame 0 all red, frame 1 all blue."
+      content_hex: "0000000000000000000000000000000000000000000000000201f4ff00000000ff"
+      frame_hex: "0100290400002100002100000000000000000000000000000000000000000000000002060205f4ff00000000fff703"
+
+remaining_unknowns:
+  - "What a sign answers to begin_transfer (0x0A), and whether any CoolLEDX needs it. No reply was found in the app or either public client."
+  - "Whether every CoolLEDX shares the 30720-byte animation limit; only a 64x16 sign with firmware 6 was measured."
+  - "The company id under which the size is advertised, or that there is none: the data begins with the sign's address."
+  - "What a monochrome sign (color mode 0) does with the green and blue planes."
 
 entities:
   - platform: "light"
@@ -429,3 +549,8 @@ helpful_urls:
     kind: "implementation"
     description: >
       There is no vendor and no manual: these signs are unbranded AliExpress hardware sold to work with the CoolLED1248 app. This driver is the documentation.
+  - title: "schulzad/coolled-sign-controller"
+    url: "https://github.com/schulzad/coolled-sign-controller"
+    kind: "implementation"
+    description: >
+      A second client, tested by its author on a 64x16 CoolLEDX. Source of the frame time unit and the animation size limit.

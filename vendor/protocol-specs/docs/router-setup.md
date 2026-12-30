@@ -31,8 +31,11 @@ For UniFi, OPNsense and other routers, follow the steps at
     control it from there. For a Roomba, that means
     [getting its password](devices/irobot-roomba.md#getting-the-password).
 
-    **Don't block a Roomba 104, 105, 205, 405 or 505.** Those can only be
-    controlled [through iRobot's cloud](devices/irobot-roomba-v4.md).
+    **Don't block a Roomba from the 2025 line, such as a 105, 205, 405, 505 or
+    705.** There is no dependable way to control one
+    [without iRobot's cloud](devices/irobot-roomba-v4.md).
+    [Your iRobot account](#roombas-ask-your-irobot-account) can tell you whether
+    you have one.
 
 ## Look around first
 
@@ -79,6 +82,42 @@ If a device is missing:
 - **On a Mac, run it from Terminal.** Any other terminal app has to be allowed
   under System Settings, Privacy & Security, Local Network.
 
+## Roombas: ask your iRobot account
+
+Some Roombas can't do without iRobot's cloud. A robot that is awake tells the scan
+which model it is. For one that is asleep, ask your account:
+
+```bash
+python scripts/router_setup.py irobot
+```
+
+```text
+Email: me@example.com
+Password:
+
+  Rosie, Roomba i7 (i755840): can be controlled without iRobot's cloud
+  Dusty, Roomba 505 Combo (N185040): needs iRobot's cloud, so don't block it
+```
+
+It asks for the email and password you use in the iRobot app, signs in once, and
+doesn't keep them. What it saves in `router-setup/robots.yaml` is each robot's
+name, model, software version, ID (the `blid`) and own password. **Keep that file
+to yourself**: anybody on your network who has a robot's ID and password can
+control it.
+
+- `scan` and `setup` use the file from then on. They call your robots by name, and
+  `setup` suggests `n` for one that needs the cloud.
+- To add a robot in Liberated Bread, choose **I already have the BLID and
+  password** and copy the two from the file.
+- iRobot doesn't say where a robot is on your network, so the scan still has to
+  find it.
+- For another account, run it again. It adds to the file.
+- If your network already blocks iRobot, sign in from another one.
+- **Did your robot have an owner before you?** One second-hand 505 Combo dropped
+  out of the iRobot app after another tool signed in the same way, three times.
+  Signing out of the app on every phone, and in again, made it stay. Nobody
+  knows why.
+
 ## Set it up
 
 This needs SSH access to the router. Save the router's settings first:
@@ -124,7 +163,8 @@ something.
 ## Change your mind
 
 Your answers are saved in `router-setup/devices.yaml`. Git ignores that folder,
-because it holds your own devices' addresses.
+because it holds your own devices' addresses, and your robots' passwords if you
+asked iRobot.
 
 - Run `setup` again to go through the questions with your earlier answers filled
   in.
@@ -251,6 +291,9 @@ OpenWrt 22.03.7, 24.10.4 and 25.12.7 and RouterOS 7.25.3, all in virtual
 machines, with a pretend Roomba, LG TV, laptop and phone behind them. The
 Pi-hole file was tried with plain dnsmasq 2.91.
 
-**Nobody has run it on a real router yet, or against a real Roomba or TV.** If you
-do, please
+The iRobot sign-in was tried on made-up replies. On iRobot's real service we only
+tried an account that doesn't exist, which it refused as it should.
+
+**Nobody has run it on a real router yet, against a real Roomba or TV, or with a
+real iRobot account.** If you do, please
 [tell us how it went](https://github.com/liberatedbread/liberatedbread-protocol-specs/issues).

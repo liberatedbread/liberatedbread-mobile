@@ -72,10 +72,11 @@ and its post-provisioning behaviour has not been captured.
 4. All further commands go unicast to the learned address on UDP port 9090.
 
 Transport details (from the com.yj.led app's UDP packet builder, its
-packet date/sequence utilities and its constants class): each datagram chunk
-carries an outer u16-LE
-length prefix; large sends split into 180-byte chunks (120 on the app's
-other send path) at ~5 ms intervals; sequence numbers start at
+packet date/sequence utilities and its constants class): one datagram is one
+whole AA55 frame, with no length in front and no further splitting. The app's
+library does put a u16-LE length before each frame, but the app only uses it to
+cut the stream and drops it before sending. (This page used to say the length was
+sent.) The next frame waits for the reply to the last. Sequence numbers start at
 4294901761; the app resends up to 10 times at 8 s intervals until an ACK with
 the expected `sno` arrives; error replies are `{"cmd":"err"}` /
 `{"cmd":"failed"}`.
@@ -116,11 +117,10 @@ templates use `id_pro` 11–19; the platform supports 60 sparse program slots.
 Identical GATT surface to the AUTOBABA backpack: service
 `0000fff0-0000-1000-8000-00805f9b34fb`, write `…fff2…`, notify `…fff1…`,
 advertised name prefix `YS` / `TL`. Subscribe to FFF1 before commands.
-Ordinary BLE writes on this variant use an outer u16-LE length prefix before
-the inner AA55 frame; AUTOBABA is the separately capture-proven unprefixed
-exception, not a family-wide rule. The captured public-client power-on is
-`10 00 aa 55 ff ff 0a 00 03 00 c1 02 04 02 00 01 d4 03`. The UDP datagram
-prefix remains in force. See the
+A BLE write also starts with the AA55 frame itself, with no length in front.
+Power-on is `aa 55 ff ff 0a 00 03 00 c1 02 04 02 00 01 d4 03`. The app cuts
+longer frames into 120-byte writes. One public client does put a u16-LE length
+in front and reports that its panel reacts. See the
 [AUTOBABA doc](autobaba-led-backpack.md) for the full BLE protocol.
 
 ### Backend API

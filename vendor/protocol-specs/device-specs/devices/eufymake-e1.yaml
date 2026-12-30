@@ -40,8 +40,13 @@ device:
       P2P session or cloud-blocked local session was performed.
       On 2026-12-28 an independent script ran the LAN search against an
       owner's E1 on the same segment and got the documented reply; see
-      protocol_details.lan_discovery and lan_surface. That covers discovery
-      only: no session was opened and no command sent.
+      protocol_details.lan_discovery and lan_surface. Later the same day an
+      independent client opened a P2P session with that printer over the LAN,
+      read its unsolicited pushes and had the status query answered, with no
+      cloud in the path and no vendor library; see
+      protocol_details.local_session. Once the printer was idle the same
+      client homed it and jogged it over that session. File transfer was not
+      attempted, and nothing was tried with the printer's internet blocked.
   protocol: "wifi"
   category: "printer"
   pictogram: "3d-printer"
@@ -759,7 +764,9 @@ protocol_details:
       the P2P session (the SDK's device-login-with-DSK exchange). The MQTT
       payload key is the per-device `secret_key` from query_fdm_list, which
       independent clients hex-decode from 64 characters to 32 raw bytes for
-      AES-256-CBC with the fixed IV declared in cloud_mqtt. Exact DSK
+      AES-256-CBC with the fixed IV declared in cloud_mqtt. A LAN session
+      opened and answered a query without the DSK (local_session), so it is
+      either for the relay path or not checked on the LAN. Exact DSK
       length/encoding, whether it is the raw key or a KDF seed, its
       `expiration` semantics and P2P IV handling remain open questions.
   lan_discovery:
@@ -803,6 +810,70 @@ protocol_details:
     mdns: "No mDNS service from the printer was seen."
     no_idle_file_listener: "No TLS or WebSocket listener exists while the printer is idle. The reported LAN-direct WebSocket file path is therefore either opened on demand, initiated by the printer, or not a listener on the printer at all."
     not_checked: "UDP listeners other than 32108 and 53, and the surface during a print or an open P2P session."
+  # What it takes to talk to the printer over the LAN, as an independent client
+  # did it. Everything here was sent or received by that client; nothing is
+  # inferred from the vendor's software.
+  local_session:
+    verification: "confirmed"
+    confirmed_on: "One E1 (V8260) on its owner's LAN, 2026-12-28, by an independent client using only the stored P2P id and secret_key. The status query was sent during a 45-minute deep clean and the commands under commands_tried once the printer was idle."
+    needs: ["p2p_did", "secret_key"]
+    not_needed: "The DSK, the APILicense and the InitString. None of them was sent. Datagrams are not scrambled on the LAN."
+    open_sequence:
+      - "Send the LAN search (lan_discovery.probe); the printer answers 0x41 with its P2P id from a port of its own."
+      - "Send 0x42 (same 20-byte id payload as 0x41) to that port. Repeat every 500 ms until the printer sends 0x42 back, then echo it once. The session is open. This took 0.1 to 0.8 s."
+      - "The printer also sends a 0xD1 acknowledgement for channel 7 before its 0x42. Ignore it."
+    keepalive: "Each side sends 0xE0 about once a second and answers one with 0xE1."
+    streams:
+      data: "0xD0, payload D1 <channel:u8> <index:u16 BE> <bytes>. Index counts from 0 per channel and direction."
+      ack: "0xD1, payload D1 <channel:u8> <count:u16 BE> <count indices, u16 BE each>. Acknowledge every 0xD0, and resend one that goes unacknowledged."
+      close: "0xF0, no payload, from either side."
+      channels_seen: {0: "client commands; the printer's response units", 2: "printer replies and pushes"}
+    command_frames: >
+      Each stream carries XZYH units (p2p_capture.xzyh). An 0x3A99 unit holds one
+      MA frame, and that frame is the cloud-MQTT frame: AES-256-CBC with PKCS7
+      padding under the printer's 32-byte secret_key and the fixed IV in
+      cloud_mqtt.encryption, with the XOR checksum. Only the header bytes
+      M3..M6 and the packet number differ (p2p_capture.ma.variants). There is
+      no session key and no key exchange on this path.
+    client_frame: "64-byte header: MA, uint16 LE total length, 01 01 02 04 46 c0 01 00, epoch seconds uint32 LE, a fresh UUID as 36 ASCII characters, 12 zero bytes; then the ciphertext and the checksum. Wrapped in XZYH 0x3A99 with bytes 10..15 = 03 00 00 <sign_code> 00 00, sent on channel 0. Whether the cloud header bytes (05 01 02 05) are also accepted here was not tried."
+    synthetic_vector:
+      provenance: "The cloud_mqtt synthetic key, query and UUID in this session's client frame and wrapper. Invented values; not captured traffic."
+      epoch_seconds: 1798502400
+      sign_code: 7
+      unit_hex: "585a5948993a610000000300000700004d4161000101020446c0010000f8326b31323365343536372d653839622d313264332d613435362d3432363631343137343030300000000000000000000000004eefff5462a6254d523742cbbfea3a462eb8b99795fc98b2f674b31ad2a1c9a3b7"
+    printer_frame: "24-byte header beginning MA, length, 05 02 06 05 46 c0 01 00; the cloud parser reads it unchanged."
+    response_unit: "For each client unit the printer returns, on channel 0, an XZYH 0x3A99 unit with the same sign_code, response flag 1 and a 36-byte body of zeros. It means the unit arrived, not that the command was accepted."
+    without_a_query: "With nothing sent, the printer pushes a 1068 record on channel 2 about every five seconds."
+    status_query: "{\"commandType\":1027,\"value\":0} is answered within about two seconds by some 27 messages on channel 2, one frame each, 1000 first. The 1068 record arrives as a one-element JSON list."
+    session_lifetime: >
+      The printer sends 0xF0 on a fixed 15-second cycle of its own: a session
+      lasts until the next tick, so between 0.4 and 15 seconds, whether idle or
+      in use. The cycle did not shift when sessions were opened or closed. Two
+      explanations fit and neither is established: the client did not send the
+      0x3A9C handshake, or the printer restarts its P2P stack on that cycle
+      (it reported p2pStatus false in 1128 throughout, with mqttStatus true).
+      A new session opens at once after a close, so a client can reopen on
+      demand and should not send on a session older than a few seconds if it
+      needs the reply.
+    handshake_attempts: >
+      Two attempts at the p2p_capture.xzyh.handshake JSON, sent as an XZYH
+      0x3A9C unit on channel 0 with a millisecond timestamp and a random
+      taskId (32 hex characters once, a dashed UUID once). Both times the
+      printer acknowledged the 0xD0 and then sent nothing more on that
+      session for as long as it was watched (25 s): no reply, no pushes, no
+      keepalive answers and no 0xF0. A fresh session worked normally seconds
+      later. So the handshake needs something these attempts lacked, most
+      likely the taskId's real form, and a wrong one costs the session.
+    commands_tried:
+      "1027": "Answered as status_query describes."
+      "1143": "{value:0} homes. State goes to 7/0 at once; the printer sends {commandType:1143, value:1} about 11 s later and {commandType:1143, value:0} about 1.5 s after that."
+      "1142": "{value:{x:5}} is taken: state 7/1, a reply {commandType:1142, value:0}, and idle again, all within half a second. The distance moved was not measured."
+      "1133": "Not a setter in any shape tried: {light:1}, {value:1}, {light:1, light_level:2}, {value:{light:1}}, {value:1, light:1}, and {light:1} with the account's userId added. Each got its response_unit and nothing else, and the light stayed off. What switches the light is unknown."
+      "1105": "{value:1} got its response_unit and nothing else. The fields a scan needs are unknown."
+    replies: "A reply repeats the commandType. Some add `reply`, but 1142 and 1143 answered with `value` alone. None of the commands above needed a userId."
+    deep_clean_progress: "During the 45-minute deep clean (state 5/24) the 1207 message in the status answer carried {value:1, progress:<percent>}; one answer near the end carried {ink:2, cleanser:0.5} under 1207 instead, with no progress. A step 5/4 was seen once early in that clean."
+    reopen: "Twelve open-and-close cycles in a row all succeeded, from port 32108 and from ephemeral ports. One session opened in the same instant another was closed got 0x41 but no 0x42; a retry worked."
+    not_tried: ["the cleans, the test print and white-ink recovery, which use ink", "file transfer (channel 4, AA BB)", "a session with the printer's internet access blocked", "the relay path"]
   p2p_transport:
     max_send_bytes: 1240
     max_send_notes: "The vendor's library refuses to send a larger packet. Split longer frames across several."
@@ -860,7 +931,7 @@ protocol_details:
       algorithm: "AES-256-CBC with PKCS7 padding."
       key: "The raw 32-byte device secret_key."
       iv_ascii: "3DPrintAnkerMake"
-      scope: "This fixed IV is for the cloud-MQTT frame format. Do not apply it to the independent browser API or P2P ECDH sessions."
+      scope: "This fixed IV and key also open and seal the MA frames of a LAN P2P session (local_session). Do not apply them to the independent browser API or to file transfer."
     framing:
       magic_and_size:
         MA: "uint16 LE total wire length at offset 2; use when total <= 65535."
@@ -936,16 +1007,18 @@ protocol_details:
       file: "ch4 — bulk transfer and acknowledgements"
     frame_reference: "protocol_details.p2p_capture declares the XZYH, MA and AA BB layouts; do not substitute the older prose-only JSON/file-header model."
     encryption_boundary: >
-      MA ciphertext is AES-block aligned and AES-CBC-like, but session/file
-      keys, IVs, padding, authentication and derivation are not established.
-      Browser ECDH/shareKey, cloud-MQTT secret_key, P2P dsk_key, per-file keys
-      and TLS secrets are separate and are not interchangeable.
+      MA command frames on the P2P path use the cloud-MQTT key and IV
+      (local_session.command_frames, confirmed). File-transfer keys, IVs,
+      coverage and authentication are not established. Browser ECDH/shareKey,
+      P2P dsk_key, per-file keys and TLS secrets are separate from that key
+      and are not interchangeable with it.
     push_mirroring: >
       Many async pushes arrive over both P2P and cloud MQTT in the same JSON
       shape in these sessions. This does not prove equivalent ordering,
       acknowledgement or availability with cloud access blocked.
     status_model:
       push: "commandType 1000, shaped {state, step, ext}"
+      query_reply: "In the answer to 1027 over a LAN session the same three fields sit one level down: {commandType:1000, status:{state, step, ext}}. Read both shapes."
       states:
         "0": "idle"
         "2": "printing a user job (step = queued -> transferring -> printing)"
@@ -973,7 +1046,7 @@ protocol_details:
         "5/23": "enhanced clean (about three minutes)"
         "5/24": "45-minute deep clean"
         "6/1": "firmware update"
-        "7/0": "home axes (inferred)"
+        "7/0": "home axes"
         "7/1": "axis jog"
         "8/0": "taking snapshot"
         "9/0": "calibration / self-check"
@@ -1022,7 +1095,7 @@ protocol_details:
         pump_time: {scale: 1, unit: "s", description: "Estimated priming time."}
       "1133":
         light: {values: {0: "off", 1: "on"}}
-        light_level: "Raw level; observed value 2, but the complete scale is unverified."
+        light_level: "Raw level; observed value 2, but the complete scale is unverified. Absent from the status answer of an idle printer with its light off, which was {commandType:1133, light:0}."
       "1136":
         progress: {scale: 1, unit: "%", range: [0, 100], description: "Ink-injection progress only while state/step is 5/3."}
       "1148":
@@ -1062,7 +1135,7 @@ protocol_details:
         "1207": "45-minute deep clean {value:1}"
         "1188": "white-ink recovery {value:1}"
         "1142": "jog an axis {value:{x|y|z: +/-N}} (accepted but no-ops at a travel limit; units unconfirmed)"
-        "1143": "home axes (inferred) {value:0}"
+        "1143": "home axes {value:0}; confirmed by an independent client, see local_session.commands_tried"
         "1064": "calibration/camera/test command. mode:9 = camera bed scan (state 4 step 7); mode:4 = built-in test print, value:0 start / value:1 stop, with completion progress and image_url"
       faults:
         "1085": "error event push (err_buf[].err_code). 0xFD011000{05..0A} = cartridge slot C..G removed; 0xFD01030012 = print complete"
@@ -1144,7 +1217,7 @@ protocol_details:
           M7: "0x46"
           header_bytes: 24
       p2p_cloud_difference: "P2P uses M6=4 on Studio writes and M6=5 on printer reads; do not blindly apply the cloud-MQTT M6 mapping."
-      encryption: "Ciphertext starts at header_bytes and is AES-block aligned. AES-CBC is strongly indicated, but key, IV, padding/streaming and authentication rules are unknown."
+      encryption: "Ciphertext starts at header_bytes and is AES-block aligned. It is AES-256-CBC with PKCS7 padding under the printer's secret_key and the cloud-MQTT fixed IV, confirmed in both directions by an independent client (local_session). There is no authentication beyond the XOR byte."
       validation_rules:
         - "Require declared total length to equal the complete record length."
         - "Require (record length - 1 - header_bytes) to be a positive multiple of 16."
@@ -1196,20 +1269,33 @@ protocol_details:
       completion: "Printer emits 1085 event 0xFD01030012; Studio sends 1057 value:0 and state returns to idle."
       unresolved: "File/session key relationship, encryption coverage, IV/nonce handling, authentication, type 03/05/06 roles, retry timing and transfer-boundary overhead."
     implementation_boundary: >
-      These layouts support capture parsers and future client work. A complete
-      client still needs clean-room discovery/routing, licensed-stack-independent
-      session setup, DSK login encoding, key/IV negotiation, stream reassembly,
-      authenticated encryption and an independently reproduced read-only query.
+      Session setup, command framing and a read-only query are reproduced by an
+      independent client on the LAN (local_session); they need no DSK and no
+      vendor stack. Still missing for a complete client: the session handshake
+      that keeps a session past the printer's 15-second cycle, file-transfer
+      encryption, and the relay path with its DSK login.
 
   offline_ap_mode:
     verification: "reported"
-    basis: "E1 Android and Studio 5.2.1 static workflow instructions; no AP-mode packet capture or cloud-blocked run."
+    basis: "The vendor's offline-use guide, plus E1 Android and Studio 5.2.1 static workflow instructions; no AP-mode packet capture or cloud-blocked run."
     entry: "Press the printer power button three times quickly."
+    entry_alternative: "Turn on AP Mode in Studio's Printer Settings."
+    ready_signal: "A chime, then the status light turns purple: the hotspot is up and waiting for a computer."
+    # Not in identification.ssid_prefix or a setup method's softap block on
+    # purpose: a consumer reads those as a network that takes the home Wi-Fi
+    # details, and nothing shows that this one does.
+    hotspot:
+      purpose: "Printing without another network. Not known to be a way to set up Wi-Fi."
+      ssid_prefix: "eufymake"
+      open_network: false
+      passphrase_source: "The last 8 digits of the printer's serial number. Printer Settings in Studio also shows the network name and password."
+      band_option: "Printer Settings can switch the hotspot to 5 GHz, which the vendor suggests for slow transfers; reconnect afterwards. The default band is not stated."
+      security_note: "The password follows from the serial number, so anyone who can read the serial number can join. Do not publish it."
     exit: "Press the power button three times quickly again; automatic-exit conditions are not completely recovered."
     account_requirement: "Only bound accounts, including shared accounts, may connect; anonymous hotspot printing is not established."
     local_content: "Open a locally saved .empf project and required processing content before enabling AP mode."
     cloud_content: "Cloud content cannot be accessed after AP mode is enabled."
-    hotspot_transport: "Connect the computer to the printer's hotspot and use Studio's local print path. SSID, DHCP/addressing, discovery ports and AP-specific authentication/framing are unknown."
+    hotspot_transport: "Connect the computer to the printer's hotspot and use Studio's local print path. DHCP/addressing, discovery ports and AP-specific authentication/framing are unknown; do not assume the UDP 32108 search works there."
     captured_ap_open_values: [0]
     local_project_behavior: "Studio can create/open/edit local .empf projects without the cloud-project login flow. The application-to-native WebSocket handoff is not itself a printer protocol."
     outage_maintenance: "Android warns that after a power outage of more than 15 minutes, power should be restored within one hour to protect the printhead; otherwise follow the vendor's manual printhead-chamber procedure."
@@ -1495,6 +1581,10 @@ helpful_urls:
     url: "https://device.report/m/da4939a0d75317b6ed3f20b08aba01c291473c6b8ffa39b377cbba10029d176d"
     kind: "manual"
     description: "Aggregator-hosted copy of the official model-specific E1/V8260 guide covering safety, setup, printing workflows and maintenance."
+  - title: "eufyMake Studio offline-use guide"
+    url: "https://wiki.eufymake.com/en/software/device-management/user-guide-for-offline-use"
+    kind: "vendor_support"
+    description: "Vendor guide for the E1's own Wi-Fi hotspot (AP Mode) and for Studio's Offline Mode: how to turn each on, the network name and password, and what stops working offline."
   - title: "eufy-ink cloud-MQTT protocol and client (pinned)"
     url: "https://github.com/masto/eufy-ink/tree/8c299880bff356b1e817e5fa7bc0f908ab8a025e"
     kind: "implementation"
@@ -1566,7 +1656,7 @@ evidence:
     - "Cloud-MQTT C1-C3 fragmentation/reassembly rules; the reviewed monitor accepts complete single frames only."
     - "Whether any P2P path streams pre-separated PRN (texture/2.5D or offline), or the device always rasterises from the uploaded RGBA; and the alpha-channel meaning in that RGBA."
     - "A few observed-but-unconfirmed command meanings (1143 home, 1164, the 1181 fields, 1209 value:2) and the 1142 jog units."
-    - "Whether a cached DSK + P2P id drive the printer with the cloud fully blocked (the capture host was logged in), plus AP-mode SSID/DHCP/discovery, AP-specific authentication and reconnect behavior."
+    - "Whether a cached DSK + P2P id drive the printer with the cloud fully blocked (the capture host was logged in), plus AP-mode DHCP/discovery, AP-specific authentication and reconnect behavior."
     - "P2P session/file key and IV derivation, authenticated-encryption details, direct-versus-relay selection and a clean-room read-only query from discovery through encrypted reply."
     - "Whether unbind/reset rotates the DSK or P2P id, and whether a cached pair survives the cloud being shut down."
     - "Firmware package decryption, signature/integrity verification, rollback and power-loss recovery."

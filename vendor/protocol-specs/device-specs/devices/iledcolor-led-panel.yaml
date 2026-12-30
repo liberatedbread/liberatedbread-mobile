@@ -407,12 +407,63 @@ protocol_details:
       big-endian fields. Its feature bits advertised GIF and password support;
       TestPass subsequently reported that no password was configured.
     item_layouts:
-      static: "20-byte metadata of ten u16 BE values, then the RGB pixels. No duration tail."
-      native: "22-byte item header, then the frames, then one duration per frame."
+      header_bytes: 22
+      header_fields:
+        - { name: "left", offset: 0, type: "uint16", endianness: "big" }
+        - { name: "top", offset: 2, type: "uint16", endianness: "big" }
+        - { name: "width", offset: 4, type: "uint16", endianness: "big" }
+        - { name: "height", offset: 6, type: "uint16", endianness: "big" }
+        - { name: "reserved", offset: 8, length: 3, value_hex: "000000" }
+        - { name: "item_type", offset: 11, type: "uint8", values: { 0: "text", 1: "still", 2: "animation" } }
+        - { name: "frame_count", offset: 12, type: "uint16", endianness: "big" }
+        - { name: "effect", offset: 14, type: "uint8" }
+        - { name: "speed", offset: 15, type: "uint8" }
+        - { name: "stay_time", offset: 16, type: "uint8" }
+        - { name: "frame_type", offset: 17, type: "uint8" }
+        - { name: "light", offset: 18, type: "uint8" }
+        - { name: "reserved", offset: 19, length: 3, value_hex: "000000" }
+      header_basis: >
+        One 22-byte header for every item type. The vendor plugin writes it
+        that way, and the iledcolor-rs notes show the same bytes for a still
+        picture sent by the vendor app. iledcolor-rs's own code also sends 22
+        bytes, but puts the last fields one byte later than its notes do.
+      static: "22-byte item header with item_type 1 and frame_count 1, then the RGB pixels. No duration tail. See still_program_example."
+      native: "22-byte item header with item_type 2, then the frames, then one duration per frame."
       text: "The app draws text itself and sends the pixels as item type 0 in the same programme wrapper, with no duration tail."
       colour_notes: "The app blends alpha and applies gamma correction before it writes the RGB bytes. The panel takes plain RGB."
       verification: "reported"
+    still_program_example:
+      verification: "reported"
+      notes: >
+        One solid red frame made up for this spec and encoded with the 22-byte
+        header. This exact stream has not been sent to a panel.
+      frame_rgb: [[255, 0, 0]]
+      item_type: 1
+      pixel_format: "RGB row-major, 3 bytes per pixel"
+      item_header_bytes: 22
+      item_header_hex: "00000000002000400000000100010001320064000000"
+      item_bytes: 6166
+      item_data_crc32c: "674b3653"
+      programme_header_hex: "01000000"
+      partition_address_table_hex: "00000000000000000000000000000000"
+      stream_body_bytes: 6190
+      stream_body_sha256: "f50e2b2e372ab31934cab3a88dc3813ab7197e91c87ddf5be5bf30cf233e16fc"
+      start_request_hex: "5406000d674b36530000182e00000001e8"
+      chunks: 13
+      chunk_payload_bytes: 492
+      last_chunk_payload_bytes: 286
     static_program_example:
+      notes: >
+        A record of the still uploads this project ran on 2026-11-07 and
+        2026-11-08, not a layout to copy. The header really sent was 20 bytes:
+        rebuilding both streams from the kept pictures gives their recorded
+        SHA-256 only with these ten values. The panel answered success, and the
+        second picture visibly replaced the old text. But the header is two
+        bytes short of the vendor's. Read by the vendor layout, it puts 50 in
+        frame_type and 0 in light, and takes the first two picture bytes as
+        padding. The photographs were too bright to show a shift that small.
+        Use still_program_example to encode.
+      item_header_bytes: 20
       metadata_u16_be: [0, 0, 32, 64, 0, 1, 1, 1, 50, 100]
       image_data_bytes: 6164
       image_data_crc32c: "b99ddedf"
@@ -528,6 +579,7 @@ protocol_details:
 remaining_unknowns:
   - "Maximum resource size, official-app MTU behavior, and the complete StartStream metadata field semantics beyond the documented vendor builders."
   - "Brightness, LedEnable, playlist management, password setting/changing and behavior on a password-enabled unit were not exercised."
+  - "A still picture with the 22-byte header has not been sent by this project; its own still uploads used a 20-byte one, which the panel accepted. Whether a 22-byte still also shows, and whether the 20-byte one shifts the picture, needs one more upload."
   - "The live three-frame upload carried 20 more item bytes than the documented layout gives. The stream was not kept, so their meaning is unknown."
   - "Factory reset, power-cycle persistence, other panel geometries and old-protocol bulk framing remain unverified."
   - "OTA was enumerated but not used; image format, signature checks, update-mode identity and interrupted-update recovery remain unknown."

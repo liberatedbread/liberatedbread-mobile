@@ -71,12 +71,11 @@ Manufacturer data shorter than 11 bytes means the device is not a usable `CoolLE
 - `length_be16` is the unescaped payload length, big-endian, and **is itself escaped**
 - payload is `[command byte][command data...]`
 
-Because `0x01` and `0x03` are frame delimiters, any byte below `0x04` inside the length or
-payload is escaped with a `0x02` prefix and offset by `+4`:
+Because `0x01` and `0x03` are frame delimiters, the bytes `0x01`, `0x02` and `0x03` inside the
+length or payload are escaped with a `0x02` prefix and offset by `+4`. `0x00` is sent as it is:
 
 | Raw | Escaped |
 |-----|---------|
-| `0x00` | `0x02 0x04` |
 | `0x01` | `0x02 0x05` |
 | `0x02` | `0x02 0x06` |
 | `0x03` | `0x02 0x07` |
@@ -97,7 +96,7 @@ you just introduced.
 | Speed | `0x07` | `0x00`–`0xFF` |
 | Brightness | `0x08` | `0x00`–`0xFF` |
 | Switch | `0x09` | Power/app on-off |
-| Transfer | `0x0A` | Unconfirmed |
+| Transfer | `0x0A` | Not needed before an upload; see below |
 | Invert display | `0x0C` | Confirmed on CoolLEDM |
 | Clear (probable) | `0x0D` | Observed on CoolLEDM followed by `28 28 28 28 28 28 28 00` |
 | Show icon | `0x11` | Unconfirmed |
@@ -107,8 +106,36 @@ you just introduced.
 | Query | `0x1F` | CoolLEDM replies `01 ff 00 01 00` |
 | Initialize | `0x23` | Takes a battery level byte; confirmed on CoolLEDM |
 
-Text, image and animation payloads are rendered client-side to the panel's advertised
-width/height and colour mode before being chunked into frames.
+### Pictures, animations and text
+
+The client draws everything itself. All numbers are big-endian.
+
+| Content | Layout |
+|---------|--------|
+| Picture (`0x03`) | 24 zero bytes, plane bytes (u16), red plane, green plane, blue plane |
+| Animation (`0x04`) | 24 zero bytes, frame count (u8), milliseconds per frame (u16), then the red planes of every frame, the green ones, the blue ones |
+| Text (`0x02`) | 24 zero bytes, character count (u8), 80 bytes (one byte `0x30` per character, whatever the character is, then zeros), plane bytes (u16), red, green and blue planes |
+
+A plane has one bit per pixel: columns left to right, each column top to bottom, top pixel in
+the high bit. The height must be a multiple of 8. That gives eight colours.
+
+The content is cut into pieces of up to 128 bytes. Each piece goes out as its own frame:
+
+```
+command | 00 | total length u16 | piece index u16 | piece length u8 | data | XOR of all after command
+```
+
+Wait for the reply to each piece (`command 00 <index u16> <status>`, in the same frame) before
+sending the next. After a still picture, send mode 1 (static), or it keeps the last scroll.
+
+An animation may total 30720 bytes, header included. That is 79 frames at 64×16, measured by a
+public client's author on one sign with firmware 6.
+
+No opening command is needed. An earlier version of this page's spec said the app sends `0x0A`
+first; in the app it was found only for a different sign (5×36), and neither public client
+sends it.
+
+The spec has a worked picture and animation. They are computed, not captured.
 
 ### Error Codes
 
@@ -144,6 +171,7 @@ file, which is a useful bridge for building content without speaking the wire pr
 ## References
 
 - [`coolledx-driver` — Python driver for CoolLED1248 signs](https://github.com/UpDryTwist/coolledx-driver)
+- [`coolled-sign-controller` — second client, tested on a 64×16 CoolLEDX](https://github.com/schulzad/coolled-sign-controller)
 - [`coolledx` on PyPI](https://pypi.org/project/coolledx/)
 
 ## Contributors

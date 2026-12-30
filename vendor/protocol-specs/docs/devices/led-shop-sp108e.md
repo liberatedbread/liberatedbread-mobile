@@ -48,9 +48,9 @@ onto your home network.
 
 Provisioning flow: join the SoftAP → TCP-connect to `192.168.4.1:8189` and bind
 local UDP 8188 → send `CMD_CHECK_DEVICE` (0xD5) and expect the keyed reply → send
-`CMD_AP_NETWORK_CONFIG` (0x26) with the XOR-obfuscated home SSID/password/token →
+`CMD_AP_NETWORK_CONFIG` (0x26) with the XOR-obfuscated home SSID and password and a clear token →
 wait for the controller's UDP 8188 broadcast (byte 0 = 0x38, bytes 2–5 = device IP,
-rest = token) → on token match send `CMD_AP_NETWORK_CONFIG_OK` (0x27). The device
+byte 6 = token length, then the token) → on token match send `CMD_AP_NETWORK_CONFIG_OK` (0x27). The device
 joins your network; find it afterward with a TCP scan of your /24 on port 8189.
 
 **Factory reset**: not established — no documented button procedure. What the app

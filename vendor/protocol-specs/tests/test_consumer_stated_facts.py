@@ -324,7 +324,7 @@ def test_the_led_space_probe_is_its_own_query_framed():
     assert query == bytes(ble_commands(spec)["get_power_state"][1]["value"])
     frame = popled_frame(bytes.fromhex("c1 03 0a 00"), 1)
     probe = methods(spec, "udp_broadcast")[0]
-    assert bytes.fromhex(probe["probe_hex"]) == len(frame).to_bytes(2, "little") + frame
+    assert bytes.fromhex(probe["probe_hex"]) == frame
 
 
 # --- Other panels ------------------------------------------------------------
@@ -471,6 +471,8 @@ def test_a_tagged_setup_step_carries_both_halves():
         "bgh-smart-control",
         "dyson-air-purifier",
         "green-mountain-grills",
+        "led-shop-sp108e",
+        "magic-home-zengge-wifi",
         "samsung-legacy-ac",
         "sengled-wifi-bulb",
         "vector-robot",

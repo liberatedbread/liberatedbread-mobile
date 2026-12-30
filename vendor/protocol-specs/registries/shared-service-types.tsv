@@ -10,6 +10,7 @@ _https._tcp.local.	mdns	Same as _http, over TLS.
 _ipp._tcp.local.	mdns	Every IPP printer.
 _ipps._tcp.local.	mdns	Every IPP-over-TLS printer.
 _matter._tcp.local.	mdns	Every commissioned Matter node; the fabric announces it, not the product.
+_matterc._udp.local.	mdns	Every Matter node waiting to be added; the platform, not a product.
 _meshcop._udp.local.	mdns	Every Thread border router (MeshCoP); a platform, not a product.
 _pdl-datastream._tcp.local.	mdns	Every raw-port-9100 printer.
 _printer._tcp.local.	mdns	Every LPD printer.

@@ -1392,11 +1392,30 @@ protocol_details:
       Paging is timer-driven on the host. Taps do not page third-party text,
       because single taps are not forwarded.
   bmp:
-    image: "Complete 1-bit .bmp file (54-byte header + 8-byte palette + rows), 576 px wide. The vendor's samples are 576 x 135, the README says 576 x 136."
+    image: "Complete 1-bit .bmp file (54-byte header + 8-byte palette + rows), 576 px wide. The README says 576 x 136; of the vendor's two samples one is 576 x 136 and the other 576 x 135."
     image_choices:
-      verification: "hypothesis"
-      height: "Send 136 rows. The README says 136 and the vendor's sample files have 135; which one fills the lens was not compared."
-      palette: "Entry 0 black (off), entry 1 white (lit), rows bottom-up. That is the BMP default; no source states the polarity."
+      verification: "reported"
+      height: "Send 136 rows, as the README says and as the vendor's second sample has. The first sample has 135."
+      rows: "Bottom-up (positive height in the header), 72 bytes each, most significant bit on the left."
+      lit: "White is lit and black is dark: both vendor samples are white text on black."
+      palette_order: ["white", "black"]
+      lit_bit: 0
+      palette_notes: >
+        This is the order in both of the vendor's sample files, so a lit pixel
+        is a 0 bit and a dark screen is all ones. The Fahrplan client sends
+        the other order (black, then white, a lit pixel is a 1 bit). Both are
+        correct BMP files. Whether the glasses read the palette or only the
+        bits is not known, so the vendor's order is the safer one to copy.
+      sources:
+        - "even-realities/EvenDemoApp: assets/images/image_1.bmp and image_2.bmp"
+        - "meyskens/fahrplan: lib/utils/bitmap.dart"
+    dark_screen_example:
+      notes: "Worked out from the layout above, not captured."
+      header_and_palette_hex: "424d7e260000000000003e00000028000000400200008800000001000100000000004026000000000000000000000000000000000000ffffff0000000000"
+      rows: "9792 bytes of ff"
+      file_bytes: 9854
+      chunks: 51
+      crc32_hex: "353c02c5"
     storage_address: [0x00, 0x1C, 0x00, 0x00]
     chunk_bytes: 194
     sequence: "bmp_first_packet (seq 0, with address), then bmp_packet for chunks 1..n, then bmp_end (wait for 20 C9), then bmp_crc (C9 at byte 5 = shown)."
@@ -1571,6 +1590,7 @@ evidence:
     and one navigation card.
 
 remaining_unknowns:
+  - "Whether the glasses follow the BMP palette or light a fixed bit value (see protocol_details.bmp.image_choices)."
   - "The exact advertised name: bare G1_<ch>_<side>_<id> (vendor demo comments) or Even G1_<ch>_<side>_<id> (Gadgetbridge's pattern), and whether it differs by firmware."
   - "Whether the temples refuse writes over an unbonded link. Every client bonds, but no source shows a rejection."
   - "Whether glasses never onboarded by the vendor app accept a third-party client, or need the official app first."

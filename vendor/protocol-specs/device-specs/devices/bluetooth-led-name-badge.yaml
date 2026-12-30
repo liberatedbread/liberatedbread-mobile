@@ -304,6 +304,21 @@ services:
         properties: ["read"]
         notes: "Returns the manufacturer-specific data blob."
 
+protocol_details:
+  speed_mode_byte:
+    verification: "reported"
+    header_offsets: { first: 8, last: 15 }
+    per: "message slot, slot 1 at byte 8"
+    speed: { mask: 0xF0, min: 0, max: 7, notes: "0 is slowest. The vendor app shows it as 1 to 8." }
+    mode: { mask: 0x0F, values: "write_badge_data, parameter mode" }
+    example: { speed: 7, mode: 1, byte: 0x71 }
+  write_timing:
+    verification: "reported"
+    basis: "The vendor app"
+    first_bitmap_chunk_delay_ms: 300
+    chunk_delay_ms: 25
+    write_ack_timeout_ms: 3000
+
 entities:
   - platform: "light"
     name: "Badge Display"
@@ -322,7 +337,7 @@ entities:
 
 remaining_unknowns:
   - "Whether the badge rejects or misbehaves on a zero date (bytes 38-43) is untested — every known client sends the current time, so the `default: 0` on those parameters is a filler value nobody has exercised."
-  - "The speed nibble (byte 8 bits 4-7) cannot be declared as its own parameter because it shares a byte with `mode`; the template pins it at 0 (slowest)."
+  - "The speed nibble (byte 8 bits 4-7) cannot be its own template parameter because it shares a byte with `mode`; the template leaves it at 0 (slowest). Its range is in protocol_details.speed_mode_byte."
   - "Timing (3 s ack timeout, 300 ms first-chunk delay, 25 ms inter-chunk) is app-derived; Nilhcem/FOSSASIA use 100 ms between chunks and also work."
 
 helpful_urls:

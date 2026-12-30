@@ -11,9 +11,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = yaml.safe_load(
-    (ROOT / "device-specs/devices/eufymake-e1.yaml").read_text(encoding="utf-8")
-)
+SPEC = yaml.safe_load((ROOT / "device-specs/devices/eufymake-e1.yaml").read_text(encoding="utf-8"))
 DETAILS = SPEC["protocol_details"]
 IV = DETAILS["cloud_mqtt"]["encryption"]["iv_ascii"].encode("ascii")
 
@@ -248,6 +246,15 @@ def test_offline_ap_and_quality_claims_stay_bounded():
     assert ap["captured_ap_open_values"] == [0]
     assert ap["verification"] == "reported"
 
+    hotspot = ap["hotspot"]
+    assert hotspot["ssid_prefix"] == "eufymake"
+    assert hotspot["open_network"] is False
+    assert "last 8 digits" in hotspot["passphrase_source"]
+    # It is a printing network. Where consumers look for setup networks it
+    # would be offered as a way to give the printer Wi-Fi, which is not known.
+    assert "ssid_prefix" not in SPEC["device"]["identification"]
+    assert not any("softap" in m for m in SPEC["device"]["setup"]["methods"])
+
     quality = DETAILS["app_print_settings"]
     assert quality["official_max_resolution_dpi"] == 1440
     assert quality["editor_img_quality_values"] == [100, 200, 300]
@@ -261,7 +268,9 @@ def test_firmware_offer_is_metadata_only_and_capture_status_is_explicit():
     assert dfu["mechanisms"] == ["vendor_cloud"]
     assert "375,210,400" in dfu["image"]["notes"]
     assert "bf22b2b33c4f3ed9c032e4850920de90" in dfu["image"]["notes"]
-    assert "7bfcbca602dc3e2e03d5eca6a6b6adbab5f47b7be7d25c0e1740b674531be74b" in dfu["image"]["notes"]
+    assert (
+        "7bfcbca602dc3e2e03d5eca6a6b6adbab5f47b7be7d25c0e1740b674531be74b" in dfu["image"]["notes"]
+    )
     assert "not been decrypted, installed or accepted" in dfu["image"]["notes"]
     assert dfu["recovery"]["interrupted"] == "unknown"
     assert SPEC["device"]["testing"]["status"] == "untested"
@@ -285,7 +294,9 @@ def test_lan_search_probe_and_reply_example():
     magic, kind, length = struct.unpack(">BBH", reply[:4])
     assert (magic, kind, length) == (0xF1, lan["reply_type"], len(reply) - 4)
     assert len(reply) == lan["reply_length"]
-    parts = {f["field"]: reply[f["offset"] : f["offset"] + f["length"]] for f in lan["reply_payload"]}
+    parts = {
+        f["field"]: reply[f["offset"] : f["offset"] + f["length"]] for f in lan["reply_payload"]
+    }
     assert sum(len(p) for p in parts.values()) == length
     values = {
         name: int.from_bytes(raw, "big") if name == "number" else raw.rstrip(b"\0").decode("ascii")
@@ -325,3 +336,43 @@ def test_discovery_names_match_the_device_list_fields():
     keys = [k["source"].rsplit(".", 1)[1] for k in listing["response_mapping"]["stable_keys"]]
     assert keys == SPEC["device"]["discovery"]["identity"]["stable_keys"]
     assert flow["result"]["id_field"] in keys
+
+
+def test_local_session_client_frame_vector():
+    """A LAN session carries the cloud frame, in its own header and an XZYH unit."""
+    local = DETAILS["local_session"]
+    assert local["needs"] == ["p2p_did", "secret_key"]
+    cloud = DETAILS["cloud_mqtt"]["synthetic_vector"]
+    vector = local["synthetic_vector"]
+
+    padder = PKCS7(128).padder()
+    padded = padder.update(cloud["plaintext_json"].encode()) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(bytes.fromhex(cloud["key_hex"])), modes.CBC(IV)).encryptor()
+    ciphertext = encryptor.update(padded) + encryptor.finalize()
+
+    header = bytes.fromhex(
+        re.search(r"MA, uint16 LE total length, ((?:[0-9a-f]{2} ?){8})", local["client_frame"])
+        .group(1)
+        .replace(" ", "")
+    )
+    frame = (
+        b"MA"
+        + struct.pack("<H", 64 + len(ciphertext) + 1)
+        + header
+        + struct.pack("<I", vector["epoch_seconds"])
+        + cloud["device_guid"].encode("ascii")
+        + bytes(12)
+        + ciphertext
+    )
+    checksum = 0
+    for byte in frame:
+        checksum ^= byte
+    frame += bytes([checksum])
+    unit = (
+        b"XZYH"
+        + struct.pack("<HI", 0x3A99, len(frame))
+        + bytes([3, 0, 0, vector["sign_code"], 0, 0])
+        + frame
+    )
+    assert unit.hex() == vector["unit_hex"]
+    assert len(unit) == 16 + 64 + 32 + 1

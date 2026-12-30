@@ -319,9 +319,12 @@ buying again.
   have a reported read-only BLE WPP path, and [Body/Nokia Body WBS06](devices/withings-body-wbs06-classic.md)
   has a separate incoming Classic RFCOMM path with weight/time/battery only.
   All require an existing 32-character association key and model-specific
-  pairing, and all remain untested by this project. Fresh association/roster
-  provisioning, other Withings models, destructive/settings writes and
-  replacement-firmware services remain outside these paths.
+  pairing, and all remain untested by this project. Both specs also document
+  the writes the public work describes (clock, delete, Wi-Fi off, key
+  restore, user list), most of them seen only on Body+. Other public
+  projects now cover Body+ and, by replacing the firmware, Body Cardio and
+  the WS-30/WS-50; see
+  [who has worked out what](research/withings-wpp-landscape.md).
 - **Frigidaire / Electrolux OCP devices** — listed in §2, but until an OCP
   emulator exists they effectively belong here too.
 

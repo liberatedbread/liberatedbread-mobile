@@ -463,6 +463,35 @@ services:
         properties: ["write", "notify"]
         notes: "Present in both sources' enumerations; function unknown."
 
+protocol_details:
+  job_sequence:
+    verification: "reported"
+    basis: "0xMH/fichero-printer, cli.py and printer.py, run by its author on a D11s."
+    steps:
+      - { command: "set_density", wait_after_ms: 100 }
+      - { command: "get_status", per_copy: true, require: "ready" }
+      - { command: "set_paper_type", per_copy: true, wait_after_ms: 50 }
+      - { command: "wake_up", per_copy: true, wait_after_ms: 50 }
+      - { command: "enable_printer", per_copy: true, wait_after_ms: 50 }
+      - { command: "print_raster", per_copy: true, wait_after_ms: 500 }
+      - { command: "form_feed", per_copy: true, wait_after_ms: 300 }
+      - { command: "stop_print", per_copy: true, reply: "one byte AA, or ASCII OK", reply_timeout_ms: 60000 }
+    lujiang_class:
+      replace: { enable_printer: "enable_printer_lujiang", stop_print: "stop_print_lujiang" }
+      notes: "For the L13 and other printers of that class. This spec's own models do not use it."
+  status_bits:
+    verification: "reported"
+    command: "get_status"
+    ready: 0x00
+    bits:
+      0x01: "printing"
+      0x02: "cover open"
+      0x04: "no paper"
+      0x08: "low battery"
+      0x10: "overheated"
+      0x20: "charging"
+      0x40: "overheated"
+
 entities:
   - platform: "cover"
     name: "Print Feed"

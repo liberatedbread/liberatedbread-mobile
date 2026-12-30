@@ -17,15 +17,17 @@ device:
     mode (no Wi-Fi): NYAN's own product page tells users to download the LOY
     space app for the same backpack.
     BLE device name starts with "YS" or "TL".
-    Wire frame (hardware-verified by samrodrigues/loy-space-protocol and
-    icedac/open-loyspace): ordinary BLE commands use an outer u16-LE length
-    prefix, then the inner frame [0xAA, 0x55, 0xFF, 0xFF, len (u16-LE),
-    sno (u16-LE), flags (0xC1), subflag, ...payload, checksum (u16-LE)].
-    AUTOBABA is the separately capture-proven unprefixed exception, not
-    evidence that this variant accepts unframed commands. Every frame ends
-    with a 2-byte additive checksum (sum of the preceding inner-frame bytes
+    Wire frame: [0xAA, 0x55, 0xFF, 0xFF, len (u16-LE), sno (u16-LE),
+    flags (0xC1), subflag, ...payload, checksum (u16-LE)], with nothing in
+    front of it. samrodrigues/loy-space-protocol captured the official LOY
+    SPACE app sending such bare frames and tried them on a panel,
+    mtpiercey's uploader sends them too, and the AUTOBABA backpack answers
+    them. One client, icedac/open-loyspace, puts a u16-LE length in front and
+    reports that its panel reacts; an earlier version of this spec took that
+    as the rule. No NYAN bag has been measured. Every frame ends
+    with a 2-byte additive checksum (sum of the preceding frame bytes
     & 0xFFFF, little-endian); the device silently rejects bad checksums.
-    Notifications carry the inner frame without the outer prefix.
+    Notifications carry the same bare frame.
     Commands are JSON objects app-side, serialized to binary TLV opcodes on the
     wire — the JSON text itself never crosses the link.
     Image/program upload is GIF89a streamed in 960-byte chunks (a 24-bit BMP
@@ -149,6 +151,10 @@ remaining_unknowns:
     name prefixes and service 0xFFF0 and nothing else; no advertisement of
     a NYAN unit has been captured. autobaba-led-backpack is the family
     fallback until one is.
+  - >
+    How a NYAN bag itself answers. The frames here are reported from other
+    panels on the same platform; bare frames are the better-supported form, and
+    a u16-LE length in front is the thing to try if a bag stays silent.
 
 initialization:
   - characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
@@ -164,8 +170,8 @@ services:
         notes: >
           NotifyId in app-service.js. NOTIFY-only — writes go to FFF2
           (write-without-response); enable the CCCD before writing or frames
-          are not ACKed. Notifications carry the 0xAA55 inner frame with no
-          outer record-length prefix. Hardware-verified by
+          are not ACKed. Notifications carry the bare 0xAA55 frame.
+          Hardware-verified by
           samrodrigues/loy-space-protocol.
 
       - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
@@ -173,17 +179,17 @@ services:
         properties: ["write_without_response"]
         framing:
           scheme: "popled_frame"
-          length_prefix: true
+          length_prefix: false
           max_chunk_size: 180
         notes: >
           WriteId in app-service.js. Write-without-response is mandatory
           (regular writes hang). App-side commands are JSON objects wrapped as
           {"cmd": <command>, "sno": <sequence>}, but the wire payload is binary
-          TLV opcodes — the app serializes JSON to TLV before send. Ordinary
-          commands use an outer u16-LE length prefix before the inner AA55
-          frame; the public client's captured power-on is 10 00 aa 55 ff ff
-          0a 00 03 00 c1 02 04 02 00 01 d4 03. AUTOBABA is the separately
-          capture-proven unprefixed exception. Every inner frame ends with a
+          TLV opcodes — the app serializes JSON to TLV before send. A write
+          starts with the AA55 frame itself, no length in front: power-on at
+          sequence 3 is aa 55 ff ff 0a 00 03 00 c1 02 04 02 00 01 d4 03.
+          Reported, not measured on a NYAN bag; the notes above say which
+          client disagrees. Every frame ends with a
           2-byte additive checksum of its preceding bytes (sum & 0xFFFF, LE);
           the device silently rejects bad checksums.
         commands:
@@ -225,6 +231,14 @@ services:
           get_device_info:
             description: 'Query device info. JSON: {"cmd":{"get":"dev_info"},"sno":N}'
             value: [0xC1, 0x03, 0x0A, 0x00, 0x1B, 0x00, 0x04, 0x00, 0x06, 0x00]
+          get_power_state:
+            description: 'Query power. The answer''s packet is 81 83 04 02 00 <state>, 1 on and 0 off, as measured on the AUTOBABA backpack.'
+            verification: "reported"
+            value: [0xC1, 0x03, 0x04, 0x00]
+          get_brightness:
+            description: 'Query brightness. The answer''s packet is 81 83 06 02 00 <level>, as measured on the AUTOBABA backpack.'
+            verification: "reported"
+            value: [0xC1, 0x03, 0x06, 0x00]
           delete_all_programs:
             description: 'Delete all programs. JSON: {"cmd":{"delete":{"del_all":1}},"sno":N}'
             value: [0xC1, 0x02, 0x08, 0x02, 0x00, 0xFF]

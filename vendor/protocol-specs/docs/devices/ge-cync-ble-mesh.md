@@ -49,7 +49,7 @@ from the stated rules.
 |----------|-------|
 | Setup required | Yes, once, in the Cync app |
 | Method | `cloud_account` (one-time credential export by the owner) |
-| Advertised name | Not documented; clients connect by exported BLE address |
+| Advertised name | The mesh name; `telink_mesh1` before setup or after a reset (how the vendor app reads it, not seen on the air here) |
 | Passphrase protection | not_applicable |
 | Confidence | medium (four open clients agree; not replayed here) |
 
@@ -85,9 +85,8 @@ withdrawn:
 - The only way out then is a factory reset of every device. A reset bulb
   must be provisioned again, and the Cync app does that through the cloud.
   Generic Telink meshes have an open way to set new credentials (see
-  [Re-provisioning](#re-provisioning-hypothesis-for-cync)), but it starts
-  from the factory-default name and password, and Cync does not publish
-  those.
+  [Re-provisioning](#re-provisioning-hypothesis-for-cync)), but nobody has
+  shown it working on a Cync bulb.
 
 **Export the credentials while the account still works, and keep the
 export safe.** With the name and password, anyone in radio range can
@@ -225,13 +224,33 @@ assumption. Which controls a device has depends on the device type in the
 export; plugs and plain switches take on/off only. The spec's
 `protocol_details.device_types` lists the types the open clients know.
 
+### What an advertisement says
+
+This is how the Cync app (6.20.0) reads a scan result. It has not been
+checked against a real node here.
+
+- The Bluetooth name is the mesh name. A name equal to your exported mesh
+  name is strong evidence that the node is yours. `telink_mesh1` means a node
+  that is not set up.
+- Manufacturer data under company 529 (`0x0211`) holds a record that starts
+  `11 02`. The record is at byte 6 of the payload if `11 02` is there and the
+  payload is longer than 12 bytes, otherwise at byte 0.
+- Byte 6 of the record is the **device type**, in the same numbering as the
+  export. A client can use it instead of asking the owner.
+- On Wi-Fi models, bytes 11–16 of the record are the Wi-Fi MAC address.
+- A 6-byte payload starting `11 22` says nothing about the device.
+
+Other Telink mesh lights, such as BlissLights, send the same company id and the
+same `11 02`. So the spec has no scan matcher. Read the type only from a node
+that carries your mesh name. The proof is that the node accepts your mesh login.
+
 ### Re-provisioning (hypothesis for Cync)
 
 On generic Telink and AwoX meshes, a client that has logged in can write new
 credentials to `…1914` as three records: `04 ‖ TE(SK, new_name16)`,
 `05 ‖ TE(SK, new_pass16)` and `06 ‖ TE(SK, new_ltk16)`. A reply of `07`
-means the device accepted them. A bulb that has been factory reset would
-need the factory-default credentials first, and Cync's are not published.
+means the device accepted them. A bulb that has been factory reset needs
+the factory-default login first. The Cync app uses `telink_mesh1` / `123`.
 The spec records this route so it is not lost. It does not apply it to Cync.
 
 ## Worked example (invented values)
@@ -275,15 +294,17 @@ All facts were derived from these sources. No code was copied.
   notification MAC check, set-mesh records and OTA packets.
 - [vpaeder/telinkpp](https://github.com/vpaeder/telinkpp) (GPL-3.0, facts
   only): service UUID, group and connected-node addressing, generic opcodes.
+- Cync Android app 6.20.0.54634, static reading: advertisement layout and
+  default login.
 - [Cync factory reset instructions](https://cyncsupport.gelighting.com/factory-reset-your-device).
 
 ## Open questions
 
-- What a Cync node advertises. Because nobody knows, there is no scan
-  matcher.
+- Whether a real node's advertisement looks the way the app expects, and what
+  the four bytes after `11 02` hold.
 - Whether `0xda` also gets a `0xdb` reply, and in what layout.
 - What Cync's group ids are, and whether `0xffff` and `0x0000` behave as they
   do on generic Telink meshes.
-- What the factory-default credentials are after a reset.
+- Whether a reset bulb takes the app's default login.
 - How firmware is delivered.
 - Which opcodes sensors, fans, multi-element switches and scenes use.

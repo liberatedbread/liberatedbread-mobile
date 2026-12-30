@@ -86,10 +86,11 @@ Do not publish mission commands to `shadow/update`. V4 sub-shadows include
 
 ## Legacy boundary
 
-V4 models refuse local BLID/password MQTT on 8883. The legacy UDP discovery,
-HOME-button password disclosure and one-local-client model do not apply. The
-metadata's legacy `password` is not a V4 MQTT password. There is no known
-local-only V4 path.
+A 104 and a 105 refused local BLID/password MQTT on 8883. The HOME-button password
+disclosure and one-local-client model do not apply, and an answer to the legacy
+UDP discovery proves nothing. The metadata's legacy `password` is not a V4 cloud
+MQTT password. On a 705 Vac, one project got basic commands through 8883 with it
+and a changed TLS library (irobot-explore, 2026-08). No local-only path is known.
 
 ## Open questions
 
