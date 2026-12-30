@@ -222,8 +222,8 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
     setState(() => _busy = true);
     try {
       final exported = await _export.exportFile();
-      // Closing the screen deletes the file.
-      if (!mounted) return;
+      // Closing the screen may have cleared the folder before this was written.
+      if (!mounted) return await _export.clearExports();
       await shareOrCopyPath(
         exported,
         hasSheet: ref.read(hasShareSheetProvider),
