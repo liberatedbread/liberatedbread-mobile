@@ -132,6 +132,36 @@ class _IplSetupPanelState extends ConsumerState<IplSetupPanel>
     );
   }
 
+  /// What the session last said, good or bad — the same two lines in every
+  /// brand's panel, placed by each above its own buttons.
+  List<Widget> _noticeAndError(BuildContext context, IplSetupState state) => [
+    if (state.notice != null) ...[
+      const SizedBox(height: 8),
+      Text(state.notice!, style: Theme.of(context).textTheme.bodySmall),
+    ],
+    if (state.error != null) ...[
+      const SizedBox(height: 8),
+      Text(
+        state.error!,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+    ],
+  ];
+
+  /// The one-tap unlock, offered when there is something to unlock or the
+  /// last attempt could not be verified.
+  List<Widget> _activateButton(IplSetupState state, String label) => [
+    if (state.phase == IplSetupPhase.needsAction ||
+        state.phase == IplSetupPhase.error) ...[
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: _session.activate,
+        icon: const Icon(Icons.lock_open),
+        label: Text(label),
+      ),
+    ],
+  ];
+
   Widget _foreo(BuildContext context, IplSetupState state) {
     final actionLabel = state.phase == IplSetupPhase.error
         ? 'Retry activation'
@@ -159,26 +189,8 @@ class _IplSetupPanelState extends ConsumerState<IplSetupPanel>
         const Text(
           'Activation uses the device BLE MAC locally. No account or cloud is required. Setup does not fire a flash.',
         ),
-        if (state.notice != null) ...[
-          const SizedBox(height: 8),
-          Text(state.notice!, style: Theme.of(context).textTheme.bodySmall),
-        ],
-        if (state.error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            state.error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ],
-        if (state.phase == IplSetupPhase.needsAction ||
-            state.phase == IplSetupPhase.error) ...[
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _session.activate,
-            icon: const Icon(Icons.lock_open),
-            label: Text(actionLabel),
-          ),
-        ],
+        ..._noticeAndError(context, state),
+        ..._activateButton(state, actionLabel),
         if (state.locked == false && state.proModeSupported != null)
           ..._foreoRemovalMode(context, state),
         if (state.phase == IplSetupPhase.working)
@@ -283,32 +295,13 @@ class _IplSetupPanelState extends ConsumerState<IplSetupPanel>
         const Text(
           'Only the documented Released + Unlocked write is used. Energy level and flash triggering stay on the device.',
         ),
-        if (state.notice != null) ...[
-          const SizedBox(height: 8),
-          Text(state.notice!, style: Theme.of(context).textTheme.bodySmall),
-        ],
-        if (state.error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            state.error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ],
-        if (state.phase == IplSetupPhase.needsAction ||
-            state.phase == IplSetupPhase.error) ...[
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _session.activate,
-            icon: const Icon(Icons.lock_open),
-            label: const Text('Release and unlock'),
-          ),
-        ],
+        ..._noticeAndError(context, state),
+        ..._activateButton(state, 'Release and unlock'),
       ],
     );
   }
 
   Widget _braun(BuildContext context, IplSetupState state) {
-    final text = Theme.of(context).textTheme;
     return _frame(
       title: 'Skin tone & patch test',
       icon: Icons.sensors,
@@ -316,17 +309,7 @@ class _IplSetupPanelState extends ConsumerState<IplSetupPanel>
         const Text(
           'Use the device’s own sensors. Results stay raw; no skin-tone category is inferred.',
         ),
-        if (state.notice != null) ...[
-          const SizedBox(height: 8),
-          Text(state.notice!, style: text.bodySmall),
-        ],
-        if (state.error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            state.error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ],
+        ..._noticeAndError(context, state),
         if (state.skinTone != null ||
             state.operationState != null ||
             state.energyLevel != null) ...[
