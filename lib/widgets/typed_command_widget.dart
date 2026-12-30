@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +12,7 @@ import '../core/value_format.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import 'announce.dart';
 import 'ask_first.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
@@ -358,7 +358,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _failed = true;
       });
       _showSnack(text);
-      _announce(text);
+      announce(context, text);
       return;
     }
     // Advanced commands ask once before their first send, showing the spec's
@@ -413,7 +413,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _failed = true;
       });
       _showSnack(text);
-      _announce(text);
+      announce(context, text);
       return;
     }
     setState(() {
@@ -457,7 +457,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         });
         final sent = 'Sent ${humanizeName(widget.command.name)}';
         _showSnack(sent);
-        _announce(sent);
+        announce(context, sent);
       }
     } catch (e) {
       if (mounted) {
@@ -472,28 +472,9 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _failed = true;
         });
         _showSnack(text);
-        _announce(text, assertive: true);
+        announce(context, text, assertive: true);
       }
     }
-  }
-
-  /// Say a send's outcome to a screen reader. The status line beside the
-  /// button changes silently, and focus is on the button that was pressed,
-  /// so without this a failed command sounded exactly like a sent one.
-  void _announce(String message, {bool assertive = false}) {
-    if (!mounted) return;
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-        assertiveness: assertive
-            ? Assertiveness.assertive
-            : Assertiveness.polite,
-      ),
-    );
   }
 
   /// Parameters the user has to set before this command can be sent: ones

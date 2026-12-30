@@ -3,7 +3,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/color_names.dart';
@@ -13,6 +12,7 @@ import '../core/pride_flags.dart' show Rgb;
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'light_swatches.dart';
 import 'unclaimed_actions.dart';
 
@@ -518,7 +518,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
         // off as far as this card can say, whatever was assumed before.
         if (widget.isLifx && assumeOn != null) _assumedOn = null;
       });
-      _announceError(text);
+      announce(context, text);
       return false;
     }
   }
@@ -592,7 +592,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
         _sendingRole = null;
         _errorText = text;
       });
-      _announceError(text);
+      announce(context, text);
     }
   }
 
@@ -1095,19 +1095,6 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
           ],
         ),
       ],
-    );
-  }
-
-  /// Say a failed command aloud. The status line it lands in changes
-  /// silently for a screen reader, whose focus is on the control that was
-  /// just used — so a refused command sounded exactly like one that worked.
-  void _announceError(String message) {
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        message,
-        Directionality.of(context),
-      ),
     );
   }
 

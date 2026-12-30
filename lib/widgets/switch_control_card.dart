@@ -3,11 +3,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'decoded_value_widget.dart';
 import 'ask_first.dart';
 import 'confirm_dialog.dart';
@@ -212,20 +212,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
         // an assumption left from an earlier one would outlive the doubt.
         _assumed = null;
       });
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(text)));
-      // Said aloud as well: the status line under the name swaps silently,
-      // and a snackbar is a live region only on Android — with VoiceOver a
-      // refused command sounded exactly like one that worked.
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-          assertiveness: Assertiveness.assertive,
-        ),
-      );
+      sayFailure(context, text);
     }
   }
 

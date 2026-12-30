@@ -3,13 +3,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
 import '../../services/spec_codec.dart';
+import '../announce.dart';
 import '../ask_first.dart';
 import '../confirm_dialog.dart';
 import '../decoded_value_widget.dart';
@@ -236,20 +236,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       _status = text;
       _failed = true;
     });
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(text)));
-    // Said aloud as well: the status line swaps silently and a snackbar
-    // is a live region only on Android, so with VoiceOver a refused
-    // command sounded exactly like one that worked.
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        text,
-        Directionality.of(context),
-        assertiveness: Assertiveness.assertive,
-      ),
-    );
+    sayFailure(context, text);
   }
 
   /// A fan speed or cover position as the user reads it: "40%" on the usual

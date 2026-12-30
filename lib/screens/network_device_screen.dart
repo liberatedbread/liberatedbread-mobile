@@ -7,7 +7,6 @@ import '../core/unit_display.dart';
 import '../core/value_format.dart' show decimalsForStep, snapToStep;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
@@ -44,6 +43,7 @@ import '../services/roomba_controller.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
 import '../services/tuya_control_service.dart';
+import '../widgets/announce.dart';
 import '../widgets/small_spinner.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
@@ -121,15 +121,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final before = _error;
     super.setState(fn);
     final after = _error;
-    if (after != null && after != before) {
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          after,
-          Directionality.of(context),
-        ),
-      );
-    }
+    if (after != null && after != before) announce(context, after);
   }
 
   SoapDeviceDescription? _description;

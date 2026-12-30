@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -15,6 +14,7 @@ import '../providers/ble_provider.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/ble_service.dart';
+import '../widgets/announce.dart';
 
 /// Hot/cold locator for a connected device: polls the connection's RSSI once
 /// a second, shows a distance guess with the raw readings behind it, and —
@@ -122,15 +122,7 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
       if (trend == RssiTrend.closer) 'getting closer',
       if (trend == RssiTrend.farther) 'getting farther',
     ].join(', ');
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-      ),
-    );
+    announce(context, message);
   }
 
   void _startPolling() {

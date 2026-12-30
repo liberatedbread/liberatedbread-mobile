@@ -6,7 +6,6 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, setEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants.dart';
@@ -28,6 +27,7 @@ import '../services/device_manager.dart';
 import '../services/radio_recognition.dart';
 import '../services/spec_codec.dart' show MatchConfidence;
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/announce.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/black_hat_icon.dart';
 import '../widgets/device_list_tile.dart';
@@ -411,13 +411,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     }
     _lastAnnouncement = message;
     _lastAnnouncedAt = now;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        message,
-        Directionality.of(context),
-      ),
-    );
+    announce(context, message);
   }
 
   /// The headline and what to do about it, as one spoken sentence pair.

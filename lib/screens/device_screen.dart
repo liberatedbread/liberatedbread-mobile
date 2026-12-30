@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/apple_classic.dart';
 import '../models/ble_discovered_service.dart';
@@ -31,6 +30,7 @@ import '../providers/saved_device_provider.dart';
 import '../services/saved_device_store.dart';
 import '../services/external_accessory_spp_service.dart'
     show externalAccessoryIdPrefix;
+import '../widgets/announce.dart';
 import 'relink_device_screen.dart';
 import '../providers/scan_match_provider.dart';
 import '../providers/spec_choice_provider.dart';
@@ -784,7 +784,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       });
       if (_linkDropped) {
         _linkDropped = false;
-        _announce('${widget.device.displayName} reconnected');
+        announce(context, '${widget.device.displayName} reconnected');
       }
       _watchSpecMatch(services);
       if (_openFindWhenReady) {
@@ -823,7 +823,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // not see first.
         if (!alreadyShown) {
           _linkDropped = true;
-          _announce(
+          announce(
+            context,
             '${widget.device.displayName} disconnected',
             assertive: true,
           );
@@ -1349,7 +1350,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // controls being swapped for a status page, neither of which a
         // screen reader mentions until the user goes looking.
         _linkDropped = true;
-        _announce('${widget.device.displayName} disconnected', assertive: true);
+        announce(
+          context,
+          '${widget.device.displayName} disconnected',
+          assertive: true,
+        );
         // And stop a handshake in flight: what it has not written yet it must
         // not write to a link that is gone.
         _abortHandshake();
@@ -1361,23 +1366,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Whether the link was lost since the screen last reached its controls,
   /// so the next arrival there is announced as a reconnect.
   bool _linkDropped = false;
-
-  /// Tell a screen reader about a change it would otherwise not mention.
-  void _announce(String message, {bool assertive = false}) {
-    if (!mounted) return;
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-        assertiveness: assertive
-            ? Assertiveness.assertive
-            : Assertiveness.polite,
-      ),
-    );
-  }
 
   @override
   void dispose() {

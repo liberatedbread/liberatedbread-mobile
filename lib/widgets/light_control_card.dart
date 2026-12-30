@@ -3,7 +3,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/light_color_params.dart';
@@ -14,6 +13,7 @@ import '../core/unit_display.dart';
 import '../core/value_format.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'decoded_value_widget.dart';
 import 'entity_value.dart';
 import 'light_swatches.dart';
@@ -434,20 +434,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         // A power command that failed leaves the position unknown again.
         if (assumeOn != null) _assumedOn = null;
       });
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(text)));
-      // Said aloud as well: the status line swaps silently and a snackbar
-      // is a live region only on Android, so with VoiceOver a refused
-      // command sounded exactly like one that worked.
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-          assertiveness: Assertiveness.assertive,
-        ),
-      );
+      sayFailure(context, text);
     }
   }
 

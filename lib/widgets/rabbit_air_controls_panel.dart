@@ -4,7 +4,6 @@ import 'dart:async';
 import '../core/unit_display.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -21,6 +20,7 @@ import '../services/rabbit_air_control_service.dart';
 import '../services/rabbit_air_control_transport.dart';
 import '../services/rabbit_air_key_store.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'device_failure.dart';
 import 'small_spinner.dart';
 
@@ -267,14 +267,7 @@ class RabbitAirControlsPanelState
         ),
       );
     // Said aloud as well: a snack bar is a live region only on Android.
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        text,
-        Directionality.of(context),
-        assertiveness: Assertiveness.assertive,
-      ),
-    );
+    announce(context, text, assertive: true);
   }
 
   static const _changeKeyLabel = 'Enter a different user key';
