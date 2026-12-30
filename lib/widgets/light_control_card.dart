@@ -620,7 +620,10 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
           if (_hasBrightnessControl) ...[
             const SizedBox(height: 8),
             LightSliderRow(
-              icon: lightBrightnessIcon,
+              // A sun, which is what brightness looks like everywhere else
+              // on the phone; the half-shaded disc read as "contrast" or
+              // "dark mode".
+              icon: Icons.wb_sunny_outlined,
               valueLabel: _brightnessLabel(_effectiveBrightness),
               slider: Slider(
                 // Without this a screen reader announces the bare number

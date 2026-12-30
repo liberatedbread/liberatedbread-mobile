@@ -245,11 +245,6 @@ class CustomColorButton extends StatelessWidget {
   );
 }
 
-/// The brightness slider's icon on every light card. A sun, which is what
-/// brightness looks like everywhere else on the phone; the half-shaded disc
-/// read as "contrast" or "dark mode".
-const lightBrightnessIcon = Icons.wb_sunny_outlined;
-
 /// The frame of a light card's slider row: what the slider sets on the left,
 /// its current value on the right.
 ///

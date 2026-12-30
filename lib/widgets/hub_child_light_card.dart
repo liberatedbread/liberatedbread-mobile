@@ -154,7 +154,7 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
             if (widget.onBrightness != null) ...[
               const SizedBox(height: 4),
               LightSliderRow(
-                icon: lightBrightnessIcon,
+                icon: Icons.brightness_6,
                 valueLabel: '${_sliderValue.round()}',
                 slider: Slider(
                   semanticFormatterCallback: (v) =>

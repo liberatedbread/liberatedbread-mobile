@@ -775,7 +775,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
             if (_hasBrightness) ...[
               const SizedBox(height: 8),
               LightSliderRow(
-                icon: lightBrightnessIcon,
+                icon: Icons.brightness_6,
                 valueLabel: '${_brightness.round()}',
                 slider: Slider(
                   semanticFormatterCallback: (v) => 'Brightness ${v.round()}',
