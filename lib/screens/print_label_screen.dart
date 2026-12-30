@@ -18,6 +18,7 @@ import '../services/print/label_content.dart';
 import '../services/print/label_renderer.dart';
 import '../services/print/os_print_service.dart';
 import '../services/print/pdf_documents.dart';
+import '../services/print/pdf_pages.dart';
 import '../services/print/photo_source.dart';
 import '../services/print/print_target.dart';
 import '../services/print/printer_choices_store.dart';
@@ -41,7 +42,7 @@ class PrintLabelScreen extends ConsumerStatefulWidget {
   /// null.
   final LabelContent? initial;
 
-  /// A photo to start in photo mode with (one shared into the app).
+  /// A photo or PDF to start in photo mode with (one shared into the app).
   final Uint8List? initialPhoto;
 
   const PrintLabelScreen({
@@ -71,12 +72,26 @@ const _minLengthMm = 5.0;
 /// The length list's way to a length that is not in it.
 const _otherLength = -1.0;
 
+typedef _PhotoLook = ({
+  LabelGeometry geometry,
+  bool alongTape,
+  PrintDither dither,
+  int threshold,
+});
+
 /// What the label is made of.
 enum _Mode { text, photo }
 
 class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   _Mode _mode = _Mode.text;
   Uint8List? _photo;
+
+  /// The document [_photo] is a page of, and which.
+  PdfPages? _pdf;
+  int _page = 0;
+
+  /// A photo or page is being opened: [_photo] is still the one before.
+  bool _opening = false;
   PrintDither _dither = PrintDither.floydSteinberg;
 
   /// The luma a photo pixel must reach to stay white: the brightness knob.
@@ -100,7 +115,10 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   bool _rendering = false;
   bool _printing = false;
 
-  /// Stops the print under way, where the printer has a way to stop.
+  /// Of a print of every page, the one being sent.
+  int? _printingPage;
+
+  /// Stops the print under way, where there is a way to stop it.
   StopSignal? _cancel;
   String? _error;
 
@@ -132,9 +150,14 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     _withDate = initial.dateLine != null;
     if (widget.initialPhoto != null) {
       _mode = _Mode.photo;
-      _photo = widget.initialPhoto;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleRender());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.initialPhoto case final photo?) {
+        unawaited(_openPhoto(() async => photo));
+      } else {
+        _scheduleRender();
+      }
+    });
   }
 
   @override
@@ -321,9 +344,39 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   /// A timer the state owns, not `Future.timeout`, so dispose can cancel it.
   Timer? _renderWatchdog;
 
+  /// How the controls now say to draw a photo.
+  _PhotoLook get _photoLook => (
+    geometry: _geometry,
+    alongTape: _content.alongTape,
+    dither: _dither,
+    threshold: _photoThreshold.round(),
+  );
+
+  /// [photo] in dots, or the text with none.
+  Future<({Uint8List rgb, int width, int height})> _draw(
+    Uint8List? photo,
+    _PhotoLook look,
+  ) async {
+    final codec = ref.read(specCodecProvider);
+    // Text wants a hard edge; a photo wants its tones as dot density.
+    final (dither, threshold) = photo != null
+        ? (look.dither, look.threshold)
+        : (PrintDither.threshold, 160);
+    final label = await (photo != null
+        ? renderPhoto(photo, look.geometry, alongTape: look.alongTape)
+        : renderLabel(_content, look.geometry));
+    final rgb = await codec.prepareMonoRaster(
+      rgba: label.rgba,
+      width: label.width,
+      height: label.height,
+      dither: dither,
+      threshold: threshold,
+    );
+    return (rgb: rgb, width: label.width, height: label.height);
+  }
+
   Future<void> _render() async {
     final epoch = ++_renderEpoch;
-    final codec = ref.read(specCodecProvider);
     _renderWatchdog?.cancel();
     _renderWatchdog = Timer(_renderTimeout, () {
       if (!mounted || epoch != _renderEpoch) return;
@@ -342,20 +395,11 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       _renderPending = false;
     });
     try {
-      final photo = _photo;
-      final isPhoto = _mode == _Mode.photo && photo != null;
-      final label = await (isPhoto
-          ? renderPhoto(photo, _geometry, alongTape: _content.alongTape)
-          : renderLabel(_content, _geometry));
-      final rgb = await codec.prepareMonoRaster(
-        rgba: label.rgba,
-        width: label.width,
-        height: label.height,
-        // Text wants a hard edge; a photo wants its tones as dot density.
-        dither: isPhoto ? _dither : PrintDither.threshold,
-        threshold: isPhoto ? _photoThreshold.round() : 160,
+      final label = await _draw(
+        _mode == _Mode.photo ? _photo : null,
+        _photoLook,
       );
-      final image = await _imageFromRgb(rgb, label.width, label.height);
+      final image = await _imageFromRgb(label.rgb, label.width, label.height);
       if (!mounted || epoch != _renderEpoch) {
         image.dispose();
         return;
@@ -363,7 +407,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       _renderWatchdog?.cancel();
       setState(() {
         _preview?.image.dispose();
-        _preview = _Preview(rgb, label.width, label.height, image);
+        _preview = _Preview(label.rgb, label.width, label.height, image);
         _rendering = false;
         _error = null;
       });
@@ -386,6 +430,74 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     }
   }
 
+  PrintJobOptions get _options => PrintJobOptions(
+    density: _offered(widget.target.densityChoice, _choices.density),
+    paperType: _offered(widget.target.paperTypeChoice, _choices.paperType),
+    cutEach: _cutEach,
+  );
+
+  /// Every page of the document, one job each, as the page shown is set. It
+  /// stops at the first that fails, when told to, and when the user leaves.
+  Future<void> _printAllPages(PdfPages pdf) async {
+    if (!_ready || _printing) return;
+    final target = widget.target;
+    final copies = _copies;
+    final options = _options;
+    final look = _photoLook;
+    final cancel = StopSignal();
+    setState(() {
+      _printing = true;
+      _cancel = cancel;
+      _error = null;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    var printed = 0;
+    String? failure;
+    try {
+      for (; printed < pdf.count; printed++) {
+        if (cancel.stopped) break;
+        setState(() => _printingPage = printed);
+        final png = await pdf.page(printed);
+        if (!mounted) return;
+        final page = await _draw(png, look);
+        if (!mounted) return;
+        if (cancel.stopped) break;
+        final outcome = await target.printMono(
+          page.rgb,
+          page.width,
+          page.height,
+          copies: copies,
+          cancel: cancel,
+          options: options,
+        );
+        if (!mounted) return;
+        if (outcome is PrintCancelled) break;
+        if (outcome case PrintFailed(:final reason)) {
+          failure = reason;
+          break;
+        }
+      }
+    } on Object catch (e) {
+      Log.spec.warning('page ${printed + 1} did not draw', error: e);
+      failure = 'could not read page ${printed + 1}.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _printing = false;
+      _printingPage = null;
+      if (failure != null) {
+        _error = 'Printed $printed of ${pdf.count} pages: $failure';
+      }
+    });
+    if (failure == null) {
+      messenger.say(
+        printed == pdf.count
+            ? '$printed pages sent.'
+            : 'Stopped after $printed of ${pdf.count} pages.',
+      );
+    }
+  }
+
   Future<void> _print() async {
     final preview = _preview;
     // _printing too: the button is disabled only once the frame rebuilds,
@@ -393,6 +505,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     if (preview == null || !_ready || _printing) return;
     final target = widget.target;
     final copies = _copies;
+    final options = _options;
     setState(() {
       _printing = true;
       _cancel = target.stopsMidCopy || (target.stopsBetweenCopies && copies > 1)
@@ -407,11 +520,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       preview.height,
       copies: copies,
       cancel: _cancel,
-      options: PrintJobOptions(
-        density: _offered(target.densityChoice, _choices.density),
-        paperType: _offered(target.paperTypeChoice, _choices.paperType),
-        cutEach: _cutEach,
-      ),
+      options: options,
     );
     if (!mounted) return;
     setState(() => _printing = false);
@@ -461,29 +570,112 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       _hasContent &&
       !_rendering &&
       !_renderPending &&
+      !_opening &&
       _lengthError == null;
 
   bool get _hasContent =>
       _mode == _Mode.photo ? _photo != null : !_content.isEmpty;
 
-  Future<void> _pickPhoto(Future<Uint8List?> Function() pick) async {
+  /// Show the photo, or the document's first page, that [pick] gives.
+  Future<void> _openPhoto(Future<Uint8List?> Function() pick) async {
+    const failed = 'Could not open that photo.';
+    final Uint8List? bytes;
     try {
-      var bytes = await pick();
-      if (bytes == null || !mounted) return;
-      if (isPdf(bytes)) {
-        // A document's first page, at the printer's own resolution.
-        final pages = await ref
-            .read(osPrintServiceProvider)
-            .rasterizePdf(bytes, dpi: widget.target.geometry.dpi);
-        if (pages.isEmpty || !mounted) return;
-        bytes = pages.first;
-      }
-      setState(() => _photo = bytes);
-      _scheduleRender();
+      bytes = await pick();
     } on Object catch (e) {
       Log.spec.warning('photo pick failed', error: e);
-      if (mounted) setState(() => _error = 'Could not open that photo.');
+      if (mounted) setState(() => _error = failed);
+      return;
     }
+    if (bytes == null || !mounted) return;
+    final file = bytes;
+    await _opened(failed, () async {
+      if (!isPdf(file)) return (file, null, 0);
+      final pdf = await PdfPages.open(
+        ref.read(osPrintServiceProvider),
+        file,
+        dpi: widget.target.geometry.dpi,
+      );
+      return (await pdf.page(0), pdf, 0);
+    });
+  }
+
+  Future<void> _turnTo(PdfPages pdf, int page) =>
+      _opened('Could not read page ${page + 1}.', () async {
+        return (await pdf.page(page), pdf, page);
+      });
+
+  /// Show what [open] gives, one at a time.
+  Future<void> _opened(
+    String failed,
+    Future<(Uint8List, PdfPages?, int)> Function() open,
+  ) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      final opened = await open();
+      if (!mounted) return;
+      setState(() {
+        _photo = opened.$1;
+        _pdf = opened.$2;
+        _page = opened.$3;
+      });
+      _scheduleRender();
+    } on Object catch (e) {
+      Log.spec.warning('could not open a photo or page', error: e);
+      if (mounted) setState(() => _error = failed);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  /// The document's pages, to turn through and to print together.
+  List<Widget> _pageControls(PdfPages pdf) {
+    final busy = _opening || _printing;
+    return [
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous page',
+            onPressed: busy || _page == 0
+                ? null
+                : () => unawaited(_turnTo(pdf, _page - 1)),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                'Page ${_page + 1} of ${pdf.count}',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Next page',
+            onPressed: busy || _page == pdf.count - 1
+                ? null
+                : () => unawaited(_turnTo(pdf, _page + 1)),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+      if (pdf.more)
+        Text(
+          'Only the first ${pdf.count} pages can be printed here.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+    ];
+  }
+
+  /// What the Cancel button says once tapped.
+  String get _stopping {
+    if (widget.target.stopsMidCopy) return 'Stopping…';
+    final pages = _printingPage != null;
+    return pages && !(widget.target.stopsBetweenCopies && _copies > 1)
+        ? 'Stops after this page'
+        : 'Stops after this copy';
   }
 
   List<Widget> _photoControls(TextTheme text) {
@@ -495,24 +687,25 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
         children: [
           OutlinedButton.icon(
             onPressed: () =>
-                unawaited(_pickPhoto(() => source.pick(camera: false))),
+                unawaited(_openPhoto(() => source.pick(camera: false))),
             icon: const Icon(Icons.photo_library_outlined),
             label: const Text('Choose a photo'),
           ),
           if (source.canUseCamera)
             OutlinedButton.icon(
               onPressed: () =>
-                  unawaited(_pickPhoto(() => source.pick(camera: true))),
+                  unawaited(_openPhoto(() => source.pick(camera: true))),
               icon: const Icon(Icons.photo_camera_outlined),
               label: const Text('Take a photo'),
             ),
           OutlinedButton.icon(
-            onPressed: () => unawaited(_pickPhoto(source.pickFile)),
+            onPressed: () => unawaited(_openPhoto(source.pickFile)),
             icon: const Icon(Icons.folder_open_outlined),
             label: const Text('Open a file'),
           ),
         ],
       ),
+      if (_pdf case final pdf? when pdf.count > 1) ..._pageControls(pdf),
       const SizedBox(height: 16),
       Semantics(header: true, child: Text('Shading', style: text.titleSmall)),
       const SizedBox(height: 8),
@@ -786,20 +979,28 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
               icon: _printing
                   ? const SmallSpinner(size: 18)
                   : const Icon(Icons.print_outlined),
-              label: Text(_printing ? 'Sending…' : 'Print'),
+              label: Text(switch ((_printing, _printingPage, _pdf)) {
+                (true, final page?, final pdf?) =>
+                  'Sending page ${page + 1} of ${pdf.count}…',
+                (true, _, _) => 'Sending…',
+                _ => 'Print',
+              }),
             ),
+            if (_pdf case final pdf?
+                when _mode == _Mode.photo && pdf.count > 1 && !_printing) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _ready ? () => unawaited(_printAllPages(pdf)) : null,
+                icon: const Icon(Icons.library_books_outlined),
+                label: Text('Print all ${pdf.count} pages'),
+              ),
+            ],
             if (_cancel case final cancel? when _printing) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: cancel.stopped ? null : () => setState(cancel.stop),
                 icon: const Icon(Icons.stop_circle_outlined),
-                label: Text(
-                  !cancel.stopped
-                      ? 'Cancel'
-                      : widget.target.stopsMidCopy
-                      ? 'Stopping…'
-                      : 'Stops after this copy',
-                ),
+                label: Text(!cancel.stopped ? 'Cancel' : _stopping),
               ),
             ],
           ],

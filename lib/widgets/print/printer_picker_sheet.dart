@@ -14,8 +14,6 @@ import '../../providers/spec_codec_provider.dart';
 import '../../screens/print_label_screen.dart';
 import '../../services/brother_ql_print_service.dart';
 import '../../services/print/label_content.dart';
-import '../../services/print/os_print_service.dart';
-import '../../services/print/pdf_documents.dart';
 import '../../services/print/print_target.dart';
 
 /// An asset label for a device: its name and address, with the address as a
@@ -61,8 +59,7 @@ Future<void> printLabelOnSavedPrinter(
 }
 
 /// Pick a saved label printer, then open the composer in photo mode on
-/// [bytes] — an image, or a PDF, which becomes its first page at the
-/// printer's resolution.
+/// [bytes] — an image, or a PDF.
 Future<void> printFileOnSavedPrinter(
   BuildContext context,
   WidgetRef ref,
@@ -74,18 +71,10 @@ Future<void> printFileOnSavedPrinter(
   final messenger = ScaffoldMessenger.of(context);
   try {
     final target = await _targetFor(ref, picked);
-    var photo = bytes;
-    if (isPdf(bytes)) {
-      final pages = await ref
-          .read(osPrintServiceProvider)
-          .rasterizePdf(bytes, dpi: target.geometry.dpi);
-      if (pages.isEmpty) throw StateError('the PDF has no pages');
-      photo = pages.first;
-    }
     unawaited(
       navigator.push(
         MaterialPageRoute<void>(
-          builder: (_) => PrintLabelScreen(target: target, initialPhoto: photo),
+          builder: (_) => PrintLabelScreen(target: target, initialPhoto: bytes),
         ),
       ),
     );
