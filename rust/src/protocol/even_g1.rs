@@ -40,11 +40,11 @@
 //! Nothing here has been run against a G1: the spec marks every byte
 //! `reported`, from the vendor's demo app and community captures.
 
-use super::idotmatrix::Crc32;
 use super::image_upload::{
     brightness_mask, image_feature, is_writable, pack_row, validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
+use crate::codec::crc::Crc32;
 use crate::codec::types::encode_command_with_bytes;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};

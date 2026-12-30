@@ -19,6 +19,7 @@
 //! commands (0x06 and 0x10 on the power-control registers) curtail a
 //! grid-connected inverter, and nothing here can produce one.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -123,10 +124,6 @@ pub struct SunSpecMeterDto {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SunSpecMeterPowerDto {
     pub magnitude_w: Option<f64>,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 /// The one request this module sends: function 0x03 at a named read.

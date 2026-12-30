@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use serde_yaml::Value;
 
 use super::plain_lan::{kind_of, PlainKind, PlainReply};
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 use crate::spec::types::{parse_hex_bytes, scalar_to_string, DeviceSpec, SpecCommand};
 
@@ -71,14 +72,6 @@ fn unwrap(stream: &[u8]) -> Vec<Vec<u8>> {
             Some(out)
         })
         .collect()
-}
-
-fn push_varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
 }
 
 fn take_varint(bytes: &mut &[u8]) -> Option<u64> {

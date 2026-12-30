@@ -26,7 +26,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::codec::types::{decode_field, DecodedValues, BLE_SESSION_SCHEME};
+use crate::codec::types::{decode_field, hex_to_bytes as unhex, DecodedValues, BLE_SESSION_SCHEME};
 use crate::spec::types::{Characteristic, Command, DeviceSpec, Entity, FormatField, ValueType};
 
 pub mod bhyve;
@@ -372,16 +372,6 @@ fn number(text: &str) -> Option<u16> {
         Some(hex) => u16::from_str_radix(hex, 16).ok(),
         None => text.parse().ok(),
     }
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
-        .collect()
 }
 
 fn random<const N: usize>() -> Result<[u8; N], String> {

@@ -12,6 +12,7 @@ use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use num_bigint::BigUint;
 use sha2::{Digest, Sha256};
 
+use super::malformed as invalid;
 use crate::error::ProtocolError;
 
 const EPHEMERAL_BYTES: usize = 128;
@@ -37,10 +38,6 @@ pub struct XBeeFrameDto {
     pub frame_type: u8,
     pub step: u8,
     pub payload: Vec<u8>,
-}
-
-fn invalid(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn sha256(parts: &[&[u8]]) -> Vec<u8> {

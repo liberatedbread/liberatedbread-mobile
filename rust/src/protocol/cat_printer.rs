@@ -56,7 +56,7 @@ use super::image_upload::{
     brightness_mask, check_payload, pack_row, printhead_row_bytes, sole_writable,
     validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite};
+use super::{chunked_writes, EncodedFrame};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, DeviceSpec};
 
@@ -163,13 +163,7 @@ pub fn encode_print_job(
     emit(CMD_FEED_PAPER, &FEED_AFTER_PRINT.to_le_bytes());
     emit(CMD_GET_DEVICE_STATE, &STATE_PAYLOAD);
 
-    let writes = stream
-        .chunks(max_payload_per_write)
-        .map(|part| EncodedWrite {
-            characteristic_uuid: tx.uuid.clone(),
-            bytes: part.to_vec(),
-        })
-        .collect();
+    let writes = chunked_writes(&tx.uuid, &stream, max_payload_per_write).collect();
     Ok(EncodedFrame {
         writes,
         packets,

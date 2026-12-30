@@ -34,8 +34,6 @@
 //! blocks), and read the JSON out — trying plaintext first, then the fixed-key
 //! decrypt.
 
-use aes::cipher::{BlockCipherDecrypt, KeyInit};
-use aes::Aes128;
 use md5::{Digest, Md5};
 use serde::Deserialize;
 
@@ -96,27 +94,7 @@ fn udp_key() -> [u8; 16] {
 /// 16-byte blocks or the padding is invalid — either means this was not the
 /// ciphertext (e.g. a plaintext 6666 datagram), so the caller falls back.
 fn ecb_decrypt(ciphertext: &[u8]) -> Option<Vec<u8>> {
-    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
-        return None;
-    }
-    let cipher = Aes128::new(&udp_key().into());
-    let mut out = Vec::with_capacity(ciphertext.len());
-    for chunk in ciphertext.as_chunks::<16>().0 {
-        let mut block = *chunk;
-        cipher.decrypt_block((&mut block).into());
-        out.extend_from_slice(&block);
-    }
-    // Strip PKCS#7: the last byte is the pad length, 1..=16, and every padding
-    // byte must equal it. A bad tail means this was not our ciphertext.
-    let pad = *out.last()? as usize;
-    if pad == 0 || pad > 16 || pad > out.len() {
-        return None;
-    }
-    if out[out.len() - pad..].iter().any(|&b| b as usize != pad) {
-        return None;
-    }
-    out.truncate(out.len() - pad);
-    Some(out)
+    super::tuya_control::ecb_decrypt(&udp_key(), ciphertext)
 }
 
 /// Parse a Tuya discovery datagram into the facts that identify its sender, or
@@ -176,23 +154,13 @@ fn build(json: BroadcastJson, encrypted: bool) -> TuyaBroadcast {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes::cipher::{BlockCipherEncrypt, KeyInit};
 
     /// Wrap a JSON body in a Tuya 6667 frame: header + return code + AES-ECB
     /// ciphertext + CRC placeholder + suffix. Mirrors what a device sends, so
     /// the round-trip test uses no captured packet (clean-room).
     fn frame_encrypted(json: &str) -> Vec<u8> {
         // PKCS#7 pad to a block boundary, then AES-128-ECB encrypt.
-        let mut plain = json.as_bytes().to_vec();
-        let pad = 16 - (plain.len() % 16);
-        plain.extend(std::iter::repeat_n(pad as u8, pad));
-        let cipher = Aes128::new(&udp_key().into());
-        let mut ct = Vec::new();
-        for chunk in plain.as_chunks::<16>().0 {
-            let mut block = *chunk;
-            cipher.encrypt_block((&mut block).into());
-            ct.extend_from_slice(&block);
-        }
+        let ct = crate::protocol::tuya_control::ecb_encrypt(&udp_key(), json.as_bytes(), true);
         let mut payload = vec![0u8, 0, 0, 0]; // return code 0
         payload.extend_from_slice(&ct);
         payload.extend_from_slice(&[0, 0, 0, 0]); // CRC (unchecked here)

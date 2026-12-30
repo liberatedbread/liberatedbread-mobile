@@ -27,6 +27,7 @@
 
 use serde_json::{Map, Value};
 
+use super::malformed;
 use super::text_command::text_command;
 use crate::codec::types::{DecodedValue, DecodedValues};
 use crate::error::ProtocolError;
@@ -210,10 +211,6 @@ pub(super) fn decode_value(
         }
     }
     Some(Ok(decoded))
-}
-
-fn malformed(what: &str) -> ProtocolError {
-    ProtocolError::MalformedReply(what.to_string())
 }
 
 fn read_object(bytes: &[u8]) -> Result<Map<String, Value>, ProtocolError> {

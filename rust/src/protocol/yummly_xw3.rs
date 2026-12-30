@@ -25,6 +25,7 @@
 //! (the spec's reading of them is a hypothesis), and so are the alert
 //! thresholds' units, which the spec does not establish.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// The XW3 telemetry service and its notify characteristics.
@@ -101,10 +102,6 @@ impl Xw3ReplyDto {
             threshold_raw: None,
         }
     }
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn at_least(frame: &[u8], needed: usize) -> Result<(), ProtocolError> {

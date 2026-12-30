@@ -45,7 +45,7 @@
 //! loss, and a multi-frame GIF animates with no connection held.
 
 use super::image_upload::{check_payload, declared_max_chunk_size, validate_rgb_canvas};
-use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
+use super::{chunked_writes, EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, Command, DeviceSpec};
 
@@ -382,12 +382,8 @@ fn upload_plan(
     plan.packets = bodies.len() as u32;
     for (i, body) in bodies.iter().enumerate() {
         let seq = (frame_index as usize + i + 1) as u16;
-        for part in frame(seq, body).chunks(write_size) {
-            plan.writes.push(EncodedWrite {
-                characteristic_uuid: write.uuid.clone(),
-                bytes: part.to_vec(),
-            });
-        }
+        plan.writes
+            .extend(chunked_writes(&write.uuid, &frame(seq, body), write_size));
         // The panel's acknowledgement for this frame, from its length field
         // on: some panels answer with `aa 55 7e 7c` where others say
         // `aa 55 ff ff`, and the rest is the same either way.

@@ -19,6 +19,27 @@ pub(crate) fn bytes_to_hex(bytes: &[u8], sep: &str) -> String {
         .join(sep)
 }
 
+/// The bytes an even-length run of ASCII hex digits spells, or `None` for
+/// anything else. Empty text is no bytes; a caller that needs some says so.
+///
+/// Over BYTES, not `&str[i..i + 2]`: slicing a str by byte index panics when
+/// the index is not a char boundary, and this text arrives from devices and
+/// from spec packs installed from arbitrary URLs. Each byte is checked as a
+/// hex DIGIT too, because `u8::from_str_radix` accepts a leading sign and
+/// would read "+1+2" as 0x01 0x02 rather than refuse it.
+pub(crate) fn hex_to_bytes(text: &str) -> Option<Vec<u8>> {
+    let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
+        return None;
+    };
+    pairs
+        .iter()
+        .map(|pair| {
+            let nibble = |digit: u8| (digit as char).to_digit(16);
+            Some((nibble(pair[0])? << 4 | nibble(pair[1])?) as u8)
+        })
+        .collect()
+}
+
 /// Text from a fixed-size string field: everything before the first NUL.
 ///
 /// Firmware fills a fixed buffer C-style — the text, a terminator, then
@@ -1475,21 +1496,23 @@ fn append_typed(bytes: &mut Vec<u8>, val: TypedParam, big_endian: bool) {
         TypedParam::F32(v) => push!(v),
         // Protobuf base-128 varint: 7 bits per byte, high bit = "more".
         // Byte order is intrinsic, so `big_endian` does not apply.
-        TypedParam::Varint(mut v) => loop {
-            let byte = (v & 0x7F) as u8;
-            v >>= 7;
-            if v == 0 {
-                bytes.push(byte);
-                break;
-            }
-            bytes.push(byte | 0x80);
-        },
+        TypedParam::Varint(v) => super::varint::push_varint(bytes, v),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_text_decodes_strictly_and_empty_is_no_bytes() {
+        assert_eq!(hex_to_bytes("00fFa5"), Some(vec![0x00, 0xFF, 0xA5]));
+        assert_eq!(hex_to_bytes(""), Some(vec![]));
+        assert_eq!(hex_to_bytes("abc"), None); // odd length
+        assert_eq!(hex_to_bytes("+1+2"), None); // a sign is not a digit
+        assert_eq!(hex_to_bytes("a\u{a0}b"), None); // no char-boundary panic
+        assert_eq!(hex_to_bytes("0g"), None);
+    }
     use crate::spec::types::{Parameter, ParameterSet};
 
     /// Build a bare parameter with only a type and optional bounds; the

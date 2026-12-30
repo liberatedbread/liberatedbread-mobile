@@ -42,7 +42,7 @@ use super::image_upload::{
     brightness_mask, check_payload, declared_max_chunk_size, is_writable, printhead_row_bytes,
     validate_rgb_canvas,
 };
-use super::{CompletionPoll, EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
+use super::{chunked_writes, CompletionPoll, EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
 use crate::codec::types::encode_command;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
@@ -145,12 +145,7 @@ pub fn encode_print_job(
         CMD_PRINT_REQUEST,
         &[("lines", lines as f64), ("mode", MODE_MONO)],
     )?);
-    for part in bitmap.chunks(chunk) {
-        writes.push(EncodedWrite {
-            characteristic_uuid: bulk.uuid.clone(),
-            bytes: part.to_vec(),
-        });
-    }
+    writes.extend(chunked_writes(&bulk.uuid, &bitmap, chunk));
     let flush = writes.len();
     writes.push(command(CMD_FLUSH, &[])?);
     writes.push(command(CMD_EJECT, &[])?);

@@ -1333,30 +1333,12 @@ fn permitted_probe_destination(declared: Option<&str>) -> Option<std::net::Ipv4A
 #[frb(ignore)]
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
     let trimmed = hex.trim();
-    if trimmed.is_empty() || !trimmed.len().is_multiple_of(2) {
+    if trimmed.is_empty() {
         return None;
     }
-    // Over BYTES, not `&str[i..i + 2]`. Slicing a str by byte index panics
-    // when the index is not a char boundary, so a `probe_hex` carrying any
-    // multi-byte character that straddles an even offset — a non-breaking
-    // space between two digits is enough, and spec packs are installed from
-    // arbitrary URLs — aborted the whole `udp_broadcast_probes` walk instead
-    // of dropping the one spec, which is what this function's doc promises.
-    let bytes = trimmed.as_bytes();
-    if !bytes.is_ascii() {
-        return None;
-    }
-    bytes
-        .chunks_exact(2)
-        .map(|pair| {
-            // Each byte checked as a hex DIGIT first: `u8::from_str_radix`
-            // accepts a leading sign, so "+1+2" would otherwise decode to
-            // 0x01 0x02 rather than being refused as the non-hex it is.
-            if !pair.iter().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            let digits = std::str::from_utf8(pair).ok()?;
-            u8::from_str_radix(digits, 16).ok()
-        })
-        .collect()
+    // The shared decoder works over bytes, so a `probe_hex` carrying a
+    // multi-byte character or a sign is refused — dropping the one spec, as
+    // this function's doc promises — rather than aborting the whole
+    // `udp_broadcast_probes` walk on a char-boundary panic.
+    crate::codec::types::hex_to_bytes(trimmed)
 }

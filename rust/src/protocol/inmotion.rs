@@ -31,6 +31,7 @@
 //! wheels (V5, V8, V10, Glide 3) speak another framing and are not read by
 //! this module. Nothing here has been run against hardware.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -153,10 +154,6 @@ pub struct InMotionTotalsDto {
     pub total_km: f64,
     pub ride_time_s: u32,
     pub power_on_time_s: u32,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn escape_into(out: &mut Vec<u8>, byte: u8) {

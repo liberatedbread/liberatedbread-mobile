@@ -286,6 +286,28 @@ pub struct EncodedWrite {
     pub bytes: Vec<u8>,
 }
 
+/// A reply that does not parse, as the error every parser reports it with.
+/// Shared so the parsers that say "malformed" a dozen times each keep the
+/// short name without each defining it.
+pub(crate) fn malformed(reason: impl Into<String>) -> ProtocolError {
+    ProtocolError::MalformedReply(reason.into())
+}
+
+/// `bytes` as consecutive writes of at most `max` bytes to one
+/// characteristic — what every handler does with a frame, or a whole byte
+/// stream, that outgrows a write. `max` must not be zero: `chunks` panics on
+/// it, so callers check their write budget first.
+pub(crate) fn chunked_writes<'a>(
+    uuid: &'a str,
+    bytes: &'a [u8],
+    max: usize,
+) -> impl Iterator<Item = EncodedWrite> + 'a {
+    bytes.chunks(max).map(move |part| EncodedWrite {
+        characteristic_uuid: uuid.to_string(),
+        bytes: part.to_vec(),
+    })
+}
+
 /// One image frame encoded for the wire, plus how many logical packets — and
 /// therefore sequence numbers — it consumed. Callers advance their frame
 /// index by [`Self::packets`], not by 1: a frame that splits into P packets

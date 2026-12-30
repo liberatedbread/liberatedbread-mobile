@@ -32,7 +32,7 @@ use std::sync::Arc;
 use super::generic::GenericProtocol;
 use super::image_upload::{brightness_mask, pack_row, validate_rgb_canvas};
 use super::traits::DeviceProtocol;
-use super::{CompletionPoll, EncodedFrame, EncodedWrite, ReplyWait};
+use super::{chunked_writes, CompletionPoll, EncodedFrame, EncodedWrite, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::DeviceSpec;
 
@@ -239,12 +239,9 @@ pub fn encode_print_job(
         ..EncodedFrame::default()
     };
     let push = |frame: &mut EncodedFrame, bytes: Vec<u8>| {
-        for chunk in bytes.chunks(max_payload_per_write) {
-            frame.writes.push(EncodedWrite {
-                characteristic_uuid: char_uuid.clone(),
-                bytes: chunk.to_vec(),
-            });
-        }
+        frame
+            .writes
+            .extend(chunked_writes(&char_uuid, &bytes, max_payload_per_write));
         frame.packets += 1;
     };
     let wait = |frame: &mut EncodedFrame, reply: u8| {

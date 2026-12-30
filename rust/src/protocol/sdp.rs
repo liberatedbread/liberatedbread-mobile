@@ -4,15 +4,12 @@
 //! The small Service Discovery Protocol exchange needed to find Bluetooth
 //! Classic Serial Port Profile's RFCOMM channel.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 const SERVICE_SEARCH_ATTRIBUTE_REQUEST: u8 = 0x06;
 const SERVICE_SEARCH_ATTRIBUTE_RESPONSE: u8 = 0x07;
 const ERROR_RESPONSE: u8 = 0x01;
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
-}
 
 /// Search a service for its ProtocolDescriptorList (attribute 0x0004): a UUID of the Bluetooth base in its
 /// short form, which is how records spell those, and any other in full.

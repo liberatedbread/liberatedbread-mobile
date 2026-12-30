@@ -31,6 +31,7 @@
 //! independently (OpenSSL / Python `cryptography`). Nothing here has been run
 //! against hardware.
 
+use super::malformed;
 use crate::error::ProtocolError;
 use aes::cipher::{BlockCipherEncrypt, KeyInit};
 
@@ -77,10 +78,6 @@ pub struct PaxReadingDto {
     pub attribute: u8,
     pub temperature_c: Option<f64>,
     pub battery_percent: Option<u8>,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn aes_block(key: &[u8; 16], block: &mut [u8; 16]) {

@@ -31,6 +31,7 @@ use super::daniao_upload;
 use super::image_upload;
 use super::{service_for_characteristic, EncodedWrite};
 use crate::codec::types::encode_command_with_bytes;
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, DeviceSpec, Feature};
 use std::collections::HashMap;
@@ -396,7 +397,7 @@ pub fn encode_set_playlist(
 /// handful of DDP commands carry (play speed, autorun mode, remove-by-cid).
 fn simple_message_i1(value: u32) -> Vec<u8> {
     let mut payload = vec![0x08];
-    write_varint(&mut payload, value as u64);
+    push_varint(&mut payload, value as u64);
     payload
 }
 
@@ -508,33 +509,19 @@ fn build_playlist_payload(items: &[PlaylistItem]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&[0x08, 0x00]); // field 1 = 0
     out.push(0x10); // field 2 (count)
-    write_varint(&mut out, items.len() as u64);
+    push_varint(&mut out, items.len() as u64);
     for item in items {
         let mut entry = Vec::new();
         entry.extend_from_slice(&[0x08, 0x00]); // field 1 = 0
         entry.push(0x10); // field 2 (cid)
-        write_varint(&mut entry, item.cid as u64);
+        push_varint(&mut entry, item.cid as u64);
         entry.push(0x18); // field 3 (slot)
-        write_varint(&mut entry, item.slot as u64);
+        push_varint(&mut entry, item.slot as u64);
         out.push(0x22); // field 4 (len-delimited item)
-        write_varint(&mut out, entry.len() as u64);
+        push_varint(&mut out, entry.len() as u64);
         out.extend_from_slice(&entry);
     }
     out
-}
-
-fn write_varint(out: &mut Vec<u8>, mut v: u64) {
-    loop {
-        let mut b = (v & 0x7f) as u8;
-        v >>= 7;
-        if v != 0 {
-            b |= 0x80;
-        }
-        out.push(b);
-        if v == 0 {
-            break;
-        }
-    }
 }
 
 /// Build any framed DDP command from its spec template — numeric params and an

@@ -39,6 +39,8 @@ use md5::{Digest as _, Md5};
 use sha2::Sha256;
 
 use super::coap::{self, CoapOption, Message, MessageType};
+use super::malformed;
+use crate::codec::types::hex_to_bytes;
 use crate::error::ProtocolError;
 use crate::spec::types::{DeviceSpec, SpecCommand};
 
@@ -70,10 +72,6 @@ const DIGEST_LEN: usize = 64;
 /// Largest envelope this will try to read. A full classic status is about
 /// 1.4 KB of hex; a datagram is at most 64 KB anyway.
 const MAX_ENVELOPE_LEN: usize = 64 * 1024;
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
-}
 
 // ── Counter ─────────────────────────────────────────────────────────────────
 
@@ -149,21 +147,6 @@ pub fn encode_envelope(counter: u32, plaintext: &str) -> String {
     format!("{counter_hex}{cipher_hex}{trailer}")
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    text.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| {
-            let s = std::str::from_utf8(pair).ok()?;
-            u8::from_str_radix(s, 16).ok()
-        })
-        .collect()
-}
-
 /// Unwrap a device envelope to its JSON text: check the trailer, derive the
 /// key from the envelope's own counter, decrypt, strip PKCS#7.
 pub fn decode_envelope(envelope: &str) -> Result<String, ProtocolError> {
@@ -188,7 +171,7 @@ pub fn decode_envelope(envelope: &str) -> Result<String, ProtocolError> {
             "the envelope's SHA-256 trailer does not match its contents",
         ));
     }
-    let ciphertext = unhex(cipher_hex).ok_or_else(|| malformed("ciphertext is not hex"))?;
+    let ciphertext = hex_to_bytes(cipher_hex).ok_or_else(|| malformed("ciphertext is not hex"))?;
     let (key, iv) = key_and_iv(&counter_hex.to_ascii_uppercase());
     let plaintext = cbc::Decryptor::<Aes128>::new(&key.into(), &iv.into())
         .decrypt_padded_vec::<Pkcs7>(&ciphertext)

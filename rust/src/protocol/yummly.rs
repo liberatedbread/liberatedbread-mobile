@@ -19,6 +19,7 @@
 //! produce are the challenge reply and the named reads in [`YummlyRead`];
 //! 0xac, the request that drops a probe into its bootloader, cannot be built.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -126,10 +127,6 @@ impl YummlyFrameDto {
             status: None,
         }
     }
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 /// `02 aa <code>`: the brand id rotated right by `selector` (0..=2) within

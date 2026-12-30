@@ -178,6 +178,7 @@ pub const MAX_TEXT_WIDTH: u32 = u8::MAX as u32 * 8;
 /// layer's width) is a single byte.
 pub const MAX_LAYER_DIM: u32 = u8::MAX as u32;
 
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 
 /// Build the "DN" AMX container for a stored image microapp.
@@ -779,25 +780,13 @@ fn easy_options(
 
 fn pb_varint(out: &mut Vec<u8>, field: u8, value: u64) {
     out.push(field << 3); // wire type 0
-    write_varint(out, value);
+    push_varint(out, value);
 }
 
 fn pb_bytes(out: &mut Vec<u8>, field: u8, bytes: &[u8]) {
     out.push((field << 3) | 2); // wire type 2
-    write_varint(out, bytes.len() as u64);
+    push_varint(out, bytes.len() as u64);
     out.extend_from_slice(bytes);
-}
-
-fn write_varint(out: &mut Vec<u8>, mut value: u64) {
-    loop {
-        let b = (value & 0x7F) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(b);
-            break;
-        }
-        out.push(b | 0x80);
-    }
 }
 
 #[cfg(test)]

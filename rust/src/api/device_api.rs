@@ -5191,10 +5191,7 @@ pub struct LifxZonesDto {
 /// Format a 6-byte MAC as the `d0:73:d5:aa:bb:cc` string the UI and discovery
 /// key on.
 fn format_mac(mac: [u8; 6]) -> String {
-    mac.iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(":")
+    crate::codec::types::bytes_to_hex(&mac, ":")
 }
 
 fn brightness_to_byte(brightness: u16) -> u8 {

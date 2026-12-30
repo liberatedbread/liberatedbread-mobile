@@ -27,6 +27,7 @@
 //! this file. Settings are not a special case: whether a single settings item
 //! is even safe to write is an open question in the spec.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -176,10 +177,6 @@ pub struct AcInfinityFeedDto {
     pub frame_buffer: Vec<u8>,
     pub status_buffer: Vec<u8>,
     pub frames: Vec<Vec<u8>>,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 /// CRC-16/CCITT-FALSE: polynomial 0x1021, init 0xffff, no reflection.

@@ -52,7 +52,7 @@
 use super::image_upload::{
     check_payload, image_feature, is_writable, validate_rgb_canvas, FragmentRequest,
 };
-use super::{EncodedFrame, EncodedWrite, ManufacturerRecord, ReplyWait};
+use super::{chunked_writes, EncodedFrame, ManufacturerRecord, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::{
     Characteristic, CharacteristicProperty, Command, DeviceSpec, Feature, TemplateElement,
@@ -340,12 +340,7 @@ fn transfer(
 /// than a write goes out in slices.
 fn push(plan: &mut EncodedFrame, to: &Characteristic, framed: &[u8], max: usize) {
     plan.packets += 1;
-    for part in framed.chunks(max) {
-        plan.writes.push(EncodedWrite {
-            characteristic_uuid: to.uuid.clone(),
-            bytes: part.to_vec(),
-        });
-    }
+    plan.writes.extend(chunked_writes(&to.uuid, framed, max));
 }
 
 /// [`super::FrameEncoder`] for CoolLEDX signs: one picture, held still.

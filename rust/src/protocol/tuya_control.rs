@@ -22,7 +22,7 @@ use aes::Aes128;
 use serde_json::Value;
 
 use super::dtls_psk::hmac_sha256;
-use super::idotmatrix::crc32_ieee;
+use crate::codec::crc::crc32_ieee;
 use crate::error::ProtocolError;
 use crate::spec::types::{DeviceSpec, SpecCommand};
 
@@ -194,7 +194,7 @@ const DP_QUERY: u32 = 0x0A;
 const CONTROL_NEW: u32 = 0x0D;
 const DP_QUERY_NEW: u32 = 0x10;
 
-fn ecb_encrypt(key: &[u8; 16], plain: &[u8], pad: bool) -> Vec<u8> {
+pub(super) fn ecb_encrypt(key: &[u8; 16], plain: &[u8], pad: bool) -> Vec<u8> {
     let mut out = plain.to_vec();
     if pad {
         let fill = 16 - out.len() % 16;
@@ -209,7 +209,7 @@ fn ecb_encrypt(key: &[u8; 16], plain: &[u8], pad: bool) -> Vec<u8> {
 
 /// Decrypt and take the padding off; `None` when it is not whole blocks or
 /// the padding is wrong, which is what the wrong key looks like.
-fn ecb_decrypt(key: &[u8; 16], data: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn ecb_decrypt(key: &[u8; 16], data: &[u8]) -> Option<Vec<u8>> {
     if data.is_empty() || !data.len().is_multiple_of(16) {
         return None;
     }

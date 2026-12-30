@@ -23,6 +23,7 @@
 
 use serde::Deserialize;
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -130,10 +131,6 @@ struct RawPort {
     id: u8,
     #[serde(rename = "type", default)]
     port_type: u32,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn sum(bytes: &[u8]) -> u32 {
