@@ -19,6 +19,7 @@ import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
 import '../../fakes/fake_spec_codec.dart';
 import '../../fakes/in_memory_settings_store.dart';
+import '../../fakes/scripted_mqtt_socket.dart';
 import '../../helpers/captured_log.dart';
 import '../../helpers/host_rust_lib.dart';
 
@@ -34,31 +35,26 @@ const _account = EufyAccount(
 );
 
 /// Accepts whoever comes, grants every subscription and keeps the rest.
-class _Broker implements MqttSocket {
-  final _out = StreamController<Uint8List>();
-  final written = <List<int>>[];
-
-  @override
-  Stream<Uint8List> get incoming => _out.stream;
-
-  @override
-  void add(List<int> bytes) {
-    written.add(bytes);
+///
+/// It answers as the packet is written, not a microtask later: the socket
+/// buffers until the session listens, so nothing is lost by being early.
+ScriptedMqttSocket _broker() {
+  final broker = ScriptedMqttSocket();
+  broker.onAdd = (bytes) {
     switch (bytes.first >> 4) {
       case 1:
-        _out.add(Uint8List.fromList([0x20, 2, 0, 0]));
+        broker.send([0x20, 2, 0, 0]);
       case 8:
-        _out.add(Uint8List.fromList([0x90, 3, bytes[2], bytes[3], 0]));
+        broker.send([0x90, 3, bytes[2], bytes[3], 0]);
     }
-  }
-
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
-
-  @override
-  Future<void> close() async => unawaited(_out.close());
-
-  String get text => written.map(latin1.decode).join('\n');
+  };
+  return broker;
 }
+
+/// Everything the session wrote, as text a topic or client id can be found
+/// in.
+String _text(ScriptedMqttSocket broker) =>
+    broker.written.map(latin1.decode).join('\n');
 
 /// A P2P session with a printer that says what the test has it say.
 class _Session implements PpppChannels {
@@ -108,7 +104,7 @@ void main() {
 
   test('it signs in, listens where the printer speaks, and is heard', () async {
     if (skipUnlessRust()) return;
-    final broker = _Broker();
+    final broker = _broker();
     final logged = captureLog();
     final heard = <E1Message>[];
     final asked = <(String, int)>[];
@@ -123,9 +119,9 @@ void main() {
       printer: _printer,
     );
     expect(asked, [('broker.example', 8789)]);
-    expect(broker.text, contains('eufy_42'));
+    expect(_text(broker), contains('eufy_42'));
     expect(
-      broker.text,
+      _text(broker),
       matches(RegExp(r'pc_macos_AnkerMakeStudio_direct_42_[0-9a-f]{12}_\d+')),
     );
     for (final topic in [
@@ -135,7 +131,7 @@ void main() {
       '/phone/maker/ST-001/change_notice',
       '/phone/user/42/change_notice',
     ]) {
-      expect(broker.text, contains(topic));
+      expect(_text(broker), contains(topic));
     }
 
     // What goes out: the query to its topic, commands to theirs, and both only

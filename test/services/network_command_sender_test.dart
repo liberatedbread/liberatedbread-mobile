@@ -36,6 +36,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import '../fakes/fake_ecp2_socket.dart';
 import '../fakes/scripted_ws_socket.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/scripted_mqtt_socket.dart';
 
 NetworkActionDto action(
   String role,
@@ -987,11 +988,11 @@ void main() {
   });
 
   group('the mqtt transport', () {
-    late _ScriptedBroker broker;
+    late ScriptedMqttSocket broker;
     late FakeSpecCodec mqttCodec;
 
     setUp(() {
-      broker = _ScriptedBroker();
+      broker = ScriptedMqttSocket();
       mqttCodec = FakeSpecCodec()
         ..mqttRequest = const MqttRequestDto(
           topic: '/remoteapp/tv/remote_service/phone/actions/sendkey',
@@ -1026,7 +1027,7 @@ void main() {
       storedCredentials: credentials,
       mqttConnect: (host, port, timeout) async {
         dialled.add(port);
-        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        broker.connack();
         return broker;
       },
     );
@@ -1114,7 +1115,7 @@ void main() {
             'password': 'derived',
           },
           mqttConnect: (host, port, timeout) async {
-            scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+            broker.connack();
             return broker;
           },
         );
@@ -1151,7 +1152,7 @@ void main() {
             // Answer CONNACK, so if the guard were gone the connect would SUCCEED
             // — the test then fails on the assertions below instead of passing on
             // an incidental ack timeout.
-            scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+            broker.connack();
             return broker;
           },
         );
@@ -1206,7 +1207,7 @@ void main() {
 
       // One more PUBLISH, no second CONNECT.
       expect(broker.written.length, afterFirst + 1);
-      expect(broker.connects, 1);
+      expect(broker.incomingReads, 1);
     });
 
     test('subscribing to state topics rides the one session', () async {
@@ -1221,13 +1222,13 @@ void main() {
 
       // The SUBSCRIBE reached the broker on the SAME session a send would
       // use — one connection, one client identity for state and commands.
-      expect(broker.connects, 1);
+      expect(broker.incomingReads, 1);
       expect(
         broker.written.last,
         await mqttCodec.mqttSubscribePacket(topic: topic, packetId: 1),
       );
       await s.sendAction(action('press', 'press_power', transport: 'mqtt'), {});
-      expect(broker.connects, 1, reason: 'the send reuses the session');
+      expect(broker.incomingReads, 1, reason: 'the send reuses the session');
       expect(stream, isA<Stream<MqttMessage>>());
     });
 
@@ -1245,7 +1246,7 @@ void main() {
         const topic = '438/NN2-EU-ABC1234D/status/current';
         await s.subscribeMqttState(null, const [topic]);
 
-        expect(broker.connects, 1);
+        expect(broker.incomingReads, 1);
         expect(mqttCodec.mqttConnectArgs?.clientId, 'phone');
         expect(mqttCodec.mqttConnectArgs?.username, 'hisenseservice');
         expect(
@@ -1292,7 +1293,7 @@ void main() {
         s.sendAction(action('press', 'press_up', transport: 'mqtt'), {}),
       ]);
 
-      expect(broker.connects, 1, reason: 'one CONNECT, not one per press');
+      expect(broker.incomingReads, 1, reason: 'one CONNECT, not one per press');
       // One CONNECT and two PUBLISHes.
       expect(broker.written.length, 3);
     });
@@ -1654,31 +1655,6 @@ void main() {
       expect(plain.single.url.path, '/query/apps');
     });
   });
-}
-
-/// A scripted broker behind the sender's MQTT socket seam.
-class _ScriptedBroker implements MqttSocket {
-  final _out = StreamController<Uint8List>();
-  final List<List<int>> written = [];
-  var closed = false;
-  var connects = 0;
-
-  @override
-  Stream<Uint8List> get incoming {
-    connects++;
-    return _out.stream;
-  }
-
-  @override
-  void add(List<int> bytes) => written.add(List.of(bytes));
-
-  @override
-  Future<void> close() async {
-    closed = true;
-    if (!_out.isClosed) await _out.close();
-  }
-
-  void send(List<int> bytes) => _out.add(Uint8List.fromList(bytes));
 }
 
 /// A scripted television behind the sender's WebSocket seam.

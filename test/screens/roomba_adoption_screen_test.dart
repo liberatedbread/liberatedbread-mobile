@@ -8,7 +8,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +31,7 @@ import 'package:liberated_bread_mobile/services/settings_store.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../fakes/scripted_mqtt_socket.dart';
 import '../helpers/surface.dart';
 
 const _blid = '3193C60472324700';
@@ -42,38 +42,24 @@ const _password = ':1:1486937829:gktkDoYpWaDxCfGh';
 /// It replies when the probe is WRITTEN, which is what a real robot does —
 /// and, unlike replying from the constructor, it cannot race the listener the
 /// service attaches a moment later.
-class _DisclosingRobot implements RoombaTlsSocket {
-  final _out = StreamController<Uint8List>();
-  final String password;
-
-  _DisclosingRobot(this.password);
-
-  @override
-  Stream<Uint8List> get incoming => _out.stream;
-
-  @override
-  void add(List<int> bytes) {
+ScriptedMqttSocket _disclosingRobot(String password) {
+  final robot = ScriptedMqttSocket();
+  robot.onAdd = (_) {
     final encoded = utf8.encode(password);
     // The documented reply: header, the probe's magic echoed back, a status
     // byte, then the password.
-    _out.add(
-      Uint8List.fromList([
-        0xf0,
-        encoded.length + 5,
-        0xef,
-        0xcc,
-        0x3b,
-        0x29,
-        0x00,
-        ...encoded,
-      ]),
-    );
-  }
-
-  @override
-  Future<void> close() async {
-    if (!_out.isClosed) await _out.close();
-  }
+    robot.send([
+      0xf0,
+      encoded.length + 5,
+      0xef,
+      0xcc,
+      0x3b,
+      0x29,
+      0x00,
+      ...encoded,
+    ]);
+  };
+  return robot;
 }
 
 MockClient _irobotAccount() => MockClient(_irobotAccountResponse);
@@ -238,7 +224,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      wrap(connect: (_, _, _) async => _DisclosingRobot(_password)),
+      wrap(connect: (_, _, _) async => _disclosingRobot(_password)),
     );
 
     await tester.tap(find.text('Hold the HOME button'));
