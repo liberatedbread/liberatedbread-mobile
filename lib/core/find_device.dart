@@ -356,7 +356,7 @@ const Set<String> _configureTokens = {
 /// Tokens that mark a command as far too dangerous to hide behind a find
 /// button even when a positive token also matches (`flash_firmware` contains
 /// `flash`; it must never be one tap away).
-const Set<String> _dangerTokens = {
+const Set<String> dangerTokens = {
   'firmware', 'ota', 'dfu', 'boot', 'bootloader', 'factory', 'reset', 'erase',
   'format', 'unpair', 'password', //
 };
@@ -401,12 +401,12 @@ FindAlertKind? classifyAlertCommand(
   // hostile spec pack, and the cost of being wrong is asymmetric: refusing a
   // real locator loses a convenience button, honouring a fake one puts a
   // firmware wipe one tap away with no confirmation.
-  if (_tokensOf(commandName).any(_dangerTokens.contains)) return null;
+  if (commandTokens(commandName).any(dangerTokens.contains)) return null;
   return locateAlertKind(locate) ?? classifyAlertCommandByName(commandName);
 }
 
 /// A command name split into whole `_`/`-`/space-separated tokens.
-Set<String> _tokensOf(String commandName) => commandName
+Set<String> commandTokens(String commandName) => commandName
     .toLowerCase()
     .split(RegExp(r'[_\-\s]+'))
     .where((t) => t.isNotEmpty)
@@ -415,8 +415,8 @@ Set<String> _tokensOf(String commandName) => commandName
 /// The name-based guess. See the token lists above for why it is a fallback
 /// rather than the rule.
 FindAlertKind? classifyAlertCommandByName(String commandName) {
-  final tokens = _tokensOf(commandName);
-  if (tokens.any(_dangerTokens.contains)) return null;
+  final tokens = commandTokens(commandName);
+  if (tokens.any(dangerTokens.contains)) return null;
   if (tokens.any(_negatingTokens.contains)) return null;
   // Find-me style commands often also name the mechanism ("alarm", "buzz")
   // or a query word ("find_status"); the find kind wins because that's the
