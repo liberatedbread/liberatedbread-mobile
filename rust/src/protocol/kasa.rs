@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
-use crate::spec::types::{DeviceSpec, SpecCommand};
+use crate::spec::types::{DeviceSpec, SpecCommand, SpecCommandParameter};
 
 /// The transport a command must declare to be sendable from here.
 ///
@@ -80,11 +80,7 @@ pub fn render_request(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<KasaRequest, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     render_command(command_name, command, values)
 }
@@ -98,11 +94,7 @@ pub fn render_command(
     // A command for another transport must not be rendered as though it were
     // tcp-json: absent means the spec's single declared transport, so only an
     // explicit `tcp-json` qualifies — the same rule the HTTP module applies.
-    if command.transport.as_deref() != Some(TRANSPORT) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            command.transport.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_transport(command, TRANSPORT)?;
     let Some(body) = command.body.as_deref() else {
         return Err(ProtocolError::EmptyCommand);
     };
@@ -184,13 +176,27 @@ pub(crate) fn substitute(
         let Some(parameter) = command.parameters.get(name) else {
             return Ok(None);
         };
-        let value = resolve_param(command, command_name, name, values)?;
-        let rendered = match crate::protocol::http::declared_type(parameter.value_type.as_deref()) {
-            crate::protocol::http::DeclaredType::String => json_escape(&value),
-            _ => crate::protocol::http::typed_json(Some(parameter), name, &value)?.to_string(),
-        };
-        Ok(Some(rendered))
+        let value = crate::protocol::resolve_parameter(command, command_name, name, values)?;
+        Ok(Some(json_fragment(parameter, name, &value)?))
     })
+}
+
+/// One resolved value as it lands in a JSON template: a declared string
+/// JSON-escaped inside the quotes the template already wrote, anything else
+/// as its typed JSON. Apart from [`substitute`] so a renderer with one more
+/// thing to say about a value — Yeelight's bare array, Philips' allow-list —
+/// says only that and still ends on the same rule.
+pub(crate) fn json_fragment(
+    parameter: &SpecCommandParameter,
+    name: &str,
+    value: &str,
+) -> Result<String, ProtocolError> {
+    Ok(
+        match crate::protocol::http::declared_type(parameter.value_type.as_deref()) {
+            crate::protocol::http::DeclaredType::String => json_escape(value),
+            _ => crate::protocol::http::typed_json(Some(parameter), name, value)?.to_string(),
+        },
+    )
 }
 
 /// One value as it may appear INSIDE a JSON string — the escaping serde_json
@@ -203,15 +209,6 @@ pub(crate) fn json_escape(value: &str) -> String {
     let quoted = serde_json::Value::String(value.to_string()).to_string();
     // `to_string` on a JSON string always yields at least the two quotes.
     quoted[1..quoted.len() - 1].to_string()
-}
-
-fn resolve_param(
-    command: &SpecCommand,
-    command_name: &str,
-    param: &str,
-    values: &BTreeMap<String, String>,
-) -> Result<String, ProtocolError> {
-    crate::protocol::resolve_parameter(command, command_name, param, values)
 }
 
 // ── The cipher and framing ───────────────────────────────────────────────────

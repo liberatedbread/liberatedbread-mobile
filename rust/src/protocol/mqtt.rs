@@ -422,11 +422,7 @@ pub fn render_command(
     // Absent transport means the spec's single declared one, which for every
     // spec carrying SOAP commands is SOAP — so only an explicit `mqtt`
     // qualifies. The same rule the HTTP and Kasa modules apply.
-    if command.transport.as_deref() != Some(TRANSPORT) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            command.transport.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_transport(command, TRANSPORT)?;
     let Some(topic_template) = command.path.as_deref() else {
         // A publish with no topic has nowhere to go. Named as an empty command
         // for the same reason an HTTP command without a path is.
@@ -509,7 +505,7 @@ fn substitute_topic(
                  does not declare as a parameter"
             )));
         }
-        let value = resolve(command, command_name, param, values)?;
+        let value = crate::protocol::resolve_parameter(command, command_name, param, values)?;
         if value.contains(TOPIC_LANGUAGE) {
             return Err(ProtocolError::ParameterValueInvalid {
                 name: format!("{command_name}.{param}"),
@@ -577,25 +573,13 @@ fn substitute_plain(
         let Some(parameter) = command.parameters.get(param) else {
             return Ok(None);
         };
-        let raw = resolve(command, command_name, param, values)?;
+        let raw = crate::protocol::resolve_parameter(command, command_name, param, values)?;
         let rendered = match crate::protocol::http::declared_type(parameter.value_type.as_deref()) {
             crate::protocol::http::DeclaredType::String => raw,
             _ => crate::protocol::http::typed_json(Some(parameter), param, &raw)?.to_string(),
         };
         Ok(Some(rendered))
     })
-}
-
-/// A parameter's value: the caller's, else the spec's declared default, else
-/// a visible failure. Never a blank — a command published with an empty
-/// placeholder is the plausible-but-wrong request that is hardest to debug.
-fn resolve(
-    command: &SpecCommand,
-    command_name: &str,
-    param: &str,
-    values: &BTreeMap<String, String>,
-) -> Result<String, ProtocolError> {
-    crate::protocol::resolve_parameter(command, command_name, param, values)
 }
 
 /// Render a command by name out of a spec.

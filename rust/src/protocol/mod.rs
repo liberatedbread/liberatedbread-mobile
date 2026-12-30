@@ -125,6 +125,96 @@ pub fn top_level_command<'a>(
         })
 }
 
+/// Refuses a spec that does not name `handler`.
+///
+/// Every handler-owned network renderer opens with this, before it looks the
+/// command up: the group runner and the FFI reach the renderers by name
+/// without going through the resolver, so each has to decline a spec that is
+/// not its own (see [`kasa::render_request`]). The error names what the spec
+/// asked for instead.
+pub(crate) fn require_handler(spec: &DeviceSpec, handler: &str) -> Result<(), ProtocolError> {
+    if spec.protocol_handler.as_deref() != Some(handler) {
+        return Err(ProtocolError::UnsupportedCommandEncoding(
+            spec.protocol_handler.clone().unwrap_or_default(),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses a command that does not explicitly name `transport`.
+///
+/// An absent `transport` means the spec's single declared one, which the
+/// renderer asking cannot assume is its own — so only an explicit match
+/// qualifies, and a command for another transport is never rendered as though
+/// it were this one. SOAP is the deliberate exception (absent means SOAP) and
+/// keeps its own check.
+pub(crate) fn require_transport(
+    command: &SpecCommand,
+    transport: &str,
+) -> Result<(), ProtocolError> {
+    if command.transport.as_deref() != Some(transport) {
+        return Err(ProtocolError::UnsupportedCommandEncoding(
+            command.transport.clone().unwrap_or_default(),
+        ));
+    }
+    Ok(())
+}
+
+/// A JSON reply as one entry per scalar leaf, keyed by its dotted path from
+/// the root (`state.reported.batPct`) — which is how an entity's
+/// `state_mapping.value` addresses a nested reply.
+///
+/// A boolean is rendered as 1/0 so the entity layer's `on_when: nonzero`
+/// reads it the way it reads an integer relay state: Roomba's `bin.full` and
+/// WiZ's `"state":true` are booleans their specs test as nonzero, and without
+/// this they would never agree. A null is no value and is skipped.
+///
+/// `keep_arrays` is the one thing the callers differ on. With it an array is
+/// kept whole as its JSON text under its own path; without it arrays are
+/// dropped. Neither indexes into one: nothing in a spec binds an element, and
+/// a subscript syntax no spec uses would be a second addressing scheme for a
+/// consumer to get wrong.
+pub(crate) fn flatten_json(
+    value: &serde_json::Value,
+    keep_arrays: bool,
+) -> std::collections::BTreeMap<String, String> {
+    fn walk(
+        value: &serde_json::Value,
+        prefix: String,
+        keep_arrays: bool,
+        out: &mut std::collections::BTreeMap<String, String>,
+    ) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, child) in map {
+                    let path = if prefix.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{prefix}.{key}")
+                    };
+                    walk(child, path, keep_arrays, out);
+                }
+            }
+            serde_json::Value::String(s) => {
+                out.insert(prefix, s.clone());
+            }
+            serde_json::Value::Number(n) => {
+                out.insert(prefix, n.to_string());
+            }
+            serde_json::Value::Bool(b) => {
+                out.insert(prefix, if *b { "1" } else { "0" }.to_string());
+            }
+            serde_json::Value::Array(_) if keep_arrays => {
+                out.insert(prefix, value.to_string());
+            }
+            serde_json::Value::Null | serde_json::Value::Array(_) => {}
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(value, String::new(), keep_arrays, &mut out);
+    out
+}
+
 /// Fill `{name}` placeholders in one left-to-right pass.
 ///
 /// Every template byte is read exactly once and every value is written as

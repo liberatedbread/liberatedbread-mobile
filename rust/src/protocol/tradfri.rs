@@ -80,9 +80,7 @@ pub fn render_control(
     values: &BTreeMap<String, String>,
 ) -> Result<Request, ProtocolError> {
     let unsupported = |what: String| Err(ProtocolError::UnsupportedCommandEncoding(what));
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return unsupported(spec.protocol_handler.clone().unwrap_or_default());
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     if !is_control_command(command) {
         return unsupported(format!("{command_name} is not a device write"));

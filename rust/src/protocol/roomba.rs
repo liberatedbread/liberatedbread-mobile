@@ -331,11 +331,7 @@ pub fn render_command(
     command: &SpecCommand,
     values: &BTreeMap<String, String>,
 ) -> Result<RoombaRequest, ProtocolError> {
-    if command.transport.as_deref() != Some(TRANSPORT) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            command.transport.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_transport(command, TRANSPORT)?;
     let Some(topic) = command.path.as_deref() else {
         return Err(ProtocolError::EmptyCommand);
     };
@@ -381,41 +377,10 @@ pub fn render_command(
 /// inventing a subscript syntax that no spec uses would be a second addressing
 /// scheme for a consumer to get wrong.
 pub fn state_fields(payload: &str) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
     let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
-        return out;
+        return BTreeMap::new();
     };
-    flatten(&value, String::new(), &mut out);
-    out
-}
-
-fn flatten(value: &serde_json::Value, prefix: String, out: &mut BTreeMap<String, String>) {
-    match value {
-        serde_json::Value::Object(map) => {
-            for (key, child) in map {
-                let path = if prefix.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{prefix}.{key}")
-                };
-                flatten(child, path, out);
-            }
-        }
-        serde_json::Value::String(s) => {
-            out.insert(prefix, s.clone());
-        }
-        serde_json::Value::Number(n) => {
-            out.insert(prefix, n.to_string());
-        }
-        // Rendered as 1/0 so the entity layer's `on_when: nonzero` reads a
-        // JSON boolean the same way it reads Kasa's integer relay_state. The
-        // spec's bin.full is a boolean and its binary_sensor says nonzero;
-        // without this they would never agree.
-        serde_json::Value::Bool(b) => {
-            out.insert(prefix, if *b { "1" } else { "0" }.to_string());
-        }
-        serde_json::Value::Null | serde_json::Value::Array(_) => {}
-    }
+    super::flatten_json(&value, false)
 }
 
 // ── The robot's MQTT session ────────────────────────────────────────────────

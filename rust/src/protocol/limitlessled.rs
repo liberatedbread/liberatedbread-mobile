@@ -143,11 +143,7 @@ pub fn render_request(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<Vec<LegacyFrame>, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     if command.transport.as_deref() != Some(TRANSPORT)
         || command.action.as_deref() != Some(LEGACY_COMMAND)

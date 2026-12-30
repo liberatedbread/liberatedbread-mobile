@@ -110,11 +110,11 @@ pub fn render_command(
                 value: 0.0,
                 reason: "argument value is not a scalar".to_string(),
             })?;
-        let value = match placeholder(&literal) {
+        let value = match super::http::placeholder(&literal) {
             Some(param) => typed_value(
                 command,
                 param,
-                resolve_param(command, command_name, param, values)?,
+                super::resolve_parameter(command, command_name, param, values)?,
             )?,
             None => literal,
         };
@@ -177,23 +177,6 @@ fn typed_value(command: &SpecCommand, param: &str, raw: String) -> Result<String
         DeclaredType::String => Ok(raw),
         _ => typed_json(parameter, param, &raw).map(|value| value.to_string()),
     }
-}
-
-/// `"{name}"` → `name`. Anything else is a literal the command already chose.
-fn placeholder(value: &str) -> Option<&str> {
-    value
-        .strip_prefix('{')
-        .and_then(|rest| rest.strip_suffix('}'))
-        .filter(|name| !name.is_empty())
-}
-
-fn resolve_param(
-    command: &SpecCommand,
-    command_name: &str,
-    param: &str,
-    values: &BTreeMap<String, String>,
-) -> Result<String, ProtocolError> {
-    crate::protocol::resolve_parameter(command, command_name, param, values)
 }
 
 /// Render the request that reads a state command's values — a SOAP call with

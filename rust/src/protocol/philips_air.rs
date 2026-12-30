@@ -205,11 +205,7 @@ pub fn render_control(
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<String, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     if !is_control_command(command) {
         return Err(ProtocolError::UnsupportedCommandEncoding(format!(
@@ -237,14 +233,9 @@ pub fn render_control(
                 ),
             });
         }
-        Ok(Some(
-            match crate::protocol::http::declared_type(parameter.value_type.as_deref()) {
-                crate::protocol::http::DeclaredType::String => {
-                    crate::protocol::kasa::json_escape(&value)
-                }
-                _ => crate::protocol::http::typed_json(Some(parameter), name, &value)?.to_string(),
-            },
-        ))
+        Ok(Some(crate::protocol::kasa::json_fragment(
+            parameter, name, &value,
+        )?))
     })?;
     // The template is the spec's; a body that no longer parses, or that is
     // not a desired-state write, is not sent.

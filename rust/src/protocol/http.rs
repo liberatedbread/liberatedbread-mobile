@@ -120,11 +120,7 @@ pub fn render_command(
     // and fail at the device rather than here. Absent means the spec's single
     // declared transport, which for every spec with SOAP commands is SOAP —
     // so only an explicit `http` qualifies.
-    if command.transport.as_deref() != Some(TRANSPORT) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            command.transport.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_transport(command, TRANSPORT)?;
     let (Some(method), Some(path)) = (command.method.as_deref(), command.path.as_deref()) else {
         return Err(ProtocolError::EmptyCommand);
     };
@@ -453,7 +449,7 @@ pub(crate) fn render_body(
     for (name, template) in &command.arguments {
         let value = match template.as_str().and_then(placeholder) {
             Some(param) => {
-                let raw = resolve_param(command, command_name, param, values)?;
+                let raw = super::resolve_parameter(command, command_name, param, values)?;
                 typed_json(command.parameters.get(param), param, &raw)?
             }
             None => yaml_to_json(name, template)?,
@@ -464,7 +460,9 @@ pub(crate) fn render_body(
 }
 
 /// `"{name}"` → `name`; anything else is a literal the command already chose.
-fn placeholder(value: &str) -> Option<&str> {
+/// The SOAP renderer reads its arguments by the same rule, so it reads them
+/// here.
+pub(crate) fn placeholder(value: &str) -> Option<&str> {
     value
         .strip_prefix('{')
         .and_then(|rest| rest.strip_suffix('}'))
@@ -723,6 +721,22 @@ fn fill_placeholders(
     values: &BTreeMap<String, String>,
     render: impl Fn(&str, &str) -> Result<String, ProtocolError>,
 ) -> Result<String, ProtocolError> {
+    fill_every_brace(template, |param| {
+        let value = super::resolve_parameter(command, command_name, param, values)?;
+        render(param, &value)
+    })
+}
+
+/// The strict scanner: EVERY `{...}` pair is a placeholder and `fill` must
+/// answer for it, where the lenient scanners in the parent module leave a
+/// pair naming nothing declared as the author's own text. A path or a markup
+/// body has no braces of its own, so an unanswered name is a mistake to
+/// report rather than a literal to keep. What `fill` returns is appended and
+/// never scanned again.
+fn fill_every_brace(
+    template: &str,
+    mut fill: impl FnMut(&str) -> Result<String, ProtocolError>,
+) -> Result<String, ProtocolError> {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find('{') {
@@ -734,22 +748,11 @@ fn fill_placeholders(
             rest = "";
             break;
         };
-        let param = &tail[1..end];
-        let value = resolve_param(command, command_name, param, values)?;
-        out.push_str(&render(param, &value)?);
+        out.push_str(&fill(&tail[1..end])?);
         rest = &tail[end + 1..];
     }
     out.push_str(rest);
     Ok(out)
-}
-
-fn resolve_param(
-    command: &SpecCommand,
-    command_name: &str,
-    param: &str,
-    values: &BTreeMap<String, String>,
-) -> Result<String, ProtocolError> {
-    crate::protocol::resolve_parameter(command, command_name, param, values)
 }
 
 /// The `http_endpoints` entry named `name`, unless it is marked `sunset`.
@@ -860,18 +863,7 @@ pub fn fill_path(
     values: &BTreeMap<String, String>,
     label: &str,
 ) -> Result<String, ProtocolError> {
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path;
-    while let Some(start) = rest.find('{') {
-        let (literal, tail) = rest.split_at(start);
-        out.push_str(literal);
-        let Some(end) = tail.find('}') else {
-            // An unclosed brace is the spec author's literal; emit as written.
-            out.push_str(tail);
-            rest = "";
-            break;
-        };
-        let param = &tail[1..end];
+    let out = fill_every_brace(path, |param| {
         let value = values
             .get(param)
             .cloned()
@@ -882,10 +874,8 @@ pub fn fill_path(
             })
             .or_else(|| spec_wide_default(spec, param))
             .ok_or_else(|| ProtocolError::ParameterMissing(format!("{label}.{param}")))?;
-        out.push_str(&path_value(param, &value)?);
-        rest = &tail[end + 1..];
-    }
-    out.push_str(rest);
+        path_value(param, &value)
+    })?;
     // A read rides the same sender as a command, and a Hue-shaped
     // `/api/{username}/...` carries the credential in the path itself.
     on_the_device(out, label)
