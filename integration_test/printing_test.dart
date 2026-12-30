@@ -38,6 +38,8 @@ import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart'
     show specAssetPath;
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart'
+    show sharedPreferencesProvider;
 import 'package:liberated_bread_mobile/screens/ipp_printer_screen.dart';
 import 'package:liberated_bread_mobile/screens/label_printer_screen.dart';
 import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
@@ -47,6 +49,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/mock_ble_service.dart';
 import 'package:liberated_bread_mobile/src/rust/frb_generated.dart'
     show RustLib;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _brotherSpec = 'device-specs/devices/brother-ql-1110nwb.yaml';
 const _ippSpec = 'device-specs/devices/ipp-network-printer.yaml';
@@ -61,8 +64,12 @@ const _skipPrinting = bool.fromEnvironment('LB_SKIP_PRINTING');
 final _shotDir = Platform.environment['LB_SHOT_DIR'];
 final _shotKey = GlobalKey();
 
+late SharedPreferences _prefs;
+
 /// The app under test, inside a boundary a screenshot can be taken of.
 Widget _app(Widget home) => ProviderScope(
+  // The label screen keeps each printer's choices.
+  overrides: [sharedPreferencesProvider.overrideWithValue(_prefs)],
   child: RepaintBoundary(
     key: _shotKey,
     child: MaterialApp(home: home),
@@ -501,6 +508,10 @@ void main() {
   setUpAll(() async {
     if (_skipPrinting) return;
     if (!MockBleService.rustAvailable) await RustLib.init();
+  });
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    _prefs = await SharedPreferences.getInstance();
   });
 
   testWidgets(
