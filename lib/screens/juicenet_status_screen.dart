@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/temperature_display.dart';
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../providers/temperature_unit_provider.dart';
 import '../services/juicenet_listener.dart';
 import '../services/spec_codec.dart';
 import '../src/rust/protocol/juicenet.dart';
@@ -222,12 +224,12 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
   }
 }
 
-class _ReadingCard extends StatelessWidget {
+class _ReadingCard extends ConsumerWidget {
   final JuiceNetHeard heard;
   const _ReadingCard({required this.heard});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final f = heard.frame;
     String amps(double v) => '${v.toStringAsFixed(1)} A';
@@ -238,7 +240,8 @@ class _ReadingCard extends StatelessWidget {
         'Charging power: ${f.powerWatts!.toStringAsFixed(0)} W',
       if (f.sessionWh != null) 'Session energy: ${f.sessionWh} Wh',
       if (f.lifetimeWh != null) 'Lifetime energy: ${f.lifetimeWh} Wh',
-      if (f.temperatureC != null) 'Internal temperature: ${f.temperatureC} °C',
+      if (f.temperatureC != null)
+        'Internal temperature: ${temperatureText('${f.temperatureC}', '°C', ref.watch(temperatureUnitProvider))}',
       if (f.frequencyHz != null)
         'Line frequency: ${f.frequencyHz!.toStringAsFixed(2)} Hz',
       if (f.ratedAmps != null) 'Rated current: ${f.ratedAmps} A',
