@@ -23165,8 +23165,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TradfriItemDto dco_decode_tradfri_item_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return TradfriItemDto(
       id: dco_decode_u_32(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -23175,9 +23175,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isOn: dco_decode_opt_box_autoadd_bool(arr[4]),
       brightness: dco_decode_opt_box_autoadd_u_32(arr[5]),
       mireds: dco_decode_opt_box_autoadd_u_32(arr[6]),
-      percentOpen: dco_decode_opt_box_autoadd_u_32(arr[7]),
-      batteryPercent: dco_decode_opt_box_autoadd_u_32(arr[8]),
-      model: dco_decode_String(arr[9]),
+      hasColour: dco_decode_bool(arr[7]),
+      percentOpen: dco_decode_opt_box_autoadd_u_32(arr[8]),
+      batteryPercent: dco_decode_opt_box_autoadd_u_32(arr[9]),
+      model: dco_decode_String(arr[10]),
     );
   }
 
@@ -31211,6 +31212,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_isOn = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_brightness = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_mireds = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_hasColour = sse_decode_bool(deserializer);
     var var_percentOpen = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_batteryPercent = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_model = sse_decode_String(deserializer);
@@ -31222,6 +31224,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isOn: var_isOn,
       brightness: var_brightness,
       mireds: var_mireds,
+      hasColour: var_hasColour,
       percentOpen: var_percentOpen,
       batteryPercent: var_batteryPercent,
       model: var_model,
@@ -38232,6 +38235,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.isOn, serializer);
     sse_encode_opt_box_autoadd_u_32(self.brightness, serializer);
     sse_encode_opt_box_autoadd_u_32(self.mireds, serializer);
+    sse_encode_bool(self.hasColour, serializer);
     sse_encode_opt_box_autoadd_u_32(self.percentOpen, serializer);
     sse_encode_opt_box_autoadd_u_32(self.batteryPercent, serializer);
     sse_encode_String(self.model, serializer);

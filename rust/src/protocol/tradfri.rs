@@ -234,6 +234,9 @@ pub struct Item {
     pub brightness: Option<u32>,
     /// Present only on a light that has a colour temperature to set.
     pub mireds: Option<u32>,
+    /// Whether the light takes a colour. Told by its hue or saturation: a
+    /// white-spectrum bulb reports an x and y as well.
+    pub has_colour: bool,
     /// A blind's position, turned round from the wire's percent closed.
     pub percent_open: Option<u32>,
     pub battery_percent: Option<u32>,
@@ -285,6 +288,8 @@ pub fn read_item(payload: &[u8], id: u32, group: bool) -> Result<Item, ProtocolE
         on: number(&state["5850"], 1).map(|on| on == 1),
         brightness: number(&state["5851"], 254),
         mireds: number(&state["5711"], 1_000).filter(|m| *m > 0 && !group),
+        has_colour: kind == ItemKind::Light
+            && ["5707", "5708"].iter().any(|key| state.get(key).is_some()),
         percent_open: number(&state["5536"], 100).map(|closed| 100 - closed),
         battery_percent: number(&reply["3"]["9"], 100),
         model: text(&reply["3"]["1"]),
@@ -545,7 +550,8 @@ mod tests {
     use crate::protocol::dtls_psk::PskServer;
 
     // The spec's own example objects (`payload_formats`).
-    const BULB: &str = r#"{"9001":"Hallway","9002":1600000000,"9003":65537,"9019":1,"5750":2,"3":{"0":"IKEA of Sweden","1":"TRADFRI bulb E27 WS opal 980lm","3":"2.3.095","6":1},"3311":[{"5850":1,"5851":203,"5706":"f1e0b5","5711":370,"9003":0}]}"#;
+    const BULB: &str = r#"{"9001":"Hallway","9002":1600000000,"9003":65537,"9019":1,"5750":2,"3":{"0":"IKEA of Sweden","1":"TRADFRI bulb E27 WS opal 980lm","3":"2.3.095","6":1},"3311":[{"5850":1,"5851":203,"5706":"f1e0b5","5709":30138,"5710":26909,"5711":370,"9003":0}]}"#;
+    const COLOUR_BULB: &str = r#"{"9001":"Lamp","9019":1,"5750":2,"3311":[{"5850":1,"5851":203,"5707":0,"5708":0,"5709":30138,"5710":26909,"9003":0}]}"#;
     const GROUP: &str = r#"{"9001":"Living room","9003":131073,"5850":1,"5851":254,"9018":{"15002":{"9003":[65537,65538]}}}"#;
     const BLIND: &str =
         r#"{"9001":"Blind","9019":1,"5750":7,"3":{"9":87},"15015":[{"5536":25.0}]}"#;
@@ -557,6 +563,10 @@ mod tests {
         assert_eq!((bulb.on, bulb.brightness), (Some(true), Some(203)));
         assert_eq!(bulb.mireds, Some(370));
         assert!(bulb.reachable && bulb.battery_percent.is_none());
+        // An x and y alone is a white-spectrum bulb.
+        assert!(!bulb.has_colour);
+        let colour = read_item(COLOUR_BULB.as_bytes(), 1, false).unwrap();
+        assert!(colour.has_colour && colour.mireds.is_none());
         let group = read_item(GROUP.as_bytes(), 131073, true).unwrap();
         assert_eq!((group.kind, group.brightness), (ItemKind::Group, Some(254)));
         let blind = read_item(BLIND.as_bytes(), 1, false).unwrap();

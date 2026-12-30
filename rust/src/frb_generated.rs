@@ -24541,6 +24541,7 @@ impl SseDecode for crate::api::lan_crypto_api::TradfriItemDto {
         let mut var_isOn = <Option<bool>>::sse_decode(deserializer);
         let mut var_brightness = <Option<u32>>::sse_decode(deserializer);
         let mut var_mireds = <Option<u32>>::sse_decode(deserializer);
+        let mut var_hasColour = <bool>::sse_decode(deserializer);
         let mut var_percentOpen = <Option<u32>>::sse_decode(deserializer);
         let mut var_batteryPercent = <Option<u32>>::sse_decode(deserializer);
         let mut var_model = <String>::sse_decode(deserializer);
@@ -24552,6 +24553,7 @@ impl SseDecode for crate::api::lan_crypto_api::TradfriItemDto {
             is_on: var_isOn,
             brightness: var_brightness,
             mireds: var_mireds,
+            has_colour: var_hasColour,
             percent_open: var_percentOpen,
             battery_percent: var_batteryPercent,
             model: var_model,
@@ -32976,6 +32978,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::lan_crypto_api::TradfriItemDt
             self.is_on.into_into_dart().into_dart(),
             self.brightness.into_into_dart().into_dart(),
             self.mireds.into_into_dart().into_dart(),
+            self.has_colour.into_into_dart().into_dart(),
             self.percent_open.into_into_dart().into_dart(),
             self.battery_percent.into_into_dart().into_dart(),
             self.model.into_into_dart().into_dart(),
@@ -38838,6 +38841,7 @@ impl SseEncode for crate::api::lan_crypto_api::TradfriItemDto {
         <Option<bool>>::sse_encode(self.is_on, serializer);
         <Option<u32>>::sse_encode(self.brightness, serializer);
         <Option<u32>>::sse_encode(self.mireds, serializer);
+        <bool>::sse_encode(self.has_colour, serializer);
         <Option<u32>>::sse_encode(self.percent_open, serializer);
         <Option<u32>>::sse_encode(self.battery_percent, serializer);
         <String>::sse_encode(self.model, serializer);

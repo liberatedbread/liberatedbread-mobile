@@ -267,6 +267,7 @@ class TradfriItemDto {
   final bool? isOn;
   final int? brightness;
   final int? mireds;
+  final bool hasColour;
   final int? percentOpen;
   final int? batteryPercent;
   final String model;
@@ -279,6 +280,7 @@ class TradfriItemDto {
     this.isOn,
     this.brightness,
     this.mireds,
+    required this.hasColour,
     this.percentOpen,
     this.batteryPercent,
     required this.model,
@@ -293,6 +295,7 @@ class TradfriItemDto {
       isOn.hashCode ^
       brightness.hashCode ^
       mireds.hashCode ^
+      hasColour.hashCode ^
       percentOpen.hashCode ^
       batteryPercent.hashCode ^
       model.hashCode;
@@ -309,6 +312,7 @@ class TradfriItemDto {
           isOn == other.isOn &&
           brightness == other.brightness &&
           mireds == other.mireds &&
+          hasColour == other.hasColour &&
           percentOpen == other.percentOpen &&
           batteryPercent == other.batteryPercent &&
           model == other.model;

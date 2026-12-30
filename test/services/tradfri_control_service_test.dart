@@ -218,6 +218,24 @@ Future<void> main() async {
       );
     });
 
+    test('paints a light in the two numbers it reads', () async {
+      final gateway = await _Gateway.start(_issued, (_) => '');
+      await clientFor(gateway.port).send(
+        '127.0.0.1',
+        _held,
+        specYaml: specYaml,
+        commandName: 'light_set_color_xy',
+        id: 65537,
+        values: const {'x': '41942', 'y': '21627'},
+      );
+      expect(gateway.asked.single.path, '15001/65537');
+      expect(jsonDecode(gateway.asked.single.body), {
+        '3311': [
+          {'5709': 41942, '5710': 21627},
+        ],
+      });
+    });
+
     test('a key the gateway does not know says to pair again', () async {
       final gateway = await _Gateway.start('somethingElse', _objects);
       await expectLater(
