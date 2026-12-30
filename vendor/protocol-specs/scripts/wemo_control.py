@@ -38,13 +38,13 @@ own without any client.
 from __future__ import annotations
 
 import argparse
+import http.client
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Optional
 from xml.sax.saxutils import escape
-from urllib.error import URLError
 
 # ── UPnP SOAP constants ──────────────────────────────────────────────────────
 SOAP_ENVELOPE_NS = "http://schemas.xmlsoap.org/soap/envelope/"
@@ -55,7 +55,7 @@ SERVICE_BASICEVENT = "urn:Belkin:service:basicevent:1"
 SERVICE_INSIGHT = "urn:Belkin:service:insight:1"
 SERVICE_METAINFO = "urn:Belkin:service:metainfo:1"
 SERVICE_TIMESYNC = "urn:Belkin:service:timesync:1"
-SERVICE_DEVICEINF = "urn:Belkin:service:deviceinf:1"
+SERVICE_DEVICEINF = "urn:Belkin:service:deviceinfo:1"
 SERVICE_WIFI = "urn:Belkin:service:WiFiSetup:1"
 
 # Default control URLs.
@@ -370,7 +370,7 @@ def send_soap(
             control_path=control_path,
             timeout=timeout,
         )
-    except URLError as exc:
+    except (OSError, http.client.HTTPException) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 
@@ -438,7 +438,7 @@ Examples:
     elif args.command in ("timesync",):
         control_path = "/upnp/control/timesync1"
     elif args.command in ("info",):
-        control_path = "/upnp/control/deviceinf1"
+        control_path = "/upnp/control/deviceinfo1"
     else:
         control_path = CONTROL_BASICEVENT
 

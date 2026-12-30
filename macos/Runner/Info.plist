@@ -37,6 +37,8 @@
 	     which left a user who hit the prompt by tapping Scan reading an
 	     explanation about a server they may not even use. Kept in step with
 	     the same key in ios/Runner/Info.plist. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Liberated Bread listens to the music in the room so your lights can follow it. Nothing is recorded or sent anywhere.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Liberated Bread finds IoT devices on your Wi-Fi network, and connects to your Home Assistant server.</string>
 	<!-- "Suggest channels near me" on the Radio tab asks geolocator for a

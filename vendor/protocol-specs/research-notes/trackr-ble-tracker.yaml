@@ -19,8 +19,7 @@ transport:
 
 ble:
   advertising:
-    name_patterns: []  # TBD — scan-filter device name not yet extracted;
-                       # candidates: "TrackR bravo", "TrackR pixel"
+    name_patterns: ["tkr"]  # reported for the pixel by trackr-finder; bravo unconfirmed
     service_uuids: []  # TBD — likely 0x1802/0x1803 in adv or scan response
 
   services:
@@ -68,7 +67,10 @@ status:
   apk_decompiled: false  # DEX strings triage only; full jadx not needed yet
   uuids_recovered: true  # standard-profile UUIDs confirmed in binary
   protocol_recovered: false  # ring path clear; button-event path unknown
-  hci_snoop_needed: true   # to identify button-press notify characteristic + adv name
+  hci_snoop_needed: true   # to identify button-press notify characteristic
+  prior_art:  # ringing reported on hardware, not tested here
+    - https://github.com/kennethchoe/trackr-finder  # MIT
+    - https://github.com/danielweidman/TrackR-Web-Bluetooth-API
   references:
     - diystuff.nl/embedded/trackr-bravo-teardown/
     - github.com/lesleyxyz/node-tile  # analogous (Tile, not TrackR) ring-via-BLE client

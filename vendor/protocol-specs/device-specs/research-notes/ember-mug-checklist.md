@@ -129,7 +129,7 @@ There are three distinct signatures and only a capture separates the first two:
   Stalls, then dies on a link layer timeout at thirty seconds.
 - **An agent that answers.** The read returns 20 bytes and the session survives.
 
-Ours returned `3f8774af8b2e9594dc1a337c8bc09e384b610837`.
+Ours returned twenty non-zero bytes (`<DSK>`).
 
 **This creates a bond.** BlueZ asked for No bonding and keys were distributed anyway, so your host is
 now paired to the mug. Clear it with `bluetoothctl remove <MAC>` when you are done. Nothing is
@@ -391,7 +391,8 @@ returned it, and all three had been written on this unit an hour earlier while c
 
 `fc54000f` refuses too, on a plain link, on an encrypted one, in pairing mode and out of it, at 20
 bytes and at 40. So the documented claiming procedure, write a UDSK, cannot bootstrap: writes are
-locked until the mug is claimed. Something else unlocks a fresh mug and no public source says what.
+locked until the mug is claimed. (2026-12-27: the right value is now known, see `protocol_details.claim`
+in the spec. Whether a reset Mug 2 accepts it is the check to run next.)
 
 Also here: the mug caps its ATT MTU at 23. BlueZ asks 517 and gets 23, leaving a 20 byte payload, and
 it never answers prepare-write. No client can write more than 20 bytes to this device.
@@ -403,7 +404,7 @@ Listed so nobody reads this checklist as complete.
 - **The whole setup, claiming and factory reset path.** This unit arrived claimed. Exercising the
   claim flow from scratch means a factory reset first, and the spec rates reset confidence no better
   than medium, so the safety net is untested before you would be leaning on it.
-- **What seeds the buffer in the app's `generateUdsk`.** The shape of the claim flow is recovered and
+- **What seeds the buffer in the app's `generateUdsk`.** (Solved 2026-12-27: the BLE address.) The shape of the claim flow is recovered and
   written up. This one value inside it is not, and it is recorded as unknown rather than guessed.
   Pinning it down means calling the function on a live target with the app under instrumentation,
   which was not set up here. Closed rather than pending.

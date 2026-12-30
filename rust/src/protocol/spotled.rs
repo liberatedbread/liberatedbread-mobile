@@ -31,7 +31,7 @@
 //! not enough: they go out through [`encode_exchange`]. Neither has been seen
 //! on hardware (the spec marks the writes unverified).
 
-use super::image_upload::{image_feature, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE};
+use super::image_upload::{check_payload, image_feature, validate_rgb_canvas};
 use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait, WindowedStream};
 use crate::codec::types::{encode_command_with_bytes, SPOTLED_RECORD_SCHEME};
 use crate::error::ProtocolError;
@@ -233,14 +233,7 @@ fn transfer(
     records: &[u8],
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
     let (control, data) = resolve_channels(spec)?;
     let bytes = payload(serial, records);
     let total = u32::try_from(bytes.len()).map_err(|_| ProtocolError::ImageDimensionsInvalid {

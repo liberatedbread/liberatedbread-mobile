@@ -15,7 +15,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use liberated_bread_core::protocol::{popled_udp, readonly::is_read_only, rfcomm::ClassicSpec};
+use liberated_bread_core::api::device_api::network_entities_for_device;
+use liberated_bread_core::protocol::{
+    keep_alive::keep_alives, popled_udp, readonly::is_read_only, rfcomm::ClassicSpec,
+};
 use liberated_bread_core::spec::bindings::{
     known_role_aliases, resolve_entity_actions, resolve_network_actions, state_binding,
 };
@@ -24,18 +27,21 @@ use liberated_bread_core::spec::types::DeviceSpec;
 /// The reply dialects the scan can lift a stable key from:
 /// `_readableIdentityDialects` in `real_network_scan_service.dart`, which
 /// `tests/vendored_assets.rs` holds this to.
-pub const READABLE_PROBE_DIALECTS: [&str; 6] = ["csv", "field", "json", "payload", "popled", "xml"];
+pub const READABLE_PROBE_DIALECTS: [&str; 7] =
+    ["binary", "csv", "field", "json", "payload", "popled", "xml"];
 
 /// The `(port, response_format)` exchanges a hand-written transport in
 /// `real_network_scan_service.dart` performs. Only this report reads it, so a
 /// missing entry is a wrong line in the report and nothing else.
 const HAND_WRITTEN_EXCHANGES: &[(u16, &str)] = &[
-    (1982, "http"),     // Yeelight
-    (4001, "json"),     // Govee
-    (5678, "json"),     // iRobot
-    (5678, "tlv"),      // MikroTik
-    (6666, "json"),     // Tuya, in the clear
-    (6667, "json_aes"), // Tuya, encrypted
+    (1982, "http"), // Yeelight
+    (4001, "json"), // Govee
+    (5678, "json"), // iRobot
+    (5678, "tlv"),  // MikroTik
+    // Tuya: either port's listener reads either form.
+    (6666, "json"),
+    (6666, "json_aes"),
+    (6667, "json_aes"),
     (9999, "json_xor"), // TP-Link Kasa
     (10001, "tlv"),     // Ubiquiti
 ];
@@ -46,6 +52,7 @@ pub const CONTROLS: &str = "Controls the generic cards do not draw";
 pub const ROLES: &str = "Controls bound to a role the app does not know";
 pub const OFF_DEVICE: &str = "HTTP commands that point off the device";
 pub const CLASSIC: &str = "Bluetooth Classic streams the app does not drive";
+pub const KEEP_ALIVE: &str = "Keep-alives the app does not send";
 pub const PLACEHOLDERS: &str = "Path placeholders with more than one meaning";
 
 /// One thing a spec declares and the app leaves alone.
@@ -69,8 +76,25 @@ pub fn coverage_gaps(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<Gap> {
     add(ROLES, unknown_roles(spec));
     add(OFF_DEVICE, off_device_commands(spec));
     add(CLASSIC, undriven_stream(spec, raw));
+    add(KEEP_ALIVE, unsent_keep_alives(spec, raw));
     add(PLACEHOLDERS, ambiguous_placeholders(spec, raw));
     gaps
+}
+
+/// Counted against the untyped document, so an entry the parser could not
+/// read is missed too.
+fn unsent_keep_alives(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
+    let declared = raw
+        .get("keep_alive")
+        .and_then(|k| k.as_sequence())
+        .map_or(0, Vec::len);
+    let found = keep_alives(&std::sync::Arc::new(spec.clone()));
+    let sent = found.timers.len() + found.replies.len();
+    if sent < declared {
+        vec![format!("{} of {declared} cannot be sent", declared - sent)]
+    } else {
+        Vec::new()
+    }
 }
 
 fn undriven_stream(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
@@ -150,7 +174,8 @@ fn undrawn_controls(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
     if is_read_only(spec) {
         return Vec::new();
     }
-    let streamed = classic_controls(spec, raw);
+    let mut streamed = classic_controls(spec, raw);
+    streamed.extend(handler_controls(raw));
     spec.entities
         .iter()
         .filter_map(|entity| {
@@ -190,6 +215,20 @@ fn classic_controls(spec: &DeviceSpec, raw: &serde_yaml::Value) -> BTreeSet<Stri
     let yaml = serde_yaml::to_string(raw).unwrap_or_default();
     ClassicSpec::read(spec, &yaml, "")
         .map(|classic| classic.entities)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entity| !entity.actions.is_empty())
+        .map(|entity| entity.name)
+        .collect()
+}
+
+/// The entities a protocol handler draws controls for from something other
+/// than their bindings: a LIFX light's come from its `features`. Asked of the
+/// surface the app itself shows.
+fn handler_controls(raw: &serde_yaml::Value) -> BTreeSet<String> {
+    let yaml = serde_yaml::to_string(raw).unwrap_or_default();
+    network_entities_for_device(yaml, Vec::new())
+        .map(|surface| surface.entities)
         .unwrap_or_default()
         .into_iter()
         .filter(|entity| !entity.actions.is_empty())

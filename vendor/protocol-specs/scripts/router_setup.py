@@ -68,7 +68,8 @@ if __name__ == "__main__" and (sys.version_info < (3, 10) or not find_spec("yaml
 import yaml
 
 import _lan_inventory as lan
-from generate_blocklists import Rule, load_entries, load_specs, select
+from _specs import load_specs
+from generate_blocklists import Rule, load_entries, select
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT = REPO_ROOT / "router-setup"
@@ -165,8 +166,19 @@ def make_plan(setup: Setup, specs: dict[str, dict]) -> Plan:
             if profile in dev.block and not any(dev.spec in r.devices for r in rules):
                 what = "update servers" if profile == "updates" else "ad servers"
                 plan.notes.append(f"{dev.name}: no {what} are known, so none are blocked.")
+    for host in names:
+        # Pasted unquoted into RouterOS (name=HOST) and inside single quotes in
+        # the OpenWrt script. Specs are validated, but a name that is not a
+        # plain DNS name must never reach a root shell or the router's console.
+        if not DNS_NAME.match(host):
+            raise SystemExit(f"Refusing to block {host!r}: it is not a plain DNS name.")
     plan.names = [names[host] for host in sorted(names)]
     return plan
+
+
+# Dot-separated labels of letters, digits, '-' and '_' (no label starts or ends
+# with '-'), a top-level label that starts with a letter, 253 characters at most.
+DNS_NAME = re.compile(r"(?=.{1,253}\Z)(?:(?!-)[A-Za-z0-9_-]{1,63}(?<!-)\.)+[A-Za-z][A-Za-z0-9-]{0,62}(?<!-)\Z")
 
 
 def known_updates(specs: dict[str, dict]) -> dict[str, int]:
@@ -834,8 +846,10 @@ def suggest(dev: lan.Device, specs: dict[str, dict], updates: dict[str, int]) ->
     category = spec["device"].get("category")
     if category == "tv":
         return "ua" if dev.spec in updates else "a"
-    native = (spec.get("local_access") or {}).get("status") == "native"
-    if native and category not in STREAMERS | {"network"}:
+    access = spec.get("local_access") or {}
+    native = access.get("status") == "native"
+    block_safe = access.get("internet_block_safe", True)
+    if native and block_safe and category not in STREAMERS | {"network"}:
         return "i"
     return "u" if dev.spec in updates else "n"
 
@@ -843,10 +857,13 @@ def suggest(dev: lan.Device, specs: dict[str, dict], updates: dict[str, int]) ->
 def warnings(stem: str, spec: dict) -> list[str]:
     """What to know before cutting this device off."""
     out = []
-    status = (spec.get("local_access") or {}).get("status")
+    access = spec.get("local_access") or {}
+    status = access.get("status")
     if spec["device"].get("category") in STREAMERS:
         out.append("Streaming apps on it need the internet, so 'i' stops those too.")
-    if (spec.get("cloud") or {}).get("required") or status == "none_known":
+    if access.get("internet_block_safe") is False:
+        out.append("Local control is model-specific. Identify the exact model before blocking it; some variants need the vendor's cloud.")
+    elif (spec.get("cloud") or {}).get("required") or status == "none_known":
         out.append("Its spec knows no way to control it without the vendor's cloud. Blocked, it may do nothing.")
     elif any(m.get("cloud") for m in (spec["device"].get("setup") or {}).get("methods") or []):
         out.append(

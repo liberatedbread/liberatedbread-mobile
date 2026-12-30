@@ -1,0 +1,370 @@
+# OWON Bluetooth multimeters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - owonb35 (MIT): reading layout, button codes and stored recordings on the
+#     B35 family.
+#   - Owon-Multimeters (BSD-3-Clause): the same reading layout, with samples from
+#     a B35T+, B41T+, CM2100B and OW18E.
+#   - ow18e (MIT): an independent decoder for the OW18E.
+#   - OWON 35 / B41T series user manual: switching Bluetooth on, idle time.
+
+device:
+  name: "OWON Bluetooth Multimeter (B35, B41, CM2100B, OW18E)"
+  manufacturer: "OWON"
+  manufacturer_status: "active"
+  aliases: ["OWON B35T+", "OWON B41T+", "OWON CM2100B", "OWON OW18E", "BDM"]
+  testing:
+    status: untested
+    notes: "Written from three open-source clients and the manual. Not tried on a meter by this project."
+  protocol: "ble"
+  type: "multimeter"
+  category: "tool"
+  notes: >
+    Handheld multimeters and a clamp meter that send every reading over
+    Bluetooth. Only models sold with Bluetooth do this. Readings need no
+    pairing, account or start command.
+
+    THE DECIMAL POINT MOVES. Each reading is a whole number plus the number
+    of digits after the decimal point, so 1112 with 3 decimals and the prefix
+    kilo in resistance mode is 1.112 kΩ. The spec format has one fixed scale
+    for each field, so the digits, decimal places, prefix and function are
+    separate fields here and a client has to combine them.
+
+    The button codes come from the B35 family. The CM2100B and OW18E send the
+    same readings, but no client is known to have sent them buttons.
+
+    B35 meters made before the middle of 2017 use a different chip and a
+    14-byte reading. They are not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "OWON publishes apps but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not use a reading on a phone to decide that a circuit is safe to touch."
+    detail: >
+      A phone can show an old reading after the link drops, and the meter may
+      be on hold or in another mode. Check at the meter itself, on a known
+      live source before and after, as you would without Bluetooth.
+    acknowledge_required: false
+
+  identification:
+    local_names: ["BDM"]
+    notes: "Every client looks for exactly this name. The service, fff0, is used by many unrelated products, so it is not a matcher."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "BDM"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or pairing. Bluetooth is off until it is switched on at the meter, and switches itself off after 10 idle minutes on the 35 and B41T series."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The manual and three open-source clients."
+        description: "Switch Bluetooth on at the meter, connect, subscribe to fff4."
+        ble:
+          pairing_required: false
+          service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Turn the meter on, then hold the button with the Bluetooth symbol until the symbol appears on the display."
+            actor: "user"
+          - action: "Connect to the device named BDM and subscribe to fff4."
+            actor: "client"
+            expect: "A 6-byte reading about every 0.6 seconds."
+    factory_reset:
+      applicable: false
+      confidence: "low"
+      effect: "No reset is described, and nothing was found that would need one."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. Only one client can connect at a time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Anyone nearby can connect and read the meter while its Bluetooth is on."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Bluetooth has to be switched on at the meter."
+
+  variants:
+    - {model: "B35 / B35+ / B35T / B35T+", notes: "Readings, buttons and stored recordings. Mid-2017 or later."}
+    - {model: "B41T / B41T+", notes: "Readings. Up to 5 digits."}
+    - {model: "CM2100B", notes: "Clamp meter. Readings. The plain CM2100 is not assumed to have Bluetooth."}
+    - {model: "OW18E", notes: "Readings."}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Multimeter"
+    characteristics:
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Reading"
+        properties: ["notify"]
+        notes: >
+          Six bytes, sent about every 0.6 seconds: three 16-bit numbers, low
+          byte first. value = digits / 10^decimal_places, negative when
+          negative is yes. decimal_places of 7 means over range (or an open
+          circuit in resistance, continuity and diode modes), and the digits
+          then mean nothing. The same characteristic carries 20-byte packets
+          while a stored recording is being downloaded; decode only 6-byte
+          ones this way.
+        format:
+          - {offset: 0, length: 2, name: "function", type: "uint16", endianness: "little", mask: 0x03c0, values: {0: "DC voltage", 1: "AC voltage", 2: "DC current", 3: "AC current", 4: "Resistance", 5: "Capacitance", 6: "Frequency", 7: "Duty cycle", 8: "Temperature (C)", 9: "Temperature (F)", 10: "Diode", 11: "Continuity", 12: "Transistor gain (hFE)", 13: "Non-contact voltage"}}
+          - {offset: 0, length: 1, name: "prefix", type: "uint8", mask: 0x38, values: {1: "nano", 2: "micro", 3: "milli", 4: "none", 5: "kilo", 6: "mega"}, notes: "Multiplies the function's unit: milli with DC voltage is mV."}
+          - {offset: 0, length: 1, name: "decimal_places", type: "uint8", mask: 0x07, notes: "Digits after the decimal point. 7 means over range."}
+          - {offset: 2, length: 1, name: "hold", type: "uint8", mask: 0x01, values: {0: "off", 1: "on"}}
+          - {offset: 2, length: 1, name: "relative", type: "uint8", mask: 0x02, values: {0: "off", 1: "on"}}
+          - {offset: 2, length: 1, name: "auto_range", type: "uint8", mask: 0x04, values: {0: "off", 1: "on"}}
+          - {offset: 2, length: 1, name: "low_battery", type: "uint8", mask: 0x08, values: {0: "no", 1: "yes"}}
+          - {offset: 2, length: 1, name: "minimum", type: "uint8", mask: 0x10, values: {0: "off", 1: "on"}}
+          - {offset: 2, length: 1, name: "maximum", type: "uint8", mask: 0x20, values: {0: "off", 1: "on"}}
+          - {offset: 4, length: 2, name: "digits", type: "uint16", endianness: "little", mask: 0x7fff, notes: "The reading without its decimal point."}
+          - {offset: 4, length: 2, name: "negative", type: "uint16", endianness: "little", mask: 0x8000, values: {0: "no", 1: "yes"}, notes: "A sign bit, not two's complement."}
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: "Buttons"
+        properties: ["write"]
+        notes: "Two bytes: the button's number, then 1 for its first action or 0 for its second. Reported for the B35 family only."
+        commands:
+          select:
+            description: "Press Select: step through the functions that share a dial position."
+            value: [0x01, 0x01]
+            verification: "reported"
+          range:
+            description: "Press Range: step through the ranges by hand."
+            value: [0x02, 0x01]
+            verification: "reported"
+          auto_range:
+            description: "Go back to automatic ranging."
+            value: [0x02, 0x00]
+            verification: "reported"
+          backlight:
+            description: "Switch the backlight."
+            value: [0x03, 0x00]
+            verification: "reported"
+          hold:
+            description: "Freeze or release the displayed reading."
+            value: [0x03, 0x01]
+            verification: "reported"
+          relative:
+            description: "Show readings relative to the present one."
+            value: [0x04, 0x01]
+            verification: "reported"
+          hz_duty:
+            description: "Switch between frequency and duty cycle."
+            value: [0x05, 0x01]
+            verification: "reported"
+          min_max:
+            description: "Step through the lowest and highest readings."
+            value: [0x06, 0x01]
+            verification: "reported"
+          normal:
+            description: "Leave min/max or relative and show the live reading."
+            value: [0x06, 0x00]
+            verification: "reported"
+          bluetooth_off:
+            description: "Switch the meter's Bluetooth off. It has to be switched on again at the meter."
+            value: [0x04, 0x00]
+            verification: "reported"
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Stored recordings"
+        properties: ["read", "write"]
+        notes: "Commands are 16 bytes, padded with zeros. See protocol_details.stored_recordings."
+        commands:
+          set_recording_clock:
+            description: "Send the date and time that the next recording starts from. Send it just before start_recording."
+            template: [0x2a, 0x44, 0x41, 0x54, 0x65, "{century}", "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", 0, 0, 0, 0]
+            parameters:
+              century: {type: "uint8", min: 20, max: 20, default: 20, description: "First two digits of the year."}
+              year: {type: "uint8", min: 0, max: 99, description: "Last two digits of the year."}
+              month: {type: "uint8", min: 1, max: 12}
+              day: {type: "uint8", min: 1, max: 31}
+              hour: {type: "uint8", min: 0, max: 23}
+              minute: {type: "uint8", min: 0, max: 59}
+              second: {type: "uint8", min: 0, max: 59}
+            notes: "Plain numbers, not BCD."
+            verification: "reported"
+          start_recording:
+            description: "Record readings in the meter without a phone. The meter then disconnects."
+            template: [0x2a, 0x52, 0x45, 0x43, 0x4f, 0x72, 0x64, 0x2c, "{interval}", "{count}"]
+            parameters:
+              interval: {type: "uint32", endianness: "little", min: 1, unit: "s", description: "Seconds between readings."}
+              count: {type: "uint32", endianness: "little", min: 1, max: 10000, description: "How many readings to keep."}
+            notes: "Whether a new recording replaces the stored one is not stated, so download first."
+            verification: "reported"
+
+protocol_details:
+  worked_examples:
+    verification: "reported"
+    notes: "The first four are from the clients' own sample files; the last two are worked out from the layout."
+    readings:
+      "33 f1 04 00 58 04": "1.112 MΩ, auto range (B35T+)"
+      "2a f1 04 00 69 2b": "111.13 kΩ, auto range (B41T+)"
+      "22 f1 04 00 9c 2b": "111.64 Ω, auto range (B41T+)"
+      "2b f1 04 00 56 09": "2.390 kΩ, auto range (OW18E)"
+      "22 f0 04 00 7b 80": "-1.23 V DC, auto range"
+      "27 f1 04 00 ff 7f": "Resistance, over range"
+  stored_recordings:
+    verification: "reported"
+    read_length: "Write *READlen? (2a 52 45 41 44 6c 65 6e 3f, then seven zeros) to fff1, then read fff1. The first four bytes, low byte first, are a byte count. Readings stored = count / 2 - 1."
+    read_data: "Write *READ1? (2a 52 45 41 44 31 3f, then nine zeros) to fff1. The recording arrives as 20-byte packets on fff4, after which live readings resume."
+    not_offered_as_commands: "The two reads are described here only, because their replies need a different decoder from the live readings on the same characteristic."
+    packets:
+      - "Start: 20 bytes of ff."
+      - "Header: century, year, month, day, hour, minute, second, 0; interval in seconds (4 bytes); byte count (4 bytes); the first number of a live reading, which gives function, prefix and decimals for the whole recording (2 bytes); then the first stored digits (2 bytes)."
+      - "Data: ten 2-byte digit values, each like the last number of a live reading."
+      - "End: ff ff in place of a value."
+
+entities:
+  - platform: "sensor"
+    name: "Digits"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "digits"
+  - platform: "sensor"
+    name: "Decimal Places"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "decimal_places"
+  - platform: "sensor"
+    name: "Negative"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "negative"
+  - platform: "sensor"
+    name: "Prefix"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "prefix"
+  - platform: "sensor"
+    name: "Function"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "function"
+  - platform: "sensor"
+    name: "Hold"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "hold"
+  - platform: "sensor"
+    name: "Low Battery"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "low_battery"
+  - platform: "button"
+    name: "Select"
+    icon: "mdi:gesture-tap"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "select"
+  - platform: "button"
+    name: "Range"
+    icon: "mdi:arrow-expand-horizontal"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "range"
+  - platform: "button"
+    name: "Auto Range"
+    icon: "mdi:autorenew"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "auto_range"
+  - platform: "button"
+    name: "Backlight"
+    icon: "mdi:lightbulb-outline"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "backlight"
+  - platform: "button"
+    name: "Hold Key"
+    icon: "mdi:pause"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "hold"
+  - platform: "button"
+    name: "Relative"
+    icon: "mdi:delta"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "relative"
+  - platform: "button"
+    name: "Hz / Duty"
+    icon: "mdi:sine-wave"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "hz_duty"
+  - platform: "button"
+    name: "Min / Max"
+    icon: "mdi:arrow-collapse-vertical"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "min_max"
+  - platform: "button"
+    name: "Normal Display"
+    icon: "mdi:restore"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "normal"
+  - platform: "button"
+    name: "Bluetooth Off"
+    icon: "mdi:bluetooth-off"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "bluetooth_off"
+
+remaining_unknowns:
+  - "Whether the CM2100B, OW18E and B41T accept the button codes."
+  - "Whether a new recording replaces the stored one."
+  - "The unit of the Fahrenheit reading on the OW18E: one client notes that the number sent is still in Celsius."
+  - "The meaning of non-contact voltage values."
+  - "The 14-byte reading of B35 meters made before the middle of 2017."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "github.com/DeanCording/owonb35 @ dbbc4e1 (2018-05-29, MIT): README.md, owonb35.c"
+      url: "https://github.com/DeanCording/owonb35"
+      description: "Reading layout, flags, button codes and stored recordings."
+    - type: "public_implementation"
+      artifact: "github.com/sercona/Owon-Multimeters @ 1718fda (2024-10-20, BSD-3-Clause)"
+      url: "https://github.com/sercona/Owon-Multimeters"
+      description: "Same layout on four models, with sample readings."
+    - type: "public_implementation"
+      artifact: "github.com/kwasmich/ow18e @ 6dfe32e (2020-10-05, MIT)"
+      url: "https://github.com/kwasmich/ow18e"
+      description: "Independent OW18E decoder: name, flags, sign bit, over-range bit."
+  documentation_review: "The clients were read for facts only; nothing was copied. They agree on the name, the characteristic, the bit positions and the flags."
+
+helpful_urls:
+  - title: "owonb35"
+    url: "https://github.com/DeanCording/owonb35"
+    kind: "implementation"
+    description: "Linux client with button control and stored recordings (MIT)."
+  - title: "Owon-Multimeters"
+    url: "https://github.com/sercona/Owon-Multimeters"
+    kind: "implementation"
+    description: "Linux and ESP32 clients for four models (BSD-3-Clause)."

@@ -1,13 +1,13 @@
 # Spec Evolution Proposals
 
 A standing, evidence-backed list of ways the device-spec schema could get better,
-so the next change is chosen rather than improvised. Nothing here is applied yet;
-each proposal is written so a maintainer can accept, defer or reject it on its
+so the next change is chosen rather than improvised. Check `schema.json` before
+assuming a proposal here is still open; each proposal is written so a maintainer can accept, defer or reject it on its
 merits, and every one carries a compatibility note because the schema has real
 consumers (the Flutter+Rust mobile app, the Home Assistant integration) that a
 careless change would break.
 
-Grounded in a read of the current schema, all 70 device specs, and a look at how
+Grounded in a read of the current schema, the 70 device specs that existed then, and a look at how
 [Buttplug](https://buttplug.io/) — a mature open-source BLE device-abstraction
 library — solves the same problems from the opposite direction.
 

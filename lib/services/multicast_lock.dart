@@ -27,6 +27,11 @@ class MulticastLock {
   /// than read from [Platform] at each call so tests can drive both paths.
   final bool isSupported;
 
+  /// How many of these want the lock. The platform side holds one and does not
+  /// count, so a short exchange ending must not take it from a running scan.
+  static int _holders = 0;
+  bool _held = false;
+
   MulticastLock({bool? isSupported})
     : isSupported = isSupported ?? Platform.isAndroid;
 
@@ -35,11 +40,19 @@ class MulticastLock {
   /// Never throws. A scan that cannot take the lock is a scan that may come
   /// back empty; a scan that fails outright because of it is strictly worse, so
   /// the failure is logged and the scan proceeds.
-  Future<void> acquire() => _invoke('acquire');
+  Future<void> acquire() {
+    if (!_held) _holders++;
+    _held = true;
+    return _invoke('acquire');
+  }
 
   /// Release the lock. Safe to call when it was never taken — the platform side
   /// is idempotent — so teardown paths do not need to track whether they got it.
-  Future<void> release() => _invoke('release');
+  Future<void> release() async {
+    if (_held) _holders--;
+    _held = false;
+    if (_holders == 0) await _invoke('release');
+  }
 
   Future<void> _invoke(String method) async {
     if (!isSupported) return;

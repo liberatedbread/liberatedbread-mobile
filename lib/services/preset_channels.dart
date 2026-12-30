@@ -73,6 +73,14 @@ const List<int> _weatherChannelsHz = [
   162525000,
 ];
 
+/// The output frequency of GMRS repeater channel [channel] (15-22), or null
+/// for any other number: channels 1-14 have no repeater pair.
+int? gmrsRepeaterOutputHz(int channel) =>
+    channel >= 15 && channel <= 22 ? _frsChannelHz[channel - 1] : null;
+
+/// Whether [hz] is one of the eight GMRS repeater outputs (462.550-462.725).
+bool isGmrsRepeaterOutputHz(int hz) => _frsChannelHz.indexOf(hz) >= 14;
+
 /// FRS/GMRS simplex channels 1-22.
 List<RadioChannel> frsGmrsChannels() => [
   for (var i = 0; i < _frsChannelHz.length; i++)

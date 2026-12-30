@@ -18,6 +18,11 @@ void main() {
     expect(find.text(AppConstants.disclaimerUrl), findsOneWidget);
     expect(find.text('Open-source licences'), findsOneWidget);
     expect(find.textContaining('Independent and unofficial'), findsOneWidget);
+    expect(
+      find.text('Version ${AppConstants.appVersion}'),
+      findsOneWidget,
+      reason: 'the version was shown nowhere in the app',
+    );
   });
 
   testWidgets('the licences entry opens the Flutter licence page', (
@@ -27,5 +32,10 @@ void main() {
     await tester.tap(find.text('Open-source licences'));
     await tester.pumpAndSettle();
     expect(find.byType(LicensePage), findsOneWidget);
+    expect(
+      tester.widget<LicensePage>(find.byType(LicensePage)).applicationVersion,
+      AppConstants.appVersion,
+    );
+    expect(find.text(AppConstants.appVersion), findsOneWidget);
   });
 }

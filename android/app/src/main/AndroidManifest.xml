@@ -22,6 +22,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Home Assistant companion mode: registration + webhook pushes. -->
+    <!-- Lights that follow the music in the room. Not required: a tablet
+         with no microphone can still install the app. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Local-network device discovery (mDNS + SSDP). ACCESS_WIFI_STATE reads
          the interface state; CHANGE_WIFI_MULTICAST_STATE is what allows a

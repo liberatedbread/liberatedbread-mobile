@@ -522,7 +522,7 @@ so. Lower priority than the local-capable A devices.
 
 | | |
 |---|---|
-| Risk | **A** — Weber will **shut down all June connected services on 2026-09-22**; remote control and the in-oven camera die with the servers. A change.org petition is asking Weber to open-source the app |
+| Risk | **A** — Weber announced it would **shut down all June connected services on 2026-09-22**, taking remote control and the in-oven camera with the servers. A change.org petition is asking Weber to open-source the app |
 | Transport | Wi-Fi / **cloud-only** — the app appears to reach the oven only through Weber's hosted service, with no local LAN control path |
 | Public RE | Minimal — no complete local protocol map located; the petition exists precisely because owners have no fallback |
 | Cheap unit | **$60 parts-only**; working Gen3 units $950 |

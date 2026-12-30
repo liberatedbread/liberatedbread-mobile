@@ -1,0 +1,386 @@
+# Samsung SmartCam home cameras (SNH models) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - SamTheGreatCoder/Samsung-SmartCam wiki at 94bd059, 2026-06-17: every
+#     settings address, its values, and a capture of the Wi-Fi set-up. Tried on
+#     SNH-V6410BN, SNH-V6414BN and SNH-V6431BN, with notes from an SNH-V6410PN.
+#   - aeonik/samsung-smartcam-local (Apache-2.0) at 3c97606, 2026-05-16: camera
+#     movement tried on an SNH-V6410PN with firmware 1.18_180413.
+#   - GiveMeTheBits/SamCam at 6499f44: the same interface on an SNH-P6410BN with
+#     firmware 1.08_160629.
+# Nothing here was run by this project, so every fact is `reported`.
+
+device:
+  name: "Samsung SmartCam (SNH models)"
+  manufacturer: "Samsung Techwin (later Hanwha Vision)"
+  manufacturer_status: "shutdown"
+  type: "ip-camera"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  pictogram: "ip-camera"
+  notes: >
+    Home cameras sold as Samsung SmartCam. The service, the website and the apps
+    ended on 31 December 2024.
+
+    The cameras do not need them. Each one has a small web interface for its
+    settings, movement and Wi-Fi, protected by the camera's own password, and it
+    streams video over RTSP on the home network. A factory-new camera can still
+    be set up without the app.
+
+    An older firmware update removed the camera's web page for people. The
+    interface for programs behind it still answers.
+
+  security_advisory:
+    severity: "reported"
+    summary: "No more updates, and set-up sends your Wi-Fi password over a network whose password is the same for every camera."
+    detail: >
+      The cameras get no security fixes any more. Keep them on a network without
+      internet access, and do the set-up where nobody else is in Wi-Fi range.
+
+  identification:
+    default_port: 80
+    mac_prefixes:
+      - prefix: "00:16:6C"
+        confidence: "low"
+        notes: "Samsung, seen on the wiki author's cameras. Other Samsung products share it."
+
+  discovery:
+    none: >
+      No announcement is recorded. Look for the camera in the router's device
+      list, then send GET /stw-cgi-rest/system/deviceinfo: a SmartCam answers
+      with a Digest sign-in request, and after signing in with its model.
+    identity:
+      stable_keys: ["SerialNumber"]
+      display: "Model"
+      notes: "Both come from /stw-cgi-rest/system/deviceinfo."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Two steps: give the camera your Wi-Fi on its own network, then set its password on yours."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "The set-up that the withdrawn app did, captured by the wiki's author on an SNH-V6414BN."
+        softap:
+          open_network: false
+          passphrase_source: "Fixed for every camera: smartcam (WPA with TKIP)."
+          gateway_ip: "192.168.123.1"
+          port: 80
+          credential_encryption:
+            algorithm: "none"
+        steps:
+          - action: "Reset the camera or take a new one, and join its set-up Wi-Fi with the password smartcam. Only one device can join at a time."
+            actor: "user"
+          - action: "GET http://192.168.123.1/information"
+            actor: "client"
+            expect: "XML with modelID and SerialNumber."
+          - action: "GET http://192.168.123.1/device/network/aplist"
+            actor: "client"
+            expect: "XML list of networks with ssid, rssi and security, after a short wait."
+          - action: "PUT http://192.168.123.1/device/network with the network name, password and security type (protocol_details.setup_body)."
+            actor: "client"
+            expect: "200. The camera then leaves its own network and joins yours."
+          - action: "Find the camera in the router and set the admin password: PUT /stw-cgi-rest/security/users."
+            actor: "client"
+            notes: "At most 15 characters. The camera's functions start working after this."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases the settings and the password. With ExcludeSettings set to Network, the network settings stay."
+      description: "Which button does it is not recorded."
+      procedures:
+        - name: "Over the network"
+          verified: false
+          basis: "Samsung-SmartCam wiki, which has not tried it."
+          power_state: "on"
+          steps:
+            - action: "While the camera still answers, sign in and send PUT /stw-cgi-rest/system/factoryreset."
+              actor: "client"
+              expect: "The camera starts again and opens its set-up network."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "While the camera is still reachable, PUT /stw-cgi-rest/network/wifi can move it to another network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Name and password of the home network"
+        - "The admin password"
+      issued_to_client: []
+      notes: "During set-up the Wi-Fi password travels as readable text, on a network whose password everyone can look up."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "HTTP Digest sign-in. The user name is always admin; the owner chooses the password."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: false
+      notes: "There is one account. Changing its password locks every client out."
+
+  variants:
+    - model: "SNH-V6410BN"
+    - model: "SNH-V6410PN"
+    - model: "SNH-V6414BN"
+    - model: "SNH-V6431BN"
+    - model: "SNH-P6410BN"
+
+http_endpoints:
+  - method: "GET"
+    path: "/stw-cgi-rest/system/deviceinfo"
+    name: "Model, serial number and firmware"
+    response_body:
+      content_type: "application/json"
+      example: '{"Model":"SNH-V6410PN","SerialNumber":"<serial>","FirmwareVersion":"1.18_180413","BuildDate":"2018.04.13","DeviceType":"NWC","ConnectedMACAddress":"00:16:6C:xx:xx:xx"}'
+  - method: "GET"
+    path: "/stw-cgi-rest/image/camera"
+    name: "Night vision and wide dynamic range"
+    description: "PUT changes them: CompensationMode Off or WDR; DayNightMode Color or Auto."
+    response_body:
+      content_type: "application/json"
+      example: '{"Channel.0.CompensationMode":"Off","Channel.0.DayNightMode":"Auto"}'
+  - method: "GET"
+    path: "/stw-cgi-rest/image/flip"
+    name: "Mirror and turn the picture"
+    description: "PUT with HorizontalFlipEnable and VerticalFlipEnable."
+  - method: "GET"
+    path: "/stw-cgi-rest/image/imageenhancements"
+    name: "Brightness"
+    description: "1 to 100."
+  - method: "GET"
+    path: "/stw-cgi-rest/image/overlay"
+    name: "Time stamp in the picture"
+    description: "TimeEnable true or false."
+  - method: "GET"
+    path: "/stw-cgi-rest/media/audioinput"
+    name: "Microphone volume"
+    description: "Gain 1 to 3."
+  - method: "GET"
+    path: "/stw-cgi-rest/media/audiooutput"
+    name: "Speaker volume"
+    description: "Gain 1 to 10."
+  - method: "GET"
+    path: "/stw-cgi-rest/eventsources/videoanalysis"
+    name: "Motion detection"
+    status: "unverified"
+    description: "DetectionType, Sensitivity (VeryLow to VeryHigh), up to three regions."
+  - method: "GET"
+    path: "/stw-cgi-rest/eventsources/audiodetection"
+    name: "Sound detection"
+    status: "unverified"
+    description: "Enable, and InputThresholdLevel 1 (most sensitive) to 5."
+  - method: "GET"
+    path: "/stw-cgi-rest/network/interface"
+    name: "Network address"
+    description: "IPv4Type DHCP or Manual, with IPv4Address, IPv4PrefixLength (1 to 24) and IPv4Gateway."
+  - method: "GET"
+    path: "/stw-cgi-rest/network/wifi/scan"
+    name: "Wi-Fi networks in range"
+  - method: "PUT"
+    path: "/stw-cgi-rest/security/users"
+    name: "Set the admin password"
+    description: 'Body {"Index":0,"UserID":"admin","Password":"..."}, at most 15 characters. The wiki files it under security but writes system/users in its examples, so try both.'
+    status: "unverified"
+    advanced: true
+    advanced_reason: "Locks out every client that has the old password."
+  - method: "PUT"
+    path: "/stw-cgi-rest/system/factoryreset"
+    name: "Factory reset"
+    status: "unverified"
+    advanced: true
+    advanced_reason: "Erases the camera's settings."
+
+commands:
+  pan_tilt:
+    description: >
+      Start moving. The camera keeps going until pan_tilt_stop, so send that after
+      a fraction of a second. Models with a motor only.
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/ptzcontrol/continuous"
+    headers:
+      Content-Type: "application/json"
+    body: '{"Channel":0,"Pan":{pan},"Tilt":{tilt}}'
+    parameters:
+      pan:
+        type: "integer"
+        min: -1
+        max: 1
+        description: "-1, 0 or 1. Which way -1 turns depends on the source; see protocol_details.movement."
+      tilt:
+        type: "integer"
+        min: -1
+        max: 1
+        description: "-1, 0 or 1."
+    verification: "reported"
+  pan_tilt_stop:
+    description: "Stop moving."
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/ptzcontrol/continuous"
+    headers:
+      Content-Type: "application/json"
+    body: '{"Channel":0,"Pan":0,"Tilt":0}'
+    verification: "reported"
+  go_to_preset:
+    description: "Turn to a saved position."
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/ptzcontrol/preset"
+    headers:
+      Content-Type: "application/json"
+    body: '{"Channel":0,"Preset":{preset}}'
+    parameters:
+      preset:
+        type: "integer"
+        min: 1
+        max: 3
+    verification: "reported"
+  night_vision:
+    description: "Night vision: Auto switches by brightness, Color keeps it off."
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/image/camera"
+    headers:
+      Content-Type: "application/json"
+    body: '{"Channel":0,"DayNightMode":"{mode}"}'
+    parameters:
+      mode:
+        type: "string"
+        allowed: ["Auto", "Color"]
+    verification: "reported"
+  set_brightness:
+    description: "Target brightness of the picture."
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/image/imageenhancements"
+    headers:
+      Content-Type: "application/json"
+    body: '{"Channel":0,"Brightness":{level}}'
+    parameters:
+      level:
+        type: "integer"
+        min: 1
+        max: 100
+    verification: "reported"
+  set_speaker_volume:
+    description: "Speaker volume."
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/media/audiooutput"
+    headers:
+      Content-Type: "application/json"
+    body: '{"Channel":0,"Gain":{level}}'
+    parameters:
+      level:
+        type: "integer"
+        min: 1
+        max: 10
+    verification: "reported"
+  status_light:
+    description: "Status light on or off."
+    transport: "http"
+    method: "PUT"
+    path: "/stw-cgi-rest/io/otheroutputs"
+    headers:
+      Content-Type: "application/json"
+    body: '{"StatusLED.State":"{state}"}'
+    parameters:
+      state:
+        type: "string"
+        allowed: ["On", "Off"]
+    verification: "hypothesis"
+    notes: "The wiki has not tried it yet."
+
+entities:
+  - platform: "button"
+    name: "Stop Moving"
+    commands:
+      press: "pan_tilt_stop"
+  - platform: "number"
+    name: "Speaker Volume"
+    min: 1
+    max: 10
+    step: 1
+    commands:
+      set_value: "set_speaker_volume"
+  - platform: "number"
+    name: "Brightness"
+    min: 1
+    max: 100
+    step: 1
+    commands:
+      set_value: "set_brightness"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Settings, movement, Wi-Fi and video all work on the home network. Watching recordings on the memory card may have needed Samsung's servers."
+  covers: ["settings", "pan and tilt", "live video", "two-way audio", "first set-up"]
+  not_covered: ["recordings on the memory card", "email alerts"]
+
+protocol_details:
+  sign_in: "HTTP Digest, user admin, on every /stw-cgi-rest/ address."
+  requests: >
+    /stw-cgi-rest/<menu>/<submenu>. GET reads JSON whose keys look like
+    Channel.0.Gain. PUT sends plain keys (Gain) and must include "Channel": 0,
+    except under recording/storage, system and network. A wrong method answers
+    405, a wrong or missing value 400. Numbers may be sent as text.
+  menus: ["eventsources", "image", "io", "media", "network", "ptzconfig", "ptzcontrol", "recording", "sdcard", "security", "system", "transfer"]
+  movement:
+    wiki: "Pan -1 clockwise, 1 counterclockwise. Tilt -1 up, 1 down."
+    smartcam_local: "Pan -1 left, 1 right. Tilt 1 up, -1 down. Tried on an SNH-V6410PN with firmware 1.18_180413."
+    advice: "The two disagree about tilt. Nudge the camera for 0.4 seconds and watch before labelling the buttons."
+  video:
+    notes: >
+      RTSP with several profiles. Profile 4 is 720p H.264 at 15 frames a second
+      with u-law audio; profile 3 is MJPEG with the same audio. Two-way audio works
+      through ONVIF Profile T with go2rtc. The sources do not give the RTSP path:
+      ask the camera with an ONVIF GetStreamUri request.
+  setup_body:
+    content_type: "XML"
+    template: >
+      <?xml version="1.0" encoding="UTF-8" ?><Network><selectedNetwork>Wireless</selectedNetwork><wireless><fromDHCP>True</fromDHCP><ssid>NAME</ssid><password>PASSWORD</password><security>WPA</security></wireless></Network>
+  cloud: "The app talked to the camera over encrypted XMPP through Samsung's servers. Nobody has opened that, and nobody needs to."
+
+evidence:
+  documentation_review: >
+    The wiki lists the addresses found in the camera's own web scripts and marks
+    which ones its author has not tried. Those are `unverified` here.
+  open_questions: "Why the two projects disagree about the direction of tilt: mounting, a flipped picture or the firmware."
+
+remaining_unknowns:
+  - "The RTSP path for each profile."
+  - "Which button resets each model, and for how long to hold it."
+  - "The name of the set-up network, beyond that the camera opens one."
+  - "Whether older SNH models from before 2015 have the same interface."
+  - "The body for network/wifi, system/power and system/factoryreset. The wiki names the keys but shows no example."
+
+helpful_urls:
+  - title: "Samsung-SmartCam wiki"
+    url: "https://github.com/SamTheGreatCoder/Samsung-SmartCam/wiki"
+    kind: "protocol_writeup"
+    description: "Every settings address with examples, and the Wi-Fi set-up capture."
+  - title: "samsung-smartcam-local"
+    url: "https://github.com/aeonik/samsung-smartcam-local"
+    kind: "implementation"
+    description: "Python library and command line for movement, presets and status."
+  - title: "SamCam"
+    url: "https://github.com/GiveMeTheBits/SamCam"
+    kind: "implementation"
+    description: "PowerShell functions, tried on an SNH-P6410BN."

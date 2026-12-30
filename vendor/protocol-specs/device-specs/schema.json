@@ -1466,6 +1466,11 @@
                       "type": "string"
                     }
                   },
+                  "image": {
+                    "type": "string",
+                    "pattern": "^capture:",
+                    "description": "The picture to show beside the prompt, as a `capture:<name>` holding a data URI or bare base64 PNG -- a captcha. A client clears the old answer whenever that capture changes."
+                  },
                   "description": {
                     "type": "string"
                   }
@@ -1651,7 +1656,7 @@
                   },
                   "headers": {
                     "type": "array",
-                    "description": "Request headers whose values come from the flow (an auth token captured at login). Fixed headers can stay in prose; these are the ones a client must fill.",
+                    "description": "Request headers whose values come from the flow (an auth token captured at login). List a fixed header too, as `literal:<value>`, when the server refuses the request without it: a client sends only what is listed here.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
@@ -1667,6 +1672,10 @@
                           "type": "string",
                           "description": "A source expression (see `body.source`), e.g. `capture:auth_token`.",
                           "pattern": "^(input|capture|literal|handshake|credential):"
+                        },
+                        "optional": {
+                          "type": "boolean",
+                          "description": "True for a header sent only when its value is available, as `body.optional`: the temporary token a second-factor retry carries."
                         }
                       }
                     }
@@ -1768,7 +1777,7 @@
                   },
                   "outcomes": {
                     "type": "array",
-                    "description": "The non-success replies a client must recognise and what each means -- the difference between a flow that recovers (fetch a captcha, prompt for the emailed code, re-run a stale handshake) and one that just fails.",
+                    "description": "The non-success replies a client must recognise. Check these before `success`, in order, and take the first match: a reply can carry the success code and still ask for a second factor. A `reply_path` that is absent does not match. They state what each reply means -- the difference between a flow that recovers (fetch a captcha, prompt for the emailed code, re-run a stale handshake) and one that just fails.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
@@ -1798,6 +1807,7 @@
                             "captcha_invalid",
                             "bad_credentials",
                             "second_factor_required",
+                            "second_factor_invalid",
                             "account_inactive",
                             "account_locked",
                             "rate_limited",
@@ -1806,7 +1816,14 @@
                             "not_found",
                             "other"
                           ],
-                          "description": "What the condition means, from a fixed vocabulary so a client can react without parsing prose. `second_factor_required` means prompt for a `verification_code` input and re-send; `redo_handshake` means re-run the named handshake; `reauthenticate` means the token is gone, start over."
+                          "description": "What the condition means, from a fixed vocabulary so a client can react without parsing prose. `second_factor_required` means prompt for a `verification_code` input and re-send; `second_factor_invalid` means that code was wrong or expired, so ask again; `redo_handshake` means re-run the named handshake; `reauthenticate` means the token is gone, start over."
+                        },
+                        "clears": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Names of inputs and captures that this reply uses up. Forget them before reading this reply's captures, so that a retry does not send them again -- a captcha that was already accepted, a one-time code that was wrong."
                         },
                         "remedy": {
                           "type": "string",
@@ -7115,6 +7132,10 @@
           ],
           "description": "'native': the device speaks a local protocol as shipped -- the normal case in this registry. 'bridge_hardware': a local interface exists but reaching it needs an adapter that is not part of the product (a BLE-to-UART bridge, a CAN interface). 'replacement_hardware': no local interface exists on the stock part, and local control means swapping a component for an aftermarket one. 'firmware_replacement': the stock hardware can be freed, but only by replacing its firmware. 'none_known': no path known today -- an honest dead end, not an omission.",
           "default": "native"
+        },
+        "internet_block_safe": {
+          "type": "boolean",
+          "description": "Whether blocking all internet access is safe across every variant covered by this spec. Set false for a mixed family whose local protocol exists only on some models or firmware; router guidance must identify the model before suggesting a block. Defaults to true when omitted."
         },
         "summary": {
           "type": "string"

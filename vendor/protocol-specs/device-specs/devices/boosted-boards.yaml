@@ -893,7 +893,7 @@ entities:
       value: "mode"
     commands:
       select_option: "set_ride_mode"
-    notes: "Offer only modes below vehicle_modes_count (7dc55dec). Advanced: send only while the board is stationary."
+    notes: "Offer only modes below vehicle_modes_count (7dc55dec). Send only while the board is stationary."
   - platform: "sensor"
     name: "Speed"
     device_class: "speed"

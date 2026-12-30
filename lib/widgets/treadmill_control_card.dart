@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:math' as math;
 import '../core/unit_display.dart';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import '../core/value_format.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
+import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
 
 /// Step of the speed steppers and slider, in DISPLAY units (km/h where the
@@ -84,16 +86,22 @@ class _ResolvedSpeed {
   );
 }
 
+/// A range of speeds, in the units the card shows.
+typedef SpeedLimits = ({double min, double max});
+
 /// Every encodable command of the matched spec, but only on characteristics
 /// the connected device actually carries — the same ground-truth check the
 /// panel applies to entity actions, because the spec may describe a variant
 /// with more hardware (or a second protocol generation, as KingSmith's
 /// WiLink-plus-FTMS spec does) than the unit in front of us.
 List<({String serviceUuid, String charUuid, CommandDto command})>
-_encodableCommands(DeviceSpecDto spec, List<BleDiscoveredService> services) {
+_encodableCommands(
+  List<ServiceDto> specServices,
+  List<BleDiscoveredService> services,
+) {
   final found = <({String serviceUuid, String charUuid, CommandDto command})>[];
   for (final service in services) {
-    final specService = findServiceForUuid(spec, service.uuid);
+    final specService = serviceForUuid(specServices, service.uuid);
     if (specService == null) continue;
     for (final char in service.characteristics) {
       final specChar = findCharForUuid(specService, char.uuid);
@@ -122,11 +130,11 @@ _encodableCommands(DeviceSpecDto spec, List<BleDiscoveredService> services) {
   Set<String> claimed,
 })?
 _resolve(
-  DeviceSpecDto spec,
+  List<ServiceDto> specServices,
   List<BleDiscoveredService> services,
   List<EntityDto> entities,
 ) {
-  final commands = _encodableCommands(spec, services);
+  final commands = _encodableCommands(specServices, services);
 
   // The spec's entity layer wins when it declares the card's verbs: a
   // `button` keyed (or historically named) start/pause/stop whose press
@@ -345,10 +353,10 @@ _resolve(
 /// The panel leaves these out of its list; an entity the card did NOT resolve
 /// (its command absent on this unit) is not in the set and still renders.
 Set<String> treadmillCardEntityNames(
-  DeviceSpecDto spec,
+  List<ServiceDto> specServices,
   List<BleDiscoveredService> services,
   List<EntityDto> entities,
-) => _resolve(spec, services, entities)?.claimed ?? const {};
+) => _resolve(specServices, services, entities)?.claimed ?? const {};
 
 /// The prominent control surface for a treadmill: target speed with steppers
 /// and a slider on top, and the transport verbs (Start / Pause / Stop) as
@@ -366,8 +374,12 @@ Set<String> treadmillCardEntityNames(
 /// pixel.
 class TreadmillControlCard extends ConsumerStatefulWidget {
   final String deviceId;
-  final String specYaml;
-  final DeviceSpecDto spec;
+
+  /// Null for a treadmill of the Bluetooth standard, with no spec of its own.
+  final String? specYaml;
+
+  /// The services the commands come from: the spec's, or the standard's.
+  final List<ServiceDto> specServices;
   final List<BleDiscoveredService> services;
 
   /// The spec's entities NARROWED to the model in front of us.
@@ -388,13 +400,18 @@ class TreadmillControlCard extends ConsumerStatefulWidget {
   /// exactly the axis these two generations differ on.
   final List<EntityDto> entities;
 
+  /// How fast the treadmill says it goes, which narrows what the slider
+  /// offers. A treadmill with no [specYaml] gets no slider until it has said.
+  final SpeedLimits? speedLimits;
+
   const TreadmillControlCard({
     super.key,
     required this.deviceId,
     required this.specYaml,
-    required this.spec,
+    required this.specServices,
     required this.services,
     required this.entities,
+    this.speedLimits,
   });
 
   @override
@@ -457,7 +474,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
   bool _stopInFlight = false;
 
   /// Commands whose advanced-command warning has been acknowledged this
-  /// session. Mirrors TypedCommandWidget: the flag is a signpost, not a
+  /// session. As in TypedCommandWidget, the flag is a signpost, not a
   /// gate, so each command asks once.
   final Set<String> _advancedAcked = {};
 
@@ -549,34 +566,13 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
     if (!command.advanced || _advancedAcked.contains(command.name)) {
       return true;
     }
-    final reason = command.advancedReason;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: Icon(
-          Icons.warning_amber_rounded,
-          color: Theme.of(context).colorScheme.error,
-        ),
-        title: Text(humanizeName(command.name)),
-        content: Text(
-          reason != null && reason.trim().isNotEmpty
-              ? reason
-              : 'The spec marks this as an advanced command.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAdvancedCommand(
+      context,
+      command,
+      confirmLabel: 'Continue',
     );
-    if (result == true) _advancedAcked.add(command.name);
-    return result ?? false;
+    if (confirmed) _advancedAcked.add(command.name);
+    return confirmed;
   }
 
   /// Start asks every time, not once: it sets motorised equipment moving
@@ -714,6 +710,25 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
     unawaited(_commitSpeed(speed, next));
   }
 
+  /// [speed] narrowed to what the treadmill says it does.
+  _ResolvedSpeed? _speedToOffer(_ResolvedSpeed? speed) {
+    final limits = widget.speedLimits;
+    if (speed == null || limits == null) {
+      return widget.specYaml == null ? null : speed;
+    }
+    final min = math.max(limits.min, speed.minDisplay);
+    final max = math.min(limits.max, speed.maxDisplay);
+    if (min >= max) return null;
+    return _ResolvedSpeed(
+      speed.serviceUuid,
+      speed.charUuid,
+      speed.command,
+      speed.parameter,
+      min,
+      max,
+    );
+  }
+
   int _speedDecimals(_ResolvedSpeed speed) {
     final scaleDecimals = decimalsForStep(speedScaleOf(speed.parameter).abs());
     final stepDecimals = decimalsForStep(_speedStep);
@@ -728,12 +743,16 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
 
   @override
   Widget build(BuildContext context) {
-    final resolved = _resolve(widget.spec, widget.services, widget.entities);
+    final resolved = _resolve(
+      widget.specServices,
+      widget.services,
+      widget.entities,
+    );
     if (resolved == null) return const SizedBox.shrink();
 
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final speed = resolved.speed;
+    final speed = _speedToOffer(resolved.speed);
     final shownSpeed = _speedDisplay;
     // Steppers are relative, so they need a real baseline to step from.
     final canNudge = _sending == null && _speedTarget != null;

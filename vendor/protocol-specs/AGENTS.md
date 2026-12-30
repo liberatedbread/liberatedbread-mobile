@@ -69,16 +69,16 @@ python scripts/build_index.py --check   # JSON API freshness (what CI checks)
 mkdocs build --strict             # docs must build clean
 ```
 
-CI (`.github/workflows/ci.yml`) runs exactly these.
+CI (`.github/workflows/ci.yml`) runs all of these except `check_links.py`.
 
-**Do not commit `device-specs/index.json`.** It is generated, and CI's
-`publish-index` job rebuilds and commits it on every push to main — that is the
-whole reason it moved out of branches: with several spec PRs open at once, a
-60 kB machine-written file that every one of them touches conflicts with every
-other one. A PR carrying it fails CI (`Reject a hand-carried index.json`) with
-the command to drop it. If you want to see the index your specs produce,
-`python scripts/generate_index.py` still writes it locally — just leave it out
-of the commit (`python scripts/generate_index.py --check` reports staleness
+**Do not commit `device-specs/index.json` or `pack.json`.** They are generated, and CI's
+`publish-index` job rebuilds and commits them on every push to main — that is the
+whole reason they moved out of branches: with several spec PRs open at once, a
+machine-written file that every one of them touches conflicts with every
+other one. A PR carrying either one fails CI with the command to
+drop it. If you want to see the index your specs produce,
+`python scripts/generate_index.py` still writes it locally (`generate_pack.py`
+for the pack) — just leave it out of the commit (`python scripts/generate_index.py --check` reports staleness
 without writing).
 
 ## Instruction glyphs (`glyphs/`)
@@ -151,7 +151,7 @@ helpful_urls:
    [docs/api/spec-format.md](docs/api/spec-format.md#methods), and read
    [Writing a spec someone can implement](#writing-a-spec-someone-can-implement)
    before the protocol blocks. The index picks the spec up on its own once this
-   merges — do not commit `device-specs/index.json`.
+   merges — do not commit `device-specs/index.json` or `pack.json`.
 4. For net-new reverse engineering, follow the per-target clean-room workflow in
    [prompts/AGENT_META_PROMPT.md](prompts/AGENT_META_PROMPT.md).
 

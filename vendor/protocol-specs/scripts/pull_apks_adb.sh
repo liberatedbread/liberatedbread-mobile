@@ -19,7 +19,7 @@ adb get-state >/dev/null 2>&1 || {
 }
 
 # Package list: explicit args win, otherwise try every package in targets.csv.
-# Placeholder package ids (TBD / N/A) can never be installed, so drop them.
+# Placeholder package ids (TBD / N/A / UNKNOWN) can never be installed, so drop them.
 if [[ "$#" -gt 0 ]]; then
   mapfile -t PKGS < <(printf "%s\n" "$@" | sort -u)
 else
@@ -28,7 +28,7 @@ else
     exit 1
   fi
   mapfile -t PKGS < <(
-    awk -F, 'NR>1 && $1!="" && $1!="TBD" && $1!="N/A" {print $1}' "$TARGETS_CSV" | sort -u
+    awk -F, 'NR>1 && $1!="" && $1!="TBD" && $1!="N/A" && $1!="UNKNOWN" {print $1}' "$TARGETS_CSV" | sort -u
   )
 fi
 

@@ -14,11 +14,14 @@ use std::fs;
 use std::path::PathBuf;
 
 use liberated_bread_core::api::device_api::{
-    load_device_spec, match_network_device, network_entities_for_device, popled_udp_frame,
-    popled_udp_read_replies, popled_udp_upload_bodies, read_network_entity_roles,
-    render_network_limitlessled_command, render_network_popled_command,
-    render_network_yeelight_command, render_network_yeelight_state_request, yeelight_decode_reply,
-    yeelight_encode_line, NetworkDeviceDto, NetworkEntityDto, SpecIdentityDto,
+    binary_discovery_fields, load_device_spec, match_network_device, network_entities_for_device,
+    plain_lan_decode_binary_reply, plain_lan_settle, popled_udp_frame, popled_udp_read_replies,
+    popled_udp_upload_bodies, read_network_entity, read_network_entity_roles,
+    render_network_limitlessled_command, render_network_plain_command,
+    render_network_plain_state_request, render_network_popled_command,
+    render_network_websocket_query, render_network_yeelight_command,
+    render_network_yeelight_state_request, yeelight_decode_reply, yeelight_encode_line,
+    NetworkActionDto, NetworkDeviceDto, NetworkEntityDto, PlainLanFrameDto, SpecIdentityDto,
 };
 
 fn spec_yaml(file: &str) -> String {
@@ -602,4 +605,256 @@ fn a_tuya_beacon_matches_a_product_spec_only_on_its_response_match() {
     let bare = names(bare);
     assert_eq!(bare.len(), 1, "{bare:?}");
     assert!(bare[0].contains("Tuya"), "{bare:?}");
+}
+
+const GRILL: &str = "green-mountain-grills.yaml";
+const AIR_CONDITIONER: &str = "bgh-smart-control.yaml";
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+fn text_map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// What `command`'s spec says it renders to.
+fn example_body(file: &str, command: &str) -> String {
+    let spec: serde_yaml::Value = serde_yaml::from_str(&spec_yaml(file)).expect("yaml");
+    let body = spec["commands"][command]["example_body"].as_str();
+    body.expect("an example body").to_string()
+}
+
+fn entity(file: &str, name: &str) -> NetworkEntityDto {
+    let surface = network_entities_for_device(spec_yaml(file), vec![]).expect("a surface");
+    let found = surface.entities.into_iter().find(|e| e.name == name);
+    found.unwrap_or_else(|| panic!("{file} draws {name}"))
+}
+
+fn action<'a>(entity: &'a NetworkEntityDto, role: &str) -> &'a NetworkActionDto {
+    let found = entity.actions.iter().find(|a| a.role == role);
+    found.unwrap_or_else(|| panic!("{} does {role}", entity.name))
+}
+
+/// The one rule that matters most here: nothing lights a grill without saying
+/// that it needs a person's yes, wherever the action came from.
+#[test]
+fn lighting_the_grill_always_asks_and_goes_out_once() {
+    let surface = network_entities_for_device(spec_yaml(GRILL), vec![]).expect("a surface");
+    let mut lights = 0;
+    for action in surface.entities.iter().flat_map(|e| &e.actions) {
+        let values = match action.min {
+            Some(min) => HashMap::from([(action.user_params[0].clone(), min.to_string())]),
+            None => HashMap::new(),
+        };
+        let request =
+            render_network_plain_command(spec_yaml(GRILL), action.command_name.clone(), values)
+                .expect("renders");
+        let lights_fire = matches!(&request.payload[..], b"UK001!" | b"UK002!");
+        assert_eq!(action.confirm.is_some(), lights_fire, "{action:?}");
+        if lights_fire {
+            lights += 1;
+            assert!(action.confirm_values.is_empty(), "asked about every send");
+            assert_eq!(request.attempts, 1);
+            let check = request.check.expect("asks what state the grill is in");
+            assert_eq!(check.question.payload, b"UR001!");
+            assert!(!check.remembered && !check.optional);
+        }
+    }
+    assert_eq!(lights, 1);
+
+    let off = render_network_plain_command(spec_yaml(GRILL), "power_off".into(), HashMap::new());
+    let off = off.expect("renders");
+    assert_eq!(off.payload, b"UK004!");
+    assert_eq!(off.check, None, "off waits for nothing");
+}
+
+#[test]
+fn the_grill_is_sent_three_digits() {
+    for (command, value) in [
+        ("set_grill_temperature", "225"),
+        ("set_probe1_target", "203"),
+        ("set_probe2_target", "165"),
+    ] {
+        let request = render_network_plain_command(
+            spec_yaml(GRILL),
+            command.into(),
+            text_map(&[("target", value)]),
+        )
+        .expect("renders");
+        assert_eq!(
+            String::from_utf8(request.payload).unwrap(),
+            example_body(GRILL, command)
+        );
+        assert_eq!(request.attempts, 1);
+    }
+    let probe = |value: &str| {
+        render_network_plain_command(
+            spec_yaml(GRILL),
+            "set_probe1_target".into(),
+            text_map(&[("target", value)]),
+        )
+    };
+    assert_eq!(probe("95").unwrap().payload, b"UF095!");
+    assert!(probe("258").is_err());
+}
+
+#[test]
+fn a_grills_status_reaches_its_cards() {
+    let climate = entity(GRILL, "Grill");
+    let poll = render_network_plain_state_request(spec_yaml(GRILL), climate.state_command.clone())
+        .expect("renders");
+    let frame = "5552e100a000e100060000000000000059020000ffffffff00000000cb00010003640003";
+    let reply = plain_lan_decode_binary_reply(poll.payload, unhex(frame));
+    assert!(reply.is_reply);
+    let read = |name: &str| {
+        read_network_entity(spec_yaml(GRILL), name.into(), reply.fields.clone())
+            .expect("reads")
+            .unwrap_or_else(|| panic!("{name} reads"))
+    };
+    assert_eq!(read("Probe 1 Temperature").number, Some(160.0));
+    assert_eq!(read("Probe 1 Target").number, Some(203.0));
+    assert_eq!(read("Probe 2 Temperature").raw, "Not plugged in");
+    assert_eq!(read("Fire State").label.as_deref(), Some("running"));
+    assert_eq!(read("Low Pellets").is_on, Some(false));
+    let roles = read_network_entity_roles(spec_yaml(GRILL), "Grill".into(), reply.fields.clone())
+        .expect("reads");
+    let role = |name: &str| {
+        let found = roles.iter().find(|r| r.role == name);
+        found.expect("the role reads").reading.raw.clone()
+    };
+    assert_eq!(role("current_temperature"), "225");
+    assert_eq!(role("target_temperature"), "225");
+    assert_eq!(role("hvac_mode"), "Lit");
+}
+
+/// Render `command`, fill it as a unit answering [`STATUS`] would have it
+/// filled, and give the bytes.
+fn to_the_unit(command: &str, values: &[(&str, &str)], sequence: &str) -> anyhow::Result<Vec<u8>> {
+    let request =
+        render_network_plain_command(spec_yaml(AIR_CONDITIONER), command.into(), text_map(values))?;
+    let poll =
+        render_network_plain_state_request(spec_yaml(AIR_CONDITIONER), "poll_hvac_status".into())?;
+    let status = "0000005e005301ffffffffffff2a0100fd060102104709600900000000";
+    let mut fields = plain_lan_decode_binary_reply(poll.payload, unhex(status)).fields;
+    fields.insert("sequence".into(), sequence.into());
+    plain_lan_settle(
+        PlainLanFrameDto {
+            payload: request.payload,
+            blanks: request.blanks,
+        },
+        fields,
+    )
+}
+
+/// Every frame against the spec's own example for it. The unit is on cool at
+/// 24 °C with the fan on medium, which each one has to carry along.
+#[test]
+fn the_air_conditioners_frames_are_the_specs() {
+    for (command, values, sequence) in [
+        ("set_hvac_mode", &[("mode", "1")][..], "4"),
+        ("set_temperature", &[("target_raw", "22.5")], "5"),
+        ("set_fan_mode", &[("fan", "3")], "6"),
+        ("turn_off", &[], "7"),
+    ] {
+        assert_eq!(
+            to_the_unit(command, values, sequence).expect("renders"),
+            unhex(&example_body(AIR_CONDITIONER, command)),
+            "{command}"
+        );
+    }
+    assert!(to_the_unit("set_temperature", &[("target_raw", "31")], "1").is_err());
+    assert!(to_the_unit("set_hvac_mode", &[("mode", "9")], "1").is_err());
+}
+
+#[test]
+fn the_air_conditioner_offers_each_pickers_own_choices() {
+    let unit = entity(AIR_CONDITIONER, "Air Conditioner");
+    assert_eq!(unit.setpoint_min, Some(16.0));
+    let labels = |role| {
+        let choices = &action(&unit, role).choices;
+        choices.iter().map(|c| c.label.clone()).collect::<Vec<_>>()
+    };
+    assert!(labels("set_hvac_mode").contains(&"cool".to_string()));
+    assert!(labels("set_fan_mode").contains(&"medium".to_string()));
+    // Heat asks, and auto may heat; cooling and off do not ask.
+    let mode = action(&unit, "set_hvac_mode");
+    assert!(mode.confirm.is_some());
+    assert_eq!(mode.confirm_values, ["2", "254"]);
+    assert_eq!(action(&unit, "turn_off").confirm, None);
+
+    let set = action(&unit, "set_value");
+    assert_eq!((set.min, set.max), (Some(16.0), Some(30.0)));
+}
+
+/// The frames that reset the unit or move it to another network share the
+/// header, and none of them is within reach.
+#[test]
+fn only_the_climate_frames_can_be_rendered() {
+    for command in ["leave", "reboot", "wifi_join", "set_cloud_ip"] {
+        let values = HashMap::new();
+        assert!(
+            render_network_plain_command(spec_yaml(AIR_CONDITIONER), command.into(), values)
+                .is_err(),
+            "{command}"
+        );
+    }
+}
+
+/// A reply read as bytes, reported as the scan reports it, finds its spec.
+#[test]
+fn binary_probe_replies_find_their_specs() {
+    let mut slingbox = vec![0; 124];
+    slingbox[..6].copy_from_slice(&[1, 1, 0, 0, 2, 0]);
+    slingbox[16] = 92;
+    slingbox[40..56].fill(0xA5);
+    let info = "0000005e005301ffffffffffff010000a1024850412d343931312c392e392e3900";
+    for (token, reply, key, name) in [
+        (
+            "gmg-udp",
+            b"GMG12345678".to_vec(),
+            "serial",
+            "Green Mountain",
+        ),
+        ("bgh-solidmation-udp", unhex(info), "source_mac", "BGH"),
+        ("slingbox", slingbox, "finder_id", "Slingbox"),
+    ] {
+        let fields = binary_discovery_fields(reply).expect("a reply that is known");
+        let mut device = answered(token);
+        device.txt = HashMap::from([(key.to_string(), fields[key].clone())]);
+        let found = match_network_device(catalogue(), device);
+        assert_eq!(found.len(), 1, "{token}: {found:?}");
+        assert!(found[0].device_name.contains(name), "{found:?}");
+    }
+}
+
+/// The set's own lists, which its spec can only describe in words.
+#[test]
+fn the_lg_pickers_ask_the_set_for_their_choices() {
+    const LG: &str = "lg-webos.yaml";
+    for (name, uri, list) in [
+        (
+            "App",
+            "ssap://com.webos.applicationManager/listLaunchPoints",
+            "launchPoints",
+        ),
+        ("Input", "ssap://tv/getExternalInputList", "devices"),
+    ] {
+        let picker = entity(LG, name);
+        let source = picker.options_source.as_ref().expect("a list to fetch");
+        assert_eq!(source.socket_uri.as_deref(), Some(uri));
+        assert_eq!(source.item, list);
+        assert_eq!(action(&picker, "select_option").transport, "websocket");
+        let frame = render_network_websocket_query(spec_yaml(LG), uri.into(), 7).expect("renders");
+        let frame: serde_json::Value = serde_json::from_str(&frame).expect("json");
+        assert_eq!(frame["id"], 7);
+        assert_eq!(frame["type"], "request");
+        assert_eq!(frame["uri"], uri);
+    }
 }

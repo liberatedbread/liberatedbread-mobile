@@ -160,6 +160,11 @@ void main() {
       find.widgetWithText(TextField, 'iRobot account email'),
       findsOneWidget,
     );
+    expect(
+      find.text('someone@example.com'),
+      findsOneWidget,
+      reason: 'what was typed is still there',
+    );
     expect(settings.values.keys.where((k) => k.startsWith('roomba.')), isEmpty);
   });
 }

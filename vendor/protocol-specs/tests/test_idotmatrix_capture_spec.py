@@ -3,6 +3,8 @@ from pathlib import Path
 import struct
 import zlib
 
+import yaml
+
 
 HEADER = struct.Struct("<HBBBIIHB")
 PUBLIC_PAYLOADS = (
@@ -113,3 +115,69 @@ def test_primary_service_expansion():
     assert f"{0x00FA:08x}-0000-1000-8000-00805f9b34fb" == (
         "000000fa-0000-1000-8000-00805f9b34fb"
     )
+
+
+def load_spec():
+    path = Path(__file__).parents[1] / "device-specs/devices/idotmatrix.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def raw_rgb_frames(pixels):
+    size = 4096
+    return [
+        struct.pack("<HBBBI", 9 + len(chunk), 0, 0, 2 if start else 0, len(pixels)) + chunk
+        for start in range(0, len(pixels), size)
+        for chunk in [pixels[start : start + size]]
+    ]
+
+
+def test_raw_rgb_frames_use_the_nine_byte_header():
+    upload = load_spec()["protocol_details"]["raw_rgb_upload"]
+    for name, example in upload["examples"].items():
+        width, height = map(int, name.split("x"))
+        pixels = b"\xff\x00\x00" * (width * height)
+        frames = raw_rgb_frames(pixels)
+        assert len(pixels) == example["total_length"]
+        assert [len(f) for f in frames] == example["frame_lengths"]
+        assert frames[0][: upload["header_bytes"]].hex() == example["first_header_hex"]
+        assert [f[4] for f in frames] == [0] + [2] * (len(frames) - 1)
+        assert b"".join(f[9:] for f in frames) == pixels
+
+
+def test_encoded_upload_repeats_the_whole_file_crc():
+    example = load_spec()["protocol_details"]["encoded_upload_example"]
+    body = bytes(4097)
+    assert f"{zlib.crc32(body):08x}" == example["crc32"]
+    assert [16 + len(body[i : i + 4096]) for i in (0, 4096)] == example["frame_lengths"]
+
+
+def test_public_text_payloads_match_the_text_layout():
+    text = load_spec()["protocol_details"]["text_upload"]
+    fields = text["metadata"]
+    assert sum(f["length"] for f in fields.values()) == text["metadata_bytes"] == 14
+    for (payload, _), tag in zip(PUBLIC_PAYLOADS, (2, 5), strict=True):
+        count = int.from_bytes(payload[:2], "little")
+        size = text["tags"][tag]["bitmap_bytes"]
+        assert payload[fields["constant_one"]["offset"]] == 1
+        assert len(payload) == 14 + count * (4 + size)
+        for i in range(count):
+            start = 14 + i * (4 + size)
+            assert payload[start : start + 4] == bytes([tag, 0xFF, 0xFF, 0xFF])
+    for entry in text["tags"].values():
+        width, height = map(int, entry["cell"].split("x"))
+        assert width * height // 8 == entry["bitmap_bytes"]
+
+
+def test_reply_status_values_differ_between_upload_kinds():
+    status = load_spec()["protocol_details"]["replies"]["status"]
+    assert status["encoded_upload"]["values"][1] == "send the next chunk"
+    assert status["diy_upload"]["values"][2] == "send the next chunk"
+    assert 2 not in status["encoded_upload"]["values"]
+
+
+def test_factory_reset_steps_are_marked_advanced():
+    service = next(s for s in load_spec()["services"] if s["uuid"].startswith("000000fa"))
+    commands = service["characteristics"][0]["commands"]
+    for name in ("reset_step_1", "reset_step_2"):
+        assert commands[name]["advanced"] is True
+        assert commands[name]["advanced_reason"]

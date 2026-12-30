@@ -597,7 +597,7 @@ protocol_details:
           - {name: "aux_12v_voltage", byte_offset: 22, length: 2, divisor: 1000, unit: "V", verification: "reported", source: "Battery-Emulator"}
           - {name: "insulation_resistance", byte_offset: 24, length: 2, unit: "kΩ", verification: "reported", source: "Battery-Emulator"}
           - {name: "hx", byte_offset: 28, length: 2, divisor: 100, unit: "%", verification: "reported", source: "Battery-Emulator (0x2B layout), OVMS"}
-          - {name: "state_of_charge", byte_offset: 31, length: 3, divisor: 10000, unit: "%", verification: "hypothesis", source: "Assumed to share the ZE0 offset, as Hx and capacity do; no open client decodes SOC from the 0x2B layout"}
+          - {name: "state_of_charge", byte_offset: 31, length: 3, divisor: 10000, unit: "%", verification: "reported", source: "Leaf Spy Lite 0.34.30 uses one set of offsets for every Leaf before ZE1"}
           - {name: "capacity_ah", byte_offset: 34, length: 4, divisor: 10000, unit: "Ah", verification: "reported", source: "Battery-Emulator (0x2B layout), OVMS"}
       ZE1:
         response_length: 53
@@ -607,7 +607,7 @@ protocol_details:
           - {name: "hv_pack_voltage", byte_offset: 20, length: 2, divisor: 100, unit: "V", verification: "reported", source: "py-nissan-leaf-obd-ble lbc decoder"}
           - {name: "aux_12v_voltage", byte_offset: 22, length: 2, divisor: 1000, unit: "V", verification: "reported", source: "Battery-Emulator (confirmed on its bench for ZE1)"}
           - {name: "insulation_resistance", byte_offset: 24, length: 2, unit: "kΩ", verification: "reported", source: "Battery-Emulator"}
-          - {name: "health_1024", byte_offset: 30, length: 2, divisor: 102.4, unit: "%", verification: "reported", source: "OVMS (Hx, citing Dala's 2018 Leaf CAN document) and py-nissan-leaf-obd-ble (hv_battery_health). Battery-Emulator disagrees: it reads no Hx from this layout and takes ZE1 Hx from group 0x61"}
+          - {name: "health_1024", byte_offset: 30, length: 2, divisor: 102.4, unit: "%", verification: "reported", source: "OVMS (Hx, citing Dala's 2018 Leaf CAN document) and py-nissan-leaf-obd-ble (hv_battery_health); Leaf Spy Lite reads its Hx from the same bytes. Battery-Emulator disagrees: it reads no Hx from this layout and takes ZE1 Hx from group 0x61"}
           - {name: "state_of_charge", byte_offset: 33, length: 3, divisor: 10000, unit: "%", verification: "reported", source: "OVMS, py-nissan-leaf-obd-ble"}
           - {name: "capacity_ah", byte_offset: 37, length: 3, divisor: 10000, unit: "Ah", verification: "reported", source: "OVMS, py-nissan-leaf-obd-ble"}
     group_02:
@@ -860,6 +860,8 @@ evidence:
     layout and whether ZE0/AZE0 answer group 0x61 are unresolved; see
     remaining_unknowns.
   artifacts:
+    - type: "static_analysis"
+      artifact: "Leaf Spy Lite 0.34.30 for Android: offsets of Hx, state of charge and capacity in the group 0x01 reply. A ff ff ff state of charge means no reading."
     - type: "community_repo"
       artifact: "github.com/dalathegreat/leaf_can_bus_messages @ 6eca0f8 (2026-07-06): README.md, canmsgs.xlsx"
     - type: "public_implementation"
@@ -872,8 +874,7 @@ evidence:
       artifact: "github.com/pbutterworth/nissan-leaf-obd-ble @ 6eebefe (2026-05-03): README.md, coordinator.py, manifest.json"
 
 remaining_unknowns:
-  - "AZE0 state-of-charge offset in group 0x01: assumed to equal ZE0's payload[31..33] because Hx and capacity share offsets, but no open client decodes SOC from the 0x2B layout."
-  - "ZE1 group 0x01 payload[30..31]: OVMS and py-nissan-leaf-obd-ble read it as Hx/'health' divided by 102.4; Battery-Emulator reads no Hx from this layout and uses group 0x61 instead. Which figure matches the dash or Leaf-Spy-style SOH is not established."
+  - "ZE1 group 0x01 payload[30..31]: OVMS and py-nissan-leaf-obd-ble read it as Hx/'health' divided by 102.4; Battery-Emulator reads no Hx from this layout and uses group 0x61 instead. Leaf Spy Lite takes its Hx from these bytes too. Which figure matches the dash is not established."
   - "HV current and HV pack voltage on ZE0/AZE0: offsets taken from the ZE1 decoder and supported only by sample dumps (hypothesis). The current's sign test in py-nissan-leaf-obd-ble masks bit 27 (0x8000000) rather than bit 31, which gives the same result for realistic currents; full two's complement is assumed here."
   - "The 12 V word at payload[22..23]: Battery-Emulator reads millivolts; the community spreadsheet's note says '/1024'. Millivolts is used here."
   - "Group 0x06 balancing-shunt bit layout: OVMS (24 bytes, 4 bits each, order 8421, then inverted) and Battery-Emulator (12 bytes, 8 bits each, LSB first) disagree."

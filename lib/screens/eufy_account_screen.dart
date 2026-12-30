@@ -29,6 +29,9 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
   bool _busy = false;
   String? _error;
 
+  /// Set while eufyMake waits for the code it emailed.
+  EufyCodeNeeded? _codeNeeded;
+
   /// The printers just saved, or null before a sign-in has worked.
   EufyAccount? _saved;
 
@@ -46,8 +49,12 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
             email: signIn.email,
             password: signIn.password,
             region: signIn.region,
+            emailedCode: signIn.emailedCode,
+            // No code, no token: that starts over, and a new code is sent.
+            codeToken: signIn.emailedCode == null ? null : _codeNeeded?.token,
           );
       accepted = true;
+      _codeNeeded = null;
       await store.save(account);
       // A new sign-in is how a new certificate is accepted.
       await ref.read(tlsTrustProvider).forget(E1CloudLink.pinOf(account));
@@ -55,6 +62,9 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       if (mounted) setState(() => _saved = account);
     } catch (e) {
       if (mounted) {
+        // Any other failure leaves the field as it is: a code that was asked
+        // for is still good after, say, a dropped connection.
+        if (e is EufyCodeNeeded) _codeNeeded = e;
         setState(
           () => _error = friendlyErrorText(
             e,
@@ -101,19 +111,23 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
             ],
             if (saved == null)
               CloudSignInForm(
+                // Without a key, an error appearing above it empties it.
+                key: const ValueKey('eufy-sign-in'),
                 busy: _busy,
+                asksForCode: _codeNeeded != null,
                 onSubmit: _signIn,
                 intro:
                     'Sign in with the account you use in the eufyMake or '
                     'AnkerMake app. This reads each printer\'s keys and saves '
                     'them on this device. A eufyMake E1 is then in the UV '
-                    'print studio, and while it is on screen the app talks to '
-                    'it through eufyMake\'s cloud. Your account password is '
-                    'used for that one request and is never saved.',
+                    'print studio. On your own network the app talks to it '
+                    'directly, and anywhere else through eufyMake\'s cloud. '
+                    'Your account password is used to sign in and is never '
+                    'saved.',
                 emailLabel: 'eufyMake account email',
                 emailEmptyError: 'Enter your eufyMake account email',
                 passwordLabel: 'eufyMake account password',
-                passwordHelper: 'Not stored. Sent to eufyMake once.',
+                passwordHelper: 'Not stored. Sent only to eufyMake.',
                 passwordEmptyError: 'Enter your eufyMake account password',
                 regionTitle: 'Account region',
                 regionFieldLabel: 'Region code',
@@ -151,10 +165,10 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       ),
       const SizedBox(height: 8),
       const Text(
-        'An E1 is controlled through eufyMake\'s cloud for now, with these '
-        'keys and not your password. They include the ones for reaching it '
-        'over your own network, so that this app can use them once it knows '
-        'how. You can export them from Settings to move to another client.',
+        'An E1 is controlled with these keys and not your password: directly '
+        'when it is on the same network as this device, and through '
+        'eufyMake\'s cloud when it is not. You can export them from Settings '
+        'to move to another client.',
       ),
       const SizedBox(height: 16),
       for (final printer in printers)

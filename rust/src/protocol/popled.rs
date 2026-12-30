@@ -44,7 +44,7 @@
 //! at a time. Nothing here talks to a canvas, so an upload survives power
 //! loss, and a multi-frame GIF animates with no connection held.
 
-use super::image_upload::{declared_max_chunk_size, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE};
+use super::image_upload::{check_payload, declared_max_chunk_size, validate_rgb_canvas};
 use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, Command, DeviceSpec};
@@ -369,14 +369,7 @@ fn upload_plan(
     frame_index: u32,
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
     let (write, notify) = resolve_channels(spec)?;
     let write_size =
         max_payload_per_write.min(declared_max_chunk_size(write).unwrap_or(DEFAULT_WRITE_CHUNK));

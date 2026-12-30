@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,10 +9,12 @@ import 'core/constants.dart';
 import 'core/theme.dart';
 import 'providers/ble_provider.dart';
 import 'providers/saved_device_provider.dart';
+import 'providers/settings_store_provider.dart';
 import 'providers/startup_warmup.dart';
 import 'screens/home_shell.dart';
 import 'screens/print_shared_file_screen.dart';
 import 'screens/terms_screen.dart';
+import 'services/keyring_fallback_settings_store.dart';
 import 'services/share_in_service.dart';
 import 'widgets/build_ribbon.dart';
 import 'widgets/content_width.dart';
@@ -40,7 +43,9 @@ class LiberatedBreadApp extends StatelessWidget {
       // than which copy this is. Hidden along with Flutter's DEBUG ribbon,
       // for the store screenshots, which are taken in demo mode.
       builder: (context, child) {
-        final app = TapOutsideUnfocus(child: child ?? const SizedBox.shrink());
+        final app = SessionOnlySecretsNotice(
+          child: TapOutsideUnfocus(child: child ?? const SizedBox.shrink()),
+        );
         if (isMockMode && WidgetsApp.debugAllowBannerOverride) {
           return BuildRibbon.demo(child: app);
         }
@@ -51,6 +56,64 @@ class LiberatedBreadApp extends StatelessWidget {
       home: const _TermsGate(),
     );
   }
+}
+
+/// The one line that says secrets may not be saved: shown once, when a
+/// [KeyringFallbackSettingsStore] (Linux) finds the system keyring locked,
+/// missing, failing or too slow and keeps this session's credentials in
+/// memory instead of asking to unlock it.
+class SessionOnlySecretsNotice extends ConsumerStatefulWidget {
+  final Widget child;
+
+  const SessionOnlySecretsNotice({super.key, required this.child});
+
+  // Not "locked": it is shown for a keyring that is missing, failing or just
+  // slow too. And no promise that nothing is saved — a keyring write already
+  // in flight when the session switched to memory can still land.
+  static const message =
+      'System keyring is locked or unavailable: logins you enter now may not '
+      'be remembered after the app closes.';
+
+  @override
+  ConsumerState<SessionOnlySecretsNotice> createState() =>
+      _SessionOnlySecretsNoticeState();
+}
+
+class _SessionOnlySecretsNoticeState
+    extends ConsumerState<SessionOnlySecretsNotice> {
+  ValueListenable<bool>? _sessionOnly;
+  bool _shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final store = ref.read(settingsStoreProvider);
+    if (store is KeyringFallbackSettingsStore) {
+      _sessionOnly = store.sessionOnly..addListener(_changed);
+      // Already decided before this widget existed.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _changed());
+    }
+  }
+
+  void _changed() {
+    if (_shown || !mounted || !(_sessionOnly?.value ?? false)) return;
+    _shown = true;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text(SessionOnlySecretsNotice.message),
+        duration: Duration(seconds: 8),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _sessionOnly?.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Dismisses the keyboard when someone taps outside the focused text field.

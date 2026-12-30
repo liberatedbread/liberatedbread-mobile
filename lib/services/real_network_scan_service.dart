@@ -521,6 +521,14 @@ typedef UdpPopledFieldReader =
 /// The dialect of a popled panel's binary reply, read by the Rust core.
 const _popledDialect = 'popled';
 
+/// Reads a reply that is a struct of bytes into the fields a spec's `binary:`
+/// keys name, or null when it is no kind the Rust core knows.
+typedef UdpBinaryFieldReader =
+    Future<Map<String, String>?> Function(List<int> datagram);
+
+/// The dialect of such a reply, whose offsets a spec gives in prose.
+const _binaryDialect = 'binary';
+
 /// The specs whose `udp_broadcast` probe this file already sends by hand.
 ///
 /// Each of these has a transport above that does more than send bytes and read
@@ -555,9 +563,9 @@ bool _probesWithTheirOwnTransport(String specKey) {
 
 /// The dialects [readUdpIdentityFields] can read, one per case of its switch.
 ///
-/// A probe whose stable keys are all in some other dialect (`binary:`, whose
-/// byte offsets a spec gives in prose) is not sent: no reply to it could be
-/// identified.
+/// A probe whose stable keys are all in some other dialect (`header:`, which
+/// belongs to announcements nothing here listens for) is not sent: no reply to
+/// it could be identified.
 const _readableIdentityDialects = {
   'payload',
   'csv',
@@ -565,6 +573,7 @@ const _readableIdentityDialects = {
   'xml',
   'field',
   _popledDialect,
+  _binaryDialect,
 };
 
 /// Read the identity fields a spec's `udp_broadcast.identity_mapping` names
@@ -587,12 +596,14 @@ const _readableIdentityDialects = {
 ///
 /// `popled:<name>` reads [popledFields] the same way: a LOY SPACE panel's
 /// reply is a checksummed binary frame, read by the Rust core's frame layer.
+/// So does `binary:<name>` read [binaryFields].
 @visibleForTesting
 Map<String, String> readUdpIdentityFields(
   List<int> payload,
   List<UdpIdentityFieldDto> fields, {
   List<String>? delimitedFields,
   Map<String, String>? popledFields,
+  Map<String, String>? binaryFields,
 }) {
   if (fields.isEmpty) return const {};
   String? text;
@@ -686,6 +697,8 @@ Map<String, String> readUdpIdentityFields(
             : null;
       case 'popled':
         value = popledFields?[field.path]?.trim();
+      case _binaryDialect:
+        value = binaryFields?[field.path]?.trim();
       default:
         // An unknown or unexecutable dialect (`tlv:`) reads nothing rather
         // than guessing — a wrong MAC is worse than no MAC, because it is
@@ -1258,6 +1271,9 @@ class RealNetworkScanService implements NetworkScanService {
   /// panel's reply identifies nothing.
   final UdpPopledFieldReader? popledFieldReader;
 
+  /// Reads the replies whose identity is in the `binary` dialect.
+  final UdpBinaryFieldReader? binaryFieldReader;
+
   /// Binds every UDP socket this service opens. Injectable so a test can hand
   /// out a socket that behaves like a REFUSED one — a send that returns 0 and
   /// delivers its SocketException on the stream a microtask later, closing the
@@ -1279,6 +1295,7 @@ class RealNetworkScanService implements NetworkScanService {
     this.nameCache,
     this.delimitedFieldReader,
     this.popledFieldReader,
+    this.binaryFieldReader,
     InterfaceLister? interfaceLister,
     DatagramBinder? binder,
     bool? isApplePlatform,
@@ -1355,6 +1372,9 @@ class RealNetworkScanService implements NetworkScanService {
               Log.net.debug('interface enumeration failed: $e');
               return null;
             });
+        session.ownAddresses = await localAddresses(
+          lister: interfaceLister,
+        ).catchError((Object e) => <String>{});
         // A denial is only real when a transport observed EHOSTUNREACH; any
         // other throw is a plain failure. Shared so every transport maps its
         // error the same way (F-001).
@@ -2131,7 +2151,7 @@ class RealNetworkScanService implements NetworkScanService {
         // reads as a reply of no shape: one datagram must not end the receive
         // loop and every later reply with it.
         List<String>? delimited;
-        if (_readsDelimitedFields(probes)) {
+        if (_readsDialect(probes, _delimitedDialect)) {
           delimited = await delimitedFieldReader
               ?.call(datagram.data)
               .catchError((Object e) {
@@ -2141,11 +2161,21 @@ class RealNetworkScanService implements NetworkScanService {
         }
 
         Map<String, String>? popled;
-        if (_readsPopledFields(probes)) {
+        if (_readsDialect(probes, _popledDialect)) {
           popled = await popledFieldReader?.call(datagram.data).catchError((
             Object e,
           ) {
             Log.net.debug('popled reply unreadable: $e');
+            return null;
+          });
+        }
+
+        Map<String, String>? binary;
+        if (_readsDialect(probes, _binaryDialect)) {
+          binary = await binaryFieldReader?.call(datagram.data).catchError((
+            Object e,
+          ) {
+            Log.net.debug('binary reply unreadable: $e');
             return null;
           });
         }
@@ -2161,6 +2191,7 @@ class RealNetworkScanService implements NetworkScanService {
             [...probe.stableKeys, ?probe.displayField],
             delimitedFields: delimited,
             popledFields: popled,
+            binaryFields: binary,
           );
           if (read.length > fields.length) {
             fields = read;
@@ -2168,7 +2199,8 @@ class RealNetworkScanService implements NetworkScanService {
           }
         }
         if (answered == null || fields.isEmpty) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected catalogue :$port datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'no id parsed)',
@@ -2225,19 +2257,13 @@ class RealNetworkScanService implements NetworkScanService {
     }
   }
 
-  static bool _readsPopledFields(List<UdpProbeDto> probes) => probes.any(
-    (probe) => [
-      ...probe.stableKeys,
-      ?probe.displayField,
-    ].any((field) => field.dialect == _popledDialect),
-  );
-
-  static bool _readsDelimitedFields(List<UdpProbeDto> probes) => probes.any(
-    (probe) => [
-      ...probe.stableKeys,
-      ?probe.displayField,
-    ].any((field) => field.dialect == _delimitedDialect),
-  );
+  static bool _readsDialect(List<UdpProbeDto> probes, String dialect) =>
+      probes.any(
+        (probe) => [
+          ...probe.stableKeys,
+          ?probe.displayField,
+        ].any((field) => field.dialect == dialect),
+      );
 
   /// Broadcast the Ubiquiti discovery probe (UDP 10001) and collect the TLV
   /// replies. Every UniFi device — cameras, APs, switches, gateways — answers
@@ -2281,7 +2307,8 @@ class RealNetworkScanService implements NetworkScanService {
         // the same rule the SSDP transport applies. Logged so a device dropped
         // for an unrecognized reply shape is visible, not silent.
         if (parsed.mac == null && parsed.hostname == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected Ubiquiti :$_ubiquitiPort datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'no id parsed)',
@@ -2421,7 +2448,8 @@ class RealNetworkScanService implements NetworkScanService {
         }
         // Neither shape — our own 4-byte MNDP echo, or an unrecognized reply.
         if (datagram.data.length > 4) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected :5678 datagram from $host '
             '(${datagram.data.length}B, not MNDP or iRobot)',
           );
@@ -2442,8 +2470,8 @@ class RealNetworkScanService implements NetworkScanService {
   /// listens for the scan window. The 6667 cipher runs in [codec] (Rust), which
   /// also reads the gwId identity out; the device is emitted at its own
   /// advertised IP and tagged with [_tuyaLanProtocol] so the Tuya spec claims
-  /// it. Control needs the per-device local key this project does not hold, so
-  /// this identifies only.
+  /// it. The id and version it carries are what a control session needs beside
+  /// the local key its owner supplies.
   Future<TransportOutcome> _runTuya(
     _ScanSession session,
     void Function(NetworkDevice) emit,
@@ -2512,7 +2540,8 @@ class RealNetworkScanService implements NetworkScanService {
         // Logged so a genuine Tuya beacon we failed to read (a newer framing,
         // an unreadable cipher) is visible rather than silently dropped.
         if (parsed == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected Tuya :$port datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'not a readable broadcast)',
@@ -2882,7 +2911,8 @@ class RealNetworkScanService implements NetworkScanService {
         if (datagram == null) continue;
         final parsed = parseKnxSearchResponse(datagram.data);
         if (parsed == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected KNX :$_knxPort datagram from '
             '${datagram.address.address} (${datagram.data.length}B)',
           );
@@ -3049,7 +3079,10 @@ class RealNetworkScanService implements NetworkScanService {
             host: address.address.address,
             name: instanceNameOf(instanceName),
             hostname: srv.target,
-            port: srv.port,
+            // RFC 6763 §6.1: port 0 is "no service on this instance"
+            // (`_device-info._tcp` is all metadata). Kept as a port it
+            // showed as ":0", and won the merge over a real SSDP port.
+            port: srv.port == 0 ? null : srv.port,
             serviceTypes: [serviceTypeOf(instanceName)],
             pictogram: mdnsPictogram([
               serviceTypeOf(instanceName),
@@ -3147,7 +3180,8 @@ class RealNetworkScanService implements NetworkScanService {
         if (location == null &&
             searchTarget == null &&
             headers['server'] == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected SSDP datagram from '
             '${datagram.address.address} (no LOCATION/ST/SERVER)',
           );
@@ -3392,7 +3426,8 @@ class RealNetworkScanService implements NetworkScanService {
           // A reply reached us but did not decode to a Kasa get_sysinfo — a
           // non-Kasa service on :9999, or a shape we don't read. Logged so it
           // is not a silent drop.
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected Kasa :$_kasaPort datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'not a get_sysinfo reply)',
@@ -3570,6 +3605,17 @@ class _ScanSession {
 
   /// How many devices have been asked their name, against [_maxNameQueries].
   int nameQueries = 0;
+
+  /// This host's own addresses, or none when they could not be listed.
+  Set<String> ownAddresses = const {};
+
+  /// Log a datagram nothing could be read from, unless this host sent it: the
+  /// OS hands every broadcast probe back to the socket it came from. Only the
+  /// line is skipped, so a responder on this host is still heard.
+  void logRejected(Datagram datagram, String message) {
+    if (ownAddresses.contains(datagram.address.address)) return;
+    Log.net.debug(message);
+  }
 
   MDnsClient? mdns;
   RawDatagramSocket? ssdpSocket;

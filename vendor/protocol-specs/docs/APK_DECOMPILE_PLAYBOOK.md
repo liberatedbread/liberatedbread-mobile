@@ -4,7 +4,7 @@ Use this when you do **not** have the physical device.
 
 > **Canonical artifact location:** `~/research/<device-dir>/` is the one true home for all
 > downloaded APKs, decompiled output, hashes, and raw research notes. Nothing from
-> `~/research/` is ever committed to the repo. See [Research directory convention](#research-directory-convention).
+> `~/research/` is ever committed to the repo. See [Research directory convention](#4-research-directory-convention).
 
 ## Goal
 
@@ -21,7 +21,7 @@ experience, not guesswork.
 ### Tier 1: apkeep via Google Play (gold standard)
 
 ```bash
-apkeep -a <package_id> .
+apkeep -a <package_id> -d google-play -e "$APKEEP_EMAIL" -t "$APKEEP_AAS_TOKEN" .
 ```
 
 Requires `APKEEP_EMAIL` and `APKEEP_AAS_TOKEN` env vars. This is the only source that delivers a
@@ -251,7 +251,7 @@ sha256sum ~/research/<device-dir>/*.apk > ~/research/<device-dir>/SHA256SUMS.txt
 
 # 3. Decompile (uses jadx via scripts/run_static_target.sh)
 #    This writes to workspace/static/<target_id>/ — keep it out of the repo.
-./scripts/run_static_target.sh <target_id>
+APK_ROOT=~/research/<device-dir> ./scripts/run_static_target.sh <target_id>
 
 # 4. Read the summary
 cat workspace/static/<target_id>/summary.md
@@ -298,4 +298,3 @@ Only these go into the repo — everything else stays in `~/research/`:
 ## Currently hunting
 
 See [`GAPS.md`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/GAPS.md) for the current list of targets that need device-spec YAMLs.
-27 targets are in early research phase — pick one and run the playbook.

@@ -98,10 +98,11 @@ pub struct ClassicEntityDto {
 }
 
 /// An alarm for the device to keep. The date is the day a one-off rings, and
-/// for a daily one the day it is sent.
+/// for a repeating one the day it is sent.
 #[derive(Debug, Clone)]
 pub struct ClassicAlarmDto {
-    pub daily: bool,
+    /// The days it rings, 1 for Monday to 7 for Sunday; none for a one-off.
+    pub weekdays: Vec<u8>,
     pub year: u16,
     pub month: u8,
     pub day: u8,
@@ -130,6 +131,10 @@ pub struct ClassicPlanDto {
     pub entities: Vec<ClassicEntityDto>,
     /// How many alarms it keeps and rings by itself; 0 for none.
     pub alarm_slots: u8,
+    /// Whether an alarm can ring once, and on chosen days of the week. Every
+    /// day always can.
+    pub alarm_once: bool,
+    pub alarm_weekdays: bool,
     /// The commands that write one alarm slot. Whoever keeps the list of alarms
     /// sends these, and would not know it if anyone else did.
     pub alarm_commands: Vec<String>,
@@ -207,6 +212,8 @@ impl ClassicSession {
                 .collect(),
             entities: spec.entities.iter().map(entity_dto).collect(),
             alarm_slots: spec.alarms.as_ref().map_or(0, |a| a.slots),
+            alarm_once: spec.alarms.as_ref().is_some_and(|a| a.one_off),
+            alarm_weekdays: spec.alarms.as_ref().is_some_and(|a| a.weekdays.is_some()),
             alarm_commands: spec
                 .alarms
                 .as_ref()
@@ -228,7 +235,7 @@ impl ClassicSession {
         let wanted: Vec<Alarm> = alarms
             .iter()
             .map(|a| Alarm {
-                daily: a.daily,
+                weekdays: std::array::from_fn(|i| a.weekdays.contains(&(i as u8 + 1))),
                 year: a.year,
                 month: a.month,
                 day: a.day,

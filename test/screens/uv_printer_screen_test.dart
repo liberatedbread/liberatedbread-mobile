@@ -74,6 +74,30 @@ Finder _button(String label) => find.ancestor(
 );
 
 void main() {
+  testWidgets('a printer with a light has a switch for it, busy or not', (
+    tester,
+  ) async {
+    final printer = SimulatedUvPrinter.workshop();
+    await _pump(tester, printer);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      false,
+    );
+
+    await _tap(tester, find.byType(SwitchListTile));
+    expect(printer.taken.last, isA<UvLight>().having((l) => l.on, 'on', true));
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      true,
+    );
+    await _finish(tester);
+  });
+
+  testWidgets('one without a light has no switch', (tester) async {
+    await _pump(tester, SimulatedUvPrinter.compact());
+    expect(find.byType(SwitchListTile), findsNothing);
+  });
+
   testWidgets('a printer with everything shows everything', (tester) async {
     final printer = SimulatedUvPrinter.workshop();
     await _pump(tester, printer);

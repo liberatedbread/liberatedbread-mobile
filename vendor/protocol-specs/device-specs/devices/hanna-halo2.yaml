@@ -1,0 +1,197 @@
+# Hanna HALO2 pH tester — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Hanna Lab for Android 4.4 (404000), static analysis: advertisement,
+#     commands, readings.
+#   - HALO2 HI9810422 manual: Bluetooth menu.
+
+device:
+  name: "Hanna HALO2 Wireless pH Tester"
+  manufacturer: "Hanna Instruments"
+  manufacturer_status: "active"
+  aliases: ["HALO2", "HI9810422"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a HALO2 by this project."
+  protocol: "ble"
+  type: "ph-meter"
+  category: "sensor"
+  notes: >
+    A pocket pH tester. It streams pH, millivolts and temperature as lines of
+    text.
+
+    The first HALO probes use another service and a binary format, and are
+    not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Hanna publishes an app but no protocol."
+
+  identification:
+    manufacturer_data:
+      company_id: 1935
+      company_id_hex: "0x078F"
+      description: "8f 07, then 01 00 for a HALO2. Other Hanna meters send 02 00 (HI97105) or 04 00 (HI98594)."
+    notes: "The service is the common Nordic serial port, so it does not identify the tester."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 1935
+            match: "prefix"
+            pattern: "0100"
+        notes: "The pattern is the data after the company ID."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Bluetooth has three settings on the tester: off, on without pairing, and on with pairing."
+    methods:
+      - type: "ble_direct"
+        name: "Switch Bluetooth on and connect"
+        verified: false
+        basis: "The HI9810422 manual and static analysis of the vendor's app."
+        description: "Choose a Bluetooth setting, connect, start the stream."
+        ble:
+          pairing_required: false
+          pin_source: "Shown on the tester when PAIr is chosen."
+          service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        steps:
+          - action: "With the Setup button in the battery compartment, choose On BLU, or PAIr BLU to use a PIN."
+            actor: "user"
+            expect: "The Bluetooth sign blinks. The tester can be found for up to 45 seconds."
+          - action: "Connect, wait 3 seconds, turn on notifications and send start_readings."
+            actor: "client"
+            expect: "Lines starting with M that match the display."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The manual describes clearing the calibration, not a full reset. Clear the pairing with dEL PAIR in the setup menu."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth bond, if paired"]
+      issued_to_client: ["The Bluetooth bond, if paired"]
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: true
+      notes: "Choose PAIr BLU in the setup menu."
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      notes: "dEL PAIR in the setup menu."
+    notes: "Set to PAIr BLU, the tester shows a six-digit PIN to type on the phone. Set to On BLU, it needs none."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Serial port (Nordic UART)"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Commands"
+        properties: ["write"]
+        notes: "Text with no line ending."
+        commands:
+          get_info:
+            description: "Ask for the model, firmware and serial number. See Info."
+            value: [0x69, 0x6E, 0x66, 0x6F]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery level. The answer is GB, then percent."
+            value: [0x67, 0x65, 0x74, 0x20, 0x62, 0x61, 0x74, 0x74, 0x65, 0x72, 0x79]
+            verification: "reported"
+          get_setup:
+            description: "Ask for the settings. The answer starts with GS."
+            value: [0x67, 0x65, 0x74, 0x20, 0x73, 0x65, 0x74, 0x75, 0x70]
+            verification: "reported"
+          get_calibration:
+            description: "Ask about the last calibration. The answer starts with GG."
+            value: [0x67, 0x65, 0x74, 0x20, 0x67, 0x6C, 0x70]
+            verification: "reported"
+          start_readings:
+            description: "Start the stream."
+            value: [0x73, 0x65, 0x74, 0x20, 0x6D, 0x65, 0x61, 0x73, 0x20, 0x6F, 0x6E]
+            verification: "reported"
+          stop_readings:
+            description: "Stop the stream."
+            value: [0x73, 0x65, 0x74, 0x20, 0x6D, 0x65, 0x61, 0x73, 0x20, 0x6F, 0x66, 0x66]
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Readings and replies"
+        properties: ["notify"]
+        notes: "Text in Latin-1, separated by commas. Ack means done and NAck refused."
+
+payload_formats:
+  Reading:
+    description: "One line of the stream. The first field is M; C is a calibration line and S a setup line."
+    delimiter: ","
+    fields:
+      - {index: 0, name: "kind", role: "framing", description: "M."}
+      - {index: 1, name: "tag", role: "framing", description: "- ordinary, T saved with the button, W waiting to settle, S settled."}
+      - {index: 2, name: "status", description: "A decimal number made of bits; see protocol_details.status_bits."}
+      - {index: 3, name: "ph", unit: "pH"}
+      - {index: 5, name: "potential", unit: "mV"}
+      - {index: 7, name: "temperature", description: "In the unit of the next field."}
+      - {index: 8, name: "temperature_unit", role: "framing", description: "Celsius if it contains ℃ or C, otherwise Fahrenheit."}
+  Info:
+    description: "The answer to get_info."
+    delimiter: ","
+    fields:
+      - {index: 0, name: "kind", role: "framing", description: "I."}
+      - {index: 1, name: "model", role: "identity"}
+      - {index: 2, name: "name", role: "identity"}
+      - {index: 4, name: "firmware", role: "identity", description: "v105 is 1.05."}
+      - {index: 8, name: "serial_number", role: "identity", description: "Do not log it."}
+      - {index: 9, name: "factory_calibration", role: "timestamp", description: "yyyyMMddHHmmss."}
+
+protocol_details:
+  status_bits:
+    1: "pH is steady"
+    4: "Temperature is steady"
+    8: "Temperature sensor is broken"
+    16: "Temperature too low"
+    32: "Temperature too high"
+    256: "mV too low"
+    512: "mV too high"
+    2048: "pH too low"
+    4096: "pH too high"
+    8192: "pH outside the calibrated range"
+  left_out: "Calibration, changing settings, the clock and the name can also be set by text command. They are not listed because a mistake spoils later readings."
+
+remaining_unknowns:
+  - "The fields of a reading not listed here; 4 and 6 are probably units."
+  - "The advertised name."
+  - "Whether each notification holds exactly one line."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Hanna Lab for Android, com.hannainst.hannalab 4.4 (404000)"
+      sha256: "f0fd793de36d43489d897d1bf4d50422a48982ce7911ccaf037d5b2714b8f4d4"
+
+helpful_urls:
+  - title: "HALO2 HI9810422 manual"
+    url: "https://cdn2.hubspot.net/hubfs/2134380/product-manuals/MAN9810422_10_21_web.pdf"
+    kind: "manual"
+    description: "The HI9810422 HALO2 field tester."
+  - title: "HALO2 field tester"
+    url: "https://hannainst.com/halo2-wireless-ph-tester-field.html"
+    kind: "vendor_support"
+    description: "Product page for the HI9810422."

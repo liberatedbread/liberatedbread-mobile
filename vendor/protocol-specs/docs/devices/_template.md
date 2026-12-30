@@ -31,7 +31,7 @@ this into `device.setup` in the machine-readable spec.
 | Property | Value |
 |----------|-------|
 | Setup required | Yes / No (most BLE devices: No) |
-| Method | `softap_http` / `softap_soap` / `ble_provisioning` / `ble_direct` / `bt_classic_pairing` / `wired` / `device_ui` / `button_pairing` / `cloud_account` |
+| Method | one of the types in [Initial Device Setup](../protocols/device-setup.md) |
 | Setup AP / advertised name | e.g. `Wemo.*`, `Vector-XXXX` |
 | Passphrase protection | plaintext / device_encrypted / tls / not_applicable |
 | Confidence | high (ran it) / medium (public source) / low (inferred) |

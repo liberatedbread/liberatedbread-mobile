@@ -982,7 +982,7 @@ def test_documented_crockpot_response_drives_every_crockpot_entity(
     a device answers "what do I show?" without reading anything else.
     """
     returned = parse_soap_response(endpoints["GetCrockpotState"]["response_body"]["example"])
-    assert set(returned) == {"mode", "time", "cookedTime"}
+    assert set(returned) == {"mode", "time", "cookedTime", "timeStamp"}
 
     documented = {
         field["name"] for field in endpoints["GetCrockpotState"]["response_body"]["fields"]
@@ -1126,3 +1126,49 @@ def test_scheduling_states_what_it_cannot_do(scheduling):
     for example in scheduling["storage"]["examples"]:
         assert example["source"]
         assert example["verification"] == "reported"
+
+
+def test_model_numbers_name_the_right_product(spec):
+    """Three model numbers used to sit on the wrong product."""
+    names = {v["model"]: v["name"] for v in spec["device"]["variants"]}
+    assert names["F7C027"] == "Wemo Switch"
+    assert names["F7C028"] == "Wemo Motion Sensor"
+    assert names["F7C031"] == "Wemo Bridge / Link"
+
+
+def test_wifi_join_without_a_channel_differs_only_by_the_channel(spec):
+    """The Outdoor Plug's own service description lists no channel input."""
+    full = spec["commands"]["setup_connect_home_network"]
+    short = spec["commands"]["setup_connect_home_network_no_channel"]
+    assert short["action"] == full["action"] == "ConnectHomeNetwork"
+    for key in ("arguments", "parameters"):
+        assert set(full[key]) - set(short[key]) == {"channel"}
+        assert set(short[key]) <= set(full[key])
+
+
+def test_resetup_is_advanced_and_heating_variants_carry_an_advisory(spec):
+    """ReSetup erases something for good at every value; two variants make heat."""
+    resetup = spec["commands"]["setup_resetup"]
+    assert set(resetup["parameters"]["reset"]["values"]) == {"1", "2", "5"}
+    assert resetup["advanced"] is True
+    assert "Wi-Fi" in resetup["advanced_reason"]
+    advisory = spec["device"]["safety_advisory"]
+    assert advisory["severity"] == "warning"
+    names = {v["name"] for v in spec["device"]["variants"]}
+    for variant in ("Holmes Smart Heater A/B", "Crock-Pot Smart Slow Cooker"):
+        assert variant in names
+    assert "Holmes Smart Heater" in advisory["summary"]
+    assert "Crock-Pot" in advisory["summary"]
+
+
+def test_no_vendor_app_resource_identifiers():
+    """The app's widget directory names are its own identifiers, not facts."""
+    text = SPEC_PATH.read_text(encoding="utf-8")
+    assert "apk_widgets" not in text
+    assert not re.search(r'"wemo_[a-z0-9_]+"', text)
+
+
+def test_verification_script_uses_the_specs_deviceinfo_service():
+    import wemo_control
+
+    assert wemo_control.SERVICE_DEVICEINF == "urn:Belkin:service:deviceinfo:1"

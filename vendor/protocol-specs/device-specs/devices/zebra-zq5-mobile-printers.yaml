@@ -1,0 +1,183 @@
+# Zebra ZQ500 series mobile printers (ZQ510, ZQ511, ZQ520, ZQ521) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Zebra's application note on Bluetooth LE for Link-OS printers, 2014-12,
+#     written for the ZQ500 series.
+#   - Zebra's ZPL programming guide, for ~HI and ~HS.
+
+device:
+  name: "Zebra ZQ500 Series Mobile Printers"
+  manufacturer: "Zebra Technologies"
+  manufacturer_status: "active"
+  aliases: ["Zebra ZQ510", "Zebra ZQ511", "Zebra ZQ520", "Zebra ZQ521"]
+  companion_apps:
+    - {name: "Zebra Printer Setup Utility", package: "com.zebra.printersetup", role: "primary", platform: "android"}
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: "Written from Zebra's documentation. Not tried on a Zebra by this project."
+  protocol: "ble"
+  type: "label-printer"
+  category: "printer"
+  notes: >
+    Belt printers for labels and receipts. Over Bluetooth LE they offer one
+    service that carries the same text commands as the serial port, in ZPL
+    or CPCL. Zebra's note calls it slow, about 80 bytes a second when it was
+    written, and advises Classic Bluetooth's serial port for big jobs.
+
+    Identify-only, because the replies are free text. The note was written
+    for the ZQ510 and ZQ520 and says later Link-OS printers with Bluetooth LE
+    work the same way. The ZQ511 and ZQ521 are such printers.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/application-notes/AppNote-BlueToothLE-v4.pdf"
+        title: "Link-OS Environment Bluetooth Low Energy"
+        covers: "Service, characteristics and settings."
+
+  identification:
+    notes: >
+      The Bluetooth name is the printer's serial number unless somebody
+      changed it, so there is no name to match. After connecting, look for
+      service 38eb4a80-c570-11e3-9507-0002a5d5c51b.
+
+  discovery:
+    none: >
+      Zebra does not say what the printer broadcasts, and its name is its serial
+      number. Let the user pick it, then check for the Zebra service.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Bluetooth LE is on by default. The bluetooth.le.controller_mode setting can turn it off."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Zebra's application note."
+        description: "Connect, turn on indications, and write commands."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the printer on."
+            actor: "user"
+          - action: "Connect and turn on indications for 38eb4a81-c570-11e3-9507-0002a5d5c51b."
+            actor: "client"
+          - action: "Write request_identity."
+            actor: "client"
+            expect: "The model, firmware version and resolution as text."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was looked up."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Bluetooth needs no network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The default asks for no security. An owner can require it with bluetooth.le.minimum_security."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "None by default. A printer set to a higher security level will ask."
+
+services:
+  - uuid: "38eb4a80-c570-11e3-9507-0002a5d5c51b"
+    name: "Zebra printer"
+    characteristics:
+      - uuid: "38eb4a81-c570-11e3-9507-0002a5d5c51b"
+        name: "From the printer"
+        properties: ["indicate"]
+        notes: "Replies are lost unless indications are on. A long reply comes in pieces; join them."
+      - uuid: "38eb4a82-c570-11e3-9507-0002a5d5c51b"
+        name: "To the printer"
+        properties: ["write", "write_without_response"]
+        notes: "Text commands. Split long ones to the connection's packet size, at most 512 bytes."
+        commands:
+          request_identity:
+            description: "~HI: ask for the model, firmware, resolution and memory."
+            value: [0x7e, 0x48, 0x49]
+            verification: "reported"
+          request_status:
+            description: "~HS: ask for the printer's status."
+            value: [0x7e, 0x48, 0x53]
+            verification: "reported"
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model"
+        properties: ["read"]
+        notes: "Such as ZQ510."
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+
+payload_formats:
+  IdentityReply:
+    description: "Reply to ~HI: text split by commas."
+    fields:
+      - {index: 0, name: "model"}
+      - {index: 1, name: "firmware", role: "framing"}
+      - {index: 2, name: "resolution", unit: "dots/mm"}
+      - {index: 3, name: "memory", description: "With KB at the end."}
+      - {index: 4, name: "options"}
+    parse_rules:
+      - "index counts the parts, from 0."
+    example_text: "XXXXXX,V1.0.0,dpm,000KB,X"
+  StatusReply:
+    description: "Reply to ~HS: three lines, each between 02 and 03 and ending 0d 0a. These are parts of line 1, split by commas."
+    fields:
+      - {index: 1, name: "paper_out", description: "1 when out."}
+      - {index: 2, name: "paused", description: "1 when paused."}
+      - {index: 3, name: "label_length", unit: "dots"}
+      - {index: 4, name: "waiting_labels", description: "Labels in the receive buffer."}
+      - {index: 5, name: "buffer_full"}
+      - {index: 10, name: "too_cold"}
+      - {index: 11, name: "too_hot"}
+    parse_rules:
+      - "index counts the parts, from 0."
+      - "Line 2, part 2 is 1 when the head is open."
+      - "Zebra says there may be no reply at all when out of labels, open or too hot."
+
+protocol_details:
+  printing: "Write a ZPL label, such as ^XA^FO20,20^A0N,40,40^FDHello^FS^XZ, or a CPCL one. The printer must be set to that language."
+  left_out: "Settings and firmware commands."
+
+remaining_unknowns:
+  - "What the printer broadcasts."
+  - "Confirmation on a ZQ511 or ZQ521."
+
+helpful_urls:
+  - title: "Link-OS Environment Bluetooth Low Energy (PDF)"
+    url: "https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/application-notes/AppNote-BlueToothLE-v4.pdf"
+    kind: "protocol_writeup"
+  - title: "ZPL command ~HI"
+    url: "https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hi.html"
+    kind: "protocol_writeup"
+  - title: "ZPL command ~HS"
+    url: "https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html"
+    kind: "protocol_writeup"
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Zebra AppNote-BlueToothLE-v4, 2014-12"
+      url: "https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/application-notes/AppNote-BlueToothLE-v4.pdf"
+      description: "Service, characteristics, indications, default name and settings."

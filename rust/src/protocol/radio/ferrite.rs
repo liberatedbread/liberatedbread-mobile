@@ -69,18 +69,7 @@ fn invalid<T>(reason: impl Into<String>) -> Result<T, ProtocolError> {
 }
 
 pub fn crc16(bytes: &[u8]) -> u16 {
-    let mut crc = 0xFFFFu16;
-    for &byte in bytes {
-        crc ^= u16::from(byte) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 {
-                (crc << 1) ^ 0x1021
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
+    crate::codec::crc::crc16_ccitt(0xFFFF, bytes)
 }
 
 fn cobs_encode(bytes: &[u8]) -> Vec<u8> {
@@ -960,6 +949,8 @@ pub fn channel_to_record(
     if channel.name.len() > 16 || !channel.name.bytes().all(|b| (0x20..0x7F).contains(&b)) {
         return invalid("channel names are up to 16 printable ASCII bytes");
     }
+    // An erased slot reads back as a record with nothing in it.
+    let base = base.filter(|r| r.what != what::CHANNEL || !r.data.is_empty());
     let mut data = match base {
         Some(record) if record.what == what::CHANNEL => {
             if ![CHANNEL_RECORD_LEN, CHANNEL_RECORD_LEN - 1].contains(&record.data.len()) {
@@ -1055,6 +1046,32 @@ mod tests {
         Archive::factory().hello
     }
 
+    fn channel() -> Channel {
+        Channel {
+            slot: 1,
+            name: "W1AW".into(),
+            rx_freq_hz: 146_940_000,
+            tx_freq_hz: 146_340_000,
+            rx_only: false,
+            tx_tone: Tone {
+                mode: "ctcss".into(),
+                ctcss_tenth_hz: 1000,
+                dcs_code: 0,
+                dcs_inverted: false,
+            },
+            rx_tone: Tone {
+                mode: "dcs".into(),
+                ctcss_tenth_hz: 0,
+                dcs_code: 23,
+                dcs_inverted: true,
+            },
+            narrow: false,
+            power: "medium".into(),
+            skip: true,
+            mode_raw: Some(2),
+        }
+    }
+
     fn answer(ty: u8, sequence: u8, status: u8, rest: &[u8]) -> Vec<u8> {
         let mut payload = vec![status];
         payload.extend_from_slice(rest);
@@ -1129,6 +1146,20 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_goes_into_an_erased_slot_as_into_a_new_one() {
+        let mut archive = Archive::factory();
+        archive.records.retain(|r| r.what != what::CHANNEL);
+        let new = encode_channels(&archive, &[channel()]).unwrap();
+        archive
+            .records
+            .push(Record::new(what::CHANNEL, 0, Vec::new()));
+        let archive = Archive::new(archive.hello, archive.records).unwrap();
+        let erased = encode_channels(&archive, &[channel()]).unwrap();
+        assert_eq!(erased.records, new.records);
+        assert_eq!(decode_channels(&erased).unwrap().len(), 1);
+    }
+
+    #[test]
     fn record_payloads_and_fragmented_answers() {
         let read = read_record_payload(what::SETTINGS, 0, 200, 200);
         assert_eq!(read, [1, 0, 0, 200, 0, 200]);
@@ -1177,29 +1208,7 @@ mod tests {
     #[test]
     fn channels_round_trip_and_keep_unmodelled_fields() {
         let mut base = Archive::factory();
-        let original = Channel {
-            slot: 1,
-            name: "W1AW".into(),
-            rx_freq_hz: 146_940_000,
-            tx_freq_hz: 146_340_000,
-            rx_only: false,
-            tx_tone: Tone {
-                mode: "ctcss".into(),
-                ctcss_tenth_hz: 1000,
-                dcs_code: 0,
-                dcs_inverted: false,
-            },
-            rx_tone: Tone {
-                mode: "dcs".into(),
-                ctcss_tenth_hz: 0,
-                dcs_code: 23,
-                dcs_inverted: true,
-            },
-            narrow: false,
-            power: "medium".into(),
-            skip: true,
-            mode_raw: Some(2),
-        };
+        let original = channel();
         let mut record = channel_to_record(&original, None).unwrap();
         assert_eq!(record.data[2..4], NO_ZONE.to_le_bytes());
         record.data[2..4].copy_from_slice(&3u16.to_le_bytes());

@@ -1,0 +1,274 @@
+# Hioki instruments with the Z3210 wireless adapter — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - GENNECT Cross for Android 2.3.2, static analysis: identifiers, commands
+#     and how replies are split up.
+#   - Z3210 manual and GENNECT Cross guide: models and setup.
+
+device:
+  name: "Hioki Instruments with Wireless Adapter Z3210"
+  manufacturer: "Hioki"
+  manufacturer_status: "active"
+  aliases: ["Hioki Z3210", "Hioki BT3554-50", "Hioki BT3554-51", "Hioki BT3554-52", "Hioki CM3286-50", "GENNECT Cross"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app and guides. Not tried on a Hioki by this project."
+  protocol: "ble"
+  type: "test-instrument"
+  category: "tool"
+  notes: >
+    Battery testers, clamp meters, multimeters and other Hioki instruments
+    talk to a phone through the Z3210, a small adapter that fits behind the
+    battery cover. Without it these models have no Bluetooth.
+
+    EVERYTHING IS TEXT, in the style of SCPI: write a command ending in CR LF
+    and the answer comes back as text on the same characteristic. The commands
+    below are common to the instruments the app supports. Many instruments
+    have more of their own, which are not listed.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Hioki documents SCPI commands for its bench instruments, but these Bluetooth ones were read from its app."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not use a reading on a phone to decide that a circuit is safe to touch."
+    detail: >
+      A phone can show an old reading after the link drops, and the instrument
+      may be on hold or in another mode. Check at the instrument itself, on a
+      known live source before and after.
+    acknowledge_required: false
+
+  identification:
+    service_uuids: ["275ce3d8-b906-4475-8dd7-76af0db742bf"]
+    notes: "The app scans for this service. Ask for the identity after connecting to learn which instrument it is."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["275ce3d8-b906-4475-8dd7-76af0db742bf"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No pairing or account, according to Hioki's guide."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Hioki's guides and static analysis of its app."
+        description: "Fit the adapter, connect, turn on indications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Take the battery cover off, fit the Z3210 and switch the instrument on."
+            actor: "user"
+          - action: "Connect, turn on indications and write get_identity."
+            actor: "client"
+            expect: "HIOKI, the model, the serial number and the version, separated by commas."
+          - action: "Write get_readings as often as you want a reading."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The guide says no pairing is needed, so anyone nearby may be able to connect."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+
+  variants:
+    - {model: "BT3554-50 / -51 / -52", notes: "Battery testers: resistance, voltage and temperature."}
+    - {model: "CM3286-50", notes: "Clamp power meter: voltage, current and power."}
+    - {model: "Other Z3210 instruments", notes: "The guide also lists the DT4261, CM4371-50, IR4052-50, FT6031-50 and more."}
+
+services:
+  - uuid: "275ce3d8-b906-4475-8dd7-76af0db742bf"
+    name: "Instrument"
+    initialization:
+      - characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+        subscribe: true
+    characteristics:
+      - uuid: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+        name: "Commands and replies"
+        properties: ["write", "indicate"]
+        notes: "One characteristic for both directions. The app turns on indications, not notifications. A long reply can arrive in pieces; join them up to the CR LF."
+        format:
+          - {offset: 0, length: 20, name: "reply", type: "string", notes: "The first 20 characters of a reply, whatever was asked."}
+        commands:
+          get_identity:
+            description: "Ask for the maker, model, serial number and version."
+            value: [0x2a, 0x49, 0x44, 0x4e, 0x3f, 0x0d, 0x0a]
+            notes: "The text *IDN? and CR LF."
+            verification: "reported"
+          get_readings:
+            description: "Ask for the present readings."
+            value: [0x3a, 0x42, 0x4c, 0x45, 0x3a, 0x51, 0x4d, 0x45, 0x41, 0x53, 0x3f, 0x0d, 0x0a]
+            notes: "The text :BLE:QMEAS? and CR LF."
+            verification: "reported"
+          get_command_version:
+            description: "Ask which version of the command set it has."
+            value: [0x3a, 0x42, 0x4c, 0x45, 0x3a, 0x43, 0x4d, 0x44, 0x3a, 0x56, 0x45, 0x52, 0x3f, 0x0d, 0x0a]
+            notes: "The text :BLE:CMD:VER? and CR LF."
+            verification: "reported"
+          get_adapter_version:
+            description: "Ask for the adapter's firmware version."
+            value: [0x3a, 0x42, 0x4c, 0x45, 0x3a, 0x46, 0x49, 0x52, 0x4d, 0x3a, 0x56, 0x45, 0x52, 0x3f, 0x0d, 0x0a]
+            notes: "The text :BLE:FIRM:VER? and CR LF."
+            verification: "reported"
+          hold_on:
+            description: "Freeze the display."
+            value: [0x3a, 0x42, 0x4c, 0x45, 0x3a, 0x48, 0x4f, 0x4c, 0x44, 0x20, 0x31, 0x0d, 0x0a]
+            notes: "The text :BLE:HOLD 1 and CR LF."
+            verification: "hypothesis"
+          hold_off:
+            description: "Release the display."
+            value: [0x3a, 0x42, 0x4c, 0x45, 0x3a, 0x48, 0x4f, 0x4c, 0x44, 0x20, 0x30, 0x0d, 0x0a]
+            notes: "The text :BLE:HOLD 0 and CR LF."
+            verification: "hypothesis"
+          beep:
+            description: "Make the instrument beep."
+            value: [0x3a, 0x42, 0x4c, 0x45, 0x3a, 0x42, 0x45, 0x45, 0x50, 0x0d, 0x0a]
+            notes: "The text :BLE:BEEP and CR LF."
+            verification: "hypothesis"
+
+  - uuid: "1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0"
+    name: "Adapter firmware update"
+    notes: "The standard Silicon Labs update service. See features."
+    characteristics:
+      - uuid: "f7bf3564-fb6d-4e53-88a4-5e37e0326063"
+        name: "Update control"
+        properties: ["write"]
+        commands:
+          enter_update_mode:
+            description: "Restart the adapter into its bootloader. It may not work again until an update is sent."
+            value: [0x00]
+            advanced: true
+            advanced_reason: "Leaves the adapter waiting for a firmware image, which this project cannot supply."
+            notes: "The app writes this first. The restart is the Silicon Labs default."
+            verification: "reported"
+
+payload_formats:
+  Readings:
+    description: "The answer to get_readings: a line of numbers separated by commas, then a line of readings, each in square brackets."
+    parse_rules:
+      - "Split the second line at ][ and each reading at the commas."
+      - "Fields: value, prefix, unit, function, mode, status, second status. The prefix is empty, or a letter such as m or k that multiplies the unit."
+      - "A value containing OVER or OPEN is not a number."
+      - "What the numbers on the first line mean depends on the instrument."
+    example: "3,0,3,3,0,0 / [65.00,,V,4,0,,20][25.00,,A,4,0,,20] (made up by the app for its demo mode)"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["silabs_ota"]
+      transport: "ble"
+      services: ["1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0"]
+      image:
+        signing: "unknown"
+        source: "unknown"
+        format: "Silicon Labs GBL, one file for the adapter, named after its version."
+        notes: "The image is not in the app package. None was obtained."
+      enter:
+        how: "stack_characteristic"
+        command: "enter_update_mode"
+        notes: >
+          The app writes 00 to the control characteristic, f7bf3564-…. That it
+          restarts the adapter into its bootloader is the Silicon Labs
+          default, not something read from Hioki's app.
+      dfu_mode:
+        notes: >
+          Not established. The app's recovery screen scans without a service
+          filter and lets the user pick the adapter from a list.
+      recovery:
+        interrupted: "unknown"
+        notes: "The app has a recovery screen for an adapter whose update failed."
+      verification: "reported"
+      notes: >
+        After the first 00 the app sends the image to 984227f3-… in pieces of
+        128 bytes, then writes 03 and 04 to the control characteristic. From
+        static analysis only. This is for the adapter; the instrument's own
+        update is separate and was not decoded.
+
+protocol_details:
+  start: "The app asks for the identity first, then the command version, and asks for the adapter version if the command set is new enough."
+  hold_and_beep: "In the app as text, but nothing was found that sends them."
+
+entities:
+  - platform: "sensor"
+    name: "Reply"
+    state_characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+    state_mapping:
+      value: "reply"
+  - platform: "button"
+    name: "Get Readings"
+    icon: "mdi:refresh"
+    command_characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+    commands:
+      press: "get_readings"
+  - platform: "button"
+    name: "Identify"
+    icon: "mdi:information-outline"
+    command_characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+    commands:
+      press: "get_identity"
+  - platform: "button"
+    name: "Hold On"
+    icon: "mdi:pause"
+    command_characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+    commands:
+      press: "hold_on"
+  - platform: "button"
+    name: "Hold Off"
+    icon: "mdi:play"
+    command_characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+    commands:
+      press: "hold_off"
+  - platform: "button"
+    name: "Beep"
+    icon: "mdi:volume-high"
+    command_characteristic: "78b028ce-affd-4967-ab9e-dc336c8c94e7"
+    commands:
+      press: "beep"
+
+remaining_unknowns:
+  - "What each instrument puts on the first line and in the function and mode fields."
+  - "The advertised name."
+  - "Whether hold and beep work, and on which instruments."
+  - "The instruments' own commands, such as the clamp meters' harmonics and the testers' memory."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "GENNECT Cross for Android, com.hioki.dpm 2.3.2 (48)"
+      sha256: "1b9d423729c2d1957fe1ebc66516b29751eda8ddd07c5738ab5bafd5e05f5ccd"
+      description: "Identifiers, command text and reply splitting."
+
+helpful_urls:
+  - title: "Hioki Wireless Adapter Z3210"
+    url: "https://www.hioki.com/global/products/specialized-solutions/connecting-instruments/id_6780"
+    kind: "vendor_support"
+    description: "Which instruments take the adapter."

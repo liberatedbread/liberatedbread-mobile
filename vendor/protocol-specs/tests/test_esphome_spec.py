@@ -27,22 +27,11 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SPECS_DIR = REPO_ROOT / "device-specs" / "devices"
 SCHEMA_PATH = REPO_ROOT / "device-specs" / "schema.json"
 
 ESPHOME_SERVICE = "_esphomelib._tcp.local."
-
-
-@pytest.fixture(scope="module")
-def specs() -> dict:
-    """Every device spec, keyed by filename stem."""
-    out = {}
-    for path in sorted(SPECS_DIR.glob("*.yaml")):
-        out[path.stem] = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return out
 
 
 @pytest.fixture(scope="module")

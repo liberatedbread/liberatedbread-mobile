@@ -139,6 +139,54 @@ void main() {
     expect(specs['pack:Acme/two.yaml'], 'device_name: Two');
   });
 
+  group('a pack carrying the bundled specs verbatim', () {
+    test('withoutBundledDuplicates drops only the bundled copy of an '
+        'identical spec', () {
+      final merged = withoutBundledDuplicates(
+        bundled: {'vendor/a.yaml': 'A', 'vendor/b.yaml': 'B'},
+        packs: {'pack:p/a.yaml': 'A', 'pack:p/b.yaml': 'B changed'},
+      );
+      // A loads once, as the pack's copy (which would have won anyway). B's
+      // copies differ: a deliberate override, so both load as before.
+      expect(merged, {
+        'vendor/b.yaml': 'B',
+        'pack:p/a.yaml': 'A',
+        'pack:p/b.yaml': 'B changed',
+      });
+    });
+
+    test('installing the default pack does not double the catalogue', () async {
+      // Regression: the default pack IS the upstream catalogue the app
+      // bundles, and installing it took the loaded specs from 369 to 737 --
+      // every device twice, the startup parse ~3x slower, and a name
+      // collision logged for every device.
+      final bundledOnly = ProviderContainer();
+      addTearDown(bundledOnly.dispose);
+      final bundled = await bundledOnly.read(bundledDeviceSpecsProvider.future);
+      expect(bundled.length, greaterThan(100));
+
+      // The pack: every bundled spec under a pack key, plus one changed copy
+      // and one device the bundle does not have.
+      final firstKey = bundled.keys.first;
+      final pack = {
+        for (final MapEntry(:key, :value) in bundled.entries)
+          'pack:default/${key.replaceAll('/', '_')}': value,
+        'pack:default/changed.yaml': '${bundled[firstKey]}\n# fixed upstream\n',
+        'pack:default/new-device.yaml': 'device_name: Brand New',
+      };
+      final container = ProviderContainer(
+        overrides: [cachedSpecPacksProvider.overrideWith((ref) async => pack)],
+      );
+      addTearDown(container.dispose);
+
+      final specs = await container.read(deviceSpecsProvider.future);
+      // Every bundled spec once (as the pack's copy), plus the changed copy
+      // and the new device: NOT 2 x bundled + 2.
+      expect(specs, hasLength(bundled.length + 2));
+      expect(specs.keys.where((k) => !k.startsWith('pack:')), isEmpty);
+    });
+  });
+
   test('bundled specs survive when remote packs fail to load', () async {
     final container = ProviderContainer(
       overrides: [

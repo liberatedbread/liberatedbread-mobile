@@ -8,8 +8,15 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `broadcast_of`
+
 /// The UDP port a device listens for a search on.
 int ppppPort() => RustLib.instance.api.crateApiPpppApiPpppPort();
+
+/// The broadcast address of each network this machine is on, which takes its
+/// netmask to know: something Dart does not say. Empty when that fails.
+List<String> lanBroadcastAddresses() =>
+    RustLib.instance.api.crateApiPpppApiLanBroadcastAddresses();
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PpppSession>>
 abstract class PpppSession implements RustOpaqueInterface {

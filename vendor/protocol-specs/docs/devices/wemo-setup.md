@@ -143,10 +143,10 @@ usual Wemo port range (49152–49153 in setup mode).
 curl -s http://10.22.22.1:49153/setup.xml
 ```
 
-Take the control URLs from the `serviceList` rather than hardcoding them. Both
-`/upnp/control/WiFiSetup1` and `/upnp/control/wifi1` have been reported for
-`urn:Belkin:service:WiFiSetup:1` across firmware generations; `setup.xml` is
-authoritative for the device in front of you.
+Take the control URLs from the `serviceList` rather than hardcoding them.
+Every capture we hold uses `/upnp/control/WiFiSetup1` for
+`urn:Belkin:service:WiFiSetup:1`, but `setup.xml` is authoritative for the
+device in front of you.
 
 ### 2. Read the metadata that keys the passphrase encryption
 
@@ -233,6 +233,9 @@ Then call `ConnectHomeNetwork` with `ssid`, `auth`, `password` (the blob above),
 `encrypt` and `channel`. **Send it twice**, about 100 ms apart: pywemo notes
 the success rate is markedly higher, and the reason is not understood.
 
+Send `channel` only if the device's WiFiSetup service description lists it. The
+Outdoor Plug (WSP090) we have a capture of does not.
+
 For an open network, skip the encryption entirely: send `auth=OPEN`,
 `encrypt=NONE` and an empty `password`.
 
@@ -283,8 +286,12 @@ way. Status `3` is not a failure — give it a few more seconds before retrying.
 
 ### 6. Close setup and rediscover
 
-`CloseSetup` drops the setup AP and moves the device onto your network; it
-returns `status`, which should be `success`. On devices that have it, follow
+`NetworkStatus` 1 already means the device has joined. Some firmware, including
+the captured Outdoor Plug, has no `CloseSetup`; skip it there and carry on to
+rediscovery. A fault from it after a successful join is not an error either.
+
+Where it exists, `CloseSetup` drops the setup AP and moves the device onto your network; it
+returns `status`, which should be `success`. After a clean close, follow
 with `basicevent#SetSetupDoneStatus` — it is absent on some firmware, and its
 absence is not an error.
 

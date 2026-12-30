@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 import struct
 from pathlib import Path
 
@@ -265,3 +266,62 @@ def test_firmware_offer_is_metadata_only_and_capture_status_is_explicit():
     assert dfu["recovery"]["interrupted"] == "unknown"
     assert SPEC["device"]["testing"]["status"] == "untested"
     assert SPEC["device"]["testing"]["detail"] == "capture-verified"
+
+
+def _udp_search():
+    methods = SPEC["device"]["discovery"]["methods"]
+    return next(m["udp_broadcast"] for m in methods if m["type"] == "udp_broadcast")
+
+
+def test_lan_search_probe_and_reply_example():
+    lan = DETAILS["lan_discovery"]
+    search = _udp_search()
+    assert search["port"] == lan["port"] == 32108
+    # The reply goes to the probe's source port, so no fixed listen port.
+    assert "listen_port" not in search
+    assert search["probe_hex"] == lan["probe"] == struct.pack(">BBH", 0xF1, 0x30, 0).hex()
+
+    reply = bytes.fromhex(lan["synthetic_example"]["reply_hex"])
+    magic, kind, length = struct.unpack(">BBH", reply[:4])
+    assert (magic, kind, length) == (0xF1, lan["reply_type"], len(reply) - 4)
+    assert len(reply) == lan["reply_length"]
+    parts = {f["field"]: reply[f["offset"] : f["offset"] + f["length"]] for f in lan["reply_payload"]}
+    assert sum(len(p) for p in parts.values()) == length
+    values = {
+        name: int.from_bytes(raw, "big") if name == "number" else raw.rstrip(b"\0").decode("ascii")
+        for name, raw in parts.items()
+    }
+    sources = [k["source"] for k in search["identity_mapping"]["stable_keys"]]
+    assert sources == [f"binary:{name}" for name in lan["composed_fields"]]
+    text = lan["composed_fields"]["p2p_did"].format(**values)
+    assert text == lan["synthetic_example"]["p2p_did"]
+    assert text.split("-")[0] in lan["known_prefixes"]
+
+    # Other PPPP devices answer too; only this maker's ids pass.
+    (rule,) = search["response_match"]
+    assert (rule["source"], rule["match"]) == (sources[0], "regex")
+    assert re.search(rule["value"], text)
+    assert not re.search(rule["value"], "ABCD-123456-EFGHI")
+
+
+def test_login_lists_the_headers_the_server_requires():
+    """Without both, the live server answers 10000 and never checks the account."""
+    flows = [m["token_flow"] for m in SPEC["device"]["setup"]["methods"] if "token_flow" in m]
+    login = next(r for r in flows[0]["requests"] if r["id"] == "login")
+    headers = {h["name"]: h["source"] for h in login["headers"] if not h.get("optional")}
+    assert headers == {"App_name": "literal:anker_make", "Model_type": "literal:PC"}
+    required = DETAILS["account_login"]["required_headers"]
+    assert all(source == f"literal:{required[name]}" for name, source in headers.items())
+    missing = next(o for o in login["outcomes"] if o.get("equals") == 10000)
+    assert missing["meaning"] != "bad_credentials"
+
+
+def test_discovery_names_match_the_device_list_fields():
+    cloud = next(m["cloud"] for m in SPEC["device"]["discovery"]["methods"] if m["type"] == "cloud")
+    listing = cloud["device_list_endpoint"]
+    flow = next(m["token_flow"] for m in SPEC["device"]["setup"]["methods"] if "token_flow" in m)
+    request = next(r for r in flow["requests"] if r["id"] == "list_printers")
+    assert listing["url"] == request["path"]
+    keys = [k["source"].rsplit(".", 1)[1] for k in listing["response_mapping"]["stable_keys"]]
+    assert keys == SPEC["device"]["discovery"]["identity"]["stable_keys"]
+    assert flow["result"]["id_field"] in keys

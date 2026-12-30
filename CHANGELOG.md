@@ -9,6 +9,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Devices from 95 more specs are recognised.** What the app can do with each
+  one is what its spec describes; most have not been tried on real hardware.
+- **LED panels: write text, add a picture or a GIF.** Text can be any colour,
+  can have emoji in it, and scrolls on panels that play animations. Photos and
+  GIFs are fitted to the panel. Also new in the editor: any colour, fill, undo
+  and redo, flip, move and invert.
+- **Pictures and animations on newer LEDs2RAVE4 Dream Skins and other iLEDColor
+  panels, and on CoolLEDX signs.** The app could only turn them on and off, or
+  set a sign's brightness and speed. A CoolLEDX sign shows seven colours. Not
+  yet tried on real hardware.
+- **Leave an animation on the panel.** Panels that can hold one now play it by
+  themselves after you disconnect, iDotMatrix, iPixel and SpotLED among them.
+  Not yet tried on real hardware.
+- **A clock, countdown, stopwatch or scoreboard on any LED panel**, kept up to
+  date for as long as the editor is open.
+- **Scenes, effects, music modes, white light, clocks and timers for Bluetooth
+  LED lights**, by name where the maker's app names them: Govee scenes and
+  music modes, all 213 effects of the Lotus Lantern family, and more. They were
+  rows of numbers in the command list before. Not yet tried on real hardware.
+- **Lights that follow music, using this phone's microphone.** Works with
+  Bluetooth lights that take a colour, and iPixel panels. The sound is not
+  recorded or sent anywhere, and it stops when you leave the app. The light
+  swells rather than flashes.
+- **Any colour for a light**, by slider or colour code, beside the swatches.
+- **Hello Fairy lights and SugarFur Light DJ controllers can be given a
+  colour.** They had no colour control at all. Not yet tried on real hardware.
+
+- **Faster spec-pack downloads.** When a pack publishes a one-file copy of its
+  specs less than a week old, the app downloads that instead of fetching
+  hundreds of files one by one. The size limit for a pack is now 64 MB, up from
+  16 MB, which the default pack was close to reaching.
+
+- **Green Mountain pellet grills over Wi-Fi.** See the grill and probe
+  temperatures, set them, and turn the grill on and off. Turning it on lights a
+  fire, so the app asks every time, never sends it twice, and leaves it out of
+  groups. Turning it off never asks. Not yet tried on real hardware.
+- **BGH Smart air conditioners.** Mode, temperature, fan and off, with the room
+  temperature, over your own network. The app asks before a mode that can heat.
+  Not yet tried on real hardware.
+- **Pick an app or input on an LG webOS TV**, from the TV's own list, and turn
+  a Hisense VIDAA TV off while it is on. Not yet tried on real hardware.
+- **The Wi-Fi scan finds Green Mountain grills, Slingboxes and BGH air
+  conditioners.** Not yet tried on real hardware.
+- **Android TV and Google TV remotes.** Pair by typing the code the TV shows,
+  then use its keys, volume and inputs, and see what app is open. Not yet tried
+  on real hardware.
+- **IKEA TRÅDFRI gateways.** Pair with the code on the gateway's label, then
+  control its lights, groups, outlets and blinds without IKEA's app. Blinds ask
+  before they move. Not yet tried on real hardware.
+- **Tuya Wi-Fi gas alarms.** Enter the alarm's local key to see its readings,
+  test it and set its sound. Anything that could silence it asks first. Not yet
+  tried on real hardware.
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its
@@ -17,13 +69,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
   Beddit sleep trackers have their commands too. None of it has been tried on
   the real devices yet.
+- **Standard Bluetooth devices, whoever made them.** Heart rate straps,
+  thermometers, scales, blood pressure cuffs, pulse oximeters, glucose meters,
+  bike and running sensors, power meters, gym machines and weather sensors that
+  follow the Bluetooth standard now show their readings instead of raw bytes.
+  Key finders can be made to alert. Not yet tried on real hardware.
+- **Controls for standard gym machines, bike sensors and clocks.** Any treadmill,
+  bike or rower that follows the Bluetooth standard can be started, paused,
+  stopped and given a speed, incline, resistance or power. A treadmill gets big
+  buttons, asks before the belt starts, and offers no speed slider until it has
+  said how fast it goes. Power meters can be zeroed, bike and running sensors
+  reset, and standard clocks set to the phone's time. Not yet tried on real
+  hardware.
+- **More standard Bluetooth devices.** Speakers, headsets and hearing aids that
+  follow the Bluetooth LE Audio standard: volume, mute, inputs, hearing presets,
+  and play, pause and skip. I/O modules: every switch and meter on its own, with
+  its own name and unit; turning something on asks first. Glucose sensors: the
+  reading, trend and sensor status, for information only, not for deciding on
+  treatment. Also door and motion sensors, position and speed sensors, air
+  quality, noise and pollen readings, device clocks, and whether a battery is
+  charging. A Bluetooth keyboard or mouse now says to pair it in the phone's
+  settings instead of showing raw bytes. Not yet tried on real hardware.
+- **Stored readings can be counted and stopped** on standard glucose meters and
+  pulse oximeters. Not yet tried on real hardware.
+- **Devices that hang up on a quiet phone stay connected.** While a device's
+  screen is open the app now sends the small message its maker's app does, for
+  Govee lights, Acaia scales, Even G1 glasses, Marstek batteries and others. Not
+  yet tried on real hardware.
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
-- **Alarms on the A170 and A1310 pill boxes.** Set daily or one-off times, which
-  the box keeps and rings without the phone. The app sets the box's clock with
-  them. Picking weekdays is left out for now: which day the box counts first is
-  not known. Not yet tried on a real box.
+- **Easee chargers, Orbit B-hyve hose timers and GE Cync lights over
+  Bluetooth**, with your own details and no cloud: a charger's PIN and serial
+  number, or the key from your Orbit or Cync account. Turn charging on and off,
+  set its current and light; open and shut each valve; switch, dim and colour a
+  light. Letting current or water flow asks first, and stopping never does. Cync
+  is not on iPhone and iPad yet. Not yet tried on real hardware.
+- **Alarms on the A170 and A1310 pill boxes.** Set times, which the box keeps
+  and rings without the phone. The app sets the box's clock with them. An A170
+  can ring every day, on the weekdays you pick or once; an A1310 only every
+  day. Not yet tried on a real box, so check that the first ones ring on the
+  right day.
 - **Controls that were listed but missing.** The 94Fifty basketball's drills and
   power buttons, the Parrot Zik's concert hall and auto power off choices, and
   the Anova cooker's timer. Not yet tried on real hardware.
@@ -95,9 +181,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time of each, and are still there the next time you connect. These are the
   ones the app received: it cannot fetch what the meter saved to its own
   clipboard.
+- **Controls for four more Bluetooth devices.** The Anova Precision Cooker Mini
+  can be set, started and stopped, and shows its water temperature, state and
+  timer; it asks before it heats, and shows which unit it is using. A Hunter
+  NODE-BT sprinkler controller takes your PIN once, then waters either station
+  for up to five minutes, stops, and shows its battery and state. The Yogasleep
+  Dohm Connect has its power switch and fan speed, and Bose Sleepbuds II their
+  volume. Stopping never asks. Not yet tried on real hardware.
+
+- **BIO-key TouchLock padlocks.** The app pairs with one that hides its
+  controls until then, keeps the password you type in, and can press Unlock,
+  asking first every time. The spec has never seen a lock open this way, and it
+  has not been tried on a real one.
+- **Radios can be found in the pairing guide.** A search there for a radio now
+  points at the Radio tab.
+- **The licences of the Rust parts are listed** with the others under About,
+  and About says which version you have.
 
 ### Changed
 
+- **A eufyMake E1 on your own network is controlled there, not through
+  eufyMake's cloud.** Its status, its cleanings and care go straight to the
+  printer when your phone is on the same network, and the printer page says
+  "On this network". Away from home the app falls back to eufyMake's cloud and
+  says "Through its maker's cloud" instead. You can also home its head. Tried
+  on one E1. Printing from the app, scanning the bed and its light are still
+  not possible.
+- **A eufyMake printer found by the Wi-Fi scan opens when tapped**: its own
+  page if you have signed in to eufyMake, and the sign-in if you have not.
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
@@ -111,8 +222,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has settings, files and secrets of its own, apart from the ordinary app's on
   the same phone, and sends nothing to the network.
 
+- **Linux starts without asking for your keyring password.** If the keyring is
+  locked or missing, the app runs anyway and says that passwords last only until
+  you close it. Opening the app twice brings the first window forward.
+- **A long, empty Bluetooth scan says what to try** after 30 seconds.
+- **Weather readings are rounded** to what the sensor can measure.
+
 ### Fixed
 
+- **Signing in to eufyMake works again up to the password check.** eufyMake now
+  turns away any app that does not say which one it is, with "code 10000:
+  Failed to request", whatever the email and password. The app now says, and no
+  longer blames the password when that happens. When eufyMake emails you a code,
+  there is a field for it. A failed sign-in no longer empties the form. Each
+  step is in the log too, without the email, password, code or keys. Not yet
+  tried with a real account.
+- **A eufyMake E1 on your own network is searched for the way its own software
+  does it**: from the same port, and on every network the device is on. A scan
+  can now list one by its ID, without signing in. Not yet tried from the app
+  with a real printer.
+- **The diagnostics log says how far a eufyMake printer got**: which printers
+  and keys the account gave, where the app looked on your network and who
+  answered, and what it and the printer said. It leaves out your email, keys,
+  serial numbers and file names.
+- **myGMRS repeaters are back.** The site no longer sends frequencies, so the
+  app works them out from the channel name. It also reads every page of a long
+  list, and says when some could not be read.
+- **Android: refusing Bluetooth for good is no longer a dead end.** The app says
+  Android will not ask again and opens its settings.
+- **The USB tab lists only USB cables**, not a computer's built-in ports.
+- **Better names in the scan lists.** A device's own maker is named, not Apple,
+  when it only borrows iBeacon. Weak guesses no longer outrank good ones. Matter,
+  HomeKit and Home Assistant devices on Wi-Fi say what they are.
+- **A mistyped Home Assistant address says what is wrong with it.**
+- **Screen readers name more buttons and colours.**
+- **Spec packs open faster**, and say when they replace a built-in spec.
+- **Ember mugs are not asked to pair just by being opened.** The app read the
+  mug's protected key by itself, which could drop the connection. It now reads
+  it only when you ask.
+- **A plain weather sensor is no longer called a Xiaomi thermometer**, nor a
+  plain key finder an iTag, just for using the same standard Bluetooth service.
 - **Pill box alarms stay as the app shows them.** The raw commands could change
   an alarm without the alarm list knowing, so it still said "Sent". And a change
   made while another was being sent is no longer lost if the link drops.
@@ -173,6 +322,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types the list could tell without hearing a name opened with no controls, and
   a QuietCool attic fan opened as a grow light. A Braun Silk-expert is no longer
   listed as an Oral-B toothbrush.
+- **"Last update sent" now means Home Assistant kept it.** It answers politely
+  even when it has forgotten this app or refused a reading, and the app took
+  that for success. The Home Assistant screen now says which it was. A reading
+  that did not get through is tried again by itself, one bad reading no longer
+  holds up the others, and if this app was removed there, it says so.
+- **Home Assistant charts readings over the long term**, for what goes up and
+  down such as temperature, humidity and voltage. Batteries are listed under
+  Diagnostic.
 - **Home Assistant is sent readings, and not the rest of the packet.** Headers,
   checksums and, for a few devices, key material became sensors of their own.
   Those already in Home Assistant stay there until you delete them.

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+import '../core/log.dart';
 import '../core/network_overrides.dart';
 
 /// The shape of [bindDatagramSocket] — and of package:multicast_dns's
@@ -63,7 +66,40 @@ Future<RawDatagramSocket> bindDatagramSocket(
         ttl: ttl,
       );
   if (!reusePort || port == 0) return bind(reusePort: false);
+  if (!reusePortSupported()) {
+    _noteReusePortUnsupported();
+    return bind(reusePort: false);
+  }
   return withReusePortFallback(bind);
+}
+
+/// Whether this platform's dart:io honours SO_REUSEPORT. A test replaces it.
+///
+/// Not Android, whose engine binds without it and prints "Dart Socket ERROR:
+/// ... `reusePort` not supported" for every socket that asked, about eight a
+/// scan. Not asking there gives the same sockets and one line a session.
+@visibleForTesting
+bool Function() reusePortSupported = _platformSupportsReusePort;
+
+bool _platformSupportsReusePort() => !Platform.isAndroid;
+
+bool _reusePortNoted = false;
+
+void _noteReusePortUnsupported() {
+  if (_reusePortNoted) return;
+  _reusePortNoted = true;
+  Log.net.info(
+    'SO_REUSEPORT is not supported on this platform; UDP listeners bind '
+    'with SO_REUSEADDR only (noted once per session)',
+  );
+}
+
+/// Restore [reusePortSupported] and forget that the once-a-session note was
+/// logged. Call from `tearDown`.
+@visibleForTesting
+void debugResetReusePort() {
+  reusePortSupported = _platformSupportsReusePort;
+  _reusePortNoted = false;
 }
 
 /// Run [bind] with SO_REUSEPORT enabled; on the `SocketException` a platform

@@ -41,7 +41,10 @@ fn the_ember_spec_yields_renderable_help() {
         .as_ref()
         .expect("Ember documents a factory reset");
     assert!(
-        reset.procedures.iter().any(|p| p.name == "Factory reset"),
+        reset
+            .procedures
+            .iter()
+            .any(|p| p.name.starts_with("Factory reset")),
         "the reset procedure should be labelled 'Factory reset', got {:?}",
         reset.procedures.iter().map(|p| &p.name).collect::<Vec<_>>()
     );

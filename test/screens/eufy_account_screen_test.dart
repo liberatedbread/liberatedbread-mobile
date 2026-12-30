@@ -196,4 +196,75 @@ void main() {
     expect(find.textContaining('did not recognise'), findsOneWidget);
     expect(settings.values.keys.where((k) => k.startsWith('eufy.')), isEmpty);
   });
+
+  testWidgets('asks for the code eufyMake emails, and sends it back', (
+    tester,
+  ) async {
+    tall(tester);
+    final logins = <http.Request>[];
+    final good = _eufy();
+    final client = MockClient((request) async {
+      if (!request.url.path.endsWith('/v2/passport/login')) {
+        return http.Response.fromStream(await good.send(_copy(request)));
+      }
+      logins.add(request);
+      final code = jsonDecode(request.body)['verify_code'];
+      if (code == '654321') {
+        return http.Response.fromStream(await good.send(_copy(request)));
+      }
+      return http.Response(
+        jsonEncode(
+          code == ''
+              ? {
+                  'code': 0,
+                  'data': {
+                    'auth_token': 'temporary',
+                    'fa_info': {'step': 26052},
+                  },
+                }
+              : {'code': 26050, 'msg': 'wrong'},
+        ),
+        200,
+      );
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(settings),
+          eufyCloudServiceProvider.overrideWithValue(
+            EufyCloudService(client: client, seal: _fakeSeal),
+          ),
+        ],
+        child: const MaterialApp(home: EufyAccountScreen()),
+      ),
+    );
+    final field = find.widgetWithText(TextField, 'Code from the email');
+    expect(field, findsNothing);
+    await signIn(tester);
+    expect(field, findsOneWidget);
+    expect(find.textContaining('has emailed you a code'), findsOneWidget);
+    expect(settings.values.keys.where((k) => k.startsWith('eufy.')), isEmpty);
+
+    Future<void> answer(String code) async {
+      await tester.enterText(field, code);
+      await tester.tap(find.text('Sign in and get my printers'));
+      await pumpBusy(tester);
+    }
+
+    await answer('111111');
+    expect(find.textContaining('not the code'), findsOneWidget);
+    // Left empty it starts over, without the token of the code before.
+    await answer('');
+    expect(logins.last.headers, isNot(contains('X-Auth-Token')));
+    await answer(' 654321 ');
+    expect(logins.last.headers['X-Auth-Token'], 'temporary');
+    expect(find.text('Saved 1 printer to this device'), findsOneWidget);
+    expect(field, findsNothing);
+  });
 }
+
+/// A request can be sent only once.
+http.Request _copy(http.Request request) =>
+    http.Request(request.method, request.url)
+      ..headers.addAll(request.headers)
+      ..body = request.body;

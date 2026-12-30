@@ -1,0 +1,236 @@
+# Lockitron Bolt smart lock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: Jeremy Jay (pbnjay), lockitron.go, a public gist of 22 August 2016: a
+# Go program for macOS that locks and unlocks a Bolt. Its author worked it out
+# from Bluetooth captures of his own lock.
+# Nothing here was run by this project, so every fact is `reported`.
+# The test frames are ours, with an invented key (tests/test_dead_product_specs.py).
+# Background on the product: research-notes/lockitron-bolt.md.
+
+device:
+  name: "Lockitron Bolt Smart Lock"
+  manufacturer: "Apigy (later Chamberlain)"
+  manufacturer_status: "shutdown"
+  type: "smart-lock"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  notes: >
+    A motorised deadbolt from 2015 that phones control over Bluetooth LE.
+    Chamberlain bought the maker, and the Lockitron service ended on 17 June 2020.
+
+    The lock itself never asks a server. A client proves that it knows the user's
+    access key, then sends an encrypted lock or unlock command. Only the key came
+    from the Lockitron account, so this helps owners who still have it: in the old
+    app's data, a backup or a Bluetooth capture. No way to give a lock a new key
+    without the old service is known.
+
+    The keypad and the Wi-Fi bridge are not covered.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "This opens a door. Keep the access key as safe as a house key."
+    detail: "The lock gets no security fixes any more, and the key never changes by itself."
+
+  identification:
+    service_uuids:
+      - "a1a51a18-7b77-47d2-91db-34a48dcd3de9"
+    notes: "The program picks the lock by its Bluetooth identifier. Whether the lock advertises a name or this service is not recorded."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "a1a51a18-7b77-47d2-91db-34a48dcd3de9"
+        verification: "hypothesis"
+        notes: "Known only from a connected lock. If nothing matches, connect to unnamed devices near the door and look for this service."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "For a lock that is already set up. It needs the access key from the time when the service still ran."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Use an access key that you already have."
+        ble:
+          service_uuid: "a1a51a18-7b77-47d2-91db-34a48dcd3de9"
+          write_characteristic: "562e4701-c08e-4547-a7b0-908823260df3"
+          pairing_required: false
+        steps:
+          - action: "Find the access key: 16, 24 or 32 characters of text."
+            actor: "user"
+          - action: "Connect and prove the key (top-level initialization)."
+            actor: "client"
+          - action: "Send lock, and watch the bolt."
+            actor: "client"
+            expect: "The bolt moves."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Unknown. Do not reset a lock whose key you still have: no way to give it a new one is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client that has the key can connect."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Access keys"
+      issued_to_client:
+        - "The user's access key, from the old Lockitron account"
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      notes: "The access key. The service that issued it is gone."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: "unknown"
+
+initialization:
+  - characteristic: "26397326-157c-4364-acad-e7441b43e3fc"
+    read: true
+    notes: "A number that is new for each connection. Any length: all of it goes into the proof."
+  - characteristic: "562e4701-c08e-4547-a7b0-908823260df3"
+    description: >
+      Write 50, two random bytes (the request number), 14 (hex, the length 20),
+      then HMAC-SHA1 with the access key over the number just read, then the
+      checksum. Without response.
+    delay_ms: 2000
+  - characteristic: "1a53e107-58f7-47e5-a919-acc9e05a908b"
+    read: true
+    delay_ms: 2000
+    notes: "The program prints this as the answer. What a wrong key looks like is not recorded."
+
+protocol_handler: "lockitron_bolt"
+
+services:
+  - uuid: "a1a51a18-7b77-47d2-91db-34a48dcd3de9"
+    name: "Lockitron Bolt"
+    notes: "The names in capitals are the program author's."
+    characteristics:
+      - uuid: "562e4701-c08e-4547-a7b0-908823260df3"
+        name: "CMDS"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: >
+          Command byte, two-byte request number, length, data, checksum. Not
+          readable. The first message is 26 bytes and a lock command 22, so the link
+          needs an ATT MTU of at least 29.
+        commands:
+          lock:
+            description: >
+              Lock the door. The encrypted part is AES-CBC with the access key over
+              14 random bytes, of which byte 5 is 1, and their checksum. See
+              protocol_details.state_command.
+            template: [0x1C, "{request_id}", 0x10, "{encrypted}", "{checksum}"]
+            parameters:
+              request_id:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+                description: "The same two bytes as in the first message."
+              encrypted:
+                type: "bytes"
+                min_length: 16
+                max_length: 16
+              checksum:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+                description: "Over everything before it, high byte first."
+            verification: "reported"
+          unlock:
+            description: "Unlock the door. The same as lock with byte 5 set to 0."
+            advanced: true
+            advanced_reason: "Opens a door."
+            template: [0x1C, "{request_id}", 0x10, "{encrypted}", "{checksum}"]
+            parameters:
+              request_id:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+              encrypted:
+                type: "bytes"
+                min_length: 16
+                max_length: 16
+              checksum:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+            verification: "reported"
+      - uuid: "26397326-157c-4364-acad-e7441b43e3fc"
+        name: "CRYP"
+        properties: ["read"]
+        notes: "The number for this connection."
+      - uuid: "1a53e107-58f7-47e5-a919-acc9e05a908b"
+        name: "CLCK"
+        properties: ["read"]
+        notes: "Read after the first message. Contents not decoded."
+      - uuid: "c2bea3d2-ae33-4e9f-abee-e05377f8623f"
+        name: "STAT"
+        properties: ["read"]
+        notes: "Probably the lock's state. The program finds it but never reads it, and its properties are assumed."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only, for owners who still have the access key."
+  not_covered: ["getting a new key", "the keypad", "the Wi-Fi bridge"]
+
+protocol_details:
+  access_key: "The text of the key as ASCII bytes, for both HMAC and AES. AES needs 16, 24 or 32 of them."
+  checksum: "CRC-16/ARC (polynomial 0xA001 reflected, start 0, check value 0xBB3D), sent high byte first"
+  first_message: "50 || request id (2) || 14 || HMAC-SHA1(access key, connection number) (20) || checksum (2)"
+  state_command:
+    inner: "14 random bytes, byte 5 replaced by 0 to unlock or 1 to lock, then their checksum (2)"
+    encryption: "AES-CBC with the access key and an all-zero IV, no padding"
+    outer: "1c || request id (2) || 10 || 16 encrypted bytes || checksum (2)"
+  test_vectors:
+    origin: "Computed here from an invented key; not captured from a lock."
+    access_key: "0123456789abcdef"
+    connection_number: "101112131415161718191a1b1c1d1e1f"
+    request_id: "c0de"
+    first_message: "50c0de14fb91943f773b147fdfd1c97bb3f05b1560d1e81d6d4b"
+    random_bytes: "e0e1e2e3e4e5e6e7e8e9eaebeced"
+    unlock: "1cc0de10444ad9c68fdc2ef2997a28cc7ca419ca0dbb"
+    lock: "1cc0de106e26c14a5b98cc40865c3dcbc4f3bc4ff9da"
+
+evidence:
+  code_review: "Every value comes from the 2016 program. Its author reports that it works from a Mac, and less reliably from a Wink Hub."
+  open_questions: "What is in CLCK and STAT, and how the lock answers a wrong key."
+
+remaining_unknowns:
+  - "How to put a key into a lock now that the service is gone. A capture of the old app adding a lock would show it."
+  - "Whether the myQ app still holds keys for a Bolt."
+  - "Whether the lock advertises its service or a name."
+  - "What CLCK and STAT hold. Read both before and after locking by hand."
+  - "Which write sizes the lock accepts."
+
+helpful_urls:
+  - title: "lockitron.go"
+    url: "https://gist.github.com/pbnjay/a2c6100f87d0e4c8fb0a629f67e2c856"
+    kind: "implementation"
+    description: "The Go program this spec is built from."
+  - title: "Lockitron on Wikipedia"
+    url: "https://en.wikipedia.org/wiki/Lockitron"
+    kind: "other"
+    description: "History, the sale to Chamberlain and the end of the service."

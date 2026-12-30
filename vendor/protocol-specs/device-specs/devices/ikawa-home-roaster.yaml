@@ -1,0 +1,295 @@
+# IKAWA Home coffee roaster — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - nkraetzschmar/libikawa at 88f8fdf, 2024-02-13: protocol analysis, message
+#     definitions and a Python client, tried on one roaster with firmware
+#     25.17-g1925d8d-DIRTY.
+#   - tylergunderson/freekawa-node (MIT) at bd8be70 and freekawa-web (MIT) at
+#     e7a564d, 2026-03-29: a browser client checked against IKAWA Home roasters.
+#   - wredas/freekawa-web at dcb1e2d, 2026-12-22: a maintained copy, with units,
+#     limits and test notes.
+# Nothing here was run by this project, so every fact is `reported`.
+# The test frames are ours (tests/test_dead_product_specs.py).
+
+device:
+  name: "IKAWA Home Coffee Roaster"
+  manufacturer: "IKAWA"
+  manufacturer_status: "unsupported"
+  type: "coffee-roaster"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  notes: >
+    A small air roaster that follows a roast profile: a curve of temperature
+    against time, a curve of fan power, and a cooling step. IKAWA promises its app
+    only until 31 December 2026 and says that it hopes to offer another one later.
+    Without a client the roaster repeats the last profile it was given.
+
+    The app talks to the roaster over Bluetooth LE with no account and no key.
+    A client can read and replace the profile and follow the readings of a roast.
+    No command that starts a roast is known: that is the button on the roaster.
+
+    This covers the Home model. The Pro model speaks a related protocol that
+    nobody has checked against this description.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Profiles control a heater that reaches 285 °C. Stay with the roaster."
+    detail: >
+      A profile sent during a roast can take effect at once, at the current
+      moment of that roast. Send profiles only while the state is 0 (idle), read
+      the profile back afterwards, and never send again by itself after an error.
+
+  identification:
+    local_name_prefixes: ["IKAWA"]
+    service_uuids:
+      - "c92a6046-6c8d-4116-9d1d-d20a8f6a245f"
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "c92a6046-6c8d-4116-9d1d-d20a8f6a245f"
+        verification: "reported"
+        notes: "libikawa finds the roaster by this service, the browser client by a name that starts with IKAWA."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Close the IKAWA app first."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect and subscribe."
+        ble:
+          service_uuid: "c92a6046-6c8d-4116-9d1d-d20a8f6a245f"
+          write_characteristic: "851a4582-19c1-4e6c-ab37-e7a03766ba16"
+          read_characteristic: "948c5059-7f00-46d9-ac55-bf090ae066e3"
+          pairing_required: false
+        steps:
+          - action: "Switch the roaster on, and close the IKAWA app on every phone nearby."
+            actor: "user"
+          - action: "Connect and subscribe to 948c5059-7f00-46d9-ac55-bf090ae066e3."
+            actor: "client"
+          - action: "Send read_status."
+            actor: "client"
+            expect: "An answer with the same sequence number and field 13 filled in."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "The last roast profile"
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+    enter_pairing_mode:
+      required: false
+
+initialization:
+  - characteristic: "948c5059-7f00-46d9-ac55-bf090ae066e3"
+    subscribe: true
+
+protocol_handler: "ikawa_home"
+
+services:
+  - uuid: "c92a6046-6c8d-4116-9d1d-d20a8f6a245f"
+    name: "IKAWA Roaster"
+    characteristics:
+      - uuid: "851a4582-19c1-4e6c-ab37-e7a03766ba16"
+        name: "Requests"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          `value` and `template` show the protobuf message before framing. Put it
+          in a frame (protocol_details.framing) and write the frame in pieces of at
+          most 20 bytes, each with response. Wait for the answer before the next
+          request. Start sequence numbers at 1: with 0 the first request type is an
+          empty message, which the roaster ignores.
+        commands:
+          read_status:
+            description: "MACH_STATUS_GET_ALL (11): state, temperatures, fan and heater. The clients poll it several times a second."
+            template: [0x08, 0x0B, 0x10, "{seq}"]
+            parameters:
+              seq:
+                type: "varint"
+                auto: "sequence"
+            verification: "reported"
+          read_error:
+            description: "MACH_STATUS_GET_ERROR (10): 1 none, 2 board too hot, 3 and 4 sensor above the beans too hot or cold, 5 fan not spinning, 6 motor, 7 and 8 sensor below the beans too hot or cold."
+            template: [0x08, 0x0A, 0x10, "{seq}"]
+            parameters:
+              seq:
+                type: "varint"
+                auto: "sequence"
+            verification: "reported"
+          read_profile:
+            description: "PROFILE_GET (15): the profile that the roaster will use."
+            template: [0x08, 0x0F, 0x10, "{seq}"]
+            parameters:
+              seq:
+                type: "varint"
+                auto: "sequence"
+            verification: "reported"
+          write_profile:
+            description: >
+              PROFILE_SET (16): replace the profile. The answer's field 2 is 1 when
+              the roaster accepted it. Read it back before roasting.
+            advanced: true
+            advanced_reason: "Changes how hot the roaster gets, and takes effect at once if a roast is running."
+            template: [0x08, 0x10, 0x10, "{seq}", 0x22, "{message_length}", 0x0A, "{profile_length}", "{profile}"]
+            parameters:
+              seq:
+                type: "varint"
+                auto: "sequence"
+              message_length:
+                type: "varint"
+                description: "Length of everything after this field."
+              profile_length:
+                type: "varint"
+                description: "Length of the profile."
+              profile:
+                type: "bytes"
+                min_length: 1
+                max_length: 2048
+                description: "A RoastProfile message, protocol_details.profile."
+                notes: "The upper bound is ours. No limit is recorded."
+            verification: "reported"
+          read_total_roasts:
+            description: "HIST_GET_TOTAL_ROAST_COUNT (13)."
+            template: [0x08, 0x0D, 0x10, "{seq}"]
+            parameters:
+              seq:
+                type: "varint"
+                auto: "sequence"
+            verification: "reported"
+      - uuid: "948c5059-7f00-46d9-ac55-bf090ae066e3"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          At most 20 bytes per notification. Collect them and cut at the 7E
+          bytes. The message inside is protocol_details.answer.
+
+entities:
+  - platform: "button"
+    name: "Read Status"
+    command_characteristic: "851a4582-19c1-4e6c-ab37-e7a03766ba16"
+    commands:
+      press: "read_status"
+  - platform: "button"
+    name: "Read Profile"
+    command_characteristic: "851a4582-19c1-4e6c-ab37-e7a03766ba16"
+    commands:
+      press: "read_profile"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. The roaster has no internet connection."
+
+protocol_details:
+  framing:
+    layout: "7E || escape(message || checksum) || 7E"
+    escape: "7E becomes 7D 5E and 7D becomes 7D 5D, in the message and in the checksum"
+    checksum: >
+      CRC-16/MCRF4XX over the message before escaping: polynomial 0x1021 reflected
+      (0x8408), start 0xFFFF, no final XOR, check value 0x6F91. Sent high byte
+      first. One client also accepts answers whose checksum starts from 0xAAAA.
+    chunks: "20 bytes per write and per notification"
+  request:
+    layout: "protobuf {1: request type, 2: sequence number, 4: {1: RoastProfile}}"
+  answer:
+    layout: "protobuf {1: sequence number, 2: result, then one field that depends on the request}"
+    result: "0 unset, 1 OK, 2 error"
+    fields: "3 version, 4 machine type, 5 machine id, 12 error, 13 status, 15 total roasts, 16 profile, 21 profile schema, 24 name, 25 roast summary"
+  status:
+    message: "Field 13 of the answer"
+    fields:
+      1: "time in the roast, 0.1 s"
+      2: "temperature above the beans, 0.1 °C"
+      3: "fan setting, 0 to 255"
+      4: "state: 0 idle, 1 preheating, 2 ready, 3 roasting, 4 busy, 5 cooling, 6 doser open, 7 error, 8 ready to blow over, 9 test mode"
+      5: "heater, raw"
+      9: "target temperature, 0.1 °C"
+      10: "fan measured, raw"
+      11: "circuit board temperature, 0.1 °C"
+      12: "temperature below the beans, 0.1 °C. This is the reading the app shows."
+      13: "fan speed measured, rpm"
+      14: "fan speed target, rpm"
+      18: "fan power, raw"
+      23: "temperature below the beans, smoothed, 0.1 °C"
+      25: "rate of rise below the beans, raw"
+  profile:
+    message: "RoastProfile"
+    fields:
+      1: "schema, 1"
+      2: "id, 16 bytes"
+      3: "name"
+      4: "temperature points, repeated {1: time in 0.1 s, 2: temperature in 0.1 °C}"
+      5: "fan points, repeated {1: time in 0.1 s, 2: power 0 to 255}"
+      6: "sensor: 0 above the beans, 1 below the beans"
+      7: "cooling step {1: time in 0.1 s, 2: power 0 to 255}"
+      8: "coffee name"
+    limits: >
+      What the editors allow: up to 7 temperature points and 3 fan points, 0 to
+      720 s, 0 to 285 °C, cooling 70 to 180 s after the last temperature point with
+      fan 180 to 225. What the roaster itself would accept has not been tested,
+      and testing it is a bad idea.
+    share_links: "The app's links hold the same message in Base64 after https://share.ikawa.support/profile_home/?"
+  test_vectors:
+    origin: "Computed here; not captured from a roaster."
+    read_status_seq_1: "7e080b10014b477e"
+    read_status_seq_126: "7e080b107d5ec0377e"
+    read_profile_seq_2: "7e080f10021abd7e"
+
+evidence:
+  documentation_review: >
+    The message list comes from libikawa, whose author read it from version 2.1.6
+    of the app and tried it on one roaster. Units and limits come from the two
+    browser clients, which their authors use on Home roasters.
+
+remaining_unknowns:
+  - "Whether any Bluetooth message starts or stops a roast. None is known."
+  - "What the roaster does with a profile outside the editors' limits. Do not test it by sending one."
+  - "Which requests the Pro model shares."
+  - "Whether a second client can connect while the first one is connected."
+  - "Whether roasters with older firmware use the other checksum start value."
+
+helpful_urls:
+  - title: "FreeKAWA web app"
+    url: "https://tylergunderson.github.io/freekawa-web/"
+    kind: "implementation"
+    description: "Edits, sends and reads Home profiles and follows a roast, in Chrome or Edge on a computer."
+  - title: "freekawa-node"
+    url: "https://github.com/tylergunderson/freekawa-node"
+    kind: "implementation"
+    description: "The same client as TypeScript packages."
+  - title: "libikawa protocol analysis"
+    url: "https://github.com/nkraetzschmar/libikawa/blob/main/ikawa_protocol.md"
+    kind: "protocol_writeup"
+    description: "Framing, checksum and messages, with a Python client."

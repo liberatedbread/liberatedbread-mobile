@@ -1,0 +1,422 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+//
+// The screens of the devices spoken to over an encrypted session, with the
+// vendored specs read by the real codec and a fake at the socket: what is
+// asked for before anything is sent, and what asks before it acts.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/models/network_device.dart';
+import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart'
+    show sharedPreferencesProvider;
+import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
+import 'package:liberated_bread_mobile/screens/tradfri_gateway_screen.dart';
+import 'package:liberated_bread_mobile/services/android_tv_control_service.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
+import 'package:liberated_bread_mobile/services/lan_session.dart';
+import 'package:liberated_bread_mobile/services/tls_trust.dart';
+import 'package:liberated_bread_mobile/services/tradfri_control_service.dart';
+import 'package:liberated_bread_mobile/services/tuya_control_service.dart';
+import 'package:liberated_bread_mobile/src/rust/api/lan_crypto_api.dart';
+import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../fakes/in_memory_settings_store.dart';
+import '../helpers/host_rust_lib.dart';
+
+final _device = NetworkDevice(
+  host: '10.0.0.15',
+  name: 'Thing',
+  sources: const {NetworkDiscoverySource.lanProbe},
+  discoveredAt: DateTime.utc(2026),
+);
+
+class _FakeSession implements LanSession {
+  final Map<String, String> fields;
+  final sent = <(String, Map<String, String>)>[];
+  final opened = <LanSessionTarget>[];
+  Object? failure;
+
+  _FakeSession(this.fields);
+
+  Future<LanSession> open(LanSessionTarget target) async {
+    opened.add(target);
+    if (failure case final e?) throw e;
+    return this;
+  }
+
+  @override
+  bool get isOpen => true;
+  @override
+  Future<Map<String, String>> state() async => fields;
+  @override
+  Future<void> send(String name, Map<String, String> values) async =>
+      sent.add((name, values));
+  @override
+  Future<void> close() async {}
+}
+
+class _FakePairing implements AndroidTvPairingClient, AndroidTvPairingFlow {
+  bool closed = false;
+
+  @override
+  int get port => 0;
+  @override
+  Future<AndroidTvPairingFlow> begin(String host) async => this;
+  @override
+  Future<Map<String, String>> enter(String code) async {
+    if (code != 'A1B2C3') throw const LanSessionKeyException('Not the code.');
+    return const {
+      AndroidTvCredentials.certificate: 'cert',
+      AndroidTvCredentials.privateKey: 'key',
+      AndroidTvCredentials.serverKey: 'tv',
+    };
+  }
+
+  @override
+  Future<void> close() async => closed = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeGateway implements TradfriGateway {
+  final sent = <(String, int, Map<String, String>)>[];
+  bool refuse = false;
+
+  @override
+  Future<Map<String, String>> enrol(String host, String code) async => {
+    TradfriCredentials.identity: 'app',
+    TradfriCredentials.key: 'issued',
+  };
+
+  @override
+  Future<List<TradfriItemDto>> items(String host, Map<String, String> held) {
+    if (refuse) throw const LanSessionKeyException('Pair again.');
+    TradfriItemDto item(
+      int id,
+      String name,
+      TradfriItemKind kind, {
+      bool? isOn,
+      int? brightness,
+      int? mireds,
+      int? percentOpen,
+    }) => TradfriItemDto(
+      id: id,
+      name: name,
+      kind: kind,
+      reachable: true,
+      isOn: isOn,
+      brightness: brightness,
+      mireds: mireds,
+      percentOpen: percentOpen,
+      model: '',
+    );
+    return Future.value([
+      item(1, 'Hall', TradfriItemKind.light, isOn: false, brightness: 9),
+      item(2, 'Lamp', TradfriItemKind.light, isOn: true, mireds: 300),
+      item(3, 'Plug', TradfriItemKind.outlet, isOn: false),
+      item(4, 'Blind', TradfriItemKind.blind, percentOpen: 75),
+      item(5, 'Lounge', TradfriItemKind.group, isOn: true, brightness: 9),
+      item(6, 'Remote', TradfriItemKind.other),
+    ]);
+  }
+
+  @override
+  Future<void> send(
+    String host,
+    Map<String, String> held, {
+    required String specYaml,
+    required String commandName,
+    required int id,
+    required Map<String, String> values,
+  }) async => sent.add((commandName, id, values));
+
+  @override
+  Future<void> close() async {}
+}
+
+Future<void> main() async {
+  final rustLoaded = await initHostRustLib();
+
+  /// Let the codec's own threads answer, then draw.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// The surface last opened, for the names the spec gives its controls.
+  late NetworkControls shown;
+  Finder control(String command) => find.text(
+    shown.entities
+        .firstWhere((e) => e.actions.any((a) => a.commandName == command))
+        .name,
+  );
+
+  Future<DeviceCredentialStore> open(
+    WidgetTester tester,
+    String spec,
+    Widget Function(NetworkControls controls) screen, {
+    Map<String, String> held = const {},
+    List<Override> overrides = const [],
+  }) async {
+    tester.view.physicalSize = const Size(1200, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = DeviceCredentialStore(InMemorySettingsStore());
+    // The gas alarm's safety notice, read and accepted.
+    SharedPreferences.setMockInitialValues({
+      '${SafetyAdvisoryGate.prefsPrefix}${_device.credentialIdentity}': 'high',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        deviceCredentialStoreProvider.overrideWithValue(store),
+        ...overrides,
+      ],
+    );
+    addTearDown(container.dispose);
+    final yaml = File(
+      'vendor/protocol-specs/device-specs/devices/$spec',
+    ).readAsStringSync();
+    final controls = (await tester.runAsync(() async {
+      for (final MapEntry(key: name, :value) in held.entries) {
+        await store.save(_device.credentialIdentity, name, value);
+      }
+      final codec = container.read(specCodecProvider);
+      final surface = await codec.networkEntitiesForDevice(
+        specYaml: yaml,
+        ssdpTargets: const [],
+      );
+      return NetworkControls(
+        specYaml: yaml,
+        entities: surface.entities,
+        capabilities: await codec.networkCapabilities(specYaml: yaml),
+      );
+    }))!;
+    shown = controls;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: screen(controls)),
+      ),
+    );
+    await settle(tester);
+    return store;
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
+  }
+
+  Widget deviceScreen(NetworkControls controls) =>
+      NetworkDeviceScreen(device: _device, controls: controls);
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await settle(tester);
+  }
+
+  group('screens', () {
+    testWidgets('a TV pairs by the code it shows and then takes keys', (
+      tester,
+    ) async {
+      final tv = _FakeSession(const {'started': 'true', 'volume_level': '7'});
+      final store = await open(
+        tester,
+        'android-tv-remote.yaml',
+        deviceScreen,
+        overrides: [
+          lanSessionOpenersProvider.overrideWithValue({
+            kAndroidTvTransport: tv.open,
+          }),
+          androidTvPairingClientProvider.overrideWithValue(_FakePairing()),
+        ],
+      );
+      // Nothing is tried without a pairing, and that is no error.
+      expect(tv.opened, isEmpty);
+      await tap(tester, find.text('Start pairing'));
+      await tester.enterText(find.byType(TextField), '000000');
+      await tap(tester, find.text('Finish pairing'));
+      expect(find.text('Not the code.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'A1B2C3');
+      await tap(tester, find.text('Finish pairing'));
+
+      expect(find.text('Pair with this TV'), findsNothing);
+      final held = await store.credentials(_device.credentialIdentity);
+      expect(AndroidTvCredentials.paired(held), isTrue);
+      expect(tv.opened.last.credentials, held);
+
+      await tap(tester, control('press_input_hdmi1'));
+      expect(tv.sent.single.$1, 'press_input_hdmi1');
+      await close(tester);
+    });
+
+    testWidgets('a TV that forgot the app offers the pairing again', (
+      tester,
+    ) async {
+      final tv = _FakeSession(const {})
+        ..failure = const LanSessionKeyException('Pair again.');
+      await open(
+        tester,
+        'android-tv-remote.yaml',
+        deviceScreen,
+        held: const {
+          AndroidTvCredentials.certificate: 'cert',
+          AndroidTvCredentials.privateKey: 'key',
+          AndroidTvCredentials.serverKey: 'tv',
+        },
+        overrides: [
+          lanSessionOpenersProvider.overrideWithValue({
+            kAndroidTvTransport: tv.open,
+          }),
+        ],
+      );
+      expect(find.text('Pair again.'), findsOneWidget);
+      expect(find.text('Start pairing'), findsOneWidget);
+      // And does not keep knocking with a certificate that was refused.
+      final tries = tv.opened.length;
+      await tester.pump(const Duration(seconds: 9));
+      await settle(tester);
+      expect(tv.opened, hasLength(tries));
+      await close(tester);
+    });
+
+    testWidgets('silencing a gas alarm asks, and Cancel sends nothing', (
+      tester,
+    ) async {
+      final alarm = _FakeSession(const {
+        'dps.2': 'alarm',
+        'dps.3': '60',
+        'dps.12': 'true',
+      });
+      await open(
+        tester,
+        'tuya-wifi-gas-sensor.yaml',
+        deviceScreen,
+        held: const {'local_key': '0123456789abcdef'},
+        overrides: [
+          lanSessionOpenersProvider.overrideWithValue({
+            kTuyaTransport: alarm.open,
+          }),
+        ],
+      );
+      await tap(tester, control('muffle_alarm'));
+      expect(find.text(tuyaWarning('muffle_alarm')!), findsOneWidget);
+      await tap(tester, find.text('Cancel'));
+      expect(alarm.sent, isEmpty);
+
+      await tap(tester, control('muffle_alarm'));
+      await tap(tester, find.text('Continue'));
+      expect(alarm.sent.single.$1, 'muffle_alarm');
+
+      await tap(tester, control('self_test'));
+      expect(alarm.sent.last.$1, 'self_test');
+      await close(tester);
+    });
+
+    testWidgets('a gas alarm without its key asks for it and stays quiet', (
+      tester,
+    ) async {
+      final alarm = _FakeSession(const {});
+      await open(
+        tester,
+        'tuya-wifi-gas-sensor.yaml',
+        deviceScreen,
+        overrides: [
+          lanSessionOpenersProvider.overrideWithValue({
+            kTuyaTransport: alarm.open,
+          }),
+        ],
+      );
+      expect(find.text('Enter local_key'), findsOneWidget);
+      expect(alarm.opened, isEmpty);
+      await close(tester);
+    });
+
+    testWidgets('a gateway pairs, lists, and sends the spec\'s commands', (
+      tester,
+    ) async {
+      final gateway = _FakeGateway();
+      final store = await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      await tester.enterText(find.byType(TextField), 'AbCdEfGh01234567');
+      await tap(tester, find.text('Pair'));
+      final held = await store.credentials(_device.credentialIdentity);
+      expect(TradfriCredentials.enrolled(held), isTrue);
+      expect(held.values, isNot(contains('AbCdEfGh01234567')));
+
+      // Only the light that has a colour temperature gets a slider for one.
+      expect(find.text('Warm'), findsOneWidget);
+      expect(find.text('Remote'), findsOneWidget);
+      for (final (index, command, id) in const [
+        (0, 'light_turn_on', 1),
+        (1, 'light_turn_off', 2),
+        (2, 'outlet_turn_on', 3),
+        (3, 'group_turn_off', 5),
+      ]) {
+        await tap(tester, find.byType(Switch).at(index));
+        expect(gateway.sent.last.$1, command);
+        expect(gateway.sent.last.$2, id);
+      }
+      await close(tester);
+    });
+
+    testWidgets('a blind asks before it moves and stops at once', (
+      tester,
+    ) async {
+      final gateway = _FakeGateway();
+      await open(
+        tester,
+        'ikea-tradfri-gateway.yaml',
+        (controls) => TradfriGatewayScreen(device: _device, controls: controls),
+        held: const {
+          TradfriCredentials.identity: 'app',
+          TradfriCredentials.key: 'issued',
+        },
+        overrides: [
+          tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+        ],
+      );
+      await tap(tester, find.text('Stop'));
+      expect(gateway.sent.single.$1, 'blind_stop');
+
+      await tap(tester, find.widgetWithText(OutlinedButton, 'Close'));
+      expect(gateway.sent, hasLength(1));
+      await tap(tester, find.text('Cancel'));
+      expect(gateway.sent, hasLength(1));
+
+      final slider = find.byType(Slider).last;
+      await tester.drag(find.byType(Slider).at(3), const Offset(-200, 0));
+      await settle(tester);
+      expect(slider, findsOneWidget);
+      expect(gateway.sent, hasLength(1));
+      await tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(gateway.sent.last.$1, 'blind_set_position');
+      expect(gateway.sent.last.$3.keys, ['position']);
+
+      gateway.refuse = true;
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+      expect(find.text('Pair with this gateway'), findsOneWidget);
+      await close(tester);
+    });
+  }, skip: rustLoaded ? null : true);
+}

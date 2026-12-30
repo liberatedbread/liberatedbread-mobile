@@ -1,0 +1,205 @@
+# clim8 first-generation heated clothing (Clim8, Glove8) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - clim8 app for Android 6.1.3, static analysis: commands, replies and readings.
+
+device:
+  name: "clim8 Clim8 and Glove8 Heated Clothing"
+  manufacturer: "clim8"
+  manufacturer_status: "active"
+  aliases: ["clim8 core8", "clim8 glove8"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on clim8 clothing by this project."
+  protocol: "ble"
+  type: "heated-garment"
+  category: "wearable"
+  notes: >
+    The first generation of clim8 heating: the module in base layers and jackets (Clim8) and
+    the one in gloves (Glove8). It is sold inside other brands' clothing. It regulates the
+    heat by itself from its own sensors and the target set when it was calibrated.
+
+    A client can watch it and put gloves to sleep. The app has no heat level for this
+    generation. Newer clothing that shows up as Power8 or core8+ is in clim8-power8.yaml.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. Base layers have no Off over Bluetooth: disconnect the battery. What the
+      heater does when the connection is lost is not known, so put gloves to sleep before
+      disconnecting, and never re-apply a level after reconnecting without asking. Keep Off
+      within one tap. Try a new client on an unworn garment first. This spec is not
+      affiliated with clim8 or the clothing's brand, whose instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "clim8 publishes an app but no protocol."
+
+  identification:
+    local_names: ["Clim8", "Glove8"]
+    notes: "The app only scans for devices that advertise the service. It is the Nordic UART service, which many other products have, so match on the name and check the service after connecting. The app also knows Thermoskin, ArcticWeave, Qlot, A'clim8 and ARMETISS, but not which generation they are."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["Clim8", "Glove8"]
+        notes: "Status and battery are in the manufacturer data; see payload_formats."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Watching it needs no setup. Calibration is done in the vendor's app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect and listen."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect the battery to the clothing. Gloves need one battery each."
+            actor: "user"
+          - action: "Scan for the name and connect. Gloves are two separate devices."
+            actor: "client"
+          - action: "Subscribe to 6e400003."
+            actor: "client"
+            expect: "A message with the temperature and battery every so often."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The app's factory reset clears the calibration, owner number and stored logs. It is left out of this spec."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Owner number"]
+      issued_to_client: []
+      notes: "No password was found. The owner number is made from the owner's clim8 account: do not log it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+    notes: "The clothing stores an owner number, and the app hides clothing that belongs to someone else. Whether the clothing itself checks it is not known."
+
+  variants:
+    - {model: "Clim8", notes: "core8. Two temperature sensors."}
+    - {model: "Glove8", notes: "glove8. One temperature sensor. Each glove is its own device."}
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Nordic UART"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        notes: "Two command bytes, then the data. Each command is answered on 6e400003. Commands for calibration, factory reset and firmware exist and are left out."
+        commands:
+          sleep:
+            description: "Put the glove to sleep, which stops the heat. The app only does this on gloves."
+            value: [0xD0, 0x4F, 0x00]
+            verification: "reported"
+          get_device_info:
+            description: "Ask for the versions and numbers of the module."
+            value: [0xC7, 0x44]
+            verification: "reported"
+          set_time:
+            description: "Set the clock. The app does this after connecting."
+            template: [0xD4, 0x44, "{unix_time}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "little", min: 0, max: 4294967295, unit: "s", description: "Seconds since 1970, UTC."}
+            notes: "Clim8 firmware 1.1.1 wants the seconds as decimal text instead."
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Two bytes say which message it is, then the data. See payload_formats: the layout depends on the product."
+
+payload_formats:
+  Advertisement:
+    description: "Manufacturer data, including the two company bytes. The app does not check the company."
+    fields:
+      - {index: 0, length: 2, name: "company", role: "framing", description: "Value not known."}
+      - {index: 2, length: 1, name: "status", description: "Add up: 1 on, 2 charging, 4 snapped on, 8 heating, 64 two zones, 128 the number below is the garment's and not the owner's."}
+      - {index: 3, length: 1, name: "battery", unit: "%", description: "Battery."}
+      - {index: 6, length: 16, name: "owner_or_garment", role: "identity", description: "Do not log it. At byte 6 on Clim8 and byte 4 on Glove8."}
+  Clim8Short:
+    description: "Clim8, message b8 4d. Numbers are low byte first after the two message bytes."
+    fields:
+      - {index: 0, length: 2, name: "message", role: "framing", description: "b8 4d."}
+      - {index: 2, length: 2, name: "temperature_1", unit: "C", scale: 0.0625, description: "Signed. -2048 means no reading."}
+      - {index: 4, length: 2, name: "temperature_2", unit: "C", scale: 0.0625, description: "Signed. -2048 means no reading."}
+      - {index: 6, length: 1, name: "heat", description: "Bits 6 and 7 are the two heaters, 1 for heating."}
+      - {index: 7, length: 1, name: "battery", unit: "%", description: "Battery."}
+    example: "b8 4d 30 02 20 02 40 50"
+  Glove8Short:
+    description: "Glove8, message b8 4d."
+    fields:
+      - {index: 0, length: 2, name: "message", role: "framing", description: "b8 4d."}
+      - {index: 2, length: 2, name: "temperature", unit: "C", scale: 0.0625, description: "Signed. No reading at -480 or below and at 1120 or above."}
+      - {index: 4, length: 1, name: "heat", description: "Heater and state bits. Not all are known."}
+      - {index: 5, length: 1, name: "battery", description: "Percent before firmware 1.5.0. From 1.5.0, millivolts are (value + 600) x 10, and the app's simple estimate of the percentage is value / 2.5 + 10, up to 100."}
+    example: "b8 4d 30 02 40 b4"
+  Clim8Log:
+    description: "Clim8, message b1 4d live or b1 4c stored."
+    fields:
+      - {index: 0, length: 2, name: "message", role: "framing", description: "b1 4d or b1 4c."}
+      - {index: 2, length: 4, name: "time", role: "timestamp", unit: "s", description: "Seconds since 1970."}
+      - {index: 6, length: 4, name: "temperatures", description: "Two, as in Clim8Short."}
+      - {index: 10, length: 1, name: "activity", description: "Kind of activity in the low three bits, steps in the rest."}
+      - {index: 11, length: 1, name: "heat", description: "As in Clim8Short."}
+      - {index: 12, length: 2, name: "intensity", description: "Movement."}
+      - {index: 14, length: 1, name: "battery", unit: "%", description: "Battery."}
+      - {index: 15, length: 1, name: "power", description: "Add up: 1 off, 2 battery low, 4 charging, 8 battery full."}
+
+entities:
+  - platform: "button"
+    name: "Sleep"
+    icon: "mdi:power-sleep"
+    variants: ["Glove8"]
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "sleep"
+    notes: "Gloves only."
+
+helpful_urls:
+  - title: "clim8"
+    url: "https://play.google.com/store/apps/details?id=com.myclim8.clim8"
+    kind: "vendor_support"
+    description: "The app for Android."
+
+remaining_unknowns:
+  - "Whether a base layer accepts the glove's sleep command."
+  - "Whether any heating depends on the connection."
+  - "Which brands and models use this generation."
+  - "The company number in the manufacturer data."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "clim8 for Android, com.myclim8.clim8 6.1.3 (61300)"
+      sha256: "481971fcf91889a15a5dd6121e807005a10d150f99bf1315add47bf4dcf6ebfd"
+      description: "Hash of the XAPK. The first-generation commands, replies and advertisement."

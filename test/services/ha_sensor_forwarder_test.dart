@@ -1,8 +1,10 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/ha_config.dart';
+import 'package:liberated_bread_mobile/models/ha_sensor.dart';
 import 'package:liberated_bread_mobile/services/ha_api_client.dart';
 import 'package:liberated_bread_mobile/services/ha_sensor_forwarder.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
@@ -73,6 +75,24 @@ HaSensorForwarder _forwarder(
     readConfig: () async => config,
     minSendInterval: minSendInterval,
   );
+}
+
+class _CountingApi extends FakeHaApiClient {
+  int attempts = 0;
+
+  @override
+  Future<List<HaWebhookSensorResult>> updateSensorStates({
+    required String baseUrl,
+    required String webhookId,
+    required List<HaSensorState> states,
+  }) {
+    attempts++;
+    return super.updateSensorStates(
+      baseUrl: baseUrl,
+      webhookId: webhookId,
+      states: states,
+    );
+  }
 }
 
 void main() {
@@ -338,6 +358,174 @@ void main() {
 
     // Initial registration plus the re-registration after HA forgot it.
     expect(api.registeredSensors, hasLength(2));
+  });
+
+  group('what Home Assistant did not keep', () {
+    Future<void> send(HaSensorForwarder f, int value) => f.onDecodedValues(
+      deviceId: 'd',
+      specChar: _statusChar,
+      values: [_brightness(value)],
+    );
+
+    test('a refused sensor does not hold up the others', () async {
+      final api = FakeHaApiClient()
+        ..refusedSensors = {'ogiot_d_fff2_power_state'};
+      final forwarder = _forwarder(api);
+      for (final value in [1, 2]) {
+        await forwarder.onDecodedValues(
+          deviceId: 'd',
+          specChar: _statusChar,
+          values: [_power, _brightness(value)],
+        );
+      }
+      expect(api.stateUpdates.map((u) => u.map((s) => s.uniqueId).toList()), [
+        ['ogiot_d_fff2_brightness'],
+        ['ogiot_d_fff2_brightness'],
+      ]);
+      expect(forwarder.status.lastError, isNull);
+      expect(forwarder.status.lastSuccess, isNotNull);
+    });
+
+    test('nothing kept is not reported as sent', () async {
+      final api = FakeHaApiClient()
+        ..refusedSensors = {'ogiot_d_fff2_brightness'};
+      final forwarder = _forwarder(api);
+      await send(forwarder, 1);
+      expect(forwarder.status.lastSuccess, isNull);
+      expect(forwarder.status.lastError, contains('refused'));
+      // Refused once is refused: it is not offered again on every reading.
+      api.refusedSensors = {};
+      await send(forwarder, 2);
+      expect(api.registeredSensors, isEmpty);
+    });
+
+    test('an invalid value is dropped, not retried', () {
+      fakeAsync((time) {
+        final api = FakeHaApiClient();
+        final forwarder = _forwarder(api);
+        send(forwarder, 1);
+        time.flushMicrotasks();
+        api.updateErrorCodes = {'ogiot_d_fff2_brightness': 'invalid_format'};
+        send(forwarder, 2);
+        time.flushMicrotasks();
+        expect(forwarder.status.lastError, contains('refused'));
+        time.elapse(const Duration(hours: 1));
+        expect(api.stateUpdates, hasLength(2));
+      });
+    });
+
+    test('a forgotten sensor is registered again with the reading it lost', () {
+      fakeAsync((time) {
+        final api = FakeHaApiClient();
+        final forwarder = _forwarder(api);
+        send(forwarder, 1);
+        time.flushMicrotasks();
+        api.updateErrorCodes = {'ogiot_d_fff2_brightness': 'not_registered'};
+        send(forwarder, 2);
+        time.flushMicrotasks();
+        api.updateErrorCodes = {};
+        time.elapse(const Duration(seconds: 15));
+        expect(api.registeredSensors.map((s) => s.state), [1, 2]);
+        forwarder.dispose();
+      });
+    });
+
+    test(
+      'a removed registration stops the sending until it is set up again',
+      () {
+        fakeAsync((time) {
+          final api = FakeHaApiClient()
+            ..registerSensorError = const HaRegistrationRemovedException();
+          HaConfig? config = _registered;
+          final forwarder = HaSensorForwarder(
+            api: api,
+            readConfig: () async => config,
+            minSendInterval: Duration.zero,
+          );
+          send(forwarder, 1);
+          time.flushMicrotasks();
+          expect(forwarder.status.lastError, contains('removed'));
+
+          // Even once it would answer: adding it back is the owner's to do.
+          api.registerSensorError = null;
+          send(forwarder, 2);
+          time.elapse(const Duration(hours: 1));
+          expect(api.registeredSensors, isEmpty);
+          expect(forwarder.status.lastError, contains('removed'));
+
+          config = _registered.copyWith(webhookId: 'wh2');
+          forwarder.connectionChanged();
+          expect(forwarder.status.lastError, isNull);
+          send(forwarder, 3);
+          time.flushMicrotasks();
+          expect(api.registeredSensors.single.state, 3);
+          forwarder.dispose();
+        });
+      },
+    );
+  });
+
+  group('retrying without another reading', () {
+    test('a value read once gets there when the server comes back', () {
+      fakeAsync((time) {
+        final api = FakeHaApiClient()
+          ..registerSensorError = const HaWebhookUnknownException();
+        final forwarder = _forwarder(api);
+        forwarder.onDecodedValues(
+          deviceId: 'd',
+          specChar: _batteryChar,
+          values: [_battery],
+        );
+        time.flushMicrotasks();
+        expect(forwarder.status.lastError, contains('starting'));
+        time.elapse(const Duration(seconds: 14));
+        api.registerSensorError = null;
+        expect(api.stateUpdates, isEmpty);
+        time.elapse(const Duration(seconds: 1));
+        expect(api.stateUpdates.single.single.state, 90);
+        expect(forwarder.status.lastError, isNull);
+        // And no more after that.
+        time.elapse(const Duration(hours: 1));
+        expect(api.stateUpdates, hasLength(1));
+      });
+    });
+
+    test('backs off, then leaves it to the next reading', () {
+      fakeAsync((time) {
+        final api = _CountingApi()..updateError = StateError('down');
+        final forwarder = _forwarder(api);
+        forwarder.onDecodedValues(
+          deviceId: 'd',
+          specChar: _batteryChar,
+          values: [_battery],
+        );
+        final at = <int>[];
+        for (var s = 0; s <= 7200; s++) {
+          time.flushMicrotasks();
+          while (at.length < api.attempts) {
+            at.add(s);
+          }
+          time.elapse(const Duration(seconds: 1));
+        }
+        expect(at, [0, 15, 75, 195, 495, 1395]);
+      });
+    });
+
+    test('stops when the forwarder goes away', () {
+      fakeAsync((time) {
+        final api = _CountingApi()..updateError = StateError('down');
+        final forwarder = _forwarder(api);
+        forwarder.onDecodedValues(
+          deviceId: 'd',
+          specChar: _batteryChar,
+          values: [_battery],
+        );
+        forwarder.dispose();
+        time.elapse(const Duration(hours: 1));
+        expect(api.attempts, 1);
+        expect(time.pendingTimers, isEmpty);
+      });
+    });
   });
 
   test('swallows API errors and records them on status', () async {

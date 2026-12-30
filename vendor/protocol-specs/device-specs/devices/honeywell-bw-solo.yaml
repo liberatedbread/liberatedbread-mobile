@@ -1,0 +1,214 @@
+# Honeywell BW Solo gas detector — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Honeywell Safety Communicator for Android 3.6 (89), static analysis:
+#     name, service, messages, sensor and alarm numbers.
+#   - BW Solo user manual, revision E: BLE setting and pairing.
+
+device:
+  name: "Honeywell BW Solo Gas Detector"
+  manufacturer: "Honeywell"
+  manufacturer_status: "active"
+  aliases: ["BW Solo"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a BW Solo by this project."
+  protocol: "ble"
+  type: "gas-detector"
+  category: "sensor"
+  notes: >
+    A clip-on detector for one gas. Over Bluetooth it reports the gas
+    reading, its alarm, the battery and its status. Everything here only
+    reads.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Honeywell publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "danger"
+    summary: "This is life-safety equipment. Never rely on a Bluetooth reading or its absence to decide that air is safe."
+    detail: "Only the detector's own alarm counts. The link can drop or lag without warning. A client must show when its last reading is old."
+
+  identification:
+    local_name_prefix: "BW-Solo-"
+    notes: "The app matches on this name. After connecting, service fc247940-6e08-11e4-80fc-0002a5d5c51b confirms it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "BW-Solo-"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Bluetooth is off by default on the detector. Not every BW Solo has it."
+    methods:
+      - type: "ble_direct"
+        name: "Switch BLE on and pair"
+        verified: false
+        basis: "The user manual and static analysis of the vendor's app."
+        description: "Turn BLE on, pair with the code on the display, open a session."
+        ble:
+          pairing_required: true
+          pin_source: "Shown on the detector."
+          service_uuid: "fc247940-6e08-11e4-80fc-0002a5d5c51b"
+        steps:
+          - action: "Turn BLE on in the detector's settings."
+            actor: "user"
+            expect: "The BLE sign appears."
+          - action: "Connect, and type the code from the detector's display into the phone."
+            actor: "user"
+          - action: "Turn on notifications, then send open_session, get_sensor_info and get_readings, waiting for each answer."
+            actor: "client"
+            expect: "A reading that matches the display."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "unknown"
+    pin:
+      source: "device_screen"
+    enter_pairing_mode:
+      required: true
+      advertised_name: "BW-Solo-"
+      advertised_name_match: "prefix"
+      notes: "BLE must be on. The manual advises leaving it off when it is not in use."
+
+services:
+  - uuid: "fc247940-6e08-11e4-80fc-0002a5d5c51b"
+    name: "Detector"
+    characteristics:
+      - uuid: "3d115840-6e0b-11e4-b24f-0002a5d5c51b"
+        name: "Requests"
+        properties: ["write"]
+        notes: "Frames; see Frame. Cut a longer one to fit the connection."
+        commands:
+          open_session:
+            description: "Open a session on firmware older than 1.12. Newer firmware needs the longer form in protocol_details.session_1_12."
+            value: [0x7B, 0x41, 0x00, 0x07, 0x40, 0xA2, 0x01, 0x01, 0xFB, 0xC0, 0x7D]
+            verification: "reported"
+          get_sensor_info:
+            description: "Ask which sensor is fitted."
+            value: [0x7B, 0x41, 0x00, 0x06, 0x40, 0xA1, 0x01, 0x3F, 0xFB, 0x7D]
+            verification: "reported"
+          get_readings:
+            description: "Ask for the current reading. Repeat to keep it fresh."
+            value: [0x7B, 0x41, 0x00, 0x06, 0x40, 0xA0, 0x01, 0xB9, 0xF8, 0x7D]
+            verification: "reported"
+      - uuid: "f833d6c0-6e0b-11e4-9136-0002a5d5c51b"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Join notifications until you have the length in the frame plus 4 bytes. See Readings."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information (standard)"
+    characteristics:
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model number"
+        properties: ["read"]
+        notes: "Text."
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        notes: "Text. Decides which form of open_session to use."
+
+payload_formats:
+  Frame:
+    description: "Every request and reply."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "7b 41."}
+      - {index: 2, length: 2, name: "length", role: "framing", description: "HIGH byte first. The whole frame is this plus 4."}
+      - {index: 4, length: 1, name: "group", role: "framing", description: "40."}
+      - {index: 5, length: 1, name: "command", role: "framing", description: "a0 readings, a1 sensor information, a2 session. A reply repeats it."}
+      - {index: 6, length: 1, name: "version", role: "framing", description: "Of the command: 1, or 2 for the longer session form."}
+      - {index: 7, name: "data", role: "framing", description: "Then the check value, HIGH byte first, and 7d."}
+    parse_rules:
+      - "The check value is CRC-16 with polynomial 0x8005, starting at 0, bits not reversed, over everything before it from 7b."
+      - "A session reply with 1 in byte 7 means accepted."
+  Readings:
+    description: "Reply to get_readings, counted from the start of the frame. One sensor block of 9 bytes per sensor starts at 25; a BW Solo should have one."
+    fields:
+      - {index: 9, length: 1, name: "app_alarm", description: "See protocol_details.alarms."}
+      - {index: 12, length: 1, name: "device_status", description: "Meanings not worked out."}
+      - {index: 13, length: 1, name: "sync_tag", role: "framing", description: "Changes when the sensor information should be read again."}
+      - {index: 14, length: 1, name: "battery", unit: "%", description: "Probably percent."}
+      - {index: 25, length: 2, name: "sensor_type", role: "identity", description: "HIGH byte first. The high byte is the gas; see protocol_details.gases."}
+      - {index: 27, length: 4, name: "value", description: "float32, LOW byte first."}
+      - {index: 31, length: 1, name: "decimals", role: "framing", description: "Digits to show after the point."}
+      - {index: 32, length: 1, name: "alarm", description: "See protocol_details.alarms."}
+      - {index: 33, length: 1, name: "unit_code", role: "framing", description: "See protocol_details.units."}
+
+protocol_details:
+  checksum: {polynomial: 0x8005, initial: 0, reflected: false, final_xor: 0}
+  session_1_12: "Firmware 1.12 and later: command a2, version 2, with 23 bytes of data: 01 01, an 11-character name, a 7-character name, 00, and the polling interval in seconds as two bytes, HIGH byte first. The names are text the client chooses."
+  gases: {1: "CO", 2: "H2S", 3: "SO2", 4: "NO", 5: "NO2", 6: "Cl2", 7: "O2", 8: "VOC", 9: "LEL", 10: "NH3", 11: "PH3", 12: "HCN", 13: "ETO", 15: "ClO2", 17: "HCl", 18: "HF", 19: "H2", 24: "CO2", 25: "CH4", 43: "O3"}
+  units: {0: "ppm", 1: "%", 2: "ppb", 3: "°C", 39: "%LEL", 40: "%VOL"}
+  alarms:
+    0: "None"
+    1: "Calibrating"
+    2: "Calibration due"
+    3: "Bump test"
+    4: "Bump test due"
+    32: "Lamp fault"
+    33: "Sensor off"
+    34: "Sensor short"
+    35: "Sensor broken"
+    63: "Failed"
+    64: "Maximum"
+    65: "Over range"
+    66: "High-high"
+    67: "High"
+    68: "Low"
+    69: "Low-low"
+    70: "STEL"
+    71: "TWA"
+    72: "Negative"
+    73: "Dose"
+    95: "Alarm"
+  unlisted_numbers: "The app knows more gases and units than are listed. Show an unlisted alarm number as an unknown alarm, never as none."
+
+remaining_unknowns:
+  - "What device_status means."
+  - "Whether the battery number is a percentage."
+  - "How often the detector may be asked."
+  - "How long the pairing code is."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Honeywell Safety Communicator for Android, com.honeywell.his.ha.sc 3.6 (89)"
+      sha256: "afbc731b3b11e32af8f345cfc08bacc98c12033d94ebed492dcdfa85a3d0bb7f"
+
+helpful_urls:
+  - title: "BW Solo user manual, revision E"
+    url: "https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/his/en-us/products/gas-and-flame-detection/documents/portables/bw-solo/sps-his-bw-solouser-manual-en-reve-3-4-22-v2.pdf"
+    kind: "manual"
+    description: "The BW Solo. BLE is in chapter 3 and section 8.10."
+  - title: "Safety Communicator"
+    url: "https://play.google.com/store/apps/details?id=com.honeywell.his.ha.sc"
+    kind: "vendor_support"
+    description: "Honeywell's phone app for the BW Solo and other detectors."

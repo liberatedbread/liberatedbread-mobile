@@ -1,0 +1,195 @@
+# Meshtastic radios: Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Meshtastic radio"
+  manufacturer: "Various (Meshtastic firmware)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: "No radio was used. Facts come from the open source firmware and its documentation."
+  protocol: "ble"
+  category: "network"
+  type: "lora_mesh_radio"
+  pictogram: "router"
+  transport: "ble-gatt"
+  aliases:
+    - "Meshtastic node"
+  companion_apps:
+    - name: "Meshtastic"
+      package: "com.geeksville.mesh"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://meshtastic.org/docs/development/device/client-api/"
+        title: "Meshtastic client API"
+        covers: "Bluetooth, USB serial and network connection, and the order of messages."
+  notes: >
+    Small LoRa radios from many makers that run the Meshtastic firmware and pass
+    text messages and positions between them without a phone network. A phone
+    connects over Bluetooth. The same messages also work over USB serial and TCP.
+    Messages are protocol buffers; the field numbers a client needs are listed here.
+
+  identification:
+    local_name_prefix: "Meshtastic_"
+    service_uuids:
+      - "6ba1b218-15a8-461f-9fa8-5dcae273eafd"
+    notes: >
+      Match on the service, which is Meshtastic's own. The name is Meshtastic_ and
+      four hex digits only until the owner sets a short name; then it is that name,
+      an underscore and the same four digits.
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair with the PIN. A new radio must also have its region set, with the Meshtastic app, before it transmits."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the PIN"
+        verified: false
+        basis: "Meshtastic's documentation and firmware source."
+        description: "Connect, enter the PIN, ask for the radio's state."
+        ble:
+          pairing_required: true
+          pin_source: "Shown on the radio's screen. 123456 on radios without a screen."
+          service_uuid: "6ba1b218-15a8-461f-9fa8-5dcae273eafd"
+        steps:
+          - action: "Switch the radio on and connect to it."
+            actor: "user"
+          - action: "Enter the six-digit PIN from the radio's screen, or 123456 if it has no screen."
+            actor: "user"
+          - action: "Ask for an MTU of 512 and subscribe to the message counter."
+            actor: "client"
+          - action: "Send request_state, then read messages until a read is empty."
+            actor: "client"
+            expect: "config_complete_id with the number sent in request_state."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The app's factory reset erases settings, channels and keys. This cannot be undone, so export the configuration first."
+      procedures:
+        - name: "From the Meshtastic app"
+          verified: false
+          basis: "Meshtastic's app documentation."
+          steps:
+            - action: "Connect with the Meshtastic app and choose Factory reset in the administration settings."
+              actor: "user"
+              expect: "Settings, channels and keys are back to their defaults."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "If pairing fails, remove the radio from the phone's Bluetooth settings and pair again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Channel keys", "The radio's private key", "Wi-Fi password, if set"]
+      issued_to_client: ["The Bluetooth bond"]
+      notes: "The state download can contain channel keys and positions. Keep it out of logs."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+      length: 6
+      notes: "Random and shown on the screen by default. In fixed mode it is 123456 until changed. A radio can also be set to need no PIN."
+    enter_pairing_mode:
+      required: false
+      notes: "Being switched on with Bluetooth enabled is enough."
+
+services:
+  - uuid: "6ba1b218-15a8-461f-9fa8-5dcae273eafd"
+    name: "Meshtastic"
+    characteristics:
+      - uuid: "f75c76d2-129e-4dad-a1dd-7866124401e7"
+        name: "To radio"
+        properties: ["write"]
+        description: "One ToRadio message per write, up to 512 bytes."
+        commands:
+          request_state:
+            description: "Ask for the radio's identity, settings and known nodes. Needed once per connection."
+            template: [0x18, "{nonce}"]
+            parameters:
+              nonce: {type: "uint8", min: 1, max: 127, description: "Any number. It comes back in config_complete_id."}
+            verification: "reported"
+          heartbeat:
+            description: "Tell the radio that the client is still there."
+            value: [0x3A, 0x00]
+            verification: "reported"
+          disconnect:
+            description: "Tell the radio that the client is leaving."
+            value: [0x20, 0x01]
+            verification: "reported"
+      - uuid: "2c55e69e-4993-11ed-b878-0242ac120002"
+        name: "From radio"
+        properties: ["read"]
+        description: "Each read returns the next FromRadio message. An empty read means there are no more."
+      - uuid: "ed9da18c-a800-4f66-a670-aa7547e34453"
+        name: "Message counter"
+        properties: ["read", "notify"]
+        description: "Notifies when From radio has new messages. Then read From radio until it is empty."
+        format:
+          - {name: "number", role: "framing", offset: 0, length: 4, type: "uint32", endianness: "little", unit: "count", notes: "Number of the newest message. A lower value than before means the radio restarted."}
+
+protocol_details:
+  verification: "reported"
+  encoding: "Protocol buffers, version 3. fixed32 and float are 4 bytes, low byte first."
+  messages:
+    ToRadio: {1: "packet (MeshPacket)", 3: "want_config_id (uint32)", 4: "disconnect (bool)", 7: "heartbeat (message)"}
+    FromRadio: {1: "id (uint32)", 2: "packet (MeshPacket)", 3: "my_info (MyNodeInfo)", 4: "node_info (NodeInfo)", 5: "config", 7: "config_complete_id (uint32)", 8: "rebooted (bool)", 10: "channel", 13: "metadata"}
+    MyNodeInfo: {1: "my_node_num (uint32)"}
+    NodeInfo: {1: "num (uint32)", 2: "user (User)", 3: "position (Position)", 4: "snr (float, dB)", 5: "last_heard (fixed32, Unix seconds)", 6: "device_metrics (DeviceMetrics)", 9: "hops_away (uint32)"}
+    User: {1: "id (string)", 2: "long_name (string)", 3: "short_name (string)"}
+    DeviceMetrics: {1: "battery_level (uint32, percent; above 100 means external power)", 2: "voltage (float, V)", 3: "channel_utilization (float, percent)", 4: "air_util_tx (float, percent)", 5: "uptime_seconds (uint32)"}
+    MeshPacket: {1: "from (fixed32)", 2: "to (fixed32)", 3: "channel (uint32, index)", 4: "decoded (Data)", 5: "encrypted (bytes)", 6: "id (fixed32)", 7: "rx_time (fixed32, Unix seconds)", 8: "rx_snr (float, dB)", 10: "want_ack (bool)", 12: "rx_rssi (int32, dBm)"}
+    Data: {1: "portnum (enum)", 2: "payload (bytes)"}
+    Position: {1: "latitude_i (sfixed32, 1e-7 degrees)", 2: "longitude_i (sfixed32, 1e-7 degrees)", 3: "altitude (int32, m)", 4: "time (fixed32, Unix seconds)"}
+  portnums: {1: "Text message, UTF-8", 3: "Position", 4: "User", 67: "Telemetry"}
+  broadcast_address: 0xFFFFFFFF
+  text_example:
+    meaning: "The text hi to everyone on channel 0."
+    to_radio_hex: "0a0d15ffffffff2206080112026869"
+    notes: "This sends over the air. Region rules on transmit time apply."
+  stream_transport:
+    applies_to: "USB serial at 115200 baud, 8N1, and TCP port 4403."
+    frame: "94 c3, payload length as two bytes with the high byte first, then the message. At most 512 bytes and no checksum."
+    example_hex: "94c300021801"
+    notes: "The serial port prints plain text until it receives a valid frame. It gives up on a silent client after 15 minutes."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Everything works over Bluetooth, USB or the local network."
+
+cloud:
+  required: false
+  failure_mode: "None. Radios talk to each other directly."
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      artifact: "meshtastic/firmware@69ff0c576f50da235aef0e75b91a7bfa23fc1d67"
+      url: "https://github.com/meshtastic/firmware"
+      description: "Service, name, pairing, framing and message fields."
+    - type: "vendor_documentation"
+      artifact: "meshtastic/meshtastic@fcf4cbb6d536e2425c7621e9a69a0c4b1f8a8312"
+      url: "https://meshtastic.org/docs/development/device/client-api/"
+      description: "Order of messages, default PIN."
+
+helpful_urls:
+  - title: "Meshtastic client API"
+    url: "https://meshtastic.org/docs/development/device/client-api/"
+    kind: "protocol_writeup"
+    description: "How a client connects and downloads the state."
+  - title: "Bluetooth settings"
+    url: "https://meshtastic.org/docs/configuration/radio/bluetooth/"
+    kind: "vendor_support"
+    description: "Pairing modes and the default PIN."
+
+remaining_unknowns:
+  - "Button and hold time for a factory reset, which depend on the board."

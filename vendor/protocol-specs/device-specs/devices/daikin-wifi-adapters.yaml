@@ -1,0 +1,1373 @@
+# Daikin Wi-Fi adapters (BRP069 / BRP072 / BRP084 families) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only, no code transcribed):
+#   - fredrike/pydaikin (GPL-3.0), the library behind Home Assistant's core
+#     `daikin` integration, at commit ae38840 (2026-12-23): its adapter
+#     classes, UDP discovery, response parser, README and the sample replies
+#     under docs/sample_requests/.
+#   - Home Assistant core `daikin` integration: manifest.json, config_flow.py
+#     and strings.json on the dev branch, and the integration's documentation
+#     page (home-assistant.io/integrations/daikin), read 2026-12-27.
+#   - ael-code/daikin-control (GPL-2.0) README at 0410d63 — the older
+#     community write-up of the classic HTTP API.
+#   - Apollon77/daikin-controller (MIT) at 6d6d23e — an independent Node.js
+#     client, used to corroborate the endpoints and the discovery ports.
+# Every example value is invented: the adapter MAC is from the RFC 7042
+# documentation range, the unit name and SSID are made up, the LAN address is
+# the repository placeholder, and the adapter key and terminal UUID are
+# obviously fake.
+
+device:
+  name: "Daikin Wi-Fi adapters (BRP069A/B, BRP072A/C, and the Onecta-era BRP069C/BRP084)"
+  manufacturer: "Daikin"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Every wire fact is from
+      open-source clients whose authors and users run them against their own
+      adapters: pydaikin (the Home Assistant library, with captured sample
+      replies in its docs/sample_requests), the Home Assistant integration
+      itself, ael-code/daikin-control and Apollon77/daikin-controller. Facts
+      are therefore `reported`. Where only pydaikin says something, the
+      field's notes say so.
+  protocol: "wifi"
+  category: "climate"
+  type: "hvac_wifi_adapter"
+  transport: "http"
+  integration: "identify_only"
+  aliases:
+    - "Daikin Online Controller adapter"
+    - "Daikin Wifi Controller Unit"
+    - "BRP069A41"
+    - "BRP069A42"
+    - "BRP069A43"
+    - "BRP069A45"
+    - "BRP069B41"
+    - "BRP069B45"
+    - "BRP072A42"
+    - "BRP072A43"
+    - "BRP072C42"
+    - "BRP069C4x"
+    - "BRP069C8x"
+    - "BRP084Cxx"
+  companion_apps:
+    - name: "Daikin Onecta"
+      role: "primary"
+      notes: >
+        Daikin's current app. It drives adapters through the Daikin cloud.
+        Home Assistant's documentation says the European BRP069Axx adapters
+        are now run from Onecta, which replaced the Daikin Online Controller
+        app.
+    - name: "Daikin Online Controller"
+      role: "historical"
+      notes: >
+        The original European app for the BRP069A/B adapters. It used the
+        same local HTTP API on the LAN that this spec documents.
+    - name: "Daikin Mobile Controller"
+      role: "historical"
+      notes: "The Australian app for the BRP072A42 and BRP072C42 adapters."
+    - name: "Daikin Comfort Control"
+      role: "historical"
+      notes: "The US app for the BRP072A43 adapter."
+  notes: >
+    Daikin sells plug-in Wi-Fi adapters for its split, multi-split and ducted
+    indoor units, and builds the same electronics into some newer units.
+    This spec covers the adapter generations an owner meets, because which
+    one is fitted decides everything.
+
+    CLASSIC ADAPTERS (BRP069A4x, BRP069B4x, BRP072A42, BRP072A43): an
+    unauthenticated local HTTP API on port 80. Every call is a GET whose
+    query string carries the arguments, and every reply is one line of
+    comma-separated key=value pairs that starts with `ret=OK` on success
+    (payload_formats.DaikinKeyValue). Discovery is a UDP broadcast of the
+    text `DAIKIN_UDP/common/basic_info` to port 30050; each adapter answers
+    on UDP 30000 with its basic_info line. Control is read-modify-write: the
+    unit is set with /aircon/set_control_info, which needs pow, mode, stemp
+    and shum on every call (and f_rate/f_dir where the unit has them), so a
+    client reads /aircon/get_control_info first and sends back what it is
+    not changing.
+
+    KEY-AUTH ADAPTERS (BRP072C42, and BRP072B per pydaikin's README): the
+    same API, but over HTTPS on port 443 with weak legacy TLS and a
+    self-signed certificate. A client first registers a terminal UUID it
+    chooses with the adapter's key (commands.register_terminal), then sends
+    an `X-Daikin-uuid` header with that UUID on every request
+    (protocol_details.daikin_http.key_auth). pydaikin also reports some
+    BRP069 units that take a key; it tries key auth first and falls back.
+
+    ONECTA-ERA ADAPTERS (BRP069C4x, BRP069C8x, BRP084Cxx, and the adapters
+    built into newer units): these answer the UDP discovery probe with
+    `protocol=DGC` but, below adapter firmware 2.8.0, return 404 for every
+    local HTTP endpoint. They have no local control at all, only the Onecta
+    cloud. From firmware 2.8.0 these adapters gained a different local API:
+    a single JSON endpoint, POST /dsiot/multireq (protocol_details.dsiot).
+    It is unauthenticated on plain HTTP per pydaikin, and nothing in it
+    resembles the classic key=value API. pydaikin reports that the
+    adapters built into some newer units (the Stylish FTXA20C2V1BW is the
+    case given) top out at firmware 2.6.3 and so have no local API.
+    Installed classic adapters are the ones at risk: they still work
+    locally, and a replacement bought today is likely an Onecta-era part
+    that may not.
+
+    SAFETY: the classic API has no authentication. Any host on the LAN can
+    switch the unit, change modes and setpoints, and read the adapter's
+    stored cloud account fields. Put the adapters on an isolated network.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/fredrike/pydaikin"
+    license: "GPL-3.0"
+    notes: >
+      Daikin has never published the local API. The community worked it out
+      by watching the vendor apps on the LAN. ael-code/daikin-control
+      documented the classic endpoints from about 2014, and pydaikin (which
+      Home Assistant's core integration wraps) has carried the classic,
+      key-auth and firmware-2.8 JSON dialects since. Apollon77/daikin-controller
+      is an independent client that agrees on the classic endpoints and the
+      discovery ports.
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    ssid_prefix: "DaikinAP"
+    mdns_service_type: "_dkapi._tcp.local."
+    lan_protocols: ["daikin-udp"]
+    notes: >
+      The positive identification is an answer to the UDP probe on port
+      30050 (discovery.methods[0]): a key=value line starting `ret=OK` that
+      carries `mac`. In it `type=aircon` marks a classic adapter, and
+      `protocol=DGC` with `ver` below 2_8 marks an Onecta-era adapter with no
+      local API (pydaikin's rule, in protocol_details.generation_rules).
+      Home Assistant also listens for the `_dkapi._tcp.local.` mDNS service
+      and then probes the announcing host with the same UDP datagram. Which
+      adapter generations announce `_dkapi` is not stated in any source read.
+      An adapter in access-point mode reports an SSID beginning `DaikinAP`
+      followed by digits in its basic_info, as seen in one pydaikin sample
+      (`adp_mode=ap_run`). No OUI is listed: the sample MACs belong to the
+      Wi-Fi module vendor, whose block covers unrelated products.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 30050
+          listen_port: 30000
+          broadcast_address: "255.255.255.255"
+          # ASCII "DAIKIN_UDP/common/basic_info", 28 bytes, no terminator.
+          probe_hex: "4441494b494e5f5544502f636f6d6d6f6e2f62617369635f696e666f"
+          passive_ok: false
+          response_format: "delimited"
+          delimiter: ","
+          response_match:
+            - source: "field:0"
+              match: "exact"
+              value: "ret=OK"
+              description: "Every adapter reply starts with ret=OK; the remaining fields are key=value pairs whose order is not fixed."
+        notes: >
+          Bind UDP 30000 on all interfaces (with SO_REUSEADDR and
+          SO_BROADCAST), send the 28-byte ASCII probe from that socket to the
+          broadcast address of each interface on UDP 30050, and collect
+          replies for about a second. pydaikin sends once per interface;
+          Apollon77's client sends ten probes 500 ms apart to
+          255.255.255.255. Home Assistant's documentation states the flows a
+          firewall must pass: client UDP 30000 to adapter UDP 30050, and
+          adapter (any source port) back to client UDP 30000. Unicasting the
+          probe to one adapter's address also works and is how Home
+          Assistant learns the MAC of a host it saw over mDNS. Each reply is
+          one key=value line in the basic_info format
+          (payload_formats.BasicInfo); the sender's address is the adapter's
+          IP. Split on ',' and then on the first '=' in each field: fields
+          are not positional, so read `mac` (12 hex digits, no separators)
+          and `name` (percent-encoded) by key. A reply without `mac` is
+          not an adapter. Onecta-era adapters answer too, including ones
+          with no local API.
+      - type: "mdns"
+        mdns:
+          service_type: "_dkapi._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "udp:30050#mac"
+                key: "mac"
+            display:
+              source: "udp:30050#name"
+        notes: >
+          Home Assistant's integration manifest registers this service type
+          for zeroconf discovery, then confirms the host with the UDP probe
+          above (unicast). Which adapters advertise it, on what port, and with
+          which TXT keys is not recorded in any source read for this spec.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+      notes: >
+        The adapter MAC from the basic_info `mac` key (12 uppercase hex
+        digits, no separators) is the stable key; Home Assistant uses it as
+        the unique id. `name` is the room name the owner set, percent-encoded
+        byte by byte (%4c%69%76%69%6e%67 is "Living"). The IP comes from
+        DHCP; reserve it.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      An adapter that was set up with a vendor app before is already on
+      Wi-Fi and needs nothing more for local control. No source read for
+      this spec documents a cloud-free way to put a factory-fresh adapter on
+      Wi-Fi: the open-source clients all start from an adapter that already
+      has an address. The adapter does have an access-point mode, which one
+      pydaikin sample shows as `adp_mode=ap_run` with an SSID beginning
+      `DaikinAP`, and the vendor apps join it to hand over the home network.
+      The wire exchange over that AP is not documented in the sources read,
+      so it is recorded under remaining_unknowns rather than guessed. The
+      key-auth adapters need one more step, the terminal registration below.
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app onboarding, then local control"
+        role: "primary"
+        verified: false
+        description: >
+          Use the Daikin app for the region (Onecta today; previously
+          Daikin Online Controller, Mobile Controller or Comfort Control) to
+          put the adapter on the home Wi-Fi. After that, every local client
+          talks to the adapter directly and the account plays no part in
+          the classic API. On a key-auth adapter, register a terminal
+          with the adapter key before the first request.
+        issues_credentials:
+          adapter_key:
+            user_entered: true
+            notes: >
+              Key-auth adapters only (BRP072C42, BRP072B). The adapter's key,
+              which the owner gives to the client as a string; Home
+              Assistant's setup form asks for it as the "API key". Where the
+              key is printed is not stated in the sources read (it is
+              commonly said to be on the adapter's label).
+        cloud:
+          provider: "Daikin (Onecta cloud; earlier regional cloud services)"
+          local_alternative: >
+            Not for onboarding, as far as the sources read show: they
+            document no local Wi-Fi provisioning exchange. Control after
+            onboarding is fully local on classic and key-auth adapters, and
+            on Onecta-era adapters from firmware 2.8.0.
+        steps:
+          - action: "Onboard the adapter to the home 2.4 GHz Wi-Fi with the Daikin app for the region."
+            actor: "user"
+            expect: "The adapter joins the home network and gets a DHCP address."
+          - action: "Find the adapter: broadcast the discovery probe (discovery.methods[0]) and read the reply's mac, name and ver."
+            actor: "client"
+            request:
+              protocol: "udp"
+              action: "DAIKIN_UDP/common/basic_info to UDP 30050"
+            expect: "A ret=OK key=value line from the adapter's address."
+            timeout_seconds: 2
+          - action: "Decide the dialect from the reply (protocol_details.generation_rules): classic HTTP, key-auth HTTPS, firmware-2.8 JSON, or no local API."
+            actor: "client"
+          - action: "Key-auth adapters only: pick a random UUID, keep it, and send commands.register_terminal over HTTPS with the adapter key and that UUID in the X-Daikin-uuid header."
+            actor: "client"
+            request:
+              protocol: "http"
+              action: "GET https://<adapter>/common/register_terminal?key=<adapter-key>"
+            expect: "ret=OK. Every later request carries the same X-Daikin-uuid header."
+          - action: "Confirm control: read commands.get_control_info."
+            actor: "client"
+            request:
+              protocol: "http"
+              action: "GET /aircon/get_control_info"
+            expect: "ret=OK with pow, mode, stemp and shum."
+        troubleshooting:
+          - symptom: "The probe gets no answer."
+            causes:
+              - "The client is on another subnet or VLAN: the probe is a broadcast. Unicast it to the adapter's address, or open UDP 30000/30050 as Home Assistant's documentation describes."
+              - "Another process on the client already holds UDP 30000 without SO_REUSEADDR."
+          - symptom: "The adapter answers discovery but every HTTP endpoint returns 404."
+            causes:
+              - "An Onecta-era adapter (protocol=DGC) below firmware 2.8.0, or an adapter built into a newer unit: there is no local control API. Update the adapter firmware through the Onecta app where 2.8.0 or later exists for it; otherwise only the cloud can drive it."
+              - "A firmware 2.8.0 or later adapter: it answers only POST /dsiot/multireq (protocol_details.dsiot)."
+          - symptom: "Plain HTTP on port 80 fails or is refused, but the adapter is on the network."
+            causes:
+              - "A key-auth adapter (BRP072C42): it speaks HTTPS only. Use port 443, accept its certificate and allow legacy renegotiation and low-security ciphers, then register a terminal."
+          - symptom: "Energy readings fail with ret=NG."
+            causes:
+              - "The adapter's clock is not set (get_datetime answers sta=0), which pydaikin says is the case on adapters not connected to the Daikin cloud. Send commands.set_clock."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not documented in the sources read. A reset adapter would be expected
+        to lose its Wi-Fi network and return to access-point mode.
+      description: >
+        No open-source client documents a button sequence or a reset
+        request. commands.reboot only restarts the adapter. The adapter's
+        own installation manual is the place to look.
+    rejoin:
+      requires_factory_reset: false
+      notes: >
+        Not established either way by the sources read; `false` records only
+        that none of them describes a reset as part of moving networks. Plan
+        on re-onboarding with the vendor app when the router changes, and keep
+        the old network up until the adapter has moved in case the app offers
+        a network change from the old one.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Home Wi-Fi SSID and passphrase"
+        - "Room name, icon and region code"
+        - "Cloud account fields (basic_info id and pw), on classic adapters"
+        - "Registered terminal UUIDs, on key-auth adapters"
+      issued_to_client: ["adapter_key"]
+      notes: >
+        The classic API has no credential. Its basic_info reply carries `id`
+        and `pw` fields that ael-code's write-up describes as the account
+        username and password; the pydaikin samples show them empty. Treat
+        any value there as exposed to the whole LAN. On key-auth adapters the
+        adapter key is the credential, and the terminal UUID the client
+        chooses is stored by the adapter once registered.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      recovery: >
+        pydaikin limits itself to one request at a time per classic adapter
+        and serialises writes with its own polling, so a busy adapter is the
+        realistic failure rather than a lock-out. If requests start timing
+        out, stop the other poller (another integration, the vendor app
+        polling locally) and retry.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        No window or button gates any of the local APIs. On key-auth adapters
+        the client registers itself with the adapter key whenever it likes.
+    unpair:
+      supported: false
+      notes: >
+        No source documents removing a registered terminal UUID from a
+        key-auth adapter.
+    notes: >
+      Classic adapters (BRP069A/B, BRP072A): nothing pairs; the network is
+      the only gate. Firmware-2.8 /dsiot adapters: pydaikin sends no
+      credential, so the same applies. Key-auth adapters (BRP072C42, BRP072B)
+      are the exception this block cannot carry per variant: they need the
+      adapter key once (commands.register_terminal) and then the registered
+      UUID in an X-Daikin-uuid header on every request. That is an
+      application-layer credential, not a link-layer pairing, and it is
+      described in protocol_details.daikin_http.key_auth.
+
+  variants:
+    - model: "BRP069A4x"
+      notes: >
+        European classic adapters BRP069A41, A42, A43 and A45 (the Daikin
+        Online Controller generation). Classic HTTP API, no auth.
+        ael-code tested A41 and A42 on firmware 1.4.3 to 3.3.1.
+    - model: "BRP069B4x"
+      notes: >
+        The later European classic adapters (B41 and B45 confirmed by Home
+        Assistant's documentation; ael-code tested a B41 on firmware 1.2.51).
+        Classic HTTP API, no auth.
+    - model: "BRP072A42"
+      notes: >
+        Australian classic adapter (Daikin Mobile Controller). Classic HTTP
+        API. Some Australian units (the Alira X FTXM-series) report swing as
+        two fields, f_dir_ud and f_dir_lr, instead of f_dir
+        (protocol_details.daikin_http.enums.f_dir_split).
+    - model: "BRP072A43"
+      notes: "US classic adapter (Daikin Comfort Control). Classic HTTP API."
+    - model: "BRP072C42"
+      notes: >
+        Australian adapter with key authentication over HTTPS (Home
+        Assistant lists BRP072Cxx, including Zena units; pydaikin's README
+        lists BRP072B/Cxx). Same endpoints and enums as the classic adapters
+        once registered.
+    - model: "BRP069C4x / BRP069C8x / BRP084Cxx (Onecta generation)"
+      notes: >
+        No local API below adapter firmware 2.8.0: they answer UDP discovery
+        with protocol=DGC and 404 every HTTP endpoint. pydaikin names a
+        BRP069C8x on firmware 2.3.x as one such case. From 2.8.0 they answer
+        the JSON API at POST /dsiot/multireq (protocol_details.dsiot).
+        Home Assistant added the 2.8.0 support in release 2025.9.
+    - model: "Built-in Wi-Fi (Onecta-era indoor units)"
+      notes: >
+        Wi-Fi built into newer indoor units. pydaikin reports the Stylish
+        FTXA20C2V1BW's adapter at firmware 2.6.3 with no local API, while its
+        README also lists FTXA25C2V1BW and FTXA50C2V1BW as working on
+        firmware 2.8.0. So whether a built-in adapter has a local API depends
+        on the firmware it carries.
+
+cloud:
+  required: false
+  vendor_service: "Daikin cloud (Onecta; earlier the Daikin Online Controller service)"
+  failure_mode: >
+    Classic and key-auth adapters keep working on the LAN without the cloud.
+    pydaikin notes that an adapter not connected to the cloud never learns
+    the time, so its energy history endpoints fail until a client sets the
+    clock. Onecta-era adapters below firmware 2.8.0 lose all control when
+    the cloud is unreachable.
+  notes: >
+    The classic adapter's /common/get_remote_method reply carries
+    `method=home only` on the pydaikin samples, along with a notice interval
+    and a sync interval in seconds. The cloud host names are not recorded
+    here from any source read for this spec.
+
+local_access:
+  status: "native"
+  summary: >
+    Classic adapters (BRP069A/B, BRP072A) and key-auth adapters (BRP072C)
+    are fully local once on Wi-Fi. Onecta-era adapters are local only from
+    firmware 2.8.0, through a different JSON API. Where the fitted adapter
+    has no local API, an owner can swap it for a third-party ESP32 board
+    that talks to the indoor unit's adapter connector.
+  covers:
+    - "Power, mode, setpoint, target humidity, fan rate and swing"
+    - "Room, outdoor and humidity sensors; compressor frequency"
+    - "Holiday (away) mode, powerful/econo/streamer special modes"
+    - "Energy history (hourly, daily, yearly)"
+  not_covered:
+    - "Wi-Fi onboarding of a factory-fresh adapter (no local exchange documented)"
+    - "Remote access from outside the home"
+    - "Firmware updates of the adapter (through the vendor app)"
+  hardware:
+    - name: "ESP32-Faikout"
+      role: "replacement_part"
+      replaces: "The Daikin Wi-Fi adapter"
+      fits: "Indoor units with the adapter connector the Daikin adapters plug into"
+      reversible: true
+      notes: >
+        Named by Home Assistant's Daikin documentation as the option for
+        units its integration cannot drive. An open-source board that speaks
+        to the indoor unit directly; outside the scope of this spec.
+      verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/common/basic_info"
+    name: "Basic info"
+    description: >
+      Adapter identity and network state, in payload_formats.BasicInfo. All
+      classic and key-auth adapters. Also the text the UDP discovery reply
+      carries.
+    response_body:
+      content_type: "text/plain"
+      example: "ret=OK,type=aircon,reg=eu,dst=1,ver=1_2_54,rev=203DE8C,pow=1,err=0,location=0,name=%4c%69%76%69%6e%67,icon=3,method=home only,port=30050,id=,pw=,lpw_flag=0,adp_kind=3,pv=3.20,cpv=3,cpv_minor=20,led=1,en_setzone=1,mac=00005E005301,adp_mode=run,en_hol=0,ssid1=ExampleNet,radio1=-50,grp_name=,en_grp=0"
+  - method: "GET"
+    path: "/aircon/get_model_info"
+    name: "Model info"
+    description: >
+      Capability flags of the indoor unit (payload_formats.ModelInfo):
+      whether fan rate and swing are settable, humidity support, demand
+      control, special modes. Static; read once.
+    response_body:
+      content_type: "text/plain"
+      example: "ret=OK,model=0000,type=N,pv=3.20,cpv=3,cpv_minor=20,mid=NA,humd=0,s_humd=0,acled=0,land=0,elec=1,temp=1,temp_rng=0,m_dtct=1,ac_dst=--,disp_dry=0,dmnd=1,en_scdltmr=1,en_frate=1,en_fdir=1,s_fdir=3,en_rtemp_a=0,en_spmode=7,en_ipw_sep=1,en_mompow=0,hmlmt_l=10.0"
+  - method: "GET"
+    path: "/aircon/get_control_info"
+    name: "Get control info"
+    description: >
+      The unit's operating state (payload_formats.ControlInfo): pow, mode,
+      stemp, shum, f_rate, f_dir, plus the setpoint, humidity, fan rate and
+      swing remembered for each mode (dt<mode>, dh<mode>, dfr<mode>,
+      dfd<mode>).
+    response_body:
+      content_type: "text/plain"
+      example: "ret=OK,pow=1,mode=3,adv=,stemp=24.0,shum=0,dt1=25.0,dt2=M,dt3=24.0,dt4=22.0,dt5=22.0,dt7=25.0,dh1=AUTO,dh2=50,dh3=0,dh4=0,dh5=0,dh7=AUTO,dhh=50,b_mode=3,b_stemp=24.0,b_shum=0,alert=255,f_rate=A,f_dir=0,b_f_rate=A,b_f_dir=0,dfr1=5,dfr2=5,dfr3=A,dfr4=5,dfr5=5,dfr6=3,dfr7=5,dfrh=5,dfd1=0,dfd2=0,dfd3=0,dfd4=0,dfd5=0,dfd6=2,dfd7=0,dfdh=0"
+  - method: "GET"
+    path: "/aircon/set_control_info"
+    name: "Set control info"
+    description: >
+      Sets the operating state from query arguments pow, mode, stemp, shum,
+      f_rate and f_dir (or f_dir_ud and f_dir_lr on split-swing units).
+      Answers `ret=OK`, or `ret=PARAM NG` when a value is refused, for
+      instance a half-degree setpoint on a unit that takes whole degrees.
+      ael-code says POST with a form body is also accepted; Apollon77's
+      client keeps a switch to send its POSTs as GETs, and pydaikin uses GET
+      for everything, so GET is the portable form.
+  - method: "GET"
+    path: "/aircon/get_sensor_info"
+    name: "Sensor info"
+    description: "Room temperature, room humidity, outdoor temperature, error code and compressor frequency (payload_formats.SensorInfo)."
+    response_body:
+      content_type: "text/plain"
+      example: "ret=OK,htemp=25.0,hhum=-,otemp=21.0,err=0,cmpfreq=40"
+  - method: "GET"
+    path: "/common/get_datetime"
+    name: "Get date and time"
+    description: >
+      The adapter clock. pydaikin sends it with an empty `cur` argument.
+      `sta=0` means the clock is not set, and the energy endpoints then
+      fail; `sta=2` was seen on a synchronised adapter.
+    response_body:
+      content_type: "text/plain"
+      example: "ret=OK,sta=2,cur=2026/12/27 9:30:5,reg=eu,dst=1,zone=313"
+  - method: "GET"
+    path: "/common/notify_date_time"
+    name: "Set date and time"
+    description: "Sets the adapter clock from `date` (YYYY/MM/DD), `zone` (pydaikin sends GMT) and `time` (HH:MM:SS)."
+  - method: "GET"
+    path: "/common/get_remote_method"
+    name: "Get remote method"
+    description: "The cloud polling mode (`method`, `home only` on the samples) and the notice and sync intervals in seconds."
+  - method: "GET"
+    path: "/common/set_holiday"
+    name: "Set holiday"
+    description: "Holiday (away) mode, `en_hol` 0 or 1. Home Assistant's documentation says holiday mode switches the connected units off and disables their schedule timers."
+  - method: "GET"
+    path: "/common/set_led"
+    name: "Set adapter LED"
+    description: "The adapter's status LED, `led` 0 or 1, on adapters whose basic_info carries `led`. ael-code reported it made no visible difference on the units tested."
+  - method: "GET"
+    path: "/aircon/set_special_mode"
+    name: "Set special mode"
+    description: >
+      Powerful, econo and streamer modes: `spmode_kind` (0 streamer, 1
+      powerful, 2 econo) with `set_spmode` 0 or 1, or `en_streamer` 0 or 1
+      on its own. The reply carries the resulting `adv` value.
+  - method: "GET"
+    path: "/aircon/get_week_power"
+    name: "Week energy"
+    description: "today_runtime (minutes) and `datas`, seven slash-separated daily energy figures in Wh, today last (pydaikin divides by 1000 for kWh)."
+    response_body:
+      content_type: "text/plain"
+      example: "ret=OK,today_runtime=38,datas=5700/4000/6100/3900/2200/3400/400"
+  - method: "GET"
+    path: "/aircon/get_day_power_ex"
+    name: "Day energy by hour"
+    description: >
+      curr_day_cool, curr_day_heat, prev_1day_cool and prev_1day_heat: 24
+      slash-separated hourly figures each, in units of 0.1 kWh (pydaikin
+      divides by 10). Fails with ret=NG while the adapter clock is unset.
+  - method: "GET"
+    path: "/aircon/get_year_power"
+    name: "Year energy"
+    description: "previous_year and this_year, slash-separated monthly figures; unit not stated by the sources read."
+  - method: "GET"
+    path: "/aircon/get_monitordata"
+    name: "Monitor data"
+    description: >
+      Diagnostic data whose values are hex-encoded ASCII: `otmp` 2b313330 is
+      "+130", 13.0 degrees C outdoors after dividing by 10; `hetmp` is the
+      indoor heat-exchanger temperature, also divided by 10; `fan` is the
+      indoor fan speed with no documented unit. Fields the unit does not
+      report read `--`. Answered by some classic adapters only (pydaikin
+      probes it, opt-in).
+  - method: "GET"
+    path: "/common/register_terminal"
+    name: "Register terminal"
+    description: >
+      Key-auth adapters only, over HTTPS: registers the X-Daikin-uuid the
+      request carries, authorised by the `key` argument. See
+      protocol_details.daikin_http.key_auth.
+  - method: "GET"
+    path: "/common/reboot"
+    name: "Reboot adapter"
+    description: "Restarts the Wi-Fi adapter (ael-code; Apollon77's client sends it as a POST)."
+    advanced: true
+    advanced_reason: "Restarts the Wi-Fi adapter. The unit drops off the network for a while and may not come back if its Wi-Fi settings are wrong."
+  - method: "POST"
+    path: "/dsiot/multireq"
+    name: "dsiot multi-request"
+    description: >
+      The only local endpoint of Onecta-era adapters on firmware 2.8.0 and
+      later. A JSON body with a `requests` array of read (op 2) or write
+      (op 3) entries; the reply has a `responses` array, one entry per
+      request, matched by its `fr` field. See protocol_details.dsiot.
+    request_body:
+      content_type: "application/json"
+      example: '{"requests": [{"op": 2, "to": "/dsiot/edge/adr_0100.dgc_status?filter=pv,pt,md"}, {"op": 2, "to": "/dsiot/edge/adr_0200.dgc_status?filter=pv,pt,md"}, {"op": 2, "to": "/dsiot/edge/adr_0100.i_power.week_power?filter=pv,pt,md"}, {"op": 2, "to": "/dsiot/edge.adp_i"}]}'
+    response_body:
+      content_type: "application/json"
+      example: '{"responses": [{"fr": "/dsiot/edge/adr_0100.dgc_status", "rsc": 2004}]}'
+
+# Classic and key-auth control. set_control_info carries the whole state, so
+# every write below names the fields it is NOT changing as `state:` sources
+# read from get_control_info just before the send. A client that skips the
+# read-back clears the settings it did not mean to touch.
+commands:
+  get_basic_info:
+    description: "Read the adapter's identity, firmware and network state."
+    transport: "http"
+    method: "GET"
+    path: "/common/basic_info"
+    verification: "reported"
+  get_model_info:
+    description: "Read the indoor unit's capability flags."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/get_model_info"
+    verification: "reported"
+  get_control_info:
+    description: "Read pow, mode, stemp, shum, f_rate, f_dir and the per-mode memories."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/get_control_info"
+    verification: "reported"
+  get_sensor_info:
+    description: "Read room temperature, humidity, outdoor temperature and compressor frequency."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/get_sensor_info"
+    verification: "reported"
+  turn_on:
+    description: "Power the unit on in its current mode, keeping every other setting."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_control_info?pow=1&mode={mode}&stemp={stemp}&shum={shum}&f_rate={f_rate}&f_dir={f_dir}"
+    parameters:
+      mode:
+        type: "string"
+        source: "state:get_control_info.mode"
+      stemp:
+        type: "string"
+        source: "state:get_control_info.stemp"
+      shum:
+        type: "string"
+        source: "state:get_control_info.shum"
+      f_rate:
+        type: "string"
+        source: "state:get_control_info.f_rate"
+      f_dir:
+        type: "string"
+        source: "state:get_control_info.f_dir"
+    example_body: "GET /aircon/set_control_info?pow=1&mode=3&stemp=24.0&shum=0&f_rate=A&f_dir=0 HTTP/1.1"
+    example_notes: "Read back mode 3 (cool), stemp 24.0, shum 0, f_rate A, f_dir 0."
+    notes: >
+      Omit f_rate and f_dir when get_control_info does not report them
+      (pydaikin does: some indoor units have neither). On split-swing units
+      send f_dir_ud and f_dir_lr instead of f_dir.
+    verification: "reported"
+  turn_off:
+    description: "Power the unit off, keeping its mode and settings for the next power-on."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_control_info?pow=0&mode={mode}&stemp={stemp}&shum={shum}&f_rate={f_rate}&f_dir={f_dir}"
+    parameters:
+      mode:
+        type: "string"
+        source: "state:get_control_info.mode"
+        description: "pydaikin sends the current mode back with pow=0 because some units reject an off request carrying another mode."
+      stemp:
+        type: "string"
+        source: "state:get_control_info.stemp"
+      shum:
+        type: "string"
+        source: "state:get_control_info.shum"
+      f_rate:
+        type: "string"
+        source: "state:get_control_info.f_rate"
+      f_dir:
+        type: "string"
+        source: "state:get_control_info.f_dir"
+    example_body: "GET /aircon/set_control_info?pow=0&mode=3&stemp=24.0&shum=0&f_rate=A&f_dir=0 HTTP/1.1"
+    example_notes: "Read back mode 3 (cool), stemp 24.0, shum 0, f_rate A, f_dir 0."
+    verification: "reported"
+  set_temperature:
+    description: "Set the target temperature in the current mode."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_control_info?pow={pow}&mode={mode}&stemp={stemp}&shum={shum}&f_rate={f_rate}&f_dir={f_dir}"
+    parameters:
+      stemp:
+        type: "number"
+        required: true
+        unit: "C"
+        min: 10
+        max: 41
+        description: >
+          Degrees Celsius, written with one decimal (24.0, 23.5). ael-code
+          gives 10-41 overall, 18-31 in auto, 10-31 in heat and 18-33 in
+          cool. Whether half degrees are accepted varies by unit: pydaikin
+          tries 0.5 and falls back to whole degrees after a PARAM NG.
+          Dry and fan modes have no setpoint (they report M and --).
+      pow:
+        type: "string"
+        source: "state:get_control_info.pow"
+      mode:
+        type: "string"
+        source: "state:get_control_info.mode"
+      shum:
+        type: "string"
+        source: "state:get_control_info.shum"
+      f_rate:
+        type: "string"
+        source: "state:get_control_info.f_rate"
+      f_dir:
+        type: "string"
+        source: "state:get_control_info.f_dir"
+    example_body: "GET /aircon/set_control_info?pow=1&mode=3&stemp=22.5&shum=0&f_rate=A&f_dir=0 HTTP/1.1"
+    example_notes: "stemp 22.5 chosen; read back pow 1, mode 3 (cool), shum 0, f_rate A, f_dir 0."
+    verification: "reported"
+  set_hvac_mode:
+    description: "Power on and switch the operating mode."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_control_info?pow=1&mode={mode}&stemp={stemp}&shum={shum}&f_rate={f_rate}&f_dir={f_dir}"
+    parameters:
+      mode:
+        type: "string"
+        required: true
+        enum: ["0", "1", "2", "3", "4", "6", "7"]
+        description: >
+          protocol_details.daikin_http.enums.mode: 0, 1 and 7 auto, 2 dry,
+          3 cool, 4 heat, 6 fan only. Off is pow=0 (commands.turn_off), not a
+          mode.
+      stemp:
+        type: "string"
+        source: "state:get_control_info.stemp"
+        description: >
+          Fallback only. Send the target mode's remembered setpoint,
+          dt<mode> from the same read, whenever the reply carries it, as
+          protocol_details.daikin_http.mode_memory.target_mode_sources
+          declares. pydaikin does the same; it matters when leaving dry
+          mode, whose stemp reads M.
+      shum:
+        type: "string"
+        source: "state:get_control_info.shum"
+        description: "Fallback only: prefer dh<mode> for the target mode (mode_memory.target_mode_sources)."
+      f_rate:
+        type: "string"
+        source: "state:get_control_info.f_rate"
+        description: "Fallback only: prefer dfr<mode> for the target mode (mode_memory.target_mode_sources)."
+      f_dir:
+        type: "string"
+        source: "state:get_control_info.f_dir"
+    example_body: "GET /aircon/set_control_info?pow=1&mode=4&stemp=22.0&shum=0&f_rate=5&f_dir=0 HTTP/1.1"
+    example_notes: "mode 4 (heat) chosen; stemp, shum and f_rate taken from the read-back dt4 22.0, dh4 0 and dfr4 5, f_dir 0 from the current state."
+    verification: "reported"
+  set_fan_mode:
+    description: "Set the fan rate in the current mode."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_control_info?pow={pow}&mode={mode}&stemp={stemp}&shum={shum}&f_rate={f_rate}&f_dir={f_dir}"
+    parameters:
+      f_rate:
+        type: "string"
+        required: true
+        enum: ["A", "B", "3", "4", "5", "6", "7"]
+        description: "protocol_details.daikin_http.enums.f_rate: A auto, B silent, 3-7 levels 1-5. Some units have no B (ael-code: Emura FVXS)."
+      pow:
+        type: "string"
+        source: "state:get_control_info.pow"
+      mode:
+        type: "string"
+        source: "state:get_control_info.mode"
+      stemp:
+        type: "string"
+        source: "state:get_control_info.stemp"
+      shum:
+        type: "string"
+        source: "state:get_control_info.shum"
+      f_dir:
+        type: "string"
+        source: "state:get_control_info.f_dir"
+    example_body: "GET /aircon/set_control_info?pow=1&mode=3&stemp=24.0&shum=0&f_rate=B&f_dir=0 HTTP/1.1"
+    example_notes: "f_rate B (silent) chosen; read back pow 1, mode 3, stemp 24.0, shum 0, f_dir 0."
+    verification: "reported"
+  set_swing:
+    description: "Set the louvre swing in the current mode."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_control_info?pow={pow}&mode={mode}&stemp={stemp}&shum={shum}&f_rate={f_rate}&f_dir={f_dir}"
+    parameters:
+      f_dir:
+        type: "string"
+        required: true
+        enum: ["0", "1", "2", "3"]
+        description: >
+          protocol_details.daikin_http.enums.f_dir: 0 off, 1 vertical, 2
+          horizontal, 3 both. Split-swing units take f_dir_ud and f_dir_lr
+          (0 or S each) instead; see enums.f_dir_split.
+      pow:
+        type: "string"
+        source: "state:get_control_info.pow"
+      mode:
+        type: "string"
+        source: "state:get_control_info.mode"
+      stemp:
+        type: "string"
+        source: "state:get_control_info.stemp"
+      shum:
+        type: "string"
+        source: "state:get_control_info.shum"
+      f_rate:
+        type: "string"
+        source: "state:get_control_info.f_rate"
+    example_body: "GET /aircon/set_control_info?pow=1&mode=3&stemp=24.0&shum=0&f_rate=A&f_dir=3 HTTP/1.1"
+    example_notes: "f_dir 3 (both) chosen; read back pow 1, mode 3, stemp 24.0, shum 0, f_rate A."
+    verification: "reported"
+  holiday_on:
+    description: "Holiday (away) mode on: the connected units switch off and their schedules are suspended."
+    transport: "http"
+    method: "GET"
+    path: "/common/set_holiday?en_hol=1"
+    verification: "reported"
+  holiday_off:
+    description: "Holiday (away) mode off."
+    transport: "http"
+    method: "GET"
+    path: "/common/set_holiday?en_hol=0"
+    verification: "reported"
+  set_special_mode:
+    description: "Switch the powerful, econo or streamer special mode on or off."
+    transport: "http"
+    method: "GET"
+    path: "/aircon/set_special_mode?spmode_kind={kind}&set_spmode={state}"
+    parameters:
+      kind:
+        type: "string"
+        required: true
+        enum: ["0", "1", "2"]
+        description: "0 streamer, 1 powerful, 2 econo (protocol_details.daikin_http.enums.spmode_kind)."
+      state:
+        type: "string"
+        required: true
+        enum: ["0", "1"]
+        description: "0 off, 1 on."
+    example_body: "GET /aircon/set_special_mode?spmode_kind=1&set_spmode=1 HTTP/1.1"
+    example_notes: "Powerful on."
+    verification: "reported"
+  set_clock:
+    description: "Set the adapter clock, which an adapter not connected to the cloud never sets itself."
+    transport: "http"
+    method: "GET"
+    path: "/common/notify_date_time?date={date}&zone=GMT&time={time}"
+    parameters:
+      date:
+        type: "string"
+        required: true
+        description: "UTC date as YYYY/MM/DD."
+      time:
+        type: "string"
+        required: true
+        description: "UTC time as HH:MM:SS."
+    example_body: "GET /common/notify_date_time?date=2026/12/27&zone=GMT&time=09:30:05 HTTP/1.1"
+    example_notes: "2026-12-27 09:30:05 UTC."
+    verification: "reported"
+  reboot:
+    description: "Restart the Wi-Fi adapter."
+    transport: "http"
+    method: "GET"
+    path: "/common/reboot"
+    advanced: true
+    advanced_reason: "Restarts the Wi-Fi adapter. The unit drops off the network for a while; the air conditioner itself keeps running."
+    verification: "reported"
+  register_terminal:
+    description: "Key-auth adapters only: register this client's terminal UUID using the adapter key. Send over HTTPS to port 443."
+    transport: "http"
+    method: "GET"
+    path: "/common/register_terminal?key={adapter_key}"
+    headers:
+      X-Daikin-uuid: "{terminal_uuid}"
+    parameters:
+      adapter_key:
+        type: "string"
+        source: "credential:adapter_key"
+        description: "The adapter's key, entered by the owner (Home Assistant's API key field)."
+      terminal_uuid:
+        type: "string"
+        source: "credential:terminal_uuid"
+        description: >
+          A UUID the client generates once and keeps, written as 32 lowercase
+          hex digits with no dashes. Home Assistant generates a random one
+          per configured adapter; pydaikin derives one from the key when it
+          is given none. Every later request to this adapter carries it in
+          the X-Daikin-uuid header.
+    example_body: "GET /common/register_terminal?key=0000000000000 HTTP/1.1"
+    example_notes: "Fake key 0000000000000; header X-Daikin-uuid: 00000000000040008000000000000000."
+    verification: "reported"
+  dsiot_read_status:
+    description: "Firmware 2.8.0+ adapters: read indoor state, outdoor state, weekly energy and adapter info in one request."
+    transport: "http"
+    method: "POST"
+    path: "/dsiot/multireq"
+    headers:
+      Content-Type: "application/json"
+    body: '{"requests": [{"op": 2, "to": "/dsiot/edge/adr_0100.dgc_status?filter=pv,pt,md"}, {"op": 2, "to": "/dsiot/edge/adr_0200.dgc_status?filter=pv,pt,md"}, {"op": 2, "to": "/dsiot/edge/adr_0100.i_power.week_power?filter=pv,pt,md"}, {"op": 2, "to": "/dsiot/edge.adp_i"}]}'
+    verification: "reported"
+  dsiot_power_on:
+    description: "Firmware 2.8.0+ adapters: power the unit on (e_A002 p_01 = 01)."
+    transport: "http"
+    method: "POST"
+    path: "/dsiot/multireq"
+    headers:
+      Content-Type: "application/json"
+    body: '{"requests": [{"op": 3, "pc": {"pn": "dgc_status", "pch": [{"pn": "e_1002", "pch": [{"pn": "e_A002", "pch": [{"pn": "p_01", "pv": "01"}]}]}]}, "to": "/dsiot/edge/adr_0100.dgc_status"}]}'
+    verification: "reported"
+  dsiot_power_off:
+    description: "Firmware 2.8.0+ adapters: power the unit off (e_A002 p_01 = 00)."
+    transport: "http"
+    method: "POST"
+    path: "/dsiot/multireq"
+    headers:
+      Content-Type: "application/json"
+    body: '{"requests": [{"op": 3, "pc": {"pn": "dgc_status", "pch": [{"pn": "e_1002", "pch": [{"pn": "e_A002", "pch": [{"pn": "p_01", "pv": "00"}]}]}]}, "to": "/dsiot/edge/adr_0100.dgc_status"}]}'
+    verification: "reported"
+
+entities:
+  - platform: "climate"
+    name: "Air Conditioner"
+    unit: "C"
+    min_temp: 10
+    max_temp: 41
+    temp_step: 0.5
+    features: ["target_temperature", "hvac_mode", "fan_mode"]
+    variants: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    state_command: "get_control_info"
+    state_mapping:
+      target_temperature: "stemp"
+      hvac_mode: "mode"
+      fan_mode: "f_rate"
+      is_on: "pow"
+      on_value: "1"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_temperature: "set_temperature"
+      set_hvac_mode: "set_hvac_mode"
+      set_fan_mode: "set_fan_mode"
+    notes: >
+      State is the key=value reply of get_control_info, not JSON
+      (payload_formats.ControlInfo). Power is pow (0/1), separate from mode;
+      the unit is off whenever pow=0, whatever mode reads. stemp reads M in
+      dry and -- in fan mode. Mode codes 0/1/7 auto, 2 dry, 3 cool, 4 heat,
+      6 fan only; fan A auto, B silent, 3-7 levels 1-5. The room temperature
+      is not in this reply: it is htemp in get_sensor_info (the Room
+      Temperature sensor). Swing is commands.set_swing; no climate role
+      binds it. temp_step is pydaikin's optimistic 0.5; units that refuse
+      half degrees need 1.
+  - platform: "sensor"
+    name: "Room Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 0.5
+    variants: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    state_command: "get_sensor_info"
+    state_mapping:
+      value: "htemp"
+    notes: "htemp, degrees C with one decimal."
+  - platform: "sensor"
+    name: "Outdoor Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 0.5
+    variants: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    state_command: "get_sensor_info"
+    state_mapping:
+      value: "otemp"
+    notes: "otemp. Reads - when not reported; some units report it only while running."
+  - platform: "sensor"
+    name: "Room Humidity"
+    device_class: "humidity"
+    unit: "%"
+    variants: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    state_command: "get_sensor_info"
+    state_mapping:
+      value: "hhum"
+    notes: "hhum. Reads - or -- on units without a humidity sensor, which is most of them."
+  - platform: "sensor"
+    name: "Compressor Frequency"
+    unit: "Hz"
+    variants: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    state_command: "get_sensor_info"
+    state_mapping:
+      value: "cmpfreq"
+    notes: "cmpfreq, 0 while the compressor is stopped. Not every unit reports it."
+  - platform: "switch"
+    name: "Holiday Mode"
+    variants: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    state_command: "get_basic_info"
+    state_mapping:
+      value: "en_hol"
+      on_value: "1"
+    commands:
+      turn_on: "holiday_on"
+      turn_off: "holiday_off"
+    notes: "en_hol in basic_info. Home Assistant exposes it as the climate entity's away preset."
+
+payload_formats:
+  DaikinKeyValue:
+    description: >
+      The envelope of every classic and key-auth reply, and of the UDP
+      discovery reply: one line of text, fields separated by ',', each field
+      `key=value`. No JSON, no quoting.
+    delimiter: ","
+    parse_rules:
+      - "Split the body on ','. Split each field on its FIRST '='; the rest is the value, which may be empty (adv=, id=)."
+      - "Field order is not fixed; read every field by key, never by position."
+      - "The first field is ret. ret=OK is success. Anything else (PARAM NG for a refused value, NG, INTERNAL NG) is a failure, and pydaikin then ignores the other fields."
+      - "Values are not escaped except name and grp_name, which are percent-encoded byte by byte (%4c%69%76%69%6e%67 is Living). An SSID in ssid1 or ssid may contain spaces."
+      - "Numbers are decimal text. '-' and '--' mean not reported; 'M' in stemp or dt2 means the mode has no setpoint."
+      - "Some multi-value fields are slash-separated lists (datas=5700/4000/..., curr_day_cool with 24 entries). The adv field uses '/' to join special-mode codes (2/13)."
+    example: "ret=OK,htemp=25.0,hhum=-,otemp=21.0,err=0,cmpfreq=40"
+  BasicInfo:
+    description: "Reply of /common/basic_info and of the UDP discovery probe, in the DaikinKeyValue envelope."
+    delimiter: ","
+    fields:
+      - name: "type"
+        description: "aircon on the classic adapters. Onecta-era adapters answer discovery with GPF (pydaikin)."
+      - name: "protocol"
+        description: "DGC on Onecta-era adapters' discovery replies; absent on classic ones (pydaikin)."
+      - name: "reg"
+        description: "Region code (eu, th seen)."
+      - name: "ver"
+        description: "Adapter firmware with underscores, e.g. 1_2_54, 2_8_0."
+      - name: "pow"
+        description: "Unit power, 0 or 1."
+      - name: "err"
+        description: "Error code, 0 when none."
+      - name: "name"
+        description: "Room name set by the owner, percent-encoded."
+      - name: "method"
+        description: "Cloud mode; home only on the samples."
+      - name: "port"
+        description: "30050 on one sample, 0 on another; not the HTTP port."
+      - name: "id"
+        description: "Cloud account field (ael-code: the username). Empty on the samples."
+      - name: "pw"
+        description: "Cloud account field (ael-code: the password). Empty on the samples."
+      - name: "adp_kind"
+        description: "Adapter kind code; 3 and 4 seen. Meaning not documented."
+      - name: "led"
+        description: "Adapter LED state, 0 or 1, where the LED is switchable."
+      - name: "mac"
+        description: "Adapter MAC, 12 uppercase hex digits, no separators."
+      - name: "adp_mode"
+        description: "run when joined to a network, ap_run in access-point mode."
+      - name: "en_hol"
+        description: "Holiday mode, 0 or 1."
+      - name: "ssid1"
+        description: "SSID the adapter is joined to (ssid on some firmware)."
+      - name: "radio1"
+        description: "Wi-Fi signal strength in dBm, as a negative integer."
+    example: "ret=OK,type=aircon,reg=eu,dst=1,ver=1_2_54,rev=203DE8C,pow=1,err=0,location=0,name=%4c%69%76%69%6e%67,icon=3,method=home only,port=30050,id=,pw=,lpw_flag=0,adp_kind=3,pv=3.20,cpv=3,cpv_minor=20,led=1,en_setzone=1,mac=00005E005301,adp_mode=run,en_hol=0,ssid1=ExampleNet,radio1=-50,grp_name=,en_grp=0"
+  ControlInfo:
+    description: "Reply of /aircon/get_control_info, in the DaikinKeyValue envelope."
+    delimiter: ","
+    fields:
+      - name: "pow"
+        description: "0 off, 1 on."
+      - name: "mode"
+        description: "protocol_details.daikin_http.enums.mode."
+      - name: "stemp"
+        unit: "C"
+        description: "Target temperature; M in dry, -- in fan mode."
+      - name: "shum"
+        unit: "%"
+        description: "Target humidity; 0 where the mode has none. AUTO seen in per-mode memories."
+      - name: "f_rate"
+        description: "protocol_details.daikin_http.enums.f_rate. Absent on units without fan-rate control."
+      - name: "f_dir"
+        description: "protocol_details.daikin_http.enums.f_dir. Absent on units without swing; replaced by f_dir_ud and f_dir_lr on split-swing units."
+      - name: "adv"
+        description: "Active special modes, slash-joined codes (protocol_details.daikin_http.enums.adv); empty when none."
+      - name: "dt1"
+        unit: "C"
+        description: "Remembered setpoint per mode: dt1, dt2, dt3, dt4, dt5, dt7 (mode number appended). Read-only."
+      - name: "dh1"
+        description: "Remembered humidity per mode, dh<mode>. Read-only."
+      - name: "dfr1"
+        description: "Remembered fan rate per mode, dfr<mode> (dfr6 for fan mode, dfrh). Read-only."
+      - name: "dfd1"
+        description: "Remembered swing per mode, dfd<mode>. Read-only."
+    example: "ret=OK,pow=1,mode=3,adv=,stemp=24.0,shum=0,dt1=25.0,dt2=M,dt3=24.0,dt4=22.0,dt5=22.0,dt7=25.0,dh1=AUTO,dh2=50,dh3=0,dh4=0,dh5=0,dh7=AUTO,dhh=50,b_mode=3,b_stemp=24.0,b_shum=0,alert=255,f_rate=A,f_dir=0,b_f_rate=A,b_f_dir=0,dfr1=5,dfr2=5,dfr3=A,dfr4=5,dfr5=5,dfr6=3,dfr7=5,dfrh=5,dfd1=0,dfd2=0,dfd3=0,dfd4=0,dfd5=0,dfd6=2,dfd7=0,dfdh=0"
+  SensorInfo:
+    description: "Reply of /aircon/get_sensor_info, in the DaikinKeyValue envelope."
+    delimiter: ","
+    fields:
+      - name: "htemp"
+        unit: "C"
+        description: "Room temperature."
+      - name: "hhum"
+        unit: "%"
+        description: "Room humidity; - or -- without a sensor."
+      - name: "otemp"
+        unit: "C"
+        description: "Outdoor temperature; - when not reported."
+      - name: "err"
+        description: "Error code."
+      - name: "cmpfreq"
+        unit: "Hz"
+        description: "Compressor frequency."
+      - name: "mompow"
+        description: "Seen on an Australian unit; meaning not documented."
+    example: "ret=OK,htemp=25.0,hhum=-,otemp=21.0,err=0,cmpfreq=40"
+  ModelInfo:
+    description: "Reply of /aircon/get_model_info, in the DaikinKeyValue envelope. Flags are 0/1 unless noted."
+    delimiter: ","
+    fields:
+      - name: "model"
+        description: "Model code; NOTSUPPORT on some units."
+      - name: "humd"
+        description: "Humidity support."
+      - name: "en_frate"
+        description: "Fan rate is settable."
+      - name: "en_fdir"
+        description: "Swing is settable (combined f_dir)."
+      - name: "s_fdir"
+        description: "Swing axes available; 3 seen."
+      - name: "en_fdir2"
+        description: "Split-swing units: f_dir_ud and f_dir_lr in place of f_dir."
+      - name: "dmnd"
+        description: "Demand control (power limit) is supported."
+      - name: "en_spmode"
+        description: "Special modes available (a bit set; 7 seen)."
+    example: "ret=OK,model=0000,type=N,pv=3.20,cpv=3,cpv_minor=20,mid=NA,humd=0,s_humd=0,acled=0,land=0,elec=1,temp=1,temp_rng=0,m_dtct=1,ac_dst=--,disp_dry=0,dmnd=1,en_scdltmr=1,en_frate=1,en_fdir=1,s_fdir=3,en_rtemp_a=0,en_spmode=7,en_ipw_sep=1,en_mompow=0,hmlmt_l=10.0"
+
+protocol_details:
+  generation_rules:
+    description: >
+      How a client tells the dialects apart, in the order pydaikin's factory
+      tries them. Applies to an address the client already has.
+    steps:
+      - "If the owner supplied an adapter key: try key-auth HTTPS (register_terminal, then the classic endpoints). If the TLS connection or registration fails, fall back to the steps below; pydaikin notes some BRP069 units also take a key but answer on plain port 80."
+      - "Try POST /dsiot/multireq with dsiot_read_status. A JSON reply with responses means a firmware 2.8.0+ adapter."
+      - "Try GET /common/basic_info on port 80. A ret=OK reply with values means a classic adapter."
+      - "Otherwise read the UDP discovery reply: protocol=DGC with ver below 2_8 (major_minor of the underscore-separated version) means an Onecta-era adapter with no local API. Abort with that explanation rather than retrying."
+    known_unsupported:
+      - "BRP069C4x/C8x on adapter firmware 2.0.0, 2.3.0, 2.6.1, 2.6.2 (pydaikin README)."
+      - "BRP069C8x on 2.3.x: answers basic_info with type=aircon, subtype=qa, but 404s every /aircon endpoint (pydaikin)."
+      - "Built-in adapters on 2.6.3 or earlier, e.g. Stylish FTXA20C2V1BW (pydaikin)."
+  daikin_http:
+    applies_to: ["BRP069A4x", "BRP069B4x", "BRP072A42", "BRP072A43", "BRP072C42"]
+    request: >
+      Every call is GET http://<adapter>/<path>?<arguments> with the
+      arguments form-encoded in the query string. pydaikin waits up to 30 s,
+      retries reads up to three times, never retries a set_control_info
+      (a lost reply may still have been applied), and sends one request at a
+      time per adapter (MAX_CONCURRENT_REQUESTS 1 for this family). The
+      server answers HTTP 200 with a DaikinKeyValue body; 404 means the
+      endpoint does not exist on this adapter; pydaikin treats 403 as an
+      error.
+    write_contract: >
+      set_control_info replaces the whole state. Mandatory on every call:
+      pow, mode, stemp, shum, and f_rate and f_dir where get_control_info
+      reports them (ael-code lists all six as mandatory; pydaikin omits the
+      last two on units that lack them). Read get_control_info, change only
+      the field being set, send the rest back. After the write, read
+      get_control_info again: the reply to the write is only ret=OK.
+    mode_memory:
+      description: >
+        The unit remembers a setpoint, humidity, fan rate and swing for each
+        mode, reported as <prefix><mode number>. When switching mode, pydaikin
+        sends the target mode's remembered stemp, shum and f_rate when the
+        reply carries them, and the current values otherwise. Swing (dfd) is
+        reported but pydaikin does not substitute it.
+      stemp: "dt"
+      shum: "dh"
+      f_rate: "dfr"
+      f_dir: "dfd"
+      example: "Switching to heat (4) with dt4=22.0, dh4=0, dfr4=5 sends stemp=22.0&shum=0&f_rate=5."
+      # The schema's `source` has no way to name a field whose key depends on
+      # another parameter, so the target-mode lookup for set_hvac_mode is
+      # declared here; the parameters' own `source` is the fallback.
+      target_mode_sources:
+        command: "set_hvac_mode"
+        mode_parameter: "mode"
+        rule: >
+          For each parameter listed, substitute the chosen mode for {mode}
+          in `prefer` and use that read-back field when the reply carries
+          it; otherwise use `fallback`, which is the parameter's own
+          `source`. Leaving dry or fan mode without this sends M or -- as
+          the setpoint.
+        parameters:
+          stemp: {prefer: "state:get_control_info.dt{mode}", fallback: "state:get_control_info.stemp"}
+          shum: {prefer: "state:get_control_info.dh{mode}", fallback: "state:get_control_info.shum"}
+          f_rate: {prefer: "state:get_control_info.dfr{mode}", fallback: "state:get_control_info.f_rate"}
+    enums:
+      pow: {"0": "off", "1": "on"}
+      mode:
+        "0": "auto"
+        "1": "auto"
+        "2": "dry"
+        "3": "cool"
+        "4": "heat"
+        "6": "fan_only"
+        "7": "auto"
+        "10": "off (listed in pydaikin's translation table; no source says which units report it)"
+      mode_notes: >
+        Three codes mean auto. ael-code's samples show units reading 7 and,
+        in one capture, 1, so a client must accept all three and send back
+        whichever the unit reported when it is not changing mode. pydaikin
+        and ael-code both send 1 or 7 for auto without distinguishing; which
+        one a given unit wants is not documented.
+      f_rate: {"A": "auto", "B": "silent", "3": "level 1", "4": "level 2", "5": "level 3", "6": "level 4", "7": "level 5"}
+      f_dir: {"0": "off", "1": "vertical swing", "2": "horizontal swing", "3": "both (3D)"}
+      f_dir_split:
+        description: >
+          Units whose control info carries f_dir_ud and f_dir_lr (the
+          Australian Alira X, on a firmware 1.19.0 adapter, is pydaikin's
+          case) take each axis separately: 0 stopped, S swinging. pydaikin
+          maps the pair onto f_dir and back.
+        mapping:
+          "0": {f_dir_ud: "0", f_dir_lr: "0"}
+          "1": {f_dir_ud: "S", f_dir_lr: "0"}
+          "2": {f_dir_ud: "0", f_dir_lr: "S"}
+          "3": {f_dir_ud: "S", f_dir_lr: "S"}
+      adv: {"": "none", "2": "powerful", "12": "econo", "13": "streamer", "2/13": "powerful + streamer", "12/13": "econo + streamer"}
+      spmode_kind: {"0": "streamer", "1": "powerful", "2": "econo"}
+      en_hol: {"0": "off", "1": "on"}
+    setpoint:
+      unit: "C"
+      format: "Decimal text with one decimal place (24.0, 22.5)."
+      ranges_ael_code: {overall: "10-41", auto: "18-31", heat: "10-31", cool: "18-33"}
+      half_degrees: >
+        Unit dependent. pydaikin starts at 0.5 steps; if a pure setpoint
+        change to an x.5 value between 18 and 30 is answered PARAM NG, it
+        retries once rounded half up and treats the unit as whole-degree
+        from then on.
+    key_auth:
+      applies_to: ["BRP072C42", "BRP072B (pydaikin README)"]
+      transport: >
+        HTTPS to port 443 with the same paths and query strings. The
+        adapter's TLS is old: pydaikin disables certificate and hostname
+        checks, enables legacy server renegotiation and lowers OpenSSL's
+        security level to 0 to get past a signature-type error.
+      registration: >
+        Once per client: GET /common/register_terminal?key=<adapter-key>
+        with header X-Daikin-uuid: <terminal-uuid>. The UUID is chosen by
+        the client, sent as 32 lowercase hex digits without dashes, and
+        must stay the same across restarts (a new one registers a new
+        terminal each time).
+      requests: "Every request after registration carries the same X-Daikin-uuid header."
+      example_uuid: "00000000000040008000000000000000"
+      example_key: "0000000000000"
+  dsiot:
+    applies_to: ["BRP069C4x / BRP069C8x / BRP084Cxx (Onecta generation)", "Built-in Wi-Fi (Onecta-era indoor units)"]
+    minimum_firmware: "2.8.0"
+    endpoint: "POST http://<adapter>/dsiot/multireq, Content-Type application/json. pydaikin sends no credential and waits 5 s."
+    envelope: >
+      Request {"requests": [...]}; each entry has `op` (2 read, 3 write) and
+      `to` (a resource path). A write also has `pc`, a tree of
+      {"pn": name, "pch": [children]} nodes ending in {"pn": leaf, "pv":
+      value}. The reply {"responses": [...]} has one entry per request with
+      `fr` (the path it answers) and `rsc` (2000 for a read, 2004 for an
+      accepted write on pydaikin's samples) and, for reads, the same `pc`
+      tree. Reads append ?filter=pv,pt,md to get values, types and metadata.
+    resources:
+      indoor: "/dsiot/edge/adr_0100.dgc_status (tree root dgc_status, then e_1002)"
+      outdoor: "/dsiot/edge/adr_0200.dgc_status (dgc_status, then e_1003)"
+      week_energy: "/dsiot/edge/adr_0100.i_power.week_power (today_runtime, datas)"
+      adapter: "/dsiot/edge.adp_i (mac, ver, api_ver)"
+    leaves:
+      power: {path: "e_1002/e_A002/p_01", values: {"00": "off", "01": "on"}}
+      mode: {path: "e_1002/e_3001/p_01", values: {"0000": "fan_only", "0100": "heat", "0200": "cool", "0300": "auto", "0500": "dry"}}
+      setpoint_cool: {path: "e_1002/e_3001/p_02", encoding: "one byte as two hex digits, degrees C times 2 (34 = 26.0 C)"}
+      setpoint_heat: {path: "e_1002/e_3001/p_03", encoding: "as setpoint_cool"}
+      setpoint_auto: {path: "e_1002/e_3001/p_1D", encoding: "as setpoint_cool; absent on some units (pydaikin issue 72)"}
+      fan_rate:
+        paths: {auto: "e_3001/p_26", cool: "e_3001/p_09", heat: "e_3001/p_0A", fan_only: "e_3001/p_28"}
+        values: {"0A00": "auto", "0B00": "silent", "0300": "level 1", "0400": "level 2", "0500": "level 3", "0600": "level 4", "0700": "level 5"}
+      swing:
+        paths:
+          auto: {vertical: "e_3001/p_20", horizontal: "e_3001/p_21"}
+          cool: {vertical: "e_3001/p_05", horizontal: "e_3001/p_06"}
+          heat: {vertical: "e_3001/p_07", horizontal: "e_3001/p_08"}
+          fan_only: {vertical: "e_3001/p_24", horizontal: "e_3001/p_25"}
+          dry: {vertical: "e_3001/p_22", horizontal: "e_3001/p_23"}
+        values: {"000000": "axis off", "0F0000": "axis swinging"}
+      room_temperature: {path: "e_1002/e_A00B/p_01", encoding: "first byte, unsigned, whole degrees C (pydaikin decodes it with divisor 1)"}
+      room_humidity: {path: "e_1002/e_A00B/p_02", encoding: "hex integer, percent"}
+      outdoor_temperature: {path: "e_1003/e_A00D/p_01", encoding: "little-endian signed integer over the hex bytes, divided by 2, degrees C"}
+      compressor_frequency: {path: "e_1003/e_2006/p_04", encoding: "little-endian uint16, Hz; not every model has e_2006"}
+      indoor_model: {path: "e_1002/e_A001/p_01", encoding: "hex-encoded ASCII, space padded"}
+    write_rules: >
+      Mode, setpoint, fan and swing leaves are per mode: write the leaf for
+      the mode being set. pydaikin writes power and mode together when the
+      mode changes, and writes only the setpoint leaf for a setpoint change
+      so a unit that is off stays off. A write reply carries only fr and rsc;
+      read the state back.
+    example_write: >
+      Cool, 26 C, fan auto, both axes swinging: one op 3 entry to
+      /dsiot/edge/adr_0100.dgc_status with e_A002 p_01 01 and e_3001 p_01
+      0200, p_02 34, p_09 0A00, p_05 0F0000, p_06 0F0000.
+
+evidence:
+  documentation_review: >
+    Read on 2026-12-27: fredrike/pydaikin at ae38840 (README; the
+    discovery, factory, response-parser, base, BRP069, BRP072C, BRP084,
+    AirBase and power modules; tests for BRP072C; the sample replies under
+    docs/sample_requests for brp069, alira_x and brp084); the Home Assistant
+    core daikin integration's manifest, config flow and strings on the dev
+    branch, and its documentation page; ael-code/daikin-control's README at
+    0410d63; and Apollon77/daikin-controller at 6d6d23e (discovery and
+    request modules). All facts are derived and paraphrased; no code is
+    transcribed. Every example reply in this spec was rebuilt from the
+    published samples with the MAC, room name and SSID replaced by invented
+    values. No vendor app or firmware was examined.
+  artifacts:
+    - type: community_repo
+      artifact: "fredrike/pydaikin, commit ae38840 (GPL-3.0)"
+      url: "https://github.com/fredrike/pydaikin"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        Discovery probe and ports, the reply parser, the classic endpoint set
+        and enum tables, the read-modify-write and per-mode memory logic,
+        the half-degree fallback, the key/UUID HTTPS registration and TLS
+        settings, the firmware-2.8 /dsiot JSON API with its leaf paths and
+        encodings, and the list of Onecta-era firmware with no local API.
+    - type: public_implementation
+      artifact: "Home Assistant core, homeassistant/components/daikin (dev branch, pydaikin 2.26.0)"
+      url: "https://github.com/home-assistant/core/tree/dev/homeassistant/components/daikin"
+      obtained_via: "GitHub raw files, 2026-12-27"
+      description: >
+        The _dkapi._tcp.local. zeroconf registration, the UDP confirmation
+        of a zeroconf hit, a random UUID per key-auth adapter, the
+        key-or-password setup form and the unsupported-adapter abort.
+    - type: vendor_documentation
+      artifact: "Home Assistant Daikin AC integration documentation page"
+      url: "https://www.home-assistant.io/integrations/daikin/"
+      obtained_via: "HTTPS, 2026-12-27"
+      description: "Supported adapter list by region, the UDP firewall flows, holiday-mode semantics and the ESP32-Faikout pointer."
+    - type: community_repo
+      artifact: "ael-code/daikin-control README, commit 0410d63 (GPL-2.0)"
+      url: "https://github.com/ael-code/daikin-control"
+      obtained_via: "GitHub, 2026-12-27"
+      description: "The classic endpoint table, the mandatory set_control_info fields, setpoint ranges per mode, and the id/pw exposure in basic_info."
+    - type: community_repo
+      artifact: "Apollon77/daikin-controller, commit 6d6d23e (MIT)"
+      url: "https://github.com/Apollon77/daikin-controller"
+      obtained_via: "GitHub, 2026-12-27"
+      description: "Independent confirmation of the discovery probe and ports and of the classic endpoints; POST-versus-GET handling."
+  open_questions: >
+    The Wi-Fi provisioning exchange on the adapter's AP; the factory reset;
+    which adapters announce _dkapi._tcp and with what TXT keys; where the
+    BRP072C key is printed; whether 0, 1 or 7 is the auto code each unit
+    wants; the meanings of adp_kind, lpw_flag, mompow and mode 10.
+
+remaining_unknowns:
+  - "Wi-Fi onboarding of a factory-fresh adapter without the vendor app: the adapter has an access-point mode (adp_mode=ap_run, SSID DaikinAP<digits>), but no source read documents the address it serves on or the request that hands it the home network."
+  - "Factory reset: no button sequence or request is documented in the sources read."
+  - "Where the key-auth adapter's key comes from: Home Assistant asks for an 'API key' without saying where it is printed. It is commonly said to be on the adapter label; not confirmed here."
+  - "Whether a key-auth adapter limits the number of registered terminal UUIDs, and how one is removed."
+  - "Which adapter generations announce _dkapi._tcp.local., on what port, with which TXT keys."
+  - "Auto mode: three codes (0, 1, 7). No source says which one a given unit expects on a write."
+  - "Mode 10 appears in pydaikin's translation table as off; no unit is cited."
+  - "Meaning of adp_kind, lpw_flag, en_setzone, mompow, alert and the b_* fields of control info."
+  - "Unit of get_year_power figures."
+  - "That set_control_info also accepts a form POST rests on ael-code alone; whether every firmware does is unknown, so this spec uses GET as pydaikin does."
+  - "Firmware-2.8 dsiot API: whether any firmware requires a credential, and the full leaf catalogue beyond what pydaikin uses (humidity, comfort, econo, powerful, streamer and more are in pydaikin but not transcribed here)."
+  - "Built-in Wi-Fi of Onecta-era units: pydaikin reports both a 2.6.3 adapter with no local API and FTXA-series units working on 2.8.0; which units can reach 2.8.0 is not documented."
+  - "Whether Onecta still onboards the classic BRP069A/B adapters, and for how long."
+  - "AirBase (BRP15B61) and SKYFi adapters speak related but different dialects (pydaikin handles both) and are not covered by this spec."
+
+helpful_urls:
+  - title: "fredrike/pydaikin — Python library for Daikin Wi-Fi adapters"
+    url: "https://github.com/fredrike/pydaikin"
+    kind: "implementation"
+    description: "GPL-3.0. Classic, key-auth (BRP072C) and firmware-2.8 dialects; the library behind Home Assistant's integration. Sample replies in docs/sample_requests."
+  - title: "Home Assistant — Daikin AC integration"
+    url: "https://www.home-assistant.io/integrations/daikin/"
+    kind: "implementation"
+    description: "Supported adapters by region, the UDP ports a firewall must pass, and the API key setup for BRP072C."
+  - title: "ael-code/daikin-control — unofficial Daikin adapter API documentation"
+    url: "https://github.com/ael-code/daikin-control"
+    kind: "protocol_writeup"
+    description: "GPL-2.0. The classic endpoint table, parameter values and mandatory set_control_info fields."
+  - title: "Apollon77/daikin-controller — Node.js client"
+    url: "https://github.com/Apollon77/daikin-controller"
+    kind: "implementation"
+    description: "MIT. An independent classic-API client with UDP discovery."

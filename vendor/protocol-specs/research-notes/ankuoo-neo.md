@@ -25,6 +25,27 @@ Reverse-engineering notes: [Diagonactic/Ankuoo](https://github.com/Diagonactic/A
 - Power on/off and schedule/anti-theft features are all carried in these LAN
   packets — the cloud hosts are only used for remote access and time sync.
 
+## Header layout (vendor app 1.2.2)
+The app builds a 48-byte header, then the message body:
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 8 | Magic |
+| 8 | 16 | Client |
+| 24 | 4 | Local IP |
+| 28 | 2 | Local port |
+| 30 | 2 | Unused |
+| 32 | 2 | Checksum |
+| 34 | 2 | Status |
+| 36 | 2 | Device type |
+| 38 | 2 | Message type |
+| 40 | 2 | Subdevice |
+| 42 | 6 | Device address |
+
+The checksum is the low 16 bits of `0xbeef` plus the sum of every byte in the packet, with
+the checksum itself counted as zero, stored low byte first. The bodies for switching and
+for reading the switch state were not recovered, so this is still not enough for a spec.
+
 ## Cloud dependency
 None required for control on the LAN: the NEO app talks directly to the
 device with the packets above, and blocking the Broadlink cloud hosts (or DNS
@@ -39,9 +60,7 @@ Broadlink-style app flow; cloud account optional for local use.
   a better buy today, but a different protocol.
 
 ## APK
-Not fetched — the NEO app is long abandoned; protocol captured from live
-traffic in the RE notes above. APK triage could recover the schedule/anti-theft
-packet formats if ever needed.
+`com.ankuoo.eno` 1.2.2 (14), read 2026-12-26: the header and checksum above.
 
 ## Safety
 LOW. Mains switching; protocol is unauthenticated cleartext UDP — anyone on

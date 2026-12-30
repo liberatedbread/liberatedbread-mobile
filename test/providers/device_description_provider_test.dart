@@ -29,6 +29,7 @@ final _registry = NumberRegistry(
     _table({
       '00961': 'Ember Technologies',
       '00089': 'Nordic Semiconductor ASA',
+      '00076': 'Apple, Inc.',
     }),
     keyWidth: 5,
   ),
@@ -43,6 +44,7 @@ IoTDevice _device({
   String name = '',
   List<String> serviceUuids = const [],
   List<int> companyIds = const [],
+  Map<int, List<int>> manufacturerData = const {},
 }) => IoTDevice(
   id: id,
   name: name,
@@ -51,7 +53,11 @@ IoTDevice _device({
   discoveredAt: DateTime(2026),
   serviceUuids: serviceUuids,
   companyIds: companyIds,
+  manufacturerData: manufacturerData,
 );
+
+/// An iBeacon frame body: type 0x02, length 0x15, then UUID/major/minor/power.
+const _iBeacon = [0x02, 0x15, 0x49, 0x4e, 0x54, 0x45, 0x4c, 0x4c, 0x49];
 
 void main() {
   group('describeDevice', () {
@@ -140,6 +146,64 @@ void main() {
       expect(d.maker, 'Ember Technologies');
     });
 
+    group('a device that also speaks iBeacon', () {
+      // Regression: a Govee H5075 sends an Apple iBeacon in its scan
+      // response and leads its advert with Govee's own (SIG-unassigned)
+      // 0xEC88. The row read "Apple · 1 custom service".
+      final h5075 = _device(
+        id: 'A4:C1:38:11:22:33',
+        name: 'GVH5075_1A2B',
+        companyIds: const [0x004C, 0xEC88],
+        manufacturerData: const {
+          0x004C: _iBeacon,
+          0xEC88: [0x00, 0x03, 0x6d, 0x1c, 0x64, 0x00],
+        },
+        serviceUuids: const ['0000ec88-0000-1000-8000-00805f9b34fb'],
+      );
+
+      test('names the maker by its own company id', () {
+        final d = describeDevice(
+          h5075,
+          _registry,
+          specCompanies: const {0xEC88: 'Govee'},
+        );
+        expect(d.maker, 'Govee');
+        expect(d.companies, ['Govee', 'Apple']);
+        expect(d.summary, 'Govee · 1 custom service');
+      });
+
+      test('ranks the iBeacon last even when its own id is unnamed', () {
+        // Nobody can name 0xEC88 here, so Apple is all there is, and it
+        // is said: falling back is fine, outranking the device is not.
+        final d = describeDevice(h5075, _registry);
+        expect(d.companies, ['Apple']);
+      });
+
+      test('an Apple record that is not an iBeacon keeps its place', () {
+        // A real Apple device's continuity record, ahead of a vendor ID.
+        final d = describeDevice(
+          _device(
+            companyIds: const [0x004C, 961],
+            manufacturerData: const {
+              0x004C: [0x10, 0x05, 0x01],
+              961: [0x01],
+            },
+          ),
+          _registry,
+        );
+        expect(d.companies, ['Apple', 'Ember Technologies']);
+      });
+
+      test('the registry name wins over a spec\'s', () {
+        final d = describeDevice(
+          _device(companyIds: const [961]),
+          _registry,
+          specCompanies: const {961: 'Someone Else'},
+        );
+        expect(d.maker, 'Ember Technologies');
+      });
+    });
+
     test('unknown company ids and unassigned blocks contribute nothing', () {
       final d = describeDevice(
         _device(id: '02:00:00:11:22:33', companyIds: const [4242]),
@@ -225,6 +289,43 @@ void main() {
     test('a named device we know nothing about gets no subtitle', () {
       final device = _device(id: '02:00:00:11:22:33', name: 'Some Gadget');
       expect(deviceSubtitle(device, describeDevice(device, _registry)), isNull);
+    });
+  });
+
+  group('companyNamesFromSpecs', () {
+    test('specs that agree on a maker name its id', () {
+      expect(
+        companyNamesFromSpecs([
+          (
+            ids: const [0xEC88],
+            manufacturer: 'Govee (Shenzhen Intellirocks Tech Co., Ltd.)',
+          ),
+          (
+            ids: const [0xEC88],
+            manufacturer: 'Govee (Shenzhen Intellirocks Tech / iHoment)',
+          ),
+        ]),
+        {0xEC88: 'Govee'},
+      );
+    });
+
+    test('specs that disagree name nobody', () {
+      expect(
+        companyNamesFromSpecs([
+          (ids: const [0x0001, 0x0002], manufacturer: 'Acme'),
+          (ids: const [0x0001], manufacturer: 'Globex'),
+        ]),
+        {0x0002: 'Acme'},
+      );
+    });
+
+    test('a spec with no manufacturer names nothing', () {
+      expect(
+        companyNamesFromSpecs([
+          (ids: const [5], manufacturer: '  '),
+        ]),
+        isEmpty,
+      );
     });
   });
 }

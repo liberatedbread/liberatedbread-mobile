@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/color_names.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
@@ -134,6 +135,7 @@ Widget _wrap(
   String? stateServiceUuid,
   DeviceSpecDto? spec,
   double textScale = 1,
+  bool enclosed = false,
 }) => ProviderScope(
   overrides: [
     bleServiceProvider.overrideWithValue(ble),
@@ -147,12 +149,17 @@ Widget _wrap(
         ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: Scaffold(
           body: SingleChildScrollView(
-            child: LightControlCard(
-              deviceId: 'd',
-              stateServiceUuid: stateServiceUuid,
-              entity: entity,
-              specYaml: 'y',
-              spec: spec,
+            child: Semantics(
+              // As a list item or another card would: the enclosing node
+              // that loose annotations inside the card merge into.
+              container: enclosed,
+              child: LightControlCard(
+                deviceId: 'd',
+                stateServiceUuid: stateServiceUuid,
+                entity: entity,
+                specYaml: 'y',
+                spec: spec,
+              ),
             ),
           ),
         ),
@@ -691,6 +698,71 @@ void main() {
       isSemantics(label: 'Bulb', hasToggledState: true, isToggled: true),
     );
     expect(tester.getSemantics(find.text('Bulb')), isSemantics(isHeader: true));
+    handle.dispose();
+  });
+
+  testWidgets('inside an enclosing node the switch and the 16 swatches are '
+      'separate controls', (tester) async {
+    final handle = tester.ensureSemantics();
+    final entity = EntityDto(
+      options: const [],
+      name: 'Bulb',
+      platform: 'light',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _action('turn_on', 'power_on'),
+        _action('turn_off', 'power_off'),
+        ..._stripEntity().actions,
+      ],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encoded: Uint8List.fromList([1])),
+        ble: FakeBleService(),
+        enclosed: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'On'));
+    await tester.pumpAndSettle();
+
+    // It was one "Bulb, switch" node, a header too, with every swatch
+    // as its child: a screen reader could not reach a colour on its own.
+    final power = tester.getSemantics(find.byType(Switch));
+    expect(power, isSemantics(label: 'Bulb', hasToggledState: true));
+    expect(power.mergeAllDescendantsIntoThisNode, isFalse);
+    expect(power.childrenCount, 0);
+    expect(power.getSemanticsData().flagsCollection.isHeader, isFalse);
+
+    final swatches = find.byType(SwatchButton);
+    expect(swatches, findsNWidgets(lightSwatches.length));
+    final ids = <int>{};
+    for (var i = 0; i < lightSwatches.length; i++) {
+      final node = tester.getSemantics(swatches.at(i));
+      ids.add(node.id);
+      expect(
+        node,
+        isSemantics(
+          label: colorSwatchName(lightSwatches[i]),
+          hasCheckedState: true,
+          isInMutuallyExclusiveGroup: true,
+          isFocusable: true,
+          hasTapAction: true,
+        ),
+      );
+    }
+    expect(ids, hasLength(lightSwatches.length), reason: 'one node each');
+
+    await tester.tap(swatches.at(2));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(swatches.at(2)),
+      isSemantics(label: colorSwatchName(lightSwatches[2]), isChecked: true),
+    );
     handle.dispose();
   });
 

@@ -1,0 +1,243 @@
+# Airzone zoned air conditioning, Local API — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Airzone's own integration manual for its Local API, as kept in the docs
+#     folder of Noltari/aioairzone.
+#   - Noltari/aioairzone (Apache-2.0) at ff8b78e, 2026-12-17: the library behind
+#     Home Assistant's Airzone integration, with sample answers.
+# Nothing here was run by this project, so every fact is `reported`.
+
+device:
+  name: "Airzone Air Conditioning (Local API)"
+  manufacturer: "Airzone"
+  manufacturer_status: "active"
+  aliases: ["Airzone Webserver", "Airzone Cloud Webserver", "Aidoo Pro"]
+  type: "zoned-hvac"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  notes: >
+    Airzone splits a ducted air conditioner into rooms, each with a thermostat. A
+    web server in the system, or an Aidoo Pro on a single unit, connects it to the
+    network. In 2026 remote control through Airzone's cloud app started to cost 48
+    euros a year.
+
+    The Local API needs no account and stays free. It is plain HTTP with JSON:
+    POST reads and PUT changes. There is no password.
+
+  identification:
+    default_port: 3000
+    mac_prefixes:
+      - prefix: "E8:4F:25"
+        confidence: "medium"
+        notes: "Home Assistant looks for this prefix."
+
+  discovery:
+    none: >
+      The maker's manual describes no search. Look for a network card that starts with
+      E8:4F:25 in the router's device list, then send POST /api/v1/webserver: it
+      answers with ws_type and ws_firmware.
+    identity:
+      stable_keys: ["mac"]
+      display: "mac"
+      notes: "mac comes from /api/v1/webserver."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The installer or the Airzone Cloud app puts the web server on the network. That part is not covered."
+    methods:
+      - type: "device_ui"
+        verified: false
+        description: "Use a web server that is already on the network."
+        steps:
+          - action: "Find the web server's address in the router."
+            actor: "user"
+          - action: 'POST /api/v1/hvac with {"systemID": 0, "zoneID": 0}.'
+            actor: "client"
+            expect: "200 and every zone. Early web servers need firmware 3.1.6 or newer."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Done by the installer or in the Airzone Cloud app. Not covered here."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Name and password of the home network, on Wi-Fi models"
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone on the network can read and control it."
+
+http_endpoints:
+  - method: "POST"
+    path: "/api/v1/hvac"
+    name: "Read zones or systems"
+    description: >
+      systemID 0 and zoneID 0 give every zone of every system. systemID 127 gives the
+      systems. Only one request at a time.
+    request_body:
+      content_type: "application/json"
+      example: '{"systemID": 0, "zoneID": 0}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "systemID", type: "integer", description: "1 to 32."}
+        - {name: "zoneID", type: "integer", description: "1 to 32."}
+        - {name: "name", type: "string"}
+        - {name: "on", type: "integer", description: "0 or 1."}
+        - {name: "setpoint", type: "number", description: "In the unit given by units."}
+        - {name: "roomTemp", type: "number", description: "In the unit given by units."}
+        - {name: "minTemp", type: "number"}
+        - {name: "maxTemp", type: "number"}
+        - {name: "mode", type: "integer", description: "1 stop, 2 cooling, 3 heating, 4 fan, 5 dry, 6 auxiliary heating, 7 auto."}
+        - {name: "modes", type: "array", description: "Modes that can be chosen. Only the main zone has it."}
+        - {name: "speed", type: "integer", description: "0 auto, 1 low, 2 medium, 3 high; 4 to 7 on some units."}
+        - {name: "humidity", type: "integer", description: "Percent."}
+        - {name: "units", type: "integer", description: "0 Celsius, 1 Fahrenheit."}
+        - {name: "air_demand", type: "integer", description: "1 while the zone asks for air."}
+        - {name: "floor_demand", type: "integer", description: "1 while the zone asks for floor heating."}
+        - {name: "errors", type: "array"}
+  - method: "PUT"
+    path: "/api/v1/hvac"
+    name: "Change a zone"
+    description: "systemID, zoneID and what to change: on, setpoint, coolsetpoint, heatsetpoint, mode, speed, name, coldstage or heatstage."
+    request_body:
+      content_type: "application/json"
+      example: '{"systemID": 1, "zoneID": 1, "setpoint": 21.5}'
+  - method: "POST"
+    path: "/api/v1/webserver"
+    name: "About the web server"
+    response_body:
+      content_type: "application/json"
+      example: '{"mac": "E8:4F:25:xx:xx:xx", "wifi_channel": 6, "wifi_quality": 60, "wifi_rssi": -46, "interface": "wifi", "ws_firmware": "3.408", "ws_type": "ws_az"}'
+  - method: "POST"
+    path: "/api/v1/version"
+    name: "Version of the Local API"
+    response_body:
+      content_type: "application/json"
+      example: '{"version": "1.621"}'
+
+commands:
+  read_zones:
+    description: "Read every zone."
+    transport: "http"
+    method: "POST"
+    path: "/api/v1/hvac"
+    headers:
+      Content-Type: "application/json"
+    body: '{"systemID": 0, "zoneID": 0}'
+    verification: "reported"
+  zone_on:
+    description: "Turn a zone on."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/hvac"
+    headers:
+      Content-Type: "application/json"
+    body: '{"systemID": {system}, "zoneID": {zone}, "on": 1}'
+    parameters:
+      system: {type: "integer", min: 1, max: 32}
+      zone: {type: "integer", min: 1, max: 32}
+    verification: "reported"
+  zone_off:
+    description: "Turn a zone off."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/hvac"
+    headers:
+      Content-Type: "application/json"
+    body: '{"systemID": {system}, "zoneID": {zone}, "on": 0}'
+    parameters:
+      system: {type: "integer", min: 1, max: 32}
+      zone: {type: "integer", min: 1, max: 32}
+    verification: "reported"
+  set_temperature:
+    description: "Set the target temperature of a zone."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/hvac"
+    headers:
+      Content-Type: "application/json"
+    body: '{"systemID": {system}, "zoneID": {zone}, "setpoint": {temperature}}'
+    parameters:
+      system: {type: "integer", min: 1, max: 32}
+      zone: {type: "integer", min: 1, max: 32}
+      temperature:
+        type: "number"
+        min: 15
+        max: 86
+        description: "In the unit of the zone's units field. Stay between the zone's own minTemp and maxTemp (usually 15 to 30 °C), in steps of 0.5 °C or 1 °F."
+    verification: "reported"
+  set_mode:
+    description: "Set the mode. It applies to the whole system, so send it to the main zone."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/hvac"
+    headers:
+      Content-Type: "application/json"
+    body: '{"systemID": {system}, "zoneID": {zone}, "mode": {mode}}'
+    parameters:
+      system: {type: "integer", min: 1, max: 32}
+      zone:
+        type: "integer"
+        min: 1
+        max: 32
+        description: "The zone that has a modes field."
+      mode:
+        type: "integer"
+        allowed: [1, 2, 3, 4, 5, 6, 7]
+        labels: ["stop", "cooling", "heating", "fan", "dry", "auxiliary heating", "auto"]
+        description: "Send only a number that the zone's own modes field lists. 6 comes from aioairzone; Airzone's manual does not list it."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The maker's own Local API, free and without an account."
+  covers: ["zones", "targets", "modes", "fan speed", "hot water", "air quality sensors"]
+  not_covered: ["first set-up"]
+
+protocol_details:
+  hot_water: "On some systems the answer also has acs_temp, acs_setpoint, acs_power and acs_powerful."
+  errors: "A refused request answers 500 with a list errors, such as systemid out of range or zoneid not available."
+  https: "aioairzone also knows port 3443 for HTTPS."
+  small_packets: >
+    Many web servers do not cope with a request whose headers and body arrive in
+    separate network packets. If a request fails without a reason, send both in one
+    write, with the content type text/json, as aioairzone does.
+
+evidence:
+  documentation_review: "Requests, value lists and error texts come from Airzone's manual. Field spelling follows the sample answers, which differ from the manual in places: roomTemp, not roomtemp."
+
+remaining_unknowns:
+  - "Which firmware first sends which field."
+  - "How a new web server gets onto the network without the Airzone Cloud app."
+  - "Whether the paid cloud plan changes anything for the Local API. Nothing suggests it."
+
+helpful_urls:
+  - title: "Airzone in Home Assistant"
+    url: "https://www.home-assistant.io/integrations/airzone/"
+    kind: "implementation"
+    description: "Local control with no account."
+  - title: "aioairzone"
+    url: "https://github.com/Noltari/aioairzone"
+    kind: "implementation"
+    description: "Python library, with the maker's manual and sample answers in its docs folder."

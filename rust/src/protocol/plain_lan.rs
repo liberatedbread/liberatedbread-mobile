@@ -14,7 +14,7 @@
 //! admitted `udp` and `tcp-json` only under a handler, for the good reason
 //! that the transport alone does not say how a vendor frames.
 //!
-//! This module does not relax that reason, it answers it for the five shapes
+//! This module does not relax that reason, it answers it for the seven shapes
 //! where there is no framing to get wrong, and refuses everything else:
 //!
 //! - **A JSON document in one UDP datagram.** A datagram has no framing —
@@ -22,6 +22,11 @@
 //!   to expect the document encrypted. Admitted only when the spec says
 //!   pairing is not required and declares no encryption (Gree, miIO and
 //!   Roborock write the same shape and all three require a key).
+//! - **A bare word in one UDP datagram** (a Green Mountain grill's `UT225!`),
+//!   for the one protocol whose answers are understood. See [`super::gmg`].
+//! - **A whole binary datagram** the spec writes as a `template` (BGH air
+//!   conditioners), for the one header whose answers are understood. See
+//!   [`super::bgh`].
 //! - **A text line down a raw TCP socket, terminator included.** Admitted
 //!   only when the body literal itself ends in the CR or LF it is sent with,
 //!   so this module appends nothing and guesses no line ending.
@@ -48,6 +53,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
+use crate::spec::bindings::declared_transport;
 use crate::spec::types::{scalar_to_string, DeviceSpec, SpecCommand, SpecCommandParameter};
 
 /// The transport a resolved JSON-datagram action carries, so the sender can
@@ -67,6 +73,19 @@ pub const TCP_TAGGED: &str = "plain_tcp_tagged";
 /// The transport a resolved numbered-property action carries.
 pub const TCP_SLIP: &str = "plain_tcp_slip";
 
+/// The transport a resolved bare-word datagram action carries.
+pub const UDP_TEXT: &str = "plain_udp_text";
+
+/// The transport a resolved binary-datagram action carries.
+pub const UDP_FRAME: &str = "plain_udp_frame";
+
+/// How many times a datagram goes out before the device is called silent,
+/// where nothing says it may only go out once.
+pub const ATTEMPTS: u32 = 3;
+
+/// The blank a client fills from its own counter.
+pub const SEQUENCE: &str = "sequence";
+
 /// The largest reply this will read as an answer. A WiZ `getPilot` reply is
 /// under 300 bytes and a datagram cannot exceed 64 KiB.
 const MAX_REPLY_BYTES: usize = 64 * 1024;
@@ -75,6 +94,8 @@ const MAX_REPLY_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlainKind {
     UdpJson,
+    UdpText,
+    UdpFrame,
     TcpText,
     TcpHex,
     TcpTagged,
@@ -86,6 +107,8 @@ impl PlainKind {
     pub fn transport(self) -> &'static str {
         match self {
             Self::UdpJson => UDP_JSON,
+            Self::UdpText => UDP_TEXT,
+            Self::UdpFrame => UDP_FRAME,
             Self::TcpText => TCP_TEXT,
             Self::TcpHex => TCP_HEX,
             Self::TcpTagged => TCP_TAGGED,
@@ -94,7 +117,46 @@ impl PlainKind {
     }
 }
 
-/// A rendered request: the bytes to send, complete.
+/// Bytes of a datagram that only the device, or the client's own counter, can
+/// fill. They are zero until [`settle`] has been given the value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blank {
+    pub offset: usize,
+    pub length: usize,
+    /// The reply field, or [`SEQUENCE`], that goes here.
+    pub field: String,
+}
+
+/// A datagram, and what is still missing from it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub bytes: Vec<u8>,
+    pub blanks: Vec<Blank>,
+}
+
+impl Frame {
+    /// Append `length` bytes to be filled from `field`.
+    pub(super) fn leave(&mut self, length: usize, field: &str) {
+        self.blanks.push(Blank {
+            offset: self.bytes.len(),
+            length,
+            field: field.to_string(),
+        });
+        self.bytes.resize(self.bytes.len() + length, 0);
+    }
+}
+
+/// A question whose answer decides, or completes, what is sent next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    pub question: Frame,
+    /// An answer the client already has from this device will do.
+    pub remembered: bool,
+    /// Silence does not stop the request from going out.
+    pub optional: bool,
+}
+
+/// A rendered request: the bytes to send, complete but for its blanks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainRequest {
     pub kind: PlainKind,
@@ -102,8 +164,9 @@ pub struct PlainRequest {
     /// The port the spec says this protocol listens on.
     pub port: u16,
     /// How many bytes the device answers with, when this is a state request
-    /// [`BINARY_REPLIES`] knows. Zero for everything else: a datagram's reply
-    /// is one datagram, and a command's is not waited for. For a bracketed
+    /// [`BINARY_REPLIES`], [`super::gmg`] or [`super::bgh`] knows. Zero for
+    /// everything else: a JSON datagram's reply is one datagram, and a
+    /// command's length says nothing. For a bracketed
     /// message it only says whether an answer is expected.
     pub reply_length: usize,
     /// What the device has to be asked, on the same socket, before `payload`
@@ -111,6 +174,78 @@ pub struct PlainRequest {
     pub ask: Option<super::plain_tagged::Ask>,
     /// What the numbered properties of the answer are called.
     pub names: BTreeMap<u32, String>,
+    pub blanks: Vec<Blank>,
+    /// How many times a datagram may go out before silence is reported. One
+    /// where a second arrival would do something a person did not ask for.
+    pub attempts: u32,
+    /// What to ask, and hand to [`refusal`] and [`settle`], beforehand.
+    pub check: Option<Check>,
+    /// A datagram that goes out just ahead of this one, if it can be filled.
+    pub lead: Option<Frame>,
+    /// The port to send from and listen on, or zero for any.
+    pub local_port: u16,
+}
+
+impl PlainRequest {
+    fn new(kind: PlainKind, payload: Vec<u8>, port: u16) -> Self {
+        Self {
+            kind,
+            payload,
+            port,
+            reply_length: 0,
+            ask: None,
+            names: BTreeMap::new(),
+            blanks: Vec::new(),
+            attempts: ATTEMPTS,
+            check: None,
+            lead: None,
+            local_port: 0,
+        }
+    }
+}
+
+/// Fill a datagram's blanks from what the device has said.
+pub fn settle(
+    payload: &[u8],
+    blanks: &[Blank],
+    fields: &BTreeMap<String, String>,
+) -> Result<Vec<u8>, ProtocolError> {
+    let mut out = payload.to_vec();
+    for blank in blanks {
+        let missing = || ProtocolError::ParameterMissing(blank.field.clone());
+        let value = fields.get(&blank.field).ok_or_else(missing)?;
+        // Six bytes is an address, written as hex. Anything else is a number.
+        let bytes = if blank.length == 6 {
+            u64::from_str_radix(value, 16)
+                .ok()
+                .filter(|_| value.len() == 12)
+                .map(|mac| mac.to_be_bytes()[2..].to_vec())
+        } else {
+            value
+                .parse::<i64>()
+                .ok()
+                .map(|n| n.to_le_bytes()[..blank.length.min(8)].to_vec())
+        }
+        .ok_or_else(missing)?;
+        out.get_mut(blank.offset..blank.offset + blank.length)
+            .filter(|hole| hole.len() == bytes.len())
+            .ok_or_else(missing)?
+            .copy_from_slice(&bytes);
+    }
+    Ok(out)
+}
+
+/// Why a device in the state `fields` describes must not be sent `payload`.
+pub fn refusal(payload: &[u8], fields: &BTreeMap<String, String>) -> Option<String> {
+    super::gmg::refusal(payload, fields)
+}
+
+/// The question to put to a person before each send of `command`, and the
+/// values it is about: none listed means all of them.
+pub fn confirmation(command: &SpecCommand) -> Option<(&'static str, Vec<String>)> {
+    super::gmg::confirmation(command)
+        .map(|question| (question, Vec::new()))
+        .or_else(|| super::bgh::confirmation(command))
 }
 
 /// What a JSON datagram that came back means.
@@ -123,16 +258,6 @@ pub struct PlainReply {
     /// The object flattened to dotted paths (`result.state`), which is how
     /// an entity's `state_mapping` names a field. Booleans read as `1`/`0`.
     pub fields: BTreeMap<String, String>,
-}
-
-/// The transport a command rides: its own, else the device's.
-fn declared_transport<'a>(spec: &'a DeviceSpec, command: &'a SpecCommand) -> Option<&'a str> {
-    command.transport.as_deref().or_else(|| {
-        spec.device
-            .extensions
-            .get("transport")
-            .and_then(|t| t.as_str())
-    })
 }
 
 /// Whether the SPEC is one whose commands may go out unwrapped at all.
@@ -177,6 +302,9 @@ pub fn kind_of(spec: &DeviceSpec, command: &SpecCommand) -> Option<PlainKind> {
     {
         return Some(PlainKind::TcpTagged);
     }
+    if declared_transport(spec, command) == Some("udp") && super::bgh::admits(command) {
+        return Some(PlainKind::UdpFrame);
+    }
     // A parameter the device must be asked for first or one a store must
     // supply has no value this stateless renderer can give it.
     if command.parameters.values().any(|p| p.source.is_some()) {
@@ -187,6 +315,7 @@ pub fn kind_of(spec: &DeviceSpec, command: &SpecCommand) -> Option<PlainKind> {
     }
     let body = command.body.as_deref()?;
     match declared_transport(spec, command)? {
+        "udp" if super::gmg::admits(spec, body) => Some(PlainKind::UdpText),
         "udp" => {
             // Judge the document with every blank filled by a JSON `0`: a
             // template is not JSON until it is rendered, and what matters is
@@ -342,25 +471,26 @@ pub fn render_request(
     let port = port(spec).ok_or_else(refuse)?;
     if kind == PlainKind::TcpSlip {
         let asks = super::plain_slip::asks(command);
+        let payload = super::plain_slip::render(spec, command, command_name, values)?;
         return Ok(PlainRequest {
-            kind,
-            payload: super::plain_slip::render(spec, command, command_name, values)?,
-            port,
             reply_length: usize::from(asks),
-            ask: None,
             names: if asks {
                 super::plain_slip::names(spec)
             } else {
                 BTreeMap::new()
             },
+            ..PlainRequest::new(kind, payload, port)
         });
+    }
+    if kind == PlainKind::UdpFrame {
+        return unit_request(command, command_name, values, port);
     }
     let Some(body) = command.body.as_deref() else {
         return Err(ProtocolError::EmptyCommand);
     };
     let payload = match kind {
         PlainKind::UdpJson => render_json(body, command, command_name, values)?.into_bytes(),
-        PlainKind::TcpText | PlainKind::TcpTagged => {
+        PlainKind::UdpText | PlainKind::TcpText | PlainKind::TcpTagged => {
             render_words(command, command_name, values)?.into_bytes()
         }
         PlainKind::TcpHex => render_hex(
@@ -369,22 +499,68 @@ pub fn render_request(
             command_name,
             values,
         )?,
-        PlainKind::TcpSlip => return Err(refuse()),
+        PlainKind::TcpSlip | PlainKind::UdpFrame => return Err(refuse()),
     };
     let reply_length = match kind {
+        PlainKind::UdpText => super::gmg::reading_length(&payload),
         // How long a burst of settings is depends on the model.
         PlainKind::TcpTagged => usize::from(command.extensions.contains_key("returns")),
         _ => binary_reply_to(&payload).map_or(0, |reply| reply.length),
     };
+    let word = kind == PlainKind::UdpText;
     Ok(PlainRequest {
-        kind,
-        payload,
-        port,
         reply_length,
         ask: (kind == PlainKind::TcpTagged)
             .then(|| super::plain_tagged::ask_for(spec, command))
             .flatten(),
-        names: BTreeMap::new(),
+        attempts: if word {
+            super::gmg::attempts(&payload)
+        } else {
+            ATTEMPTS
+        },
+        check: (word && super::gmg::needs_status(&payload)).then(|| Check {
+            question: Frame {
+                bytes: super::gmg::STATUS_REQUEST.to_vec(),
+                blanks: Vec::new(),
+            },
+            remembered: false,
+            optional: false,
+        }),
+        ..PlainRequest::new(kind, payload, port)
+    })
+}
+
+/// One of [`super::bgh`]'s frames, with what has to be known before it: the
+/// unit's address, and for a setting the ones it must repeat.
+fn unit_request(
+    command: &SpecCommand,
+    command_name: &str,
+    values: &BTreeMap<String, String>,
+    port: u16,
+) -> Result<PlainRequest, ProtocolError> {
+    use super::bgh;
+    let frame = bgh::render(command, command_name, values)?;
+    let polls = bgh::is_poll(command);
+    let needs_state = frame
+        .blanks
+        .iter()
+        .any(|b| b.length < 6 && b.field != SEQUENCE);
+    Ok(PlainRequest {
+        reply_length: if polls { bgh::STATUS_LENGTH } else { 0 },
+        blanks: frame.blanks,
+        check: Some(Check {
+            question: if needs_state {
+                bgh::poll()
+            } else {
+                bgh::who_are_you()
+            },
+            // An address does not change; a set point may have.
+            remembered: !needs_state,
+            optional: polls,
+        }),
+        lead: polls.then(bgh::subscribe),
+        local_port: bgh::LISTEN_PORT,
+        ..PlainRequest::new(PlainKind::UdpFrame, frame.bytes, port)
     })
 }
 
@@ -450,9 +626,11 @@ pub(super) fn render_words(
             return Ok(Some(value));
         }
         match super::http::declared_type(parameter.value_type.as_deref()) {
-            super::http::DeclaredType::Integer(_) => Ok(Some(
-                super::http::typed_json(Some(parameter), name, &value)?.to_string(),
-            )),
+            super::http::DeclaredType::Integer(_) => {
+                let digits = parameter.extensions.get("digits").and_then(|d| d.as_u64());
+                let number = super::http::typed_json(Some(parameter), name, &value)?.to_string();
+                Ok(Some(format!("{number:0>0$}", digits.unwrap_or(0) as usize)))
+            }
             _ => Err(ProtocolError::ParameterValueInvalid {
                 name: name.to_string(),
                 value,
@@ -559,6 +737,11 @@ fn binary_reply_to(request: &[u8]) -> Option<&'static BinaryReply> {
 /// Read the frame that answered `request`. `is_reply` is false for bytes that
 /// are not that protocol's status frame.
 pub fn decode_binary_reply(request: &[u8], payload: &[u8]) -> PlainReply {
+    if let Some(reply) =
+        super::gmg::decode(request, payload).or_else(|| super::bgh::decode(request, payload))
+    {
+        return reply;
+    }
     let Some(shape) = binary_reply_to(request) else {
         return PlainReply::default();
     };
@@ -589,7 +772,19 @@ pub fn decode_binary_reply(request: &[u8], payload: &[u8]) -> PlainReply {
 
 /// Whether `command` asks for a status frame this module can read.
 pub fn reads_binary_state(spec: &DeviceSpec, command: &SpecCommand) -> bool {
-    kind_of(spec, command) == Some(PlainKind::TcpHex) && fixed_request(command).is_some()
+    match kind_of(spec, command) {
+        Some(PlainKind::TcpHex) => fixed_request(command).is_some(),
+        Some(PlainKind::UdpText) => {
+            command.body.as_deref().map(str::as_bytes) == Some(super::gmg::STATUS_REQUEST)
+        }
+        Some(PlainKind::UdpFrame) => super::bgh::is_poll(command),
+        _ => false,
+    }
+}
+
+/// Whether `command` is the status poll of a spec [`super::bgh`] can drive.
+pub(super) fn is_unit_poll(spec: &DeviceSpec, command: &SpecCommand) -> bool {
+    kind_of(spec, command) == Some(PlainKind::UdpFrame) && super::bgh::is_poll(command)
 }
 
 /// The bytes of a command with no blanks, when they ask for a status frame

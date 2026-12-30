@@ -248,7 +248,7 @@ fn decode_blood_pressure(
 }
 
 /// mmHg per kPa.
-const MMHG_PER_KPA: f64 = 7.50061683;
+pub(crate) const MMHG_PER_KPA: f64 = 7.50061683;
 
 /// Whether the blood-pressure characteristic's format names each flag bit
 /// (`flags_unit_kpa`, `flags_timestamp_present`, ...) rather than one whole
@@ -371,7 +371,7 @@ fn decode_sig_blood_pressure(
     }))
 }
 
-fn decode_sfloat(raw: u16) -> Option<f64> {
+pub(crate) fn decode_sfloat(raw: u16) -> Option<f64> {
     let exponent = i32::from((raw >> 12) as u8);
     let exponent = if exponent >= 8 {
         exponent - 16
@@ -464,6 +464,10 @@ fn timestamp_from_decoded(values: &DecodedValues) -> Option<String> {
     valid_timestamp(year, month, day, hour, minute, second)
 }
 
+pub(crate) fn is_leap(year: i32) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
 pub(crate) fn valid_timestamp(
     year: i32,
     month: u32,
@@ -472,11 +476,10 @@ pub(crate) fn valid_timestamp(
     minute: u32,
     second: u32,
 ) -> Option<String> {
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let days = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
+        2 if is_leap(year) => 29,
         2 => 28,
         _ => return None,
     };

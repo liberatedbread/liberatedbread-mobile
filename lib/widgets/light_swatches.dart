@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/color_names.dart';
+import 'color_picker_dialog.dart';
 
 /// Preset swatches both light cards offer — the BLE [LightControlCard] and
 /// the Wi-Fi NetworkLightCard — from one list, so a colour means the same on
@@ -166,11 +167,15 @@ class SwatchButton extends StatelessWidget {
     // tappable node, so the swatch was announced twice — once by colour
     // name, once as a nameless button. Merging keeps the InkWell's tap
     // action on the node the label rides.
+    //
+    // A radio group, as Flutter's own Radio describes itself: each swatch a
+    // checkable choice of one ("Red, not checked, radio button" on Android),
+    // so which colour is on is part of every swatch's announcement.
     return MergeSemantics(
       child: Semantics(
         label: colorSwatchName(color),
-        button: true,
-        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
         enabled: enabled,
         child: _swatch(scheme, luminance),
       ),
@@ -208,4 +213,34 @@ class SwatchButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The way to a colour the swatches do not have.
+class CustomColorButton extends StatelessWidget {
+  final Color? current;
+  final bool enabled;
+  final ValueChanged<Color> onPick;
+
+  const CustomColorButton({
+    super.key,
+    required this.current,
+    required this.enabled,
+    required this.onPick,
+  });
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    key: const ValueKey('light-custom-color'),
+    icon: const Icon(Icons.colorize_outlined, size: 18),
+    label: const Text('Any colour'),
+    onPressed: enabled
+        ? () async {
+            final picked = await pickColor(
+              context,
+              initial: current ?? const Color(0xFFFF0000),
+            );
+            if (picked != null) onPick(picked);
+          }
+        : null,
+  );
 }

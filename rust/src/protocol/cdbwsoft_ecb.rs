@@ -69,7 +69,7 @@
 //! is refused instead of being sent this one's bytes.
 
 use super::image_upload::{
-    declared_static_key, image_feature, is_writable, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE,
+    check_payload, declared_static_key, image_feature, is_writable, validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite};
 use crate::codec::types::encode_command;
@@ -139,14 +139,7 @@ pub fn encode_bitmap_transfer(
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
 
     let command_char = resolve_command_channel(spec)?;
     let bulk_char = resolve_bulk_channel(spec, &command_char.uuid)?;

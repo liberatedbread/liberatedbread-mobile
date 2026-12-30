@@ -1,8 +1,8 @@
 """Independent vectors for the lock/home protocol corrections.
 
 Frame construction and parsing below use only the Python standard library and
-are transcribed from the specs. PyYAML is used only to read the specification;
-no repository helper or client implementation is imported.
+are transcribed from the specs. PyYAML and `catalogue` are used only to read
+the specifications; no protocol helper or client implementation is imported.
 """
 
 import hashlib
@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from catalogue import catalogue
 
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = (
@@ -467,12 +469,7 @@ def test_chamberlain_wired_generation_scope_keeps_no_pairing_requirement():
 # below add the ones whose names do not say so, including Nuki's documentary
 # action records, which are gated for any future dedicated handler.
 LOCK_SPECS = sorted(
-    path.stem
-    for path in (ROOT / "device-specs" / "devices").glob("*.yaml")
-    if (yaml.safe_load(path.read_text(encoding="utf-8")).get("device") or {}).get(
-        "category"
-    )
-    == "lock"
+    stem for stem, spec in catalogue().items() if spec["device"].get("category") == "lock"
 )
 EXTRA_OPENING_COMMANDS = {
     "kwikset-kevo": ("toggle",),

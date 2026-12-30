@@ -1,0 +1,178 @@
+# Testo Smart Probes 405i and 549i — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - jaxer/ha-testo-405i (MIT), commit
+#     330f2fba735a2aba23b0ce5ae7fdacefdb3afb8e: 405i advertisement, start
+#     messages, readings.
+#   - AndyZap/AcaiaLoggerWin10, commit
+#     7bf5e41d1f5020f9cd13b0fd9c30b65b828299c5: 549i pressure readings.
+
+device:
+  name: "Testo Smart Probes (405i, 549i)"
+  manufacturer: "Testo"
+  manufacturer_status: "active"
+  aliases: ["Testo 405i", "Testo 549i"]
+  testing:
+    status: untested
+    notes: "Written from two open-source programs, each made for one probe. Not tried on a Testo by this project."
+  protocol: "ble"
+  type: "measurement-probe"
+  category: "tool"
+  notes: >
+    Probes for heating, cooling and ventilation work. The 405i measures air
+    speed and temperature, the 549i pressure. After three short messages a
+    probe sends its readings about once a second, each with its name in plain
+    text.
+
+    The other Smart Probes (115i, 510i, 605i, 805i and so on) probably work
+    the same way, but nobody has shown that in public.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/jaxer/ha-testo-405i"
+    license: "MIT"
+
+  identification:
+    local_name_prefix: "T405i SN:"
+    manufacturer_data:
+      company_id: 766
+      company_id_hex: "0x02FE"
+      description: "Seen on a 405i, followed by 25 03 05 06."
+    notes: "The name is in the scan response, so a passive scan does not see it. It holds the serial number: do not log it. The name of a 549i is not recorded in the source."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "T405i SN:"
+          manufacturer_data:
+            company_id: 766
+        notes: "Scan actively. Known for the 405i only."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Switch it on and connect."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and start"
+        verified: false
+        basis: "The open-source programs."
+        description: "Connect, turn on notifications, send three messages."
+        ble:
+          pairing_required: false
+          service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Switch the probe on and close the Testo app."
+            actor: "user"
+          - action: "Connect and turn on notifications."
+            actor: "client"
+          - action: "Send start_1, start_2 and start_3, half a second apart."
+            actor: "client"
+            expect: "Readings about once a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The programs do not pair."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Probe"
+    notes: "Many unrelated products use this service UUID."
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write_without_response"]
+        commands:
+          start_1:
+            description: "First start message."
+            value: [0x56, 0x00, 0x03, 0x00, 0x00, 0x00, 0x0C, 0x69, 0x02, 0x3E, 0x81]
+            verification: "reported"
+          start_2:
+            description: "Second start message."
+            value: [0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x7B]
+            verification: "reported"
+          start_3:
+            description: "Third start message. Readings follow."
+            value: [0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x5A]
+            verification: "reported"
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Readings"
+        properties: ["notify"]
+        notes: "A reading spans two or three notifications. See Reading."
+
+payload_formats:
+  Reading:
+    description: "One value. Numbers are low byte first. Join notifications, starting at one that begins with 10 80."
+    fields:
+      - {index: 0, length: 8, name: "header", role: "framing", description: "10 80, then what follows; see protocol_details.headers."}
+      - {index: 8, length: 4, name: "name_length", role: "framing", description: "Number of characters in the name."}
+      - {index: 12, name: "name", role: "framing", description: "ASCII; see protocol_details.names."}
+      - {name: "value", description: "float32, straight after the name."}
+      - {name: "trailer", role: "framing", description: "Two to four bytes after the value. Not explained."}
+    example: "10 80 20 00 00 00 08 95 14 00 00 00 44 69 66 66 65 72 65 6e 74 69 61 6c 50 72 65 73 73 75 72 65 00 d0 e9 45 00 00 37 37"
+
+protocol_details:
+  names:
+    Velocity: {unit: "m/s"}
+    Temperature: {unit: "C"}
+    BatteryLevel: {unit: "%"}
+    DifferentialPressure: {unit: "Pa", notes: "549i. Divide by 100000 for bar."}
+  headers:
+    "10801400000006a5": "Velocity"
+    "10801700000006e1": "Temperature"
+    "108016000000071d": "BatteryLevel"
+    "1080200000000895": "DifferentialPressure"
+  replies_to_start: "Short messages such as 07 00 00 00 00 00 01 ac. They do not start with 10 80, so skip them."
+  left_out: "The 549i can also be set to zero over Bluetooth. That changes later readings, so it is not listed; use the button on the probe."
+
+remaining_unknowns:
+  - "The name of a 549i, and whether the other Smart Probes work the same way."
+  - "What the start messages mean."
+  - "The last bytes of a reading. They may be a checksum."
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      artifact: "jaxer/ha-testo-405i at 330f2fba735a2aba23b0ce5ae7fdacefdb3afb8e"
+      url: "https://github.com/jaxer/ha-testo-405i"
+    - type: "open_source"
+      artifact: "AndyZap/AcaiaLoggerWin10 at 7bf5e41d1f5020f9cd13b0fd9c30b65b828299c5"
+      url: "https://github.com/AndyZap/AcaiaLoggerWin10"
+
+helpful_urls:
+  - title: "ha-testo-405i"
+    url: "https://github.com/jaxer/ha-testo-405i"
+    kind: "implementation"
+    description: "Home Assistant integration for the 405i."
+  - title: "AcaiaLoggerWin10"
+    url: "https://github.com/AndyZap/AcaiaLoggerWin10"
+    kind: "implementation"
+    description: "Windows program that reads a 549i."

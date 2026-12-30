@@ -1387,4 +1387,69 @@ void main() {
       expect(discarded, ['late'], reason: 'an in-time socket is kept');
     });
   });
+
+  group('a question', () {
+    Future<(WsSession, ScriptedWsSocket)> open() async {
+      final tv = ScriptedWsSocket();
+      final session = WsSession(
+        codec: codec,
+        specYaml: 'yaml',
+        host: '10.0.0.4',
+        surface: const WebSocketSurfaceDto(
+          port: 3000,
+          scheme: 'ws',
+          path: '/',
+          headers: [],
+          tlsSelfSigned: false,
+          tlsVerification: 'none',
+          channels: [
+            WebSocketChannelDto(
+              name: 'main',
+              isDefault: true,
+              encoding: 'json',
+            ),
+          ],
+        ),
+        connect: (url, headers) async => tv,
+      );
+      addTearDown(session.dispose);
+      await session.open();
+      return (session, tv);
+    }
+
+    test('is answered by the reply with its own number', () async {
+      final (session, tv) = await open();
+      final first = session.request('ssap://apps');
+      final second = session.request('ssap://inputs');
+      await pumpEventQueue();
+      final ids = [
+        for (final frame in tv.written)
+          (jsonDecode(frame) as Map<String, dynamic>)['id'],
+      ];
+      expect(ids.toSet(), hasLength(2));
+      for (final (at, name) in [(1, 'inputs'), (0, 'apps')]) {
+        tv.send(
+          jsonEncode({
+            'id': ids[at],
+            'type': 'response',
+            'payload': {'name': name},
+          }),
+        );
+      }
+      expect(await first, {'name': 'apps'});
+      expect(await second, {'name': 'inputs'});
+    });
+
+    test('a refusal is an error, not an empty list', () async {
+      final (session, tv) = await open();
+      final asked = expectLater(
+        session.request('ssap://apps'),
+        throwsA(isA<WsConnectionException>()),
+      );
+      await pumpEventQueue();
+      final id = (jsonDecode(tv.written.single) as Map<String, dynamic>)['id'];
+      tv.send(jsonEncode({'id': id, 'type': 'error', 'error': '401'}));
+      await asked;
+    });
+  });
 }

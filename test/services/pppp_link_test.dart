@@ -9,7 +9,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/pppp_link.dart';
+import 'package:liberated_bread_mobile/src/rust/api/pppp_api.dart';
 
+import '../helpers/captured_log.dart';
 import '../helpers/host_rust_lib.dart';
 
 /// `ABCDEF-012345-WXYZ`, as it is on the wire.
@@ -157,5 +159,75 @@ void main() {
         ),
       );
     }
+  });
+
+  test(
+    'it searches from the port it searches on, unless that is taken',
+    () async {
+      if (!native) return markTestSkipped('no host Rust library');
+      for (final taken in [false, true]) {
+        final asked = <(int, bool)>[];
+        await PpppLink.find(
+          'ABCDEF-012345-WXYZ',
+          broadcast: '127.0.0.1',
+          within: const Duration(milliseconds: 20),
+          bind:
+              (host, port, {reuseAddress = true, reusePort = false, ttl = 1}) {
+                asked.add((port, reuseAddress));
+                if (taken && port != 0) throw const SocketException('in use');
+                // Not the real one: another program may have it.
+                return RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+              },
+        );
+        expect(asked.first, (32108, false));
+        expect(asked.skip(1).map((a) => a.$1), taken ? [0] : isEmpty);
+      }
+    },
+  );
+
+  test('it searches each network, and the one that means them all', () {
+    if (!native) return markTestSkipped('no host Rust library');
+    expect(
+      PpppLink.searchAddresses([
+        '10.69.255.255',
+        '255.255.255.255',
+        '192.168.1.255',
+      ]).map((a) => a.address),
+      ['255.255.255.255', '10.69.255.255', '192.168.1.255'],
+    );
+    // Whatever this machine is on, they are addresses.
+    expect(
+      PpppLink.searchAddresses(lanBroadcastAddresses()).first.address,
+      '255.255.255.255',
+    );
+  });
+
+  test('the log says how a search went, and not whose device it is', () async {
+    if (!native) return markTestSkipped('no host Rust library');
+    final device = await _Device.start();
+    addTearDown(device.socket.close);
+    final logged = captureLog();
+    (await open(device)).close();
+    for (final step in [
+      'searching from',
+      'found at 127.0.0.1',
+      'session open',
+    ]) {
+      expect(logged.text, contains(step));
+    }
+
+    logged.clear();
+    // One that is there, and is another.
+    await PpppLink.find(
+      'OTHERS-000001-ABCDE',
+      broadcast: '127.0.0.1',
+      port: device.socket.port,
+      within: const Duration(milliseconds: 700),
+    );
+    expect('which is not it'.allMatches(logged.text), hasLength(1));
+    expect(logged.text, contains('24 bytes, f1 41'));
+    expect(logged.text, contains('not found; 2 datagrams sent, 0 refused'));
+    expect(logged.text, contains('OTHERS-…'));
+    expect(logged.text, isNot(contains('000001')));
   });
 }

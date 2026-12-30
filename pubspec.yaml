@@ -42,6 +42,9 @@ dependencies:
   flutter_rust_bridge: 2.9.0
   flutter_riverpod: ^2.4.0
   flutter_secure_storage: ^9.2.0
+  # The Secret Service probe in keyring_probe.dart (already in the tree via
+  # bluez); asks whether the Linux keyring is unlocked without prompting.
+  dbus: ^0.7.15
   http: ^1.2.0
   # sha256 for the hub TLS trust-on-first-use pin (hub_http_client.dart) and
   # for the ECP2 signed-session handshake (ecp2_control_service.dart).
@@ -84,6 +87,9 @@ dependencies:
   printing: ^5.15.1
   # Building the PDF those dialogs print (pure Dart, Apache-2.0).
   pdf: ^3.13.1
+  # The microphone, for lights that follow music (BSD-3). On Linux it runs
+  # parecord.
+  record: ^7.2.0
   # The platform's own player for camera streams (lib/services/
   # camera_video_player.dart): HLS through AVPlayer and ExoPlayer, RTSP
   # through ExoPlayer on Android only. First-party, BSD-3-Clause. There is
@@ -168,6 +174,10 @@ flutter:
     - assets/radio/state_bounds.json
     # ZIP and Canadian postal codes, so a place can be typed instead of found.
     - assets/radio/postal_codes.txt
+    # Licences of the Rust crates in the native core, for the licence page.
+    # Generated -- see assets/licenses/README.md.
+    - assets/licenses/rust_crates.json
+    - assets/licenses/lotus_lamp_python.txt
     - vendor/protocol-specs/device-specs/devices/
     - vendor/protocol-specs/device-specs/examples/
     # Registries listed file by file rather than as a directory so SOURCES.md,

@@ -18,8 +18,7 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
-import 'package:liberated_bread_mobile/services/casambi_ble_service.dart';
-import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
+import 'package:liberated_bread_mobile/services/ble_service_layer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/emulated_ble.dart';
@@ -94,20 +93,13 @@ void main() {
     () async {
       final c = await container();
 
-      final ble = c.read(bleServiceProvider);
+      // Under however many session layers.
+      var ble = c.read(bleServiceProvider);
+      while (ble is BleServiceLayer) {
+        ble = ble.inner;
+      }
 
-      expect(
-        ble,
-        isA<CasambiBleService>().having(
-          (b) => b.inner,
-          'inner',
-          isA<MattelMpidBleService>().having(
-            (b) => b.inner,
-            'inner',
-            isA<RealBleService>(),
-          ),
-        ),
-      );
+      expect(ble, isA<RealBleService>());
       expect(c.read(directAttRouterProvider), same(rig.router));
       expect(rig.router.routeHint, isNotNull);
     },

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async' show Timer;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
@@ -59,28 +60,73 @@ class AdoptableDevice {
 /// the pack's copy wins — which is the DELIBERATE duplicate, a pack
 /// carrying a corrected copy of a bundled device. A first-wins reading
 /// here briefly inverted that and silently handed adopt the stale bundled
-/// spec. Loud either way; until the profile DTOs carry a spec key, a
-/// same-name collision between unrelated specs still shadows one of them.
-Map<String, CatalogueSpec> _specsByDeviceName(List<CatalogueSpec> parsed) {
+/// spec. Until the profile DTOs carry a spec key, a same-name collision
+/// between unrelated specs still shadows one of them.
+///
+/// Logged as ONE line per distinct set of collisions, not one per name and
+/// not again on every rebuild: installing the default pack put a copy of
+/// every device in, and the adopt screen logged 368 warnings each time it
+/// opened, burying anything else in the log. A pack copy replacing a
+/// bundled one is the expected case and is only debug; any other collision
+/// (two bundled specs, or two from one pack) is a real clash and a warning.
+@visibleForTesting
+Map<String, CatalogueSpec> specsByDeviceName(List<CatalogueSpec> parsed) {
   final byName = <String, CatalogueSpec>{};
+  final overridden = <String>{};
+  final clashing = <String>{};
   for (final entry in parsed) {
     final name = entry.deviceName;
-    if (byName.containsKey(name)) {
-      Log.spec.warning(
-        'two specs share device name "$name"; adopt takes the '
-        'later copy (an installed pack overrides the bundled spec)',
+    final earlier = byName[name];
+    if (earlier != null) {
+      (isPackSpec(entry) && !isPackSpec(earlier) ? overridden : clashing).add(
+        name,
       );
     }
     byName[name] = entry;
   }
+  _logCollisions(overridden, clashing);
   return byName;
 }
+
+/// The last collision summary logged, so an unchanged catalogue is not
+/// reported again each time the adopt screen rebuilds.
+String? _lastCollisionSummary;
+
+void _logCollisions(Set<String> overridden, Set<String> clashing) {
+  String names(Set<String> set) {
+    final sorted = set.toList()..sort();
+    const shown = 5;
+    return sorted.length <= shown
+        ? sorted.join(', ')
+        : '${sorted.take(shown).join(', ')} and ${sorted.length - shown} more';
+  }
+
+  final summary = '${names(overridden)}|${names(clashing)}';
+  if (summary == _lastCollisionSummary) return;
+  _lastCollisionSummary = summary;
+  if (overridden.isNotEmpty) {
+    Log.spec.debug(
+      '${overridden.length} installed pack spec(s) replace a bundled spec of '
+      'the same device name for adopt: ${names(overridden)}',
+    );
+  }
+  if (clashing.isNotEmpty) {
+    Log.spec.warning(
+      '${clashing.length} device name(s) shared by unrelated specs; adopt '
+      'takes the later copy of each: ${names(clashing)}',
+    );
+  }
+}
+
+/// Forget the last collision summary, so a test sees its own logging.
+@visibleForTesting
+void resetAdoptCollisionLog() => _lastCollisionSummary = null;
 
 final adoptableDevicesProvider = FutureProvider<List<AdoptableDevice>>((
   ref,
 ) async {
   final catalogue = await ref.watch(specCatalogueProvider.future);
-  final byName = _specsByDeviceName(catalogue.specs);
+  final byName = specsByDeviceName(catalogue.specs);
   // Profiles come from the WINNING copies only. Generating them from every
   // parsed copy paired a card's profile (SSID prefix, gateway, ports) with a
   // different copy's YAML: the dedupe below keeps the first profile it sees
@@ -150,7 +196,7 @@ final bleAdoptableDevicesProvider = FutureProvider<List<BleAdoptableDevice>>((
 ) async {
   final catalogue = await ref.watch(specCatalogueProvider.future);
   // The same join, the same shadowing rule — one definition for both flows.
-  final byName = _specsByDeviceName(catalogue.specs);
+  final byName = specsByDeviceName(catalogue.specs);
   // Winning copies only, for the reason the softap join above gives: a
   // profile and the YAML beside it must come from the same spec.
   final profiles = await catalogue.bleProvisioningProfiles([

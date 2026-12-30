@@ -25,12 +25,10 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import yaml
+from _specs import REPO_ROOT, discover_specs, load_yaml
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
 GLYPHS_DIR = REPO_ROOT / "glyphs"
 MANIFEST_PATH = GLYPHS_DIR / "MANIFEST.yaml"
-DEVICE_SPECS_DIR = REPO_ROOT / "device-specs"
 
 # The keys whose values are glyph paths. Kept here rather than derived from the
 # schema because the schema expresses the type ($defs/glyph_ref), not the key
@@ -52,8 +50,12 @@ FORBIDDEN_SVG_TAGS = {
     "text",
     "use",
     "animate",
+    "animateMotion",
+    "animateTransform",
     "set",
+    "style",
 }
+URL_REFERENCE = re.compile(r"""url\(\s*["']?\s*([^"')\s]*)""", re.IGNORECASE)
 SVG_NS = "{http://www.w3.org/2000/svg}"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 
@@ -65,7 +67,7 @@ MIN_ALT_CHARS = 30
 def load_manifest() -> dict:
     if not MANIFEST_PATH.exists():
         return {}
-    doc = yaml.safe_load(MANIFEST_PATH.read_text(encoding="utf-8")) or {}
+    doc = load_yaml(MANIFEST_PATH) or {}
     return doc.get("glyphs") or {}
 
 
@@ -85,11 +87,8 @@ def iter_glyph_refs(node, trail: tuple[str, ...] = ()):
 def collect_references() -> dict[str, list[str]]:
     """Map each referenced glyph path to the spec locations that point at it."""
     references: dict[str, list[str]] = {}
-    specs = sorted(
-        set(DEVICE_SPECS_DIR.rglob("*.yaml")) | set(DEVICE_SPECS_DIR.rglob("*.yml"))
-    )
-    for path in specs:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for path in discover_specs():
+        doc = load_yaml(path)
         for glyph, trail in iter_glyph_refs(doc):
             where = f"{path.relative_to(REPO_ROOT)}:{'.'.join(trail)}"
             references.setdefault(glyph, []).append(where)
@@ -140,8 +139,9 @@ def check_svg(path: Path) -> list[str]:
         for attr, value in element.attrib.items():
             if attr.startswith("on"):
                 problems.append(f"carries the event handler {attr}")
-            if "url(http" in str(value):
-                problems.append(f"{attr} points at a remote URL")
+            for target in URL_REFERENCE.findall(value):
+                if not target.startswith("#"):
+                    problems.append(f"{attr} references something outside itself: {target}")
 
     if "@font-face" in raw:
         problems.append("embeds a font; glyphs must not depend on one")

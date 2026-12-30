@@ -37,6 +37,7 @@ on them directly.
 | `softap_http` | Device hosts a temporary AP; credentials go over a local HTTP API | Yes, if the API is documented |
 | `softap_soap` | Same, but the setup API is UPnP/SOAP (Wemo) | Yes — see [Wemo setup](../devices/wemo-setup.md) |
 | `softap_udp` | Same, but credentials go over a UDP datagram protocol (legacy LIFX) | Yes, if the messages are documented |
+| `softap_mqtt` | Same, but credentials go to an MQTT broker the device runs on its own AP | Yes, if the topics are documented |
 | `ble_provisioning` | Credentials pushed over GATT from a phone or hub | Yes, if the GATT protocol is documented |
 | `wps` / `smartconfig` | Credentials delivered at the WiFi layer (button, or broadcast-encoded) | Partly — brittle and often removed |
 | `wired` | Ethernet only; no wireless credentials exist | Yes — plug it in |

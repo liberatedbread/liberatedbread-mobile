@@ -6,13 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decoded_number.dart';
+import '../core/gatt_read_policy.dart';
 import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ha_provider.dart';
+import '../providers/network_control_provider.dart'
+    show deviceCredentialStoreProvider;
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
+import '../services/ble_credentials.dart';
 import '../services/ble_service.dart';
 import '../services/ble_write_plan_runner.dart';
 import '../services/spec_codec.dart';
@@ -67,6 +71,15 @@ Future<void> writeServiceCommand(
   await container
       .read(bleServiceProvider)
       .writeCharacteristic(deviceId, serviceUuid, charUuid, bytes);
+  _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
+}
+
+void _bumpWrites(
+  ProviderContainer container,
+  String deviceId,
+  String serviceUuid,
+  String? stateServiceUuid,
+) {
   final keys = {
     serviceWriteKey(deviceId, serviceUuid),
     if (stateServiceUuid != null) serviceWriteKey(deviceId, stateServiceUuid),
@@ -123,20 +136,45 @@ Future<void> writeServiceCommandPackets(
     }
   } finally {
     if (landed > 0) {
-      final keys = {
-        serviceWriteKey(deviceId, serviceUuid),
-        if (stateServiceUuid != null)
-          serviceWriteKey(deviceId, stateServiceUuid),
-      };
-      for (final key in keys) {
-        container.read(serviceWritesProvider(key).notifier).wrote();
-      }
+      _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
     }
   }
 }
 
-/// Encode one of the spec's commands and send it: what every entity card does
-/// with a press.
+/// A command of several writes that stopped after some of them.
+class _PartialWriteException implements UserFacingException {
+  final int completed;
+  final int total;
+  final Object cause;
+
+  /// [cause] in words fit for the screen, or empty. Through
+  /// [friendlyErrorText] like any other error: this class is user-facing, so
+  /// its message passes straight to the snackbar, and interpolating the raw
+  /// cause put "Bad state: ..." or "PlatformException(...)" there. A BLE
+  /// exception written for the user still says why the rest did not go;
+  /// anything else is logged instead.
+  final String _why;
+
+  _PartialWriteException(this.completed, this.total, this.cause)
+    : _why = friendlyErrorText(
+        cause,
+        context: 'packet $completed of $total',
+        fallback: '',
+      );
+
+  @override
+  String get message =>
+      'Only $completed of $total packets were sent. '
+      'Check the device before retrying.${_why.isEmpty ? '' : ' $_why'}';
+
+  /// The raw cause, for the log line [friendlyErrorText] writes about this.
+  @override
+  String toString() =>
+      'Only $completed of $total packets were sent; cause: $cause';
+}
+
+/// Encode a command and send it: what every card does with a press. With no
+/// spec, [serviceUuid] is one of the Bluetooth standard's own services.
 ///
 /// Through [SpecCodec.encodeCommandWrites], because a command may take more
 /// than one write: a SugarFur coat's 21-byte power frame has to be cut to its
@@ -170,14 +208,36 @@ Future<void> sendServiceCommand(
     params: params,
     onEncoded: onEncoded,
   );
-  if (exchanged) return;
-  final packets = await codec.encodeCommandWrites(
+  if (exchanged) {
+    _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
+    return;
+  }
+  final credentials = await bleCredentialsFor(
+    codec: codec,
+    store: () => container.read(deviceCredentialStoreProvider),
+    deviceId: deviceId,
     specYaml: specYaml,
-    serviceUuid: serviceUuid,
-    charUuid: charUuid,
     commandName: commandName,
-    params: params,
   );
+  final packets = credentials == null
+      ? await codec.encodeCommandWrites(
+          specYaml: specYaml,
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+        )
+      : await codec.encodeCommandWritesWithCredentials(
+          specYaml: specYaml!,
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+          credentials: credentials,
+        );
+  if (packets.isEmpty) {
+    throw StateError('The command produced no BLE writes.');
+  }
   onEncoded?.call();
   Log.ble.debug('sending $commandName to $deviceId');
   if (packets.length == 1) {
@@ -190,14 +250,26 @@ Future<void> sendServiceCommand(
       stateServiceUuid: stateServiceUuid,
     );
   }
-  await writeServiceCommandPackets(
-    container,
-    deviceId: deviceId,
-    serviceUuid: serviceUuid,
-    charUuid: charUuid,
-    packets: packets,
-    stateServiceUuid: stateServiceUuid,
-  );
+  // As one run, not a loop of single writes: a fragmented command (an Orba's
+  // BLE-MIDI SysEx) only means something if no other write to the device lands
+  // between its packets.
+  var completed = 0;
+  try {
+    await writeServiceCommandPackets(
+      container,
+      deviceId: deviceId,
+      serviceUuid: serviceUuid,
+      charUuid: charUuid,
+      packets: packets,
+      onPacketWritten: () => completed++,
+      stateServiceUuid: stateServiceUuid,
+    );
+  } catch (e) {
+    if (completed > 0) {
+      throw _PartialWriteException(completed, packets.length, e);
+    }
+    rethrow;
+  }
 }
 
 /// Reads a spec-described characteristic and renders its decoded, named fields
@@ -206,7 +278,10 @@ Future<void> sendServiceCommand(
 class DecodedValueWidget extends ConsumerStatefulWidget {
   final String deviceId;
   final String serviceUuid;
-  final String specYaml;
+
+  /// The matched spec, or null for a service the Bluetooth SIG defines and no
+  /// spec describes, which the core reads from its own tables.
+  final String? specYaml;
   final CharacteristicDto specChar;
   final bool canRead;
   final bool canNotify;
@@ -252,6 +327,16 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   int _arrivalSeq = 0;
   int _appliedSeq = 0;
 
+  bool get _canReadAutomatically =>
+      widget.canRead && allowsAutomaticGattRead(widget.specChar.uuid);
+
+  /// The notifications before the latest, oldest first, for a standard
+  /// characteristic whose reading takes several (see
+  /// [SpecCodec.decodeStandardValue]). Enough for a list sent an item at a
+  /// time, such as a hearing aid's presets.
+  static const _recentLimit = 32;
+  final List<List<int>> _recent = [];
+
   @override
   void initState() {
     super.initState();
@@ -282,7 +367,8 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     _readUnanswered = false;
     _arrivalSeq = 0;
     _appliedSeq = 0;
-    if (widget.canRead) unawaited(_read(generation));
+    _recent.clear();
+    if (_canReadAutomatically) unawaited(_read(generation));
     if (widget.canNotify) _subscribe(generation);
   }
 
@@ -292,7 +378,12 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     super.dispose();
   }
 
-  Future<void> _decodeAndSet(List<int> bytes, int seq, int generation) async {
+  Future<void> _decodeAndSet(
+    List<int> bytes,
+    int seq,
+    int generation, {
+    List<List<int>> recent = const [],
+  }) async {
     if (!mounted || generation != _generation) return;
     final codec = ref.read(bleSpecCodecProvider(widget.deviceId));
     final forwarder = ref.read(haForwarderProvider);
@@ -302,17 +393,24 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     final specChar = widget.specChar;
     final List<DecodedValueDto> decoded;
     try {
-      decoded = await codec.decodeValue(
-        specYaml: specYaml,
-        serviceUuid: serviceUuid,
-        charUuid: specChar.uuid,
-        bytes: bytes,
-      );
+      decoded = specYaml == null
+          ? await codec.decodeStandardValue(
+              serviceUuid: serviceUuid,
+              charUuid: specChar.uuid,
+              recent: recent,
+              bytes: bytes,
+            )
+          : await codec.decodeValue(
+              specYaml: specYaml,
+              serviceUuid: serviceUuid,
+              charUuid: specChar.uuid,
+              bytes: bytes,
+            );
     } catch (e) {
       // The device answered and the spec's format rejected it: what the
       // "unexpected response" banner reports. The callers still show their
       // own error.
-      if (mounted && generation == _generation) {
+      if (specYaml != null && mounted && generation == _generation) {
         recordUndecodableBle(
           ref,
           deviceId: deviceId,
@@ -401,8 +499,13 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
           (bytes) {
             if (generation != _generation) return;
             final seq = ++_arrivalSeq;
+            final recent = List.of(_recent);
+            _recent.add(bytes);
+            if (_recent.length > _recentLimit) _recent.removeAt(0);
             unawaited(
-              _decodeAndSet(bytes, seq, generation).catchError((Object e) {
+              _decodeAndSet(bytes, seq, generation, recent: recent).catchError((
+                Object e,
+              ) {
                 if (mounted &&
                     generation == _generation &&
                     seq >= _appliedSeq) {
@@ -443,7 +546,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         serviceWriteKey(widget.deviceId, widget.serviceUuid),
       ),
       (_, _) {
-        if (widget.canRead && !_readUnanswered) _read(_generation);
+        if (_canReadAutomatically && !_readUnanswered) _read(_generation);
       },
     );
     return ListTile(
@@ -483,7 +586,11 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     final values = _values;
     if (values == null || values.isEmpty) {
       return Text(
-        '(no value)',
+        // A strap or a scale sends when it has something to say, and nothing
+        // is wrong until then.
+        _values == null && widget.canNotify && !widget.canRead
+            ? 'Waiting for a reading...'
+            : '(no value)',
         style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
       );
     }

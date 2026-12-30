@@ -26,6 +26,7 @@
 use std::collections::BTreeMap;
 
 use crate::protocol::http::{parse_source, SourceScheme};
+use crate::protocol::{android_tv, tuya_control};
 use crate::spec::types::DeviceSpec;
 
 /// The setup method that mints a credential, from `issues_credentials`.
@@ -129,10 +130,8 @@ pub fn required_credentials(spec: &DeviceSpec) -> Vec<CredentialRequirement> {
     // scheme; scanning only `spec.commands` meant a BLE control naming a
     // stored password resolved fine, prompted for nothing, and then failed
     // every send with ParameterMissing, which reads as a broken device
-    // rather than an unpaired one. The BIO-key TouchLock is the one vendored
-    // spec declaring them (`source: credential:` on `bytes` parameters), and
-    // its commands are refused as unencodable before any prompt, so today
-    // this is the join being whole rather than a fix to a visible symptom.
+    // rather than an unpaired one. The BIO-key TouchLock's unlock password
+    // is one.
     //
     // `needed_by` names the command as the spec spells it. A name repeated
     // across characteristics is recorded once — the list exists to tell a
@@ -221,6 +220,52 @@ pub fn required_credentials(spec: &DeviceSpec) -> Vec<CredentialRequirement> {
                 }
                 entry.needed_by.push(command_name.clone());
             }
+        }
+    }
+
+    // A Tuya device's local key. The handler encrypts every frame under it,
+    // reads included, so no command's parameters name it.
+    if spec.protocol_handler.as_deref() == Some(tuya_control::HANDLER_NAME) {
+        let entry = found
+            .entry(tuya_control::LOCAL_KEY.to_string())
+            .or_insert_with(|| CredentialRequirement {
+                name: tuya_control::LOCAL_KEY.to_string(),
+                description: None,
+                needed_by: Vec::new(),
+                issued_by: None,
+                derivation: None,
+            });
+        entry.description.get_or_insert_with(|| {
+            "The 16-character local key of this device. Tuya makes one when the \
+             device is paired with its app, and its owner can read it from a \
+             Tuya developer account or with a tool such as tinytuya. Pairing \
+             the device again changes it."
+                .to_string()
+        });
+        entry
+            .needed_by
+            .push(tuya_control::STATE_COMMAND.to_string());
+    }
+
+    // What pairing with an Android TV leaves behind. The spec tells of it in
+    // prose; reporting it is what has a client look in its store for it.
+    if spec.protocol_handler.as_deref() == Some(android_tv::HANDLER_NAME) {
+        for name in android_tv::PAIRING_CREDENTIALS {
+            found.insert(
+                name.to_string(),
+                CredentialRequirement {
+                    name: name.to_string(),
+                    description: None,
+                    needed_by: vec![android_tv::STATE_COMMAND.to_string()],
+                    issued_by: Some(CredentialIssuance {
+                        method: "androidtv_pairing".to_string(),
+                        command: None,
+                        reply_path: String::new(),
+                        request_condition: None,
+                    }),
+                    derivation: None,
+                },
+            );
         }
     }
 

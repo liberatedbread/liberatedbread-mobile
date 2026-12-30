@@ -12,6 +12,55 @@ plus the finders' incidental spec notes). Verified items were put to an adversar
 verified items and most of the later asks were delivered upstream, through
 #129 on 2026-12-01; what remains below is still open.
 
+## Found 2026-12-21, QA of the Wi-Fi scan labels
+
+- matter-device claims `_matter._tcp` (and `_matterc._udp`) unnarrowed and
+  without `platform_fallback`. Every Matter node advertises those types,
+  including speakers and hubs that are only Matter *controllers*. A host
+  advertising `_spotify-connect._tcp` beside `_matter._tcp` came back as a
+  Strong "Matter Device". The app now drops a match whose only evidence is a
+  Matter type when the host also advertises a service of its own
+  (`withoutEcosystemOnlyMatches` in `lib/providers/network_scan_provider.dart`).
+  The data fix: mark both mDNS methods `platform_fallback: true`. The matcher
+  can then add the two types to `is_shared_service_type`, as it does for
+  `_hap._tcp`, without a pure Matter node losing its name, and the app-side
+  filter can go.
+
+## Found 2026-12-28, refreshing the E1
+
+- `docs/devices/eufymake-e1.md`, "Finding it on the LAN": the last paragraph
+  still says a search sent from another port was not checked. The first step
+  now says any port works.
+
+## Found 2026-12-28, building LED panel uploads
+
+The app already follows the public clients on each of these.
+
+- iledcolor-led-panel, still pictures: the static example has a 20-byte item
+  header, and is marked confirmed on a panel. Both sources the spec cites
+  (`led_bt_jl_ota`, `iledcolor-rs`) use 22 bytes, as for an animation. Needed: the bytes that were sent.
+- coolledx-led-sign gives the chunks of `set_image` and `set_animation` but not
+  the pixel layout inside them, and declares no `image_upload` feature. The
+  layouts are in `rust/src/protocol/coolledx.rs`. It also says the app sends
+  `begin_transfer` first, without saying what the sign answers.
+- pix-backpack needs an `image_upload` feature, whether a stored animation also
+  needs a render-mode change after `clear_screen`, and how to tell which of its
+  two base services a given pack has.
+
+## Found 2026-12-28, building Bluetooth sessions
+
+- meizu-myvu-glasses cannot be driven as written. `protocol_details.init_burst`
+  says the glasses drop app messages without about 30 opening ones, whose
+  content the spec leaves to an SDK asset (`captured_init.txt`).
+  `payload_formats.StreamReq.ability_json` is not given in full: the second
+  `airMapping` entry is only described, and nothing says which keys the glasses
+  check. It is also not said which commands work over Bluetooth LE alone, or
+  what the replies look like. Needed: the opening messages byte by byte, the
+  whole ability JSON, and one captured reply per setting.
+- ge-cync-ble-mesh has nothing a scan can match, so a light's type has to be
+  picked by hand. Needed: what its advertisement carries (name, manufacturer
+  data).
+
 ## Found 2026-12-01, building Wi-Fi setup beyond Wemo and LIFX
 
 - No `softap_http` / `softap_mqtt` / `smartconfig` setup block states a

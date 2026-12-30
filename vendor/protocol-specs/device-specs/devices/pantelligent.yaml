@@ -1,0 +1,191 @@
+# Pantelligent smart frying pan — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Pantelligent for Android 0.0.24 (24), static analysis: identifiers,
+#     value scales, fault values and the 5-second counter.
+#   - Pantelligent user manual: connecting, batteries, warnings.
+
+device:
+  name: "Pantelligent Smart Frying Pan"
+  manufacturer: "Pantelligent (CircuitLab, Inc.)"
+  manufacturer_status: "shutdown"
+  aliases: ["Pantelligent P1", "Pantelligent Intelligent Pan"]
+  testing:
+    status: untested
+    notes: "Read from the vendor's app. Not tried on a pan by this project."
+  protocol: "ble"
+  type: "smart-pan"
+  category: "appliance"
+  notes: >
+    A 12-inch frying pan with a temperature sensor under the cooking surface
+    and a Bluetooth board in the handle, powered by two AAA cells. It reports
+    the pan's temperature and its battery voltage. It has no heater and cannot
+    change the stove. Recipes and timers were all in the app, which has left
+    the stores, so any client that reads the temperature restores the useful
+    part.
+
+    The app could also turn a separate WeMo switch on and off to hold a
+    temperature. That is the switch's protocol, not the pan's, and is not
+    covered here.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No published protocol was found."
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Reads the pan only. Do not leave it unattended, and keep it out of the oven."
+    detail: >
+      The sensor reads the pan, not the food, so it does not show that food is
+      cooked through. The manual says never to put the pan in an oven or under
+      a broiler: the batteries and electronics are in the handle.
+    acknowledge_required: false
+
+  identification:
+    service_uuids:
+      - "66f90001-b79e-455a-a26b-37e484d3203b"
+    notes: "The app looks only for this service. The advertised name is not known."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["66f90001-b79e-455a-a26b-37e484d3203b"]
+        notes: "With several pans in range the app takes the strongest signal, which is why the manual says to hold the phone against the handle."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account, code or pairing."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The vendor's manual and static analysis of its app."
+        description: "Hold the phone to the handle, connect, subscribe to the temperature."
+        ble:
+          pairing_required: false
+          service_uuid: "66f90001-b79e-455a-a26b-37e484d3203b"
+          read_characteristic: "66f90002-b79e-455a-a26b-37e484d3203b"
+        steps:
+          - action: "Fit two AAA cells in the handle (the manual recommends lithium) and hold the phone against the side of the handle."
+            actor: "user"
+          - action: "Scan for the service, connect, and subscribe to 66f90002."
+            actor: "client"
+            expect: "The pan's temperature, near room temperature when cold."
+          - action: "Start the 5-second counter described in keep_alive."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is described in the manual or found in the app, and nothing appears to be stored that would need one."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The app never asks to pair."
+
+keep_alive:
+  - characteristic: "66f90005-b79e-455a-a26b-37e484d3203b"
+    command: "app_alive"
+    every_ms: 5000
+    notes: "The app starts 5 seconds after connecting. What the pan does without it is not known; dropping the link to save its batteries is the likely reason."
+
+services:
+  - uuid: "66f90001-b79e-455a-a26b-37e484d3203b"
+    name: "Pan"
+    characteristics:
+      - uuid: "66f90002-b79e-455a-a26b-37e484d3203b"
+        name: "Pan temperature"
+        properties: ["notify"]
+        notes: >
+          A signed number. 32767 (ff 7f) means the sensor is disconnected and
+          -32768 (00 80) probably means it is shorted; both fault values only
+          make sense as the ends of a signed range. The vendor's app reads the
+          number as unsigned, so its check for -32768 never matches and a pan
+          below 0 °C, if it reports one, would show there as about 2000 °C.
+          That is a bug in the app, not the pan's format.
+        format:
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.03125, unit: "C", no_reading: {values: {32767: "sensor disconnected", -32768: "sensor shorted"}}}
+      - uuid: "66f90003-b79e-455a-a26b-37e484d3203b"
+        name: "Battery voltage"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "battery_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", notes: "Both cells together: about 3 V when fresh."}
+      - uuid: "66f90005-b79e-455a-a26b-37e484d3203b"
+        name: "App counter"
+        properties: ["write"]
+        commands:
+          app_alive:
+            description: "Tell the pan the app is still there. One byte that starts at 1 and goes up by one each time."
+            template: ["{counter}"]
+            parameters:
+              counter: {type: "uint8", auto: "sequence", description: "1, 2, 3 and so on, wrapping after 255."}
+            verification: "reported"
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information (standard)"
+    characteristics:
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial number"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 20, name: "serial_number", type: "string", role: "identity"}
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 20, name: "firmware_version", type: "string"}
+
+entities:
+  - platform: "sensor"
+    name: "Pan Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "66f90002-b79e-455a-a26b-37e484d3203b"
+    state_mapping:
+      value: "temperature"
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_characteristic: "66f90003-b79e-455a-a26b-37e484d3203b"
+    state_mapping:
+      value: "battery_voltage"
+
+remaining_unknowns:
+  - "The advertised name."
+  - "What the pan does when the counter stops."
+  - "How often it sends a temperature."
+  - "Whether a 66f90004 characteristic holds calibration. The app read for this spec does not use one."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Pantelligent for Android, com.pantelligent.pantelligentandroid 0.0.24 (24)"
+      sha256: "b2ee5e2759d07f1cc4fb1b207518b1ba3c08ad940d07b1d557babc41b61614d2"
+      description: "Hash of the XAPK. Identifiers, scales, fault values and the counter."
+
+helpful_urls:
+  - title: "Pantelligent user manual"
+    url: "https://archive.org/details/manualzilla-id-5642898"
+    kind: "manual"
+    description: "Connecting, batteries, cleaning and warnings."

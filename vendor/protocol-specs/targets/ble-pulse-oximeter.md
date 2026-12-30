@@ -58,7 +58,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/ble-pulse-oximeter.md
+- device-specs/devices/ble-pulse-oximeter.yaml
 
 ## References (URLs only)
 - https://github.com/jcomas/PulseOximeterSP001

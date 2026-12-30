@@ -19,7 +19,7 @@ if ! command -v apkeep >/dev/null 2>&1; then
 fi
 
 # Package list: explicit args win, otherwise fetch every package in targets.csv.
-# Placeholder package ids (TBD / N/A) are never fetchable, so drop them.
+# Placeholder package ids (TBD / N/A / UNKNOWN) are never fetchable, so drop them.
 if [[ "$#" -gt 0 ]]; then
   mapfile -t PKGS < <(printf "%s\n" "$@" | sort -u)
 else
@@ -28,7 +28,7 @@ else
     exit 1
   fi
   mapfile -t PKGS < <(
-    awk -F, 'NR>1 && $1!="" && $1!="TBD" && $1!="N/A" {print $1}' "$TARGETS_CSV" | sort -u
+    awk -F, 'NR>1 && $1!="" && $1!="TBD" && $1!="N/A" && $1!="UNKNOWN" {print $1}' "$TARGETS_CSV" | sort -u
   )
 fi
 
@@ -38,20 +38,22 @@ if [[ "${#PKGS[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-COMMON_ARGS=()
 if [[ "$APKEEP_SOURCE" == "google-play" ]]; then
   : "${APKEEP_EMAIL:?Set APKEEP_EMAIL for -d google-play}"
   : "${APKEEP_AAS_TOKEN:?Set APKEEP_AAS_TOKEN for -d google-play}"
-  COMMON_ARGS=(-d google-play -e "$APKEEP_EMAIL" -t "$APKEEP_AAS_TOKEN")
-else
-  COMMON_ARGS=(-d "$APKEEP_SOURCE")
+  export APKEEP_EMAIL APKEEP_AAS_TOKEN
 fi
 
 download_one() {
   local pkg="$1"
+  # Built here because bash cannot export an array to GNU parallel's children.
+  local args=(-d "$APKEEP_SOURCE")
+  if [[ "$APKEEP_SOURCE" == "google-play" ]]; then
+    args+=(-e "$APKEEP_EMAIL" -t "$APKEEP_AAS_TOKEN")
+  fi
   echo "[apkeep] downloading: $pkg (source=$APKEEP_SOURCE)"
   # apkeep writes into OUT_DIR; filenames vary by source/version.
-  apkeep -a "$pkg" "${COMMON_ARGS[@]}" "$OUT_DIR" || {
+  apkeep -a "$pkg" "${args[@]}" "$OUT_DIR" || {
     echo "[apkeep] WARN: failed to download $pkg (continuing)"
     return 0
   }
@@ -59,7 +61,6 @@ download_one() {
 
 export -f download_one
 export OUT_DIR APKEEP_SOURCE
-export COMMON_ARGS
 
 if command -v parallel >/dev/null 2>&1; then
   printf "%s\n" "${PKGS[@]}" | parallel -j "$PARALLEL_JOBS" download_one {}

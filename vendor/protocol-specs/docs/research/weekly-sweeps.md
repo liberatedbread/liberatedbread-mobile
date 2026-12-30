@@ -92,8 +92,8 @@ the gap previously recorded for Hot Wheels and Mousr, and names the
 - **Decent Espresso DE1**: the vendor already publishes the app and local
   BLE/LAN options; consolidate/link those first. **Dreem 2** has prior-art
   raw-BLE streaming but still needs the write sequence and capture evidence.
-  **Pantelligent** still lacks a GATT map and **Lockitron Bolt** lacks a
-  proven local pairing/key path; neither gains an invented spec.
+  **Pantelligent** now has a [spec](../devices/pantelligent.md) from its app.
+  **Lockitron Bolt** lacks a proven local pairing/key path, so it has none.
 
 ### Additional research integrations
 
@@ -778,3 +778,40 @@ All are `testing: untested`.
 | [Peloton Bike PL-01](../devices/peloton-bike-pl01.md) | The original Bike's sensor cable, at about -6 V rather than TTL. |
 | [Sensel Morph](../devices/sensel-morph.md) | Touches and pressure over USB. |
 | [DENALI CANsmart / HEX ezCAN](../devices/denali-cansmart.md) | Motorcycle accessory controllers, read over USB HID. First logged here as a candidate with USB ID `0483:a00f` and undecoded Protocol Buffers messages. Both were wrong: the ID is `1c40:044a`, and Protocol Buffers are only used with the vendor's update server. |
+
+## 2026-12-27
+
+### Added this week
+
+Three *Graduate these research notes* picks and last week's Samsung
+candidate. All four are `testing: untested`; wire facts from open clients and
+vendor manuals are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Daikin Wi-Fi adapters](../devices/daikin-wifi-adapters.md) | research note | `identify_only`. Classic adapters (BRP069A4x/B4x, BRP072A42/A43): unauthenticated `GET` with query on port 80, comma-separated `key=value` replies, UDP discovery on 30050 and mDNS, the control/sensor/energy endpoints and the mode, fan-rate and swing enums, with the read-modify-write rule. BRP072C (not BRP069C4x, as the note said) needs a key and a terminal UUID over HTTPS. Onecta-era BRP069C/BRP084 adapters have no local API below firmware 2.8.0, which adds a separate `/dsiot` JSON API. Every detail is tagged with the adapter families it applies to. `tests/test_daikin_wifi_adapters_spec.py`. |
+| [Fujitsu FGLair Wi-Fi adapters](../devices/fujitsu-fglair.md) | research note | `identify_only`. Ayla LAN mode: the client registers with the module and runs its own HTTP server, which the module calls back; HMAC-SHA256 key derivation from the per-unit LAN key, AES-256-CBC with a chained IV, and HMAC-signed bodies. FGLair property names and codes for mode, set point, fan, swing and economy. The LAN key comes only from the cloud, so units whose key was never fetched need a replacement adapter. Corrects the note: its property list was HiSense's, and the module does not open the connection. `tests/test_fujitsu_fglair_spec.py`. |
+| [Pentair ScreenLogic](../devices/pentair-screenlogic.md) | research note | UDP 1444 discovery, a connect string, then challenge and login (the local login does not check the password, correcting the note), an 8-byte little-endian header, and status, config, chlorinator, pump and IntelliChem reads. Circuit, heater, chlorinator and chemistry writes are `advanced` under a warning `safety_advisory` (dry-running pumps, scalding, overdosing). Entities are read-only, because the catalogue test forbids binding a temperature control to an advanced command. `tests/test_pentair_screenlogic_spec.py`. |
+| [Samsung legacy Wi-Fi air conditioners](../devices/samsung-legacy-ac.md) | 2026-12-20 candidate | Samsung's own notice confirms all Smart Appliance services ended on 2026-12-01 and that the data is deleted; owners report units dropping off Wi-Fi from 2026-12-07 until their internet access is blocked. `identify_only`, in three generations: port 2878 with a `DRC` or `DPLUG` greeting, TLS 1.0 with a shared client certificate and line-delimited XML, and token issue by switching the unit on within about 30 seconds; and a later HTTPS REST API on 8888. The weak TLS and shared certificate are in a `security_advisory`; the certificate is described by role only. `tests/test_samsung_legacy_ac_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no `key=value` text reply dialect, no per-variant
+pairing or scheme, no `state:` source keyed by another parameter, and no hex
+number inside a JSON body (Daikin); no place for a client that must run a
+server the device calls back (Fujitsu); no length-prefixed TCP framing, no
+fields after a counted array, and a conflict between the advanced-write rule
+and the temperature-control rule for hazardous heaters (ScreenLogic); no
+per-command port, no client-certificate or minimum-TLS field, no greeting
+matcher, and no XML `reply_path` (Samsung).
+
+### New candidates
+
+None worth a row this week. The searches turned up no new cloud shutdowns,
+bankruptcies or withdrawn apps dated since 2026-12-20.
+
+### Status changes to items already listed
+
+- **Google Nest app**: Google confirmed the Nest website and app close in
+  January 2027 (2027-01-25 in earlier reports), with devices moving to
+  Google Home.
+- **Olisto**: still set to shut down on 2027-01-15.

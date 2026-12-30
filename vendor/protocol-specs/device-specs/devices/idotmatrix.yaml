@@ -31,8 +31,8 @@ device:
       [15]   speed/type byte
       [16+]  payload
     BLE chunking: 509 bytes when MTU negotiated, else 18 bytes; 20 ms/chunk for
-    GIF/image, 50 ms/chunk for text. Notify response: [?,0,cmd_type,sub_type,status]
-    with status 0=invalid, 1=next-chunk, 2=error, 3=finished. Public captures
+    GIF/image, 50 ms/chunk for text. Notify response: [5,0,cmd_type,sub_type,status].
+    What status means depends on the upload; see protocol_details.replies. Public captures
     independently confirm LE lengths and payload-only CRC32 on 0xFA02. The full
     0x1010 frame length is byte-palindromic, so short frames are the useful
     endian check.
@@ -43,8 +43,9 @@ device:
     Upload format: public clients upload encoded PNG or GIF files, which the
     device decodes; it crops rather than resizes. Separately, public graffiti
     vector 0a 00 05 01 00 ff 00 00 1f 1f draws one red RGB888 pixel at (31,31).
-    A full raw framebuffer remains unobserved. Text glyph width varies by
-    device/font.
+    A full frame of raw RGB can be sent in DIY mode under a shorter nine-byte
+    header (upload_rgb_chunk); the author of Madhat69/pyidotmatrix reports it
+    working on one 32x32 panel. Text glyph width varies by device/font.
     CONFIDENCE: primary service, characteristic properties, framing header,
     CRC coverage and the one-pixel command are capture-backed. Command type
     6=Phrase and still-image material fields remain app-derived. Service
@@ -152,7 +153,8 @@ protocol_handler: "idotmatrix_image"
 # Chunked PNG / GIF file upload with CRC32 integrity per transfer. Public
 # clients upload an encoded PNG (static) or GIF (animated) FILE, which the
 # device decodes. A separate capture-proven draw_pixel command writes one
-# RGB888 pixel; no complete raw framebuffer upload has been observed.
+# RGB888 pixel. Whole raw RGB frames also work: they were seen on one 32x32
+# panel, and are described further down with their nine-byte header.
 # Panel sizes: the community documents square 16x16 / 32x32 / 64x64 panels
 # (derkalle4 README, fbnlrz README+docs/idm.md hardware-verified on IDM-BC5C5F,
 # tomglenn/idx-ai). App v2.1.4's screen-size table lists only smaller/odd
@@ -334,8 +336,8 @@ services:
               (5/10/30/60/300 s) and the material-type byte it was handed —
               12 for a plain upload, where the time is forced to 0, and 13 for
               a timed material. 8none1's app captures show the type-12 form
-              (00 00 0c). App-derived for type 2 (derkalle4's PNG path uses a
-              different, header-less DIY layout), so `reported`.
+              (00 00 0c). App-derived for type 2 (derkalle4's PNG path uses
+              the nine-byte DIY header of upload_rgb_chunk), so `reported`.
             verification: "reported"
             template: ["{packet_length}", 0x02, 0x00, "{chunk_flag}", "{total_length}", "{crc32}", "{display_seconds}", "{material_type}", "{payload}"]
             parameters:
@@ -435,13 +437,48 @@ services:
                 min_length: 1
                 max_length: 4096
                 description: "Up to 4096 bytes of the GIF file, in order."
+          upload_rgb_chunk:
+            description: >
+              One frame of a full picture in raw RGB, sent in DIY mode
+              (enter_diy_mode 1 first): [packet length u16 LE][0x00][0x00]
+              [chunk flag][total length u32 LE][payload]. Three bytes per
+              pixel, red green blue, left to right and top to bottom. No CRC.
+              Split the pixels into 4096-byte payloads and wait for the reply
+              before the next one; it uses its own status values, in
+              protocol_details.replies. In the vendor app, and reported
+              working on one 32x32 panel by the author of
+              Madhat69/pyidotmatrix. Other sizes are untested. The app sends
+              its drawings as a PNG file under this same header.
+            verification: "reported"
+            template: ["{packet_length}", 0x00, 0x00, "{chunk_flag}", "{total_length}", "{payload}"]
+            parameters:
+              packet_length:
+                type: "uint16"
+                endianness: "little"
+                auto: "packet_length"
+                description: "Total bytes of this frame, header included; encoder-filled, LITTLE-endian."
+              chunk_flag:
+                type: "uint8"
+                allowed: [0, 2]
+                labels: ["first chunk", "continuation chunk"]
+                default: 0
+                description: "0 on the first frame of a picture, 2 on every later frame."
+              total_length:
+                type: "uint32"
+                endianness: "little"
+                min: 1
+                max: 4294967295
+                description: "Bytes of the whole picture, width x height x 3 for raw RGB; the same in every frame."
+              payload:
+                type: "bytes"
+                min_length: 1
+                max_length: 4096
+                description: "Up to 4096 bytes of the picture, in order."
           draw_pixel:
             description: >
               Draw one RGB888 pixel at zero-based x/y in graffiti mode.
               Capture-proven public vector: mode 0, red (255,0,0), at (31,31)
-              is exactly 0a 00 05 01 00 ff 00 00 1f 1f. This establishes the
-              short one-pixel command only; a full raw framebuffer remains
-              unobserved.
+              is exactly 0a 00 05 01 00 ff 00 00 1f 1f.
             verification: "reported"
             template: [0x0A, 0x00, 0x05, 0x01, "{mode}", "{red}", "{green}", "{blue}", "{x}", "{y}"]
             parameters:
@@ -462,10 +499,10 @@ services:
             description: "Turn screen off"
             value: [0x05, 0x00, 0x07, 0x01, 0x00]
           freeze_screen:
-            description: "Freeze/unfreeze screen"
+            description: "Freeze/unfreeze screen. Accepted but did nothing visible on the 32x32 panel tested for pyidotmatrix."
             value: [0x04, 0x00, 0x03, 0x00]
           set_brightness:
-            description: "Set brightness (5-100%)"
+            description: "Set brightness (5-100%). Values outside that range are refused, not clamped."
             template: [0x05, 0x00, 0x04, 0x80, "{brightness}"]
             parameters:
               brightness:
@@ -481,7 +518,7 @@ services:
                 min: 0
                 max: 1
           set_speed:
-            description: "Set animation speed"
+            description: "Set animation speed. Accepted but did nothing visible on the 32x32 panel tested for pyidotmatrix."
             template: [0x05, 0x00, 0x03, 0x01, "{speed}"]
             parameters:
               speed:
@@ -489,13 +526,14 @@ services:
                 min: 0
                 max: 255
           enter_diy_mode:
-            description: "Enter DIY image mode (0=disable, 1=enable)"
+            description: "Enter or leave DIY image mode. Use 1 to enter: 3 skips the black flash, but on the panel tested for pyidotmatrix it did not take over from a running effect although the panel accepted it."
             template: [0x05, 0x00, 0x04, 0x01, "{mode}"]
             parameters:
               mode:
                 type: "uint8"
                 min: 0
-                max: 1
+                max: 3
+                labels: ["leave, drop the picture", "enter, clear the screen", "leave, keep the picture", "enter, keep the screen"]
           set_password:
             description: "Set 6-digit password (000000-999999). Reset device to clear."
             template: [0x08, 0x00, 0x04, 0x02, 0x01, "{pwd_high}", "{pwd_mid}", "{pwd_low}"]
@@ -531,9 +569,13 @@ services:
           reset_step_1:
             description: "Factory reset, step 1 of 2 — follow with reset_step_2 (Homey docs/idm.md; found by 8none1)"
             value: [0x04, 0x00, 0x03, 0x80]
+            advanced: true
+            advanced_reason: "Starts a factory reset, which clears what is stored on the panel."
           reset_step_2:
             description: "Factory reset, step 2 of 2 — completes the reset started by reset_step_1"
             value: [0x05, 0x00, 0x04, 0x80, 0x50]
+            advanced: true
+            advanced_reason: "Second half of a factory reset. On its own these bytes set the brightness to 80."
           verify_password:
             description: "Verify 6-digit password, three 2-digit groups as bytes (app-derived, not yet hardware-verified)"
             template: [0x07, 0x00, 0x05, 0x02, "{pwd_high}", "{pwd_mid}", "{pwd_low}"]
@@ -617,7 +659,9 @@ services:
         role: "notify"
         notes: >
           Notify-only channel: upload-progress responses and command acks
-          (05 00 <cmd> <sub> 01) arrive here. Public GATT declarations have
+          (05 00 <cmd> <sub> 01) arrive here; protocol_details.replies has the
+          status values. The same reply can arrive twice for one chunk, so
+          drop stale ones before sending the next. Public GATT declarations have
           property byte 0x10 (notify), with no read property.
 
 entities:
@@ -630,9 +674,65 @@ entities:
       turn_off: "screen_off"
       set_brightness: "set_brightness"
 
+protocol_details:
+  replies:
+    verification: "reported"
+    layout: "05 00, then the command type and sub-type being answered, then a status byte"
+    status:
+      encoded_upload:
+        applies_to: "GIF 01 00, text 03 00, timer 00 80 and schedule 05 80"
+        values: { 0: "failed", 1: "send the next chunk", 3: "saved" }
+        notes: "An upload of one chunk goes straight to 3. The app also takes 2 as not enough space."
+      diy_upload:
+        applies_to: "00 00, the reply to upload_rgb_chunk"
+        values: { 0: "finished", 1: "finished", 2: "send the next chunk" }
+        notes: "From the vendor app. The numbers do not mean what they mean for the other uploads."
+      command:
+        applies_to: "the short commands"
+        values: { 0: "refused", 1: "accepted" }
+        notes: "Accepted means the panel understood the bytes, not that anything changed. set_time sends no such reply."
+  raw_rgb_upload:
+    verification: "reported"
+    header_bytes: 9
+    chunk_payload_bytes: 4096
+    examples:
+      32x32: { total_length: 3072, frame_lengths: [3081], first_header_hex: "090c000000000c0000" }
+      64x64: { total_length: 12288, frame_lengths: [4105, 4105, 4105], first_header_hex: "091000000000300000" }
+    notes: "The 32x32 case was run on a panel by the author of pyidotmatrix. The 64x64 figures are only arithmetic."
+  encoded_upload_example:
+    verification: "reported"
+    file: "4097 zero bytes"
+    crc32: "b875d37f"
+    frame_lengths: [4112, 17]
+  text_upload:
+    verification: "reported"
+    basis: "The vendor app, two text payloads captured for 8none1/idotmatrix, and pyidotmatrix on one 32x32 panel."
+    framing: "Command type 3 with the 16-byte upload header, display time 0 and material type 12."
+    metadata_bytes: 14
+    metadata:
+      character_count: { offset: 0, length: 2, endianness: "little" }
+      row_class: { offset: 2, length: 1, note: "1 for 16x16 and 32x32 panels. With 0, a 32x32 panel accepts the text and cuts it short." }
+      constant_one: { offset: 3, length: 1 }
+      mode: { offset: 4, length: 1 }
+      speed: { offset: 5, length: 1 }
+      colour_mode: { offset: 6, length: 1, note: "0 white, 1 the colour below, 2-5 rainbow" }
+      colour: { offset: 7, length: 3, note: "Red, green, blue. The app sends 00 00 01 in place of black." }
+      background_on: { offset: 10, length: 1 }
+      background: { offset: 11, length: 3 }
+    character: "A tag byte, ff ff ff, then the bitmap: one bit per pixel, rows from the top, least significant bit on the left."
+    tags:
+      2: { cell: "8x16", bitmap_bytes: 16 }
+      3: { cell: "16x16", bitmap_bytes: 32 }
+      5: { cell: "16x32", bitmap_bytes: 64 }
+      6: { cell: "32x32", bitmap_bytes: 128 }
+      7: { cell: "32x64", bitmap_bytes: 256 }
+      8: { cell: "64x64", bitmap_bytes: 512 }
+    notes: "Tags 2 and 5 are in the captures. The rest are from the app, which uses the wider cells for Chinese, Japanese and Korean characters."
+
 remaining_unknowns:
-  - "Static-image (type 2) header bytes 13-15 are read from the vendor app's image builder, which mirrors its GIF builder; no public capture of a type-2 upload exists to confirm the device honours display_seconds for stills. The public PNG path (derkalle4 image.py, Homey §4.16) uses a different header-less DIY layout after enter_diy_mode instead."
-  - "Whether the device accepts material_type values other than 12 and 13 is untested; the app sends only those two."
+  - "Static-image (type 2) header bytes 13-15 are read from the vendor app's image builder, which mirrors its GIF builder; no public capture of a type-2 upload exists to confirm the device honours display_seconds for stills. The public PNG path (derkalle4 image.py, Homey §4.16) uses the nine-byte DIY header after enter_diy_mode instead."
+  - "Whether the device accepts material_type values other than 12 and 13 is untested. The app sends those two for pictures, and 14 and up for saved phrases."
+  - "Raw RGB frames on panels other than 32x32."
 
 helpful_urls:
   - title: "adriantukendorf/iDotMatrix-HomeAssistant (HACS)"

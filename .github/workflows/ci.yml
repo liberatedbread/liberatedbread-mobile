@@ -509,7 +509,11 @@ jobs:
   unit-tests:
     name: Flutter (unit + widget tests, coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Above what a healthy cold run needs. It was 20, set when the suite took a
+    # minute; at some 6,000 tests the job takes 14-18, and run 52254849116 was
+    # cancelled at 20 with every test passing, because two caches had been
+    # evicted and the codegen build had to be done again.
+    timeout-minutes: 30
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -572,20 +576,9 @@ jobs:
           # rather than on cargo's bookkeeping.
           ./scripts/ci-install-frb.sh
           ./scripts/generate-bindings.sh
-          # generate-bindings.sh settles the one spelling known to vary with
-          # rustc; the -I is for the next one.
-          # -I exempts exactly one hunk. flutter_rust_bridge writes a header
-          # comment listing the trait methods it declined to bind, and it takes
-          # those names from derive expansions -- `#[derive(Eq)]` reads as
-          # `assert_receiver_is_total_eq` under rustc 1.94 and
-          # `assert_fields_are_eq` under 1.97. Nothing in the bindings changes
-          # with it. This job floats on stable while the output is committed, so
-          # without the exemption a rustc release turns every open PR red for a
-          # comment. A hunk carrying anything else still fails, and so does a
-          # hunk that touches this comment alongside real drift.
-          git diff --exit-code \
-            -I '^// These function are ignored because they are on traits' \
-            lib/src/rust/ rust/src/frb_generated.rs
+          # Exact, whatever rustc this floats on: generate-bindings.sh drops
+          # the one comment that varies with it.
+          git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
           # `git diff` is blind to brand-new (untracked) files, so a first-ever
           # generated file would pass the check above. Keep in sync with
           # scripts/test.sh.
@@ -627,8 +620,14 @@ jobs:
       # LB_REQUIRE_RUST_LIB: the step above built the library, so one that is
       # present but will not load (wrong arch, missing symbol, content-hash
       # mismatch) fails here instead of turning every FFI suite into a skip.
+      #
+      # --concurrency: a test isolate per core, as scripts/test.sh passes. The
+      # test runner's own default is half the cores, two of this machine's four,
+      # which left it idle about half the time. An eighth of the suite, held to
+      # two hyperthreaded cores with coverage on: 144 and 154 s at two, 114 and
+      # 119 s at four.
       - run: >-
-          flutter test --coverage
+          flutter test --coverage --concurrency="$(nproc)"
           --exclude-tags=netdisco,live_ble,live_radio,live_wifi,hardware
         env:
           LB_REQUIRE_RUST_LIB: '1'
@@ -676,7 +675,7 @@ jobs:
       # status check, which only reports once a report arrives — a repo setting,
       # not something this file can assert.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/lcov.info
           flags: unit
@@ -760,7 +759,7 @@ jobs:
       # there, which also records why these uploads once silently went nowhere
       # and why a CODECOV_TOKEN gate is the wrong fix for it.
       - name: Upload discovery coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/netdisco-lcov.info
           flags: netdisco
@@ -856,7 +855,7 @@ jobs:
       # there, which also records why these uploads once silently went nowhere
       # and why a CODECOV_TOKEN gate is the wrong fix for it.
       - name: Upload Rust coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/rust-lcov.info
           flags: rust
@@ -1111,11 +1110,11 @@ jobs:
       #
       # --target-platform android-x64 because the AVD is x86_64 (see arch:
       # below) and a warm-up is only worth the ABIs the real build will use.
-      # Without it this step built the crate FOUR times — armv7 (~26s), arm64
-      # (~12s), x86_64 (~11s), x86 (~11s) — while the test-phase build that
-      # follows compiles exactly x86_64 and x86, which is what the emulator
-      # loads. The two arm builds were pure waste, plus the arm engine
-      # artifacts and packaging on top.
+      # Without it this step also builds the crate for the two arm ABIs, about
+      # half a minute each, while the test-phase build that follows compiles
+      # only x86_64, which is what the emulator loads — plus the arm engine
+      # artifacts and packaging on top. (32-bit x86 used to be built here too;
+      # rust_builder/cargokit/gradle/plugin.gradle says why it is gone.)
       - name: Warm up Gradle, cargokit and Rust build caches
         timeout-minutes: 25
         run: |
@@ -1225,10 +1224,13 @@ jobs:
     timeout-minutes: 95
     needs: [changes, analyze, rust]
     # Path-gated on pull requests (scripts/ci-changes.sh says when), always on
-    # main. And ADVISORY: hosted macOS runners have repeatedly gone 15 minutes
-    # without picking the job up and then cancelled it, so a red or cancelled
-    # iOS job does not fail the run. Read its result; it is still the only
-    # thing that builds and runs the iOS app.
+    # main. And ADVISORY: a red iOS job does not fail the run. Read its result;
+    # it is still the only thing that builds and runs the iOS app.
+    #
+    # continue-on-error covers a job that RAN. Hosted macOS runners have
+    # repeatedly gone 15 minutes without picking the job up; GitHub then
+    # cancels it ("not acquired by Runner of type hosted"), and that does turn
+    # the run red with every other job green (run 52249271461).
     if: needs.changes.outputs.ios == 'true'
     continue-on-error: true
     steps:
@@ -1314,6 +1316,10 @@ jobs:
       #
       # --no-pub because the `flutter pub get` step above already ran; without
       # it every invocation re-resolves the whole dependency set.
+      #
+      # No -d <simulator>, though it reads like it should save building the
+      # x86_64 slice. Tried in PR #181: this step took 662, 747 and 945s with it
+      # against 500, 552 and 604s without, and the test step got no faster.
       #
       # WHERE THIS STEP'S TIME ACTUALLY GOES — measured, not guessed.
       #

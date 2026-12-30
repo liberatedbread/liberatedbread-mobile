@@ -100,6 +100,12 @@ enum SourceFailureKind {
 
   /// Reached it, and could not make sense of the answer.
   parse,
+
+  /// Answered, and some of what it listed could not be used: listings with
+  /// no frequency we could read, or more listings than it would send. Not a
+  /// failure of the search, but it must be said: a directory that quietly
+  /// drops half a state looks exactly like a state with half the repeaters.
+  incomplete,
 }
 
 /// A source that did not answer, in a form the results screen can show.
@@ -137,6 +143,28 @@ class RepeaterSourceException implements UserFacingException {
 
   @override
   String toString() => failure.toString();
+}
+
+/// One state's answer from a source that can tell whole from short.
+class StateFetch {
+  final List<RepeaterListing> listings;
+
+  /// Why [listings] is not everything the directory has for the state, or
+  /// null when it is. Always of kind [SourceFailureKind.incomplete].
+  final SourceFailure? shortfall;
+
+  const StateFetch(this.listings, {this.shortfall});
+}
+
+/// A [RepeaterSource] that can say when its answer was incomplete.
+///
+/// Separate from [RepeaterSource] so sources that cannot tell (and the test
+/// fakes) need not pretend to. The engine asks for this when a source offers
+/// it, and shows the shortfall beside the results rather than letting a
+/// thinned-out list pass for the whole picture.
+abstract interface class ReportsShortfall {
+  /// As [RepeaterSource.fetchByState], with the shortfall said out loud.
+  Future<StateFetch> fetchStateReporting(String stateCode);
 }
 
 /// A directory of repeaters that can be queried a state at a time.

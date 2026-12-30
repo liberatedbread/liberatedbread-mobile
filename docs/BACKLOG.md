@@ -61,12 +61,6 @@ the exact sites.
 and the scan does not perform, worked out from the specs themselves. These are
 the notes behind the ones that need more than a line of explanation.
 
-- **A reader for `binary:` reply fields** would add three devices. The scan
-  skips a probe when it can read none of the reply's keys. Green Mountain
-  Grills (:8080) is the simplest: the reply is ASCII "GMG" plus the serial.
-  Slingbox (:5004) and BGH (:20910) answer with a struct whose offsets are in
-  prose. BGH also needs :20911 bound, which the Home Assistant integration
-  holds on a host running both.
 - **A bound passive listener** that applies a spec's `response_match` before
   emitting anything would add Bambu Lab (:2021, an SSDP-style NOTIFY read
   through `header:` fields) and WeatherFlow Tempest (:50222, JSON).
@@ -83,51 +77,38 @@ the notes behind the ones that need more than a line of explanation.
 - **Aqara hub (:10008)** wants a multicast send to 230.0.0.1 carrying this
   phone's address and a listen port, plus a bound socket for the reply. Its
   mDNS method already works.
-- **Tuya gas sensor (:6666)** is declared AES where the generic Tuya spec, and
-  every published client, says that port is plaintext. One spec is wrong; until
-  upstream settles it, a sensor beaconing AES there is dropped.
 - **Furbo (:32761) and eufyMake E1 (:32108)** use ThroughTek's LAN search, whose
   probe and reply bytes neither spec recovered. Both ports are the stack's
   usual one rather than an observation, and a reply carries only a P2P id, so
-  the cloud device list is still needed to name the device. An E1 of a stored
-  sign-in is looked for by that id outside the scan (`PpppLink.find`), with the
-  bytes published for the protocol on IP cameras; not yet tried on a printer.
+  the cloud device list is still needed to name the device. The E1's search is
+  in its spec now and runs in the scan; Furbo's is not.
 
 ## eufyMake E1 without its maker's cloud
 
-The app finds an E1 on the local network and can open a P2P session with it
-(`PpppLink`), from the stored sign-in alone. It cannot say anything over that
-session yet, so status and care go through the cloud, and printing does not
-work at all. The spec has the outline of what comes next
-(`eufymake-e1.yaml`, `local_control_observed`) and is missing:
+An E1 on the same network is driven with no cloud in the path (`E1LocalLink`,
+tried before `E1CloudLink`): its status, its cleans and care, and homing. It
+was tried on one V8260. What that way does not do yet:
 
-- the `XZYH` header: its fields, their sizes, and the message types;
-- the fields of the handshake, and how the AES key comes out of it, the stored
-  P2P login key (DSK) included if that is part of it;
-- where the IV of a message is;
-- the header of the file channel, which only printing needs.
+- **Print.** A job is a file sent on the session's file channel
+  (`eufymake-e1.yaml`, `p2p_capture.file_transfer_command`). The file is
+  sealed, each transfer under a key of its own, and how is not known. A packet
+  capture of eufyMake's own software sending a job is what would show it:
+  `cargo run --example pppp_capture -- capture.pcapng`, in `rust/`, prints the
+  parts and leaves out what is private. The capture itself holds the owner's
+  ids and stays out of this repo.
+- **Scan the bed.** The command that photographs it (1105) takes fields that
+  are not known, and the picture comes back over the same sealed file channel.
+- **Switch its light.** It says whether the light is on (1133). The same
+  message sent back does nothing, with `light`, `value` or both.
+- **Move it by hand.** It takes the jog command (1142, `{value: {x: 5}}`), but
+  what a step measures is not known, so no arrows are offered.
+- **Keep a session.** The printer ends every session on a fifteen second cycle
+  of its own, so `E1LocalLink` opens another whenever it needs one. Its maker's
+  software opens with a handshake that may be what prevents this; sending one
+  as the spec outlines it makes the printer go quiet on that session.
 
-An ordinary packet capture of eufyMake's own software starting up next to the
-printer should show all but how the key is made. `cargo run --example
-pppp_capture -- capture.pcapng`, in `rust/`, prints those parts and leaves out
-what is private; the example's own header says how to record one. The capture
-itself holds the owner's ids and stays out of this repo. How the key is made
-can then be tried out on a printer: a wrong guess does not decrypt to JSON.
-
-With those, P2P is an `E1Link` next to `E1CloudLink`, tried before it. The
-driver (`E1Printer`) speaks the same messages over either.
-
-Also open: whether the printer takes a stored DSK while the cloud is away.
-
-## Deliberate refactor deferral
-
-- **W15: the ×5-duplicated handler plumbing.** `resolve_tx_characteristic`
-  is verbatim-identical between the two printers; the
-  `max_payload_per_write` guard and the `row[x/8] |= 0x80 >> (x%8)` raster
-  loop repeat across all five upload handlers. Deferred on purpose: it is a
-  pure refactor across byte-level encoders whose tests are hardware-shaped
-  pins, the highest regression-risk-per-benefit item the review found. Do
-  it as its own change, moving the pinned tests with it, or not at all.
+Also open: whether any of it works with the printer's internet cut off, and
+whether it takes a stored P2P login key (DSK) for the way through relays.
 
 ## Admitted limitations carried in commit messages
 

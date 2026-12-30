@@ -7,11 +7,72 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/vendor_names.dart';
 import '../models/iot_device.dart';
 import '../services/number_registry.dart';
+import 'device_spec_match_provider.dart';
 
 /// The vendored number registries, indexed once for the life of the app.
 final numberRegistryProvider = FutureProvider<NumberRegistry>(
   (ref) => NumberRegistry.load(rootBundle.loadString),
 );
+
+/// Company IDs the Bluetooth SIG registry has no name for, named by the
+/// catalogue specs that declare them — see [companyNamesFromSpecs].
+///
+/// Separate from [numberRegistryProvider] so a row's description does not
+/// wait on the whole catalogue parse: until this resolves, descriptions are
+/// what the registry alone can say.
+final specCompanyNamesProvider = FutureProvider<Map<int, String>>((ref) async {
+  final catalogue = await ref.watch(specCatalogueProvider.future);
+  return companyNamesFromSpecs([
+    for (final spec in catalogue.specs)
+      (ids: spec.identity.companyIds, manufacturer: spec.manufacturer),
+  ]);
+});
+
+/// Each company ID the [specs] declare, named by the manufacturer of the
+/// specs that declare it — when they agree.
+///
+/// Several vendors put an ID the SIG never assigned them in their adverts:
+/// Govee's thermometers lead with 0xEC88, which the registry cannot name, so
+/// a Govee H5075 was described only by the Apple iBeacon it also broadcasts.
+/// The catalogue knows whose 0xEC88 is: the specs that declare it say so.
+/// Makers are compared in display form ([displayVendorName]), so "Govee
+/// (Shenzhen Intellirocks Tech Co., Ltd.)" and "Govee (Shenzhen Intellirocks
+/// Tech / iHoment)" agree; an ID specs attribute to different makers names
+/// nobody.
+Map<int, String> companyNamesFromSpecs(
+  Iterable<({List<int> ids, String manufacturer})> specs,
+) {
+  final names = <int, Set<String>>{};
+  for (final spec in specs) {
+    final raw = spec.manufacturer.trim();
+    if (raw.isEmpty) continue;
+    final maker = displayVendorName(raw);
+    for (final id in spec.ids) {
+      (names[id] ??= {}).add(maker);
+    }
+  }
+  return {
+    for (final MapEntry(:key, :value) in names.entries)
+      if (value.length == 1) key: value.single,
+  };
+}
+
+/// Apple's company ID.
+const int _appleCompanyId = 0x004C;
+
+/// Whether the record under [companyId] is an iBeacon frame: Apple's ID
+/// followed by type 0x02, length 0x15.
+///
+/// iBeacon is a beacon FORMAT, carried under Apple's ID whoever made the
+/// device — Govee thermometers send one in every scan response. It says
+/// nothing about whose device this is, so it must not outrank a record that
+/// does.
+bool isIBeaconRecord(int companyId, List<int>? data) =>
+    companyId == _appleCompanyId &&
+    data != null &&
+    data.length >= 2 &&
+    data[0] == 0x02 &&
+    data[1] == 0x15;
 
 /// What can be said about a device that no spec matched.
 ///
@@ -116,10 +177,26 @@ class DeviceDescription {
 /// Describe a scanned device from the registries alone.
 ///
 /// Pure so the wording can be tested without an asset bundle.
-DeviceDescription describeDevice(IoTDevice device, NumberRegistry registry) {
+///
+/// [specCompanies] names company IDs the registry cannot
+/// ([specCompanyNamesProvider]); a registry name always wins over it. An
+/// iBeacon record ([isIBeaconRecord]) is ranked after every other company,
+/// so a device's own ID names it ahead of the beacon format it speaks.
+DeviceDescription describeDevice(
+  IoTDevice device,
+  NumberRegistry registry, {
+  Map<int, String> specCompanies = const {},
+}) {
+  bool beacon(int id) => isIBeaconRecord(id, device.manufacturerData[id]);
+  final ranked = [
+    for (final id in device.companyIds)
+      if (!beacon(id)) id,
+    for (final id in device.companyIds)
+      if (beacon(id)) id,
+  ];
   final companies = <String>[];
-  for (final id in device.companyIds) {
-    final raw = registry.companyName(id);
+  for (final id in ranked) {
+    final raw = registry.companyName(id) ?? specCompanies[id];
     final name = raw == null ? null : displayVendorName(raw);
     if (name != null && !companies.contains(name)) companies.add(name);
   }
@@ -188,10 +265,15 @@ String? deviceSubtitle(IoTDevice device, DeviceDescription description) {
 /// rather than through a family provider.
 DeviceDescription describeWith(
   AsyncValue<NumberRegistry> registry,
-  IoTDevice device,
-) {
+  IoTDevice device, {
+  AsyncValue<Map<int, String>>? specCompanies,
+}) {
   final loaded = registry.valueOrNull;
   return loaded == null
       ? DeviceDescription.none
-      : describeDevice(device, loaded);
+      : describeDevice(
+          device,
+          loaded,
+          specCompanies: specCompanies?.valueOrNull ?? const {},
+        );
 }

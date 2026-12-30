@@ -96,18 +96,7 @@ pub enum HtW01Range {
 
 /// CRC-16/XMODEM: poly 0x1021, init 0, no reflection, no final XOR.
 pub fn crc16_xmodem(data: &[u8]) -> u16 {
-    let mut crc: u16 = 0;
-    for &byte in data {
-        crc ^= u16::from(byte) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 {
-                (crc << 1) ^ 0x1021
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
+    crate::codec::crc::crc16_ccitt(0, data)
 }
 
 /// One frame. Private: every public builder fixes its type and checks its

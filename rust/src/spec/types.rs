@@ -55,6 +55,10 @@ pub struct DeviceSpec {
     /// a consumer now runs it: see [`crate::spec::initialization::handshake`].
     #[serde(default, deserialize_with = "tolerant_initialization")]
     pub initialization: Vec<InitializationStep>,
+    /// Top-level `keep_alive:`, what a client must go on sending while it is
+    /// connected: see [`crate::protocol::keep_alive`].
+    #[serde(default, deserialize_with = "tolerant_keep_alive")]
+    pub keep_alive: Vec<KeepAlive>,
     /// Top-level `commands:` — named invocations for a device with no GATT
     /// characteristic to hang a command on.
     ///
@@ -625,6 +629,15 @@ pub struct QuerySource {
     pub item: String,
     /// Attribute carrying the entry's raw value.
     pub value: String,
+    /// Set instead of `command` for a list asked for over the device's
+    /// WebSocket: the request to make. `item` is then the array in the
+    /// reply's payload, and `value` a member of each entry. No spec writes
+    /// this; [`crate::protocol::websocket::bind_pickers`] does.
+    #[serde(skip)]
+    pub socket_uri: Option<String>,
+    /// The member of such an entry that a person reads.
+    #[serde(skip)]
+    pub label: Option<String>,
 }
 
 /// One wire frame of a multi-frame [`SpecCommand`] (see [`SpecCommand::frames`]).
@@ -705,13 +718,27 @@ impl SpecCommandParameter {
         if !table.is_empty() {
             return table;
         }
-        let Some(serde_yaml::Value::Sequence(values)) = self.extensions.get("enum") else {
+        // `allowed` is `enum` by another name, with the words beside it.
+        let Some(serde_yaml::Value::Sequence(values)) = self
+            .extensions
+            .get("enum")
+            .or_else(|| self.extensions.get("allowed"))
+        else {
             return Vec::new();
         };
+        let labels = self
+            .extensions
+            .get("labels")
+            .and_then(|l| l.as_sequence())
+            .filter(|labels| labels.len() == values.len());
         values
             .iter()
-            .filter_map(scalar_to_string)
-            .map(|raw| (raw.clone(), raw))
+            .enumerate()
+            .filter_map(|(at, value)| {
+                let raw = scalar_to_string(value)?;
+                let label = labels.and_then(|l| scalar_to_string(&l[at]));
+                Some((raw.clone(), label.unwrap_or(raw)))
+            })
             .collect()
     }
 }
@@ -788,7 +815,7 @@ pub struct PayloadFormatField {
 /// integers, `wemo-devices` quotes them, and a consumer that honoured only one
 /// spelling would silently render half the catalogue's enumerations as raw
 /// numbers.
-fn value_table(values: Option<&serde_yaml::Value>) -> Vec<(String, String)> {
+pub(crate) fn value_table(values: Option<&serde_yaml::Value>) -> Vec<(String, String)> {
     let Some(serde_yaml::Value::Mapping(map)) = values else {
         return Vec::new();
     };
@@ -1124,8 +1151,24 @@ impl Entity {
     /// Only a mapping counts. A bare list of labels says which options exist
     /// but not which value each one is, and a picker that cannot say what to
     /// send is not a control.
+    ///
+    /// A sensor may also write its codes straight into the mapping
+    /// (`2: "startup"` beside `value: "fire_state"`).
     pub fn options(&self) -> Vec<(String, String)> {
-        value_table(self.state_mapping.get("options"))
+        let table = value_table(self.state_mapping.get("options"));
+        if !table.is_empty() || self.platform.as_deref() != Some("sensor") {
+            return table;
+        }
+        let mut codes: Vec<(i64, String)> = self
+            .state_mapping
+            .iter()
+            .filter_map(|(key, label)| Some((key.parse().ok()?, scalar_to_string(label)?)))
+            .collect();
+        codes.sort_by_key(|(code, _)| *code);
+        codes
+            .into_iter()
+            .map(|(code, label)| (code.to_string(), label))
+            .collect()
     }
 
     /// The label this entity shows for a raw reading, when it declares a code
@@ -2751,6 +2794,43 @@ where
     Ok(steps)
 }
 
+/// One entry of a spec's `keep_alive`: a `command` of the characteristic or
+/// bare bytes, sent on a timer or in answer to a notification.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeepAlive {
+    pub characteristic: String,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub value: Option<Vec<u8>>,
+    #[serde(default)]
+    pub every_ms: Option<u32>,
+    #[serde(default)]
+    pub on_notify: Option<KeepAliveQuestion>,
+}
+
+/// The notification a [`KeepAlive`] answers.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeepAliveQuestion {
+    pub characteristic: String,
+    pub starts_with: Vec<u8>,
+}
+
+/// Read each entry by itself: one that does not parse says nothing about the
+/// others, and must not cost the device its controls.
+fn tolerant_keep_alive<'de, D>(deserializer: D) -> Result<Vec<KeepAlive>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let serde_yaml::Value::Sequence(entries) = serde_yaml::Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| serde_yaml::from_value(entry).ok())
+        .collect())
+}
+
 /// One step of a spec's `initialization` handshake.
 ///
 /// The schema's words: "Ordered handshake / setup steps executed after
@@ -2967,6 +3047,51 @@ pub struct Command {
     /// rather than failing the whole spec.
     #[serde(default)]
     pub protocol_id: Option<serde_yaml::Value>,
+    /// What to ask before sending this, for a command that starts heat, water
+    /// or motion. Stated by the handler that makes the command sendable, not
+    /// by a spec.
+    #[serde(skip)]
+    pub ask_first: Option<AskFirst>,
+}
+
+impl AskFirst {
+    /// A plain question, for a command that starts something.
+    pub fn starts(message: &str) -> Self {
+        Self {
+            message: message.to_string(),
+            confirm_label: "Start".to_string(),
+            ..Self::default()
+        }
+    }
+}
+
+/// The question a control puts before it sends a [`Command`], and what it
+/// checks on the device first.
+///
+/// Unlike [`Command::advanced`], which keeps a command off the entity cards,
+/// this one is drawn on a card that asks. Whatever the template leaves to the
+/// user is asked for in the same place.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AskFirst {
+    pub message: String,
+    /// The word on the button that sends it.
+    pub confirm_label: String,
+    /// A characteristic to read and show with the question. Unreadable means
+    /// unsent.
+    pub read: Option<String>,
+    /// Of [`Self::read`]'s fields, the one naming the unit the user's numbers
+    /// are in. Unknown means unsent.
+    pub unit_field: Option<String>,
+    /// What [`Self::read`] must say for the command to be sent at all.
+    pub require: Option<AskRequirement>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AskRequirement {
+    pub field: String,
+    pub value: String,
+    /// What to tell the user when it says something else.
+    pub refusal: String,
 }
 
 /// What a locator command does to make the device noticeable.
@@ -3170,6 +3295,12 @@ pub struct Parameter {
     /// them from 0, a number being all that crosses to a control.
     #[serde(default)]
     pub texts: Option<Vec<String>>,
+    /// The number of decimals a `string` parameter's number is written with.
+    /// Such a parameter is a number to everything but the wire, so it may be
+    /// bounded and defaulted like one. Stated by the handlers whose devices
+    /// take their numbers as text.
+    #[serde(skip)]
+    pub decimals: Option<u8>,
     /// Human-readable labels paired with `allowed`, for UI display.
     #[serde(default)]
     pub labels: Option<Vec<String>>,
@@ -3208,6 +3339,11 @@ pub struct Parameter {
     pub value_offset: Option<f64>,
     #[serde(default)]
     pub unit: Option<String>,
+    /// How many bytes a `bytes` value may hold.
+    #[serde(default)]
+    pub min_length: Option<usize>,
+    #[serde(default)]
+    pub max_length: Option<usize>,
     /// Free-form documentation about the parameter.
     #[serde(default)]
     pub notes: Option<String>,
@@ -3340,12 +3476,15 @@ impl std::fmt::Display for AutoRole {
 impl Default for Parameter {
     fn default() -> Self {
         Self {
+            min_length: None,
+            max_length: None,
             value_type: ValueType::Bytes,
             min: None,
             max: None,
             default: None,
             allowed: None,
             texts: None,
+            decimals: None,
             labels: None,
             values: None,
             description: None,
@@ -3384,10 +3523,26 @@ impl Parameter {
         self.auto.is_none() && self.default.is_none() && self.source.is_none()
     }
 
+    /// The stored credential this parameter is filled from, if it names one.
+    pub fn credential_name(&self) -> Option<&str> {
+        use crate::protocol::http::{parse_source, SourceScheme};
+        match self.source.as_deref().and_then(parse_source)? {
+            SourceScheme::Credential(name) => Some(name),
+            _ => None,
+        }
+    }
+
     /// The type a client gives this parameter's value as. A number stands for
     /// some text parameters: the digits of a whole number, for one counted in
     /// a `unit`, and which of [`Self::texts`] to send.
     pub fn carried_type(&self) -> ValueType {
+        if self.value_type == ValueType::String {
+            match self.decimals {
+                Some(0) => return ValueType::Uint32,
+                Some(_) => return ValueType::Float32,
+                None => {}
+            }
+        }
         let text = self.value_type == ValueType::String && self.is_user_settable();
         match (text, &self.texts, &self.unit) {
             (true, Some(_), _) => ValueType::Uint8,

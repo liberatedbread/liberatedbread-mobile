@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/unit_display.dart';
@@ -43,7 +45,7 @@ class UnclaimedAction {
   }
 
   /// A network action. [options] is the entity's own list, which belongs to
-  /// whichever of its actions is a picker.
+  /// whichever of its actions is a picker, unless the action has its own.
   factory UnclaimedAction.network(
     NetworkActionDto action, {
     List<NetworkOptionDto> options = const [],
@@ -57,7 +59,8 @@ class UnclaimedAction {
       unit: displayUnit(action.unit),
       choices: [
         if (single && _pickerRoles.contains(action.role))
-          for (final option in options)
+          for (final option
+              in action.choices.isEmpty ? options : action.choices)
             if (double.tryParse(option.raw) case final value?)
               (value: value, label: option.label),
       ],
@@ -121,7 +124,8 @@ class UnclaimedActions extends StatelessWidget {
   final Future<void> Function(String role) onSend;
 
   /// Send a valued action with the value the user picked.
-  final Future<void> Function(String role, double value) onSendValue;
+  /// Answering `false` says it was not sent, and the control lets go of it.
+  final Future<Object?> Function(String role, double value) onSendValue;
 
   /// The role currently in flight, so its button shows the wait and the
   /// others disable — the same convention the curated cards use.
@@ -131,6 +135,10 @@ class UnclaimedActions extends StatelessWidget {
   /// device is unpaired).
   final bool enabled;
 
+  /// Fixed roles that stay pressable whatever [enabled] says: turning off
+  /// something hot does not wait for its temperature to be set.
+  final Set<String> alwaysEnabled;
+
   const UnclaimedActions({
     super.key,
     required this.actions,
@@ -139,6 +147,7 @@ class UnclaimedActions extends StatelessWidget {
     required this.onSendValue,
     this.sendingRole,
     this.enabled = true,
+    this.alwaysEnabled = const {},
   });
 
   /// A role's button label. `set_fan_mode` reads "Set fan mode", through the
@@ -175,7 +184,9 @@ class UnclaimedActions extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 44),
                   ),
-                  onPressed: enabled && sendingRole == null
+                  onPressed:
+                      (enabled && sendingRole == null) ||
+                          alwaysEnabled.contains(action.role)
                       ? () => onSend(action.role)
                       : null,
                   child: sendingRole == action.role
@@ -226,7 +237,7 @@ class _ValuedAction extends StatefulWidget {
   final UnclaimedAction action;
 
   /// Null while the row is inert.
-  final Future<void> Function(double value)? onSend;
+  final Future<Object?> Function(double value)? onSend;
 
   const _ValuedAction({super.key, required this.action, required this.onSend});
 
@@ -237,9 +248,14 @@ class _ValuedAction extends StatefulWidget {
 class _ValuedActionState extends State<_ValuedAction> {
   double? _picked;
 
-  void _pick(double value) {
+  Future<void> _pick(double value) async {
+    final before = _picked;
     setState(() => _picked = value);
-    widget.onSend?.call(value);
+    final sent = await widget.onSend?.call(value);
+    // Declined or refused, the device is still where it was.
+    if (sent == false && mounted && _picked == value) {
+      setState(() => _picked = before);
+    }
   }
 
   @override
@@ -265,7 +281,7 @@ class _ValuedActionState extends State<_ValuedAction> {
                 ),
             ],
             onChanged: enabled
-                ? (value) => value == null ? null : _pick(value)
+                ? (value) => value == null ? null : unawaited(_pick(value))
                 : null,
           ),
         ],
@@ -288,7 +304,9 @@ class _ValuedActionState extends State<_ValuedAction> {
             onChanged: enabled
                 ? (v) => setState(() => _picked = v.roundToDouble())
                 : null,
-            onChangeEnd: enabled ? (v) => _pick(v.roundToDouble()) : null,
+            onChangeEnd: enabled
+                ? (v) => unawaited(_pick(v.roundToDouble()))
+                : null,
           ),
         ),
         Text(_picked == null ? '—' : shown(_picked!), style: text.bodySmall),

@@ -102,7 +102,13 @@ class _CredentialRow extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
-            onPressed: () => unawaited(_prompt(context)),
+            onPressed: () => unawaited(
+              promptForCredential(
+                context,
+                credential: credential,
+                onSave: onSave,
+              ),
+            ),
             icon: const Icon(Icons.edit_outlined),
             label: Text('Enter ${credential.name}'),
           ),
@@ -110,28 +116,34 @@ class _CredentialRow extends StatelessWidget {
       ],
     );
   }
+}
 
-  Future<void> _prompt(BuildContext context) async {
-    // Captured BEFORE the awaits: the card can be gone by the time the save
-    // fails, and the messenger outlives it.
-    final messenger = ScaffoldMessenger.of(context);
-    final entered = await showDialog<String>(
-      context: context,
-      builder: (_) => _CredentialDialog(credential: credential),
+/// Asks for [credential] and hands what was entered to [onSave], saying so if
+/// that fails.
+Future<void> promptForCredential(
+  BuildContext context, {
+  required NetworkCredentialDto credential,
+  required Future<void> Function(String value) onSave,
+}) async {
+  // Captured BEFORE the awaits: the card can be gone by the time the save
+  // fails, and the messenger outlives it.
+  final messenger = ScaffoldMessenger.of(context);
+  final entered = await showDialog<String>(
+    context: context,
+    builder: (_) => _CredentialDialog(credential: credential),
+  );
+  if (entered == null) return;
+  try {
+    await onSave(entered);
+  } catch (e) {
+    // A locked keystore — the platform keychain refusing while the device
+    // is locked — used to escape this chain as an unhandled async error:
+    // the card still said the value was missing and nothing told the
+    // person why. The value they typed is not echoed back; it may be a
+    // secret.
+    messenger.showSnackBar(
+      SnackBar(content: Text('Could not store ${credential.name} — $e')),
     );
-    if (entered == null) return;
-    try {
-      await onSave(entered);
-    } catch (e) {
-      // A locked keystore — the platform keychain refusing while the device
-      // is locked — used to escape this chain as an unhandled async error:
-      // the card still said the value was missing and nothing told the
-      // person why. The value they typed is not echoed back; it may be a
-      // secret.
-      messenger.showSnackBar(
-        SnackBar(content: Text('Could not store ${credential.name} — $e')),
-      );
-    }
   }
 }
 

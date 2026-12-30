@@ -22,6 +22,29 @@ is documented in [iLEDColor LED Matrix Panels](iledcolor-led-panel.md). The v1
 skin is an SPI pixel-strip product; later products are matrix panels whose
 geometry must be queried, not inferred from marketing counts.
 
+### Which Dream Skin do I have?
+
+"Dream Skin" and "DreamPanel" are brand names on products from different makers. The
+version on the box is not enough, because 3.0 was sold with two different controllers.
+Check in this order:
+
+1. **The app that works with it.** LED CHORD, SPOTLED or iLEDColor settles it.
+2. **The serial number the panel shows at power-on** (3.0 only): horizontal
+   means iLEDColor, vertical means SPOTLED.
+3. **The Bluetooth name** in any scanner app:
+
+    | Name starts with | You have | Guide |
+    |------------------|----------|-------|
+    | `SP107E` | v1 (LED CHORD) | This page, [SP107E](#sp107e) |
+    | `LBXDRMSKIN_LED_` or `SpotLED_` | 2.0 or early 3.0 (SPOTLED) | [SPOTLED LED Panels](spotled-led-panel.md) |
+    | `iledcolor-` | Recent 3.0 (iLEDColor) | [iLEDColor LED Panels](iledcolor-led-panel.md) |
+
+4. **The services after connecting:** `0xFFE0` is v1, `0xFF20` is SPOTLED and `0xA950`
+   is iLEDColor. Go by these if the other signs disagree.
+
+A tool for one of these does nothing useful on the others. The 2.0 skin is sold as 64×16
+and the SPOTLED panel tested here was 96×16, so ask the panel for its size.
+
 ## Hardware validation
 
 | Property | Value |
@@ -85,12 +108,17 @@ remain source-derived rather than live-verified.
 | Set effect | `vv 00 00 08` | 1–180 dynamic, 181 static |
 | Set speed | `vv 00 00 09` | 1–186 |
 | Set sensitivity | `vv 00 00 13` | Audio gain |
+| Check device | `00 00 00 01` | 15-byte reply, key byte first |
 | Query status | `00 00 00 02` | 26 bytes in two packets |
 
 ### SP110E
 
+Send the check command straight after connecting. A public write-up reports that the
+controller drops the link otherwise.
+
 | Command | Bytes | Description |
 |---------|-------|-------------|
+| Check device | `01 b7 e3 d5` | Reply is `f7`, then the 12 status bytes |
 | Power on | `00 00 00 aa` | Turn on |
 | Power off | `00 00 00 ab` | Turn off |
 | Set colour | `rr gg bb 1e` | Static RGB |
@@ -99,12 +127,20 @@ remain source-derived rather than live-verified.
 | Set speed | `vv 00 00 03` | **0–255**, not the SP107E range |
 | Query status | `00 00 00 10` | 12-byte reply |
 
+The 12 status bytes are power, mode, speed, brightness, IC model, RGB order, LED
+count (u16 BE), static red, green and blue, and white brightness. The key formula
+for other check bytes and the SP107E status layout are in the spec under
+`protocol_details.spled_controllers`.
+
+Bytes a command does not use can hold anything; the vendor apps fill them with
+random values. No update path was found in either the LED CHORD or the LED Hue app.
+
 Real SP110E hardware uses FFE0/FFE1. The older assignment of its opcodes to the
 FF20 SPOTLED transport was a misattribution.
 
 ## Discovery, pairing and reset
 
-Known name prefixes are `SP1`, `LBXDRMSKIN_LED_` and `SpotLED_`. FF20 identifies
+Known name prefixes are `SP107E`, `SP110E`, `LBXDRMSKIN_LED_` and `SpotLED_`. FF20 identifies
 SPOTLED when advertised; some short samples contain only `0x1812`, which is a
 shared HID service and must not be matched alone. Confirm GATT after connecting.
 
@@ -122,8 +158,8 @@ is not a factory wipe. Rebinding is a fresh scan after closing the old central.
 - Live verification of SP107E/SP110E commands and properties.
 - The custom-client multi-frame serialization difference and advertised
   20-frame guarantee.
-- SPOTLED OTA wire compatibility/recovery, AE30, other geometries, text/font
-  records, settings writes and reset behavior.
+- SPOTLED OTA wire compatibility/recovery, AE30, other geometries, how
+  device-laid-out text looks, settings writes and reset behavior.
 - iLEDColor settings beyond its separately documented Connect/TestPass and
   upload flows.
 

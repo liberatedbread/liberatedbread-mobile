@@ -1,7 +1,7 @@
 # Number registries
 
 The device specs answer "how do I talk to this?". The registries in
-[`registries/`](https://github.com/PigsCanFlyLabs/opengreeniot-protocol-docs/tree/main/registries)
+[`registries/`](https://github.com/liberatedbread/liberatedbread-protocol-specs/tree/main/registries)
 answer a smaller question the specs cannot: *who made this thing?*, for hardware
 that is not in the catalogue at all.
 

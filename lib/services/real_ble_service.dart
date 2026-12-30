@@ -5,7 +5,11 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_blue_plus_platform_interface/flutter_blue_plus_platform_interface.dart'
-    show DeviceIdentifier, FlutterBluePlusPlatform;
+    show
+        BmBondStateEnum,
+        BmCreateBondRequest,
+        DeviceIdentifier,
+        FlutterBluePlusPlatform;
 import 'package:permission_handler/permission_handler.dart';
 import '../core/constants.dart';
 import '../core/error_text.dart';
@@ -277,6 +281,27 @@ bool _namesPairing(String? text) {
       lower.contains('insufficient encryption') ||
       lower.contains('not authorized');
 }
+
+/// The Sleepbuds II's Audio Data characteristic.
+const _boseAudioData = '1cbd5f8f-6c18-4309-9354-703e7d42a74e';
+
+/// Whether a write refused with [error] is to be sent once more without
+/// asking for a response.
+///
+/// For one characteristic alone. A pair of Sleepbuds II offers both kinds of
+/// write on it and each bud takes only one: the left refuses the acknowledged
+/// kind with ATT error 0x42, and the right ignores the other. Sending it again
+/// is safe because the frame says what everything is to be, not what to change.
+bool retryWithoutResponse(
+  Object error, {
+  required String charUuid,
+  required bool canWriteWithoutResponse,
+}) =>
+    canWriteWithoutResponse &&
+    normalizeUuid(charUuid) == _boseAudioData &&
+    error is FlutterBluePlusException &&
+    error.platform != ErrorPlatform.fbp &&
+    error.code == 0x42;
 
 /// Decide whether a write should be sent WITHOUT a response, given a
 /// characteristic's advertised write properties.
@@ -558,6 +583,27 @@ String describeProperties(CharacteristicProperties p) {
   return names.isEmpty ? 'no properties' : names.join(', ');
 }
 
+const _androidBlePermissions = [
+  Permission.bluetoothScan,
+  Permission.bluetoothConnect,
+  Permission.locationWhenInUse,
+];
+
+/// Android withholds BLE scan results without location on every API level when
+/// the app does not disavow location use with `neverForLocation`. That flag is
+/// not an option here: its beacon filtering would hide devices such as Nuki.
+@visibleForTesting
+bool androidBlePermissionsGranted({
+  required bool scanGranted,
+  required bool connectGranted,
+  required bool locationGranted,
+}) => scanGranted && connectGranted && locationGranted;
+
+@visibleForTesting
+bool androidBlePermissionPermanentlyDenied(
+  Iterable<PermissionStatus> statuses,
+) => statuses.any((status) => status.isPermanentlyDenied);
+
 /// Real BLE implementation using flutter_blue_plus.
 class RealBleService
     implements
@@ -566,9 +612,13 @@ class RealBleService
         BleConnectCanceller,
         BlePacketWriter,
         BleTimedReader,
+        BleDescriptorReader,
         BleSystemDevices {
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   final Map<String, List<BluetoothService>> _servicesCache = {};
+  final Map<String, ({int generation, Future<List<BluetoothService>> future})>
+  _serviceDiscoveries = {};
+  bool _permissionPermanentlyDenied = false;
 
   /// Overridable so a test can watch the refresh happen without waiting a
   /// quarter of an hour for it.
@@ -583,6 +633,11 @@ class RealBleService
   /// waiting a minute and a half for it.
   @visibleForTesting
   Duration adapterSettleWindow = adapterSettleTimeout;
+
+  /// Whether this is Android, for the runtime permission request and status
+  /// check. Injectable so a host test can drive both public entry points.
+  @visibleForTesting
+  bool isAndroid = Platform.isAndroid;
 
   /// Whether this is an Apple platform, for the decisions that differ there:
   /// the scan divisor ([continuousDivisorFor]), the identifier-rediscovery
@@ -647,13 +702,18 @@ class RealBleService
 
   @override
   Future<bool> requestPermissions() async {
-    if (Platform.isAndroid) {
-      final statuses = await [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-      ].request();
-      return statuses.values.every((s) => s.isGranted);
+    if (isAndroid) {
+      final statuses = await _androidBlePermissions.request();
+      _permissionPermanentlyDenied = androidBlePermissionPermanentlyDenied(
+        statuses.values,
+      );
+      return androidBlePermissionsGranted(
+        scanGranted: statuses[Permission.bluetoothScan]?.isGranted ?? false,
+        connectGranted:
+            statuses[Permission.bluetoothConnect]?.isGranted ?? false,
+        locationGranted:
+            statuses[Permission.locationWhenInUse]?.isGranted ?? false,
+      );
     }
     // iOS deliberately has NO branch here and falls through to true.
     //
@@ -785,7 +845,10 @@ class RealBleService
           // instead of a generic empty state.
           Log.ble.warning('scan refused: Bluetooth permission not granted');
           controller.addError(
-            BlePermissionDeniedException.forPlatform(isApple: isApple),
+            BlePermissionDeniedException.forPlatform(
+              isApple: isApple,
+              permanentlyDenied: _permissionPermanentlyDenied,
+            ),
           );
           await closeIfOpen();
           return;
@@ -1065,18 +1128,21 @@ class RealBleService
 
   @override
   Future<bool> isAuthorized() async {
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       // `.status`, never `.request()`: the point of this call is not to
-      // prompt. The same three requestPermissions asks for.
-      for (final permission in [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-      ]) {
-        final status = await permission.status;
-        if (!status.isGranted) return false;
+      // prompt. The same three requestPermissions asks for, with the same
+      // grant decision, including location on every Android API level.
+      final statuses = <Permission, PermissionStatus>{};
+      for (final permission in _androidBlePermissions) {
+        statuses[permission] = await permission.status;
       }
-      return true;
+      return androidBlePermissionsGranted(
+        scanGranted: statuses[Permission.bluetoothScan]?.isGranted ?? false,
+        connectGranted:
+            statuses[Permission.bluetoothConnect]?.isGranted ?? false,
+        locationGranted:
+            statuses[Permission.locationWhenInUse]?.isGranted ?? false,
+      );
     }
     // Apple: authorization is an adapter state, and reading it prompts
     // nothing — only a scan does. The settled read scan() itself makes, so a
@@ -1534,19 +1600,24 @@ class RealBleService
         .map(
           (s) => BleDiscoveredService(
             uuid: s.uuid.str128,
-            characteristics: s.characteristics
-                .map(
-                  (c) => BleDiscoveredCharacteristic(
-                    uuid: c.uuid.str128,
-                    canRead: c.properties.read,
-                    canWrite:
-                        c.properties.write || c.properties.writeWithoutResponse,
-                    canWriteWithResponse: c.properties.write,
-                    canWriteWithoutResponse: c.properties.writeWithoutResponse,
-                    canNotify: c.properties.notify || c.properties.indicate,
-                  ),
-                )
-                .toList(),
+            characteristics: s.characteristics.indexed.map((
+              (int, BluetoothCharacteristic) found,
+            ) {
+              final (i, c) = found;
+              return BleDiscoveredCharacteristic(
+                uuid: c.uuid.str128,
+                instance: s.characteristics
+                    .take(i)
+                    .where((other) => other.uuid == c.uuid)
+                    .length,
+                canRead: c.properties.read,
+                canWrite:
+                    c.properties.write || c.properties.writeWithoutResponse,
+                canWriteWithResponse: c.properties.write,
+                canWriteWithoutResponse: c.properties.writeWithoutResponse,
+                canNotify: c.properties.notify || c.properties.indicate,
+              );
+            }).toList(),
           ),
         )
         .toList();
@@ -1554,20 +1625,41 @@ class RealBleService
 
   /// Load GATT services for a device, caching the result so follow-up
   /// read/write/subscribe calls don't trigger a fresh discovery round-trip.
-  /// The cache is invalidated in [disconnect].
+  /// The cache is invalidated in [disconnect] and on a services reset.
+  ///
+  /// Callers on the same link generation share one in-flight walk. A reset
+  /// starts a new generation rather than joining a walk of the old table.
   ///
   /// An empty result is retried on the [nextEmptyDiscoveryRetryDelay]
   /// schedule: right after connect the platform may not have resolved the
   /// GATT database yet (BlueZ's ServicesResolved race on Linux), and
   /// accepting that first empty answer is what produced "no services found"
   /// on devices that definitely have them.
-  Future<List<BluetoothService>> _loadServices(String deviceId) async {
+  Future<List<BluetoothService>> _loadServices(String deviceId) {
     final cached = _servicesCache[deviceId];
-    if (cached != null) return cached;
-    // Snapshot the link generation before the platform call: discovery can
-    // outlive a caller's timeout AND the disconnect that follows it, and its
-    // result must then be discarded, not cached into the next connection.
+    if (cached != null) return Future.value(cached);
     final generation = _generationOf(deviceId);
+    final pending = _serviceDiscoveries[deviceId];
+    if (pending != null && pending.generation == generation) {
+      return pending.future;
+    }
+
+    late final Future<List<BluetoothService>> discovery;
+    discovery = _discoverAndCacheServices(deviceId, generation).whenComplete(
+      () {
+        if (identical(_serviceDiscoveries[deviceId]?.future, discovery)) {
+          _serviceDiscoveries.remove(deviceId);
+        }
+      },
+    );
+    _serviceDiscoveries[deviceId] = (generation: generation, future: discovery);
+    return discovery;
+  }
+
+  Future<List<BluetoothService>> _discoverAndCacheServices(
+    String deviceId,
+    int generation,
+  ) async {
     final device = BluetoothDevice.fromId(deviceId);
 
     // subscribeToServicesChanged: false, twice over. (1) The default (true)
@@ -1601,6 +1693,31 @@ class RealBleService
       );
     }
 
+    // A device may hide its table from a central it is not bonded to: the
+    // BIO-key TouchLock answers discovery with no services and no error, so
+    // [_pairingAware] never sees a refusal. Bond once, then look again. Not
+    // retried: a dismissed dialog must not come back on the next read.
+    if (services.isEmpty) {
+      Log.ble.info(
+        'no services on $deviceId; pairing once in case it hides them '
+        'from devices it is not paired with',
+      );
+      try {
+        if (await _bondForDiscovery(deviceId)) {
+          // A few looks: the table may take a moment to arrive.
+          for (var look = 0; look < 3 && services.isEmpty; look++) {
+            await Future<void>.delayed(nextEmptyDiscoveryRetryDelay(look)!);
+            attempt += 1;
+            services = await device.discoverServices(
+              subscribeToServicesChanged: false,
+            );
+          }
+        }
+      } catch (e) {
+        Log.ble.info('pairing with $deviceId did not help', error: e);
+      }
+    }
+
     // Only on a cache miss, so this is once per connection, not per read.
     // The elapsed time is diagnostic: a discovery that "finished" within a
     // few ms of connecting almost certainly raced service resolution rather
@@ -1630,9 +1747,9 @@ class RealBleService
       }
     }
     // Cached in BOTH cases — but an empty result only reaches this line
-    // after the full retry ladder exhausted, so it is a settled verdict for
-    // this connection, not the not-yet-resolved race (the ladder absorbed
-    // that). Without caching it, every later read/write/subscribe against a
+    // after the full retry ladder exhausted and one bond was tried, so it is a
+    // settled verdict for this connection, not the not-yet-resolved race (the
+    // ladder absorbed that). Without caching it, every later read/write/subscribe against a
     // genuinely service-less device would silently re-run the ~6s ladder
     // before failing. The cache still clears on disconnect, so a reconnect
     // gets a fresh discovery — which is also why the generation check
@@ -1644,10 +1761,10 @@ class RealBleService
     return services;
   }
 
-  /// Monotonic per-device link generation, bumped by [disconnect]. Lets an
-  /// abandoned async result (Future.timeout does not cancel the platform
-  /// call) prove it belongs to the link that started it before writing any
-  /// per-connection state.
+  /// Monotonic per-device discovery generation, bumped by [disconnect] and
+  /// services resets. Lets an abandoned async result (Future.timeout does not
+  /// cancel the platform call) prove it belongs to the table that started it
+  /// before writing any per-connection state.
   final Map<String, int> _connectionGeneration = {};
 
   /// Overlapping owners of one physical link, per device. fbp connections
@@ -1676,7 +1793,8 @@ class RealBleService
 
   int _generationOf(String deviceId) => _connectionGeneration[deviceId] ?? 0;
 
-  /// Find a specific BLE characteristic by service and characteristic UUID.
+  /// Find a specific BLE characteristic by its service's UUID and its own
+  /// [BleDiscoveredCharacteristic.address].
   Future<BluetoothCharacteristic> _findCharacteristic(
     String deviceId,
     String serviceUuid,
@@ -1684,14 +1802,16 @@ class RealBleService
   ) async {
     final services = await _loadServices(deviceId);
     final s = normalizeUuid(serviceUuid);
-    final c = normalizeUuid(charUuid);
+    final address = charUuid.split('#');
+    final c = normalizeUuid(address.first);
+    var before = address.length > 1 ? int.parse(address[1]) : 0;
     // Same 128-bit vocabulary as discoverServices: callers hand back a UUID
     // that came from there, so both sides of this comparison have to be
     // written the same way.
     for (final service in services) {
       if (normalizeUuid(service.uuid.str128) == s) {
         for (final char in service.characteristics) {
-          if (normalizeUuid(char.uuid.str128) == c) {
+          if (normalizeUuid(char.uuid.str128) == c && before-- == 0) {
             return char;
           }
         }
@@ -1917,6 +2037,23 @@ class RealBleService
   });
 
   @override
+  Future<List<int>?> readDescriptor(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    String descriptorUuid,
+  ) => _pairingAware(deviceId, () async {
+    final char = await _findCharacteristic(deviceId, serviceUuid, charUuid);
+    final wanted = normalizeUuid(descriptorUuid);
+    for (final descriptor in char.descriptors) {
+      if (normalizeUuid(descriptor.uuid.str128) == wanted) {
+        return descriptor.read(timeout: readTimeout.inSeconds);
+      }
+    }
+    return null;
+  });
+
+  @override
   Future<void> writeCharacteristic(
     String deviceId,
     String serviceUuid,
@@ -1979,14 +2116,62 @@ class RealBleService
     await _pairingAware(deviceId, () async {
       // Inside the classifier for the reason readCharacteristic gives.
       final char = await _findCharacteristic(deviceId, serviceUuid, charUuid);
-      return char.write(
-        value,
-        withoutResponse: useWriteWithoutResponse(
-          canWriteWithResponse: char.properties.write,
-          canWriteWithoutResponse: char.properties.writeWithoutResponse,
-        ),
+      final withoutResponse = useWriteWithoutResponse(
+        canWriteWithResponse: char.properties.write,
+        canWriteWithoutResponse: char.properties.writeWithoutResponse,
       );
+      try {
+        await char.write(value, withoutResponse: withoutResponse);
+      } catch (e) {
+        if (withoutResponse ||
+            !retryWithoutResponse(
+              e,
+              charUuid: charUuid,
+              canWriteWithoutResponse: char.properties.writeWithoutResponse,
+            )) {
+          rethrow;
+        }
+        await char.write(value, withoutResponse: true);
+      }
     });
+  }
+
+  /// Bond with a device and wait for it, answering whether discovery is worth
+  /// repeating. Apple platforms cannot be asked: CoreBluetooth pairs by itself.
+  ///
+  /// flutter_blue_plus's own `createBond` refuses to run off Android, though
+  /// its Linux half implements it (BlueZ `Pair`), so Linux asks that half.
+  Future<bool> _bondForDiscovery(String deviceId) async {
+    if (Platform.isAndroid) {
+      await BluetoothDevice.fromId(deviceId).createBond();
+      return true;
+    }
+    if (!Platform.isLinux) return false;
+    final platform = FlutterBluePlusPlatform.instance;
+    final id = DeviceIdentifier(deviceId);
+    // Listening before the request, so the answer cannot land first.
+    final settled = Completer<bool>();
+    final states = platform.onBondStateChanged
+        .where((r) => r.remoteId == id)
+        .where((r) => r.bondState != BmBondStateEnum.bonding)
+        .listen((r) {
+          if (!settled.isCompleted) {
+            settled.complete(r.bondState == BmBondStateEnum.bonded);
+          }
+        });
+    try {
+      final changed = await platform
+          .createBond(BmCreateBondRequest(remoteId: id, pin: null))
+          .timeout(const Duration(seconds: 30));
+      if (!changed) return false;
+      // BlueZ's Pair answers only once paired, so silence after it is a yes.
+      return await settled.future.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => true,
+      );
+    } finally {
+      await states.cancel();
+    }
   }
 
   /// Run [operation], turning a pairing refusal into something the user can act

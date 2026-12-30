@@ -1,15 +1,19 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/value_format.dart';
+import '../providers/ble_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../core/entity_icon.dart';
 import '../services/ble_service.dart';
 import '../services/spec_codec.dart';
+import 'ask_first.dart';
 import 'decoded_value_widget.dart';
 import 'entity_value.dart';
 import 'unclaimed_actions.dart';
@@ -170,12 +174,71 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
       error is BleCharacteristicSilentException ||
       error is BleLinkDroppedException;
 
-  Future<void> _send(double value) => _write(
+  /// Sends [value] once its question, if it has one, is answered.
+  Future<void> _send(double value) async {
+    final action = _action(_setpointRole);
+    final param = action?.userParams.firstOrNull;
+    if (action != null && param != null && action.askFirst != null) {
+      final sent = await _answered(action, {param: value});
+      if (!mounted) return;
+      if (sent == null) {
+        // Back to where the device is: the slider moved with the finger.
+        setState(() {
+          _touched = false;
+          _pending = _sent;
+        });
+        return;
+      }
+    }
+    await _writeValue(value);
+  }
+
+  /// The values [action] may go with, or null when it must not go.
+  Future<Map<String, double>?> _answered(
+    EntityActionDto action,
+    Map<String, double> chosen,
+  ) async {
+    try {
+      return await askFirst(
+        context,
+        title: widget.entity.name,
+        deviceId: widget.deviceId,
+        specYaml: widget.specYaml,
+        ask: action.askFirst,
+        fixed: action.fixedParams,
+        chosen: chosen,
+      );
+    } catch (e) {
+      if (!mounted) return null;
+      setState(
+        () => _errorText = friendlyErrorText(
+          e,
+          context: 'ask about ${widget.entity.name}',
+          fallback: 'Nothing was sent.',
+        ),
+      );
+      return null;
+    }
+  }
+
+  Future<void> _writeValue(double value) => _write(
     role: _setpointRole,
     attempt: 'set ${widget.entity.name}',
     fallback: 'The device did not accept that value.',
     applied: value,
     send: (container) async {
+      // For a value that lives inside a larger frame: the frame as it is at
+      // this moment, so that nothing else in it changes.
+      final from = _action(_setpointRole)?.currentFrom;
+      final current = from == null
+          ? null
+          : await container
+                .read(bleServiceProvider)
+                .readCharacteristic(
+                  widget.deviceId,
+                  _action(_setpointRole)!.serviceUuid,
+                  from,
+                );
       final write = await container
           .read(specCodecProvider)
           .encodeEntityValue(
@@ -186,6 +249,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
             // the same name, refusing 8 km/h and writing the wrong dialect.
             entityIndex: widget.entity.entityIndex,
             value: value,
+            current: current,
           );
       // Through the shared writer, so the readings in this service re-read.
       await writeServiceCommand(
@@ -201,6 +265,17 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     },
   );
 
+  /// Asks for a setpoint the spec will not have sent on a slip of the thumb,
+  /// and sends what was entered.
+  Future<void> _askAndSend(EntityActionDto action) async {
+    final value = (await _answered(
+      action,
+      const {},
+    ))?[action.userParams.single];
+    if (value == null || !mounted) return;
+    await _writeValue(value);
+  }
+
   /// Send an action this card draws no control for, exactly as a spec-driven
   /// command goes out anywhere else in the app.
   Future<void> _sendRole(String role, {double? value}) async {
@@ -211,6 +286,14 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     // to supply. Guarding rather than asserting keeps a malformed remote spec
     // from crashing the panel.
     if (action == null || commandName == null) return;
+    var params = value == null
+        ? const <String, double>{}
+        : {action.userParams.single: value};
+    if (action.askFirst != null) {
+      final answered = await _answered(action, params);
+      if (answered == null || !mounted) return;
+      params = answered;
+    }
     await _write(
       role: role,
       attempt: 'send $commandName',
@@ -222,9 +305,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
-        params: action.withFixed(
-          value == null ? const {} : {action.userParams.single: value},
-        ),
+        params: action.withFixed(params),
         stateServiceUuid: widget.stateServiceUuid,
       ),
     );
@@ -450,6 +531,21 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   }
 
   Widget _control(ColorScheme scheme, TextTheme text) {
+    final action = _action(_setpointRole);
+    // A number that means nothing until the device has said what it is in is
+    // asked for in that dialog. Any other keeps its slider, which asks on
+    // release.
+    if (action != null && action.askFirst?.readServiceUuid != null) {
+      // No slider: one that asks on every release is a question a thumb
+      // learns to dismiss.
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.tonal(
+          onPressed: _sending ? null : () => unawaited(_askAndSend(action)),
+          child: Text(_sending ? 'Sending...' : 'Set...'),
+        ),
+      );
+    }
     // Not `(_min, _max)` directly: an absent, inverted or zero-width pair
     // cannot drive a Slider (whose `min <= max` is an assert) or `clamp`
     // (which throws on an inverted range), and specs load from arbitrary

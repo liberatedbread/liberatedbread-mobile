@@ -17,14 +17,14 @@
 
 use super::types::{
     name_has_prefix, Characteristic, CharacteristicProperty, Command, DeviceSpec, Entity, Service,
-    SpecCommand, TemplateElement, ValueType,
+    SpecCommand, SpecCommandParameter, TemplateElement, ValueType,
 };
 use crate::codec::types::{
     requires_ordered_writes, unsupported_single_write_transform, unsupported_write_kind,
 };
 use crate::protocol::{
-    http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp, rabbit_air, soap,
-    websocket, yeelight,
+    android_tv, bgh, http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp,
+    rabbit_air, soap, tradfri, tuya_control, websocket, yeelight,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -70,6 +70,9 @@ pub struct ResolvedAction<'a> {
     /// the mapping form `{command, values}` of an entity's `commands:`.
     /// Empty for a plain binding.
     pub fixed_values: Vec<(String, f64)>,
+    /// Whether the value goes out inside the characteristic's CURRENT frame,
+    /// so it has to be read first; see [`qualify_read_back`].
+    pub needs_current: bool,
 }
 
 /// How a role finds and qualifies its command — the one role vocabulary,
@@ -180,6 +183,10 @@ const SET_COLOR: RoleSpec = RoleSpec {
     required_user_params: &["red", "green", "blue"],
     takes_value: true,
 };
+
+/// How a light that thinks in hues spells a colour, where most take three
+/// channels. Hue and saturation must both be there; `value` is how bright.
+const HUE_PARAMS: &[&str] = &["hue", "saturation", "value"];
 
 /// A role a spec must OPT INTO by binding it in an entity's `commands:` map —
 /// no name inference. Every role below is this shape: they were added after
@@ -472,6 +479,10 @@ fn resolve_bound_value<'a>(
                     && fixed.is_empty()
                     && writes_whole_field(characteristic, command))
                 .then(|| direct_write(service, characteristic))?
+            })
+            .or_else(|| {
+                (role == SET_VALUE_ROLE && fixed.is_empty())
+                    .then(|| qualify_read_back(entity, service, characteristic, name, command))?
             });
         Some(action)
     })
@@ -529,6 +540,79 @@ fn qualify_defaulted<'a>(
         min: declared.min,
         max: declared.max,
         fixed_values: fixed.to_vec(),
+        needs_current: false,
+    })
+}
+
+/// A command that rewrites a characteristic whole to change one field of it:
+/// a Sleepbud's `set_volume`, whose frame also carries the sound now playing.
+///
+/// Every parameter it leaves open has to be a field the characteristic's own
+/// `format` reads back at the same place, and one of them the entity's value.
+/// Then the frame to write is the frame that is there with that field changed
+///, and nothing else in it needs asking for.
+fn qualify_read_back<'a>(
+    entity: &'a Entity,
+    service: &'a Service,
+    characteristic: &'a Characteristic,
+    name: &'a str,
+    command: &'a Command,
+) -> Option<ResolvedAction<'a>> {
+    if command.advanced
+        || unsupported_write_kind(characteristic, command).is_some()
+        || requires_ordered_writes(characteristic, command)
+        || characteristic.framing.is_some()
+        || characteristic.encryption.is_some()
+        || characteristic.format_match.is_some()
+        || !is_writable(characteristic)
+        || !characteristic
+            .properties
+            .contains(&CharacteristicProperty::Read)
+    {
+        return None;
+    }
+    // The value has to be read from where it is written.
+    let state = entity.state_characteristic.as_deref()?;
+    if !characteristic.uuid.eq_ignore_ascii_case(state) {
+        return None;
+    }
+    let wanted = entity.value_field()?;
+    let format = characteristic.format.as_ref()?;
+    let params = &command.parameters.as_ref()?.params;
+    let mut offset = 0;
+    let mut value: Option<(&str, &crate::spec::types::Parameter)> = None;
+    for element in command.template.as_ref()? {
+        let TemplateElement::Param(param) = element else {
+            offset += 1;
+            continue;
+        };
+        let declared = params.get(param.as_str())?;
+        let width = declared.value_type.fixed_byte_size()?;
+        if declared.is_user_settable() {
+            let field = format.iter().find(|f| f.name == *param)?;
+            if field.offset != offset
+                || field.field_type != declared.value_type
+                || field.mask.is_some()
+            {
+                return None;
+            }
+            if param == wanted {
+                value = Some((param, declared));
+            }
+        }
+        offset += width;
+    }
+    let (value_param, declared) = value?;
+    Some(ResolvedAction {
+        role: SET_VALUE_ROLE,
+        service,
+        characteristic,
+        command_name: Some(name),
+        user_params: vec![value_param],
+        min: declared.min,
+        max: declared.max,
+        fixed_values: Vec::new(),
+        needs_current: true,
     })
 }
 
@@ -696,6 +780,7 @@ fn qualify_valued<'a>(
         min: declared.and_then(|p| p.min),
         max: declared.and_then(|p| p.max),
         fixed_values: fixed.to_vec(),
+        needs_current: false,
     })
 }
 
@@ -761,6 +846,7 @@ fn direct_write<'a>(
         min,
         max,
         fixed_values: Vec::new(),
+        needs_current: false,
     })
 }
 
@@ -1099,6 +1185,7 @@ fn qualify<'a>(
             min: None,
             max: None,
             fixed_values: Vec::new(),
+            needs_current: false,
         });
     }
 
@@ -1112,6 +1199,12 @@ fn qualify<'a>(
     // entity, or spec-defaulted; one un-defaulted protocol byte disqualifies
     // the command for automatic sending.
     let mut user_params: Vec<&str> = Vec::new();
+    let takes = |wanted: &str| {
+        template
+            .iter()
+            .any(|e| matches!(e, TemplateElement::Param(name) if name == wanted))
+    };
+    let by_hue = role.role == SET_COLOR.role && takes("hue") && takes("saturation");
     for element in template {
         let TemplateElement::Param(param_name) = element else {
             continue;
@@ -1122,7 +1215,9 @@ fn qualify<'a>(
         if fixed.iter().any(|(name, _)| name == param_name) {
             continue;
         }
-        if role.user_params.contains(&param_name.as_str()) {
+        if role.user_params.contains(&param_name.as_str())
+            || (by_hue && HUE_PARAMS.contains(&param_name.as_str()))
+        {
             user_params.push(param_name);
             continue;
         }
@@ -1133,13 +1228,15 @@ fn qualify<'a>(
             .as_ref()
             .and_then(|set| set.params.get(param_name.as_str()))
             .is_some_and(|p| !p.is_user_settable());
-        if !supplied {
+        // What a button that asks first leaves open is part of its question.
+        let asked = role.role == PRESS.role && command.ask_first.is_some();
+        if !supplied && !asked {
             return None;
         }
     }
 
     for required in role.required_user_params {
-        if !user_params.contains(required) {
+        if !by_hue && !user_params.contains(required) {
             return None;
         }
     }
@@ -1179,6 +1276,7 @@ fn qualify<'a>(
         min,
         max,
         fixed_values: fixed.to_vec(),
+        needs_current: false,
     })
 }
 
@@ -1233,6 +1331,11 @@ pub struct NetworkAction<'a> {
     /// Display unit of the primary value, in the same decoded scale as the
     /// bounds. A colour temperature is not necessarily Kelvin.
     pub unit: Option<String>,
+    /// What to ask a person before every send, and the values that makes it
+    /// necessary for (none listed: all of them). Set where a tap could light
+    /// a fire or start something heating; a caller that cannot ask must not
+    /// send.
+    pub confirm: Option<(&'static str, Vec<String>)>,
 }
 
 /// The setpoint role's aliases, shared by every platform that has one so a
@@ -1345,6 +1448,21 @@ pub fn entity_options(entity: &Entity, actions: &[NetworkAction<'_>]) -> Vec<(St
             let table = parameter.code_table();
             (!table.is_empty()).then_some(table)
         })
+        .unwrap_or_default()
+}
+
+/// The values one action's own parameter lists, as (raw, label) pairs.
+///
+/// Beside [`entity_options`], which answers for the entity's one picker: an
+/// air conditioner has a mode and a fan speed to pick, and they are not the
+/// same list.
+pub fn action_choices(action: &NetworkAction<'_>) -> Vec<(String, String)> {
+    let [name] = action.user_params[..] else {
+        return Vec::new();
+    };
+    let parameter = action.command.parameters.get(name);
+    parameter
+        .map(SpecCommandParameter::code_table)
         .unwrap_or_default()
 }
 
@@ -1606,6 +1724,14 @@ fn qualify_network<'a>(
             command.body.as_ref()?;
             transport = yeelight::HANDLER_NAME;
         }
+        // Tuya's encrypted data-point writes, under the rule the arm above
+        // states.
+        t if t == kasa::TRANSPORT && protocol_handler == Some(tuya_control::HANDLER_NAME) => {
+            if !tuya_control::is_control_command(command) {
+                return None;
+            }
+            transport = tuya_control::HANDLER_NAME;
+        }
         websocket::TRANSPORT => {
             // The action IS the instruction — a wire method, an SSAP URI, a
             // button name — so a command without one has nothing to send.
@@ -1664,6 +1790,21 @@ fn qualify_network<'a>(
         t if t == popled_udp::TRANSPORT && protocol_handler == Some(popled::HANDLER_NAME) => {
             transport = popled::HANDLER_NAME;
         }
+        // A TRÅDFRI gateway's writes to one of its devices or groups, inside
+        // its DTLS session.
+        t if t == philips_air::TRANSPORT && protocol_handler == Some(tradfri::HANDLER_NAME) => {
+            if !tradfri::is_control_command(command) {
+                return None;
+            }
+            transport = tradfri::HANDLER_NAME;
+        }
+        // An Android TV's keys inside its paired TLS session. The spec's
+        // commands name no bytes, so the handler's key table says which of
+        // them can be sent.
+        _ if protocol_handler == Some(android_tv::HANDLER_NAME) => {
+            android_tv::key_code(command_name)?;
+            transport = android_tv::HANDLER_NAME;
+        }
         // No handler, and none needed: the body IS the datagram (a WiZ
         // bulb's JSON) or the line (a TiVo's `IRCODE UP\r`). This is not the
         // handler rule above relaxed — `plain_lan::kind_of` admits only the
@@ -1674,8 +1815,8 @@ fn qualify_network<'a>(
         _ => transport = plain_lan::kind_of(spec, command)?.transport(),
     }
 
-    // The encoder computes an `auto` parameter on one transport only.
-    if transport != plain_lan::TCP_HEX
+    // The encoder computes an `auto` parameter on two transports only.
+    if !matches!(transport, plain_lan::TCP_HEX | plain_lan::UDP_FRAME)
         && command
             .parameters
             .values()
@@ -1722,17 +1863,26 @@ fn qualify_network<'a>(
         user_params.first()
     };
     let bounds = bounded.and_then(|name| command.parameters.get(*name));
+    // A template states its bounds as raw numbers and its unit beside them.
+    let shown = |p: &SpecCommandParameter, bound: f64| match transport {
+        plain_lan::UDP_FRAME => bgh::shown(p, bound),
+        _ => bound,
+    };
     Some(NetworkAction {
         role,
         command_name,
         command,
         transport,
-        min: bounds.and_then(|p| p.min),
-        max: bounds.and_then(|p| p.max),
+        min: bounds.and_then(|p| Some(shown(p, p.min?))),
+        max: bounds.and_then(|p| Some(shown(p, p.max?))),
         unit: bounds.and_then(|p| p.unit.clone()),
+        confirm: match transport {
+            plain_lan::UDP_TEXT | plain_lan::UDP_FRAME => plain_lan::confirmation(command),
+            _ => None,
+        },
         user_params,
-        // A bracketed message is addressed on its own socket, by its sender.
-        read_back: if transport == plain_lan::TCP_TAGGED {
+        // These are completed on their own socket, by their sender.
+        read_back: if matches!(transport, plain_lan::TCP_TAGGED | plain_lan::UDP_FRAME) {
             Vec::new()
         } else {
             command.read_back_params()
@@ -1797,10 +1947,9 @@ fn on_network_surface(spec: &DeviceSpec, entity: &Entity) -> bool {
     // rather than drawing a card that can never update.
     state_binding(spec, entity).is_some()
         || matches!(entity.platform.as_deref(), Some("button") | Some("text"))
-        || entity
-            .options_source
-            .as_ref()
-            .is_some_and(|source| http::endpoint_request(spec, &source.command).is_some())
+        || entity.options_source.as_ref().is_some_and(|source| {
+            source.socket_uri.is_some() || http::endpoint_request(spec, &source.command).is_some()
+        })
         || is_assumed_state_control(spec, entity)
 }
 
@@ -1927,16 +2076,23 @@ fn state_transport_readable(spec: &DeviceSpec, command: &SpecCommand) -> bool {
         Some(t) if t == kasa::TRANSPORT => {
             handler == Some(kasa::HANDLER_NAME)
                 || handler == Some(yeelight::HANDLER_NAME)
+                || (handler == Some(tuya_control::HANDLER_NAME)
+                    && spec
+                        .commands
+                        .get(tuya_control::STATE_COMMAND)
+                        .is_some_and(|query| std::ptr::eq(query, command)))
                 || plain_lan::reads_binary_state(spec, command)
         }
         Some(t) if t == rabbit_air::TRANSPORT => {
             handler == Some(rabbit_air::HANDLER_NAME)
                 // ...or a JSON datagram that needs no envelope at all.
                 || plain_lan::kind_of(spec, command) == Some(plain_lan::PlainKind::UdpJson)
+                || plain_lan::reads_binary_state(spec, command)
         }
         Some(t) if t == philips_air::TRANSPORT => {
-            handler == Some(philips_air::HANDLER_NAME)
-                && command.path.as_deref() == Some(philips_air::STATUS_PATH)
+            handler == Some(tradfri::HANDLER_NAME)
+                || (handler == Some(philips_air::HANDLER_NAME)
+                    && command.path.as_deref() == Some(philips_air::STATUS_PATH))
         }
         _ => true,
     }
@@ -2998,6 +3154,49 @@ entities:
             actions[0].user_params,
             vec!["red", "green", "blue", "brightness"]
         );
+    }
+
+    /// A colour said as hue, saturation and value is a colour too; a hue on
+    /// its own is not enough of one to draw a colour picker for.
+    #[test]
+    fn color_command_may_take_hue_and_saturation() {
+        let resolved = |template: &str| {
+            let spec = spec_with(
+                r#"
+  - name: Light
+    platform: light
+    commands:
+      set_color: set_hsv
+"#,
+                &format!(
+                    r#"
+  - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+    name: Light
+    characteristics:
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: Command
+        properties: [write]
+        commands:
+          set_hsv:
+            description: Set the colour
+            template: {template}
+            parameters:
+              hue: {{type: uint8, min: 0, max: 120}}
+              saturation: {{type: uint8, min: 0, max: 100}}
+              value: {{type: uint8, min: 0, max: 100}}
+"#
+                ),
+            );
+            actions_for(&spec)
+                .iter()
+                .flat_map(|a| a.user_params.iter().map(|p| p.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            resolved(r#"[1, "{hue}", "{saturation}", "{value}"]"#),
+            ["hue", "saturation", "value"]
+        );
+        assert!(resolved(r#"[1, "{hue}"]"#).is_empty());
     }
 
     // ── set_value (number / climate setpoints) ─────────────────────────────

@@ -89,6 +89,39 @@ Future<void> runImageWritePlan(
   StopSignal? stop,
   Duration? writeTimeout,
 }) async {
+  _running.update(deviceId, (n) => n + 1, ifAbsent: () => 1);
+  try {
+    await _runPlan(
+      ble,
+      deviceId,
+      plan,
+      subscribeSettle: subscribeSettle,
+      pollReplyTimeout: pollReplyTimeout,
+      stop: stop,
+      writeTimeout: writeTimeout,
+    );
+  } finally {
+    final left = _running[deviceId]! - 1;
+    left == 0 ? _running.remove(deviceId) : _running[deviceId] = left;
+  }
+}
+
+/// How many plans are going out to each device.
+final _running = <String, int>{};
+
+/// Whether a plan is on its way to [deviceId], which a write that can wait
+/// should stay out of.
+bool writePlanRunning(String deviceId) => _running.containsKey(deviceId);
+
+Future<void> _runPlan(
+  BleService ble,
+  String deviceId,
+  ImageWritePlanDto plan, {
+  required Duration subscribeSettle,
+  required Duration pollReplyTimeout,
+  required StopSignal? stop,
+  required Duration? writeTimeout,
+}) async {
   final poll = plan.completionPoll;
   final interval = Duration(milliseconds: plan.interWriteDelayMs);
   DateTime? lastWrite;
@@ -163,13 +196,15 @@ Future<void> runImageWritePlan(
       final write = plan.writes[i];
       await send(write);
       for (final wait in waitsAfter[i] ?? const <ReplyWaitDto>[]) {
+        bool finished;
         try {
-          await _takeReply(replies, wait);
+          finished = await _takeReply(replies, wait, plan.finishedReply);
         } on TimeoutException {
           if (i != 0) rethrow;
           await send(write);
-          await _takeReply(replies, wait);
+          finished = await _takeReply(replies, wait, plan.finishedReply);
         }
+        if (finished) return;
       }
     }
   } finally {
@@ -181,18 +216,26 @@ Future<void> runImageWritePlan(
 }
 
 /// Wait for [wait]'s reply and hold it to what the plan says it must carry:
-/// a reply without that is the device answering no.
-Future<void> _takeReply(_ReplyBuffer replies, ReplyWaitDto wait) async {
+/// a reply without that is the device answering no. True when the device
+/// answered [finished] instead: it needs nothing more of the plan.
+Future<bool> _takeReply(
+  _ReplyBuffer replies,
+  ReplyWaitDto wait,
+  List<int>? finished,
+) async {
   final mustCarry = wait.mustCarry;
   final reply = await replies.take(
     wait.expectPrefix,
     errors: wait.errorPrefixes,
+    finished: finished,
     minLength: mustCarry == null ? 0 : wait.mustCarryOffset + mustCarry.length,
     timeout: Duration(milliseconds: wait.timeoutMs),
   );
+  if (finished != null && _carries(reply, 0, finished)) return true;
   if (mustCarry != null && !_carries(reply, wait.mustCarryOffset, mustCarry)) {
     throw DeviceRefusedException(reply);
   }
+  return false;
 }
 
 /// How often a stream may be told to resume without getting any further
@@ -263,7 +306,8 @@ int _uint32At(List<int> bytes, int offset) =>
 
 /// Run [commandName] as the conversation it is, for a command that is one
 /// (see [SpecCodec.encodeCommandExchange]). False, with nothing sent, for
-/// every command that is only a write. [writeTimeout] is
+/// every command that is only a write. With no [specYaml], [serviceUuid] is a
+/// service of the Bluetooth standard. [writeTimeout] is
 /// [runImageWritePlan]'s.
 Future<bool> runCommandExchange(
   BleService ble,
@@ -277,17 +321,31 @@ Future<bool> runCommandExchange(
   void Function()? onEncoded,
   Duration? writeTimeout,
 }) async {
-  if (specYaml == null) return false;
   // Sized for the smallest link: a setting is a few dozen bytes, and asking
   // the MTU would put a round trip in front of every ordinary command too.
-  final plan = await codec.encodeCommandExchange(
-    specYaml: specYaml,
-    serviceUuid: serviceUuid,
-    charUuid: charUuid,
-    commandName: commandName,
-    params: params,
-    maxPayloadPerWrite: writePayloadForMtu(0),
-  );
+  // Some standard commands are completed with what the device says right now.
+  final needed = specYaml == null
+      ? await codec.standardCommandNeeds(
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+        )
+      : null;
+  final plan = needed == null
+      ? await codec.encodeCommandExchange(
+          specYaml: specYaml,
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+          maxPayloadPerWrite: writePayloadForMtu(0),
+        )
+      : await codec.encodeStandardCommand(
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+          state: await ble.readCharacteristic(deviceId, serviceUuid, needed),
+        );
   if (plan == null) return false;
   onEncoded?.call();
   await runImageWritePlan(ble, deviceId, plan, writeTimeout: writeTimeout);
@@ -371,16 +429,23 @@ class _ReplyBuffer {
   /// one reply, so what came before it is stale and what came with it is
   /// spent. Whichever of [prefix] and [errors] appears FIRST decides: an
   /// error pattern that happens to occur later, inside other data, is not
-  /// a refusal.
+  /// a refusal. [finished] is a second thing to wait for, whole as it stands.
   Future<List<int>> take(
     List<int> prefix, {
+    List<int>? finished,
     List<List<int>> errors = const [],
     int minLength = 0,
     required Duration timeout,
   }) async {
     final deadline = DateTime.now().add(timeout);
     while (true) {
-      final at = _find(prefix);
+      var at = _find(prefix);
+      var needed = minLength;
+      final finishedAt = finished == null ? -1 : _find(finished);
+      if (finishedAt >= 0 && (at < 0 || finishedAt <= at)) {
+        at = finishedAt;
+        needed = 0;
+      }
       var errorAt = -1;
       for (final error in errors) {
         final e = _find(error);
@@ -391,7 +456,7 @@ class _ReplyBuffer {
         _bytes.clear();
         throw DeviceRefusedException(reply);
       }
-      if (at >= 0 && _bytes.length - at >= minLength) {
+      if (at >= 0 && _bytes.length - at >= needed) {
         final reply = _bytes.sublist(at);
         _bytes.clear();
         return reply;

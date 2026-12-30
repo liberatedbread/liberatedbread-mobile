@@ -10,6 +10,7 @@ import 'package:liberated_bread_mobile/models/ha_config.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
 import 'package:liberated_bread_mobile/screens/ha_settings_screen.dart';
 import 'package:liberated_bread_mobile/services/ha_api_client.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/in_memory_settings_store.dart';
@@ -55,6 +56,40 @@ void main() {
     expect(find.text('Long-lived access token'), findsOneWidget);
     expect(find.text('Connect'), findsOneWidget);
   });
+
+  for (final scale in [1.0, 3.1]) {
+    testWidgets('each field is announced by its label (text x$scale)', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      // Tall enough that the lazy form builds both fields at 3.1x.
+      tester.view.physicalSize = const Size(800, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        _wrap(store: InMemorySettingsStore(), api: FakeHaApiClient()),
+      );
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      for (final (i, label) in [
+        'Home Assistant URL',
+        'Long-lived access token',
+      ].indexed) {
+        final node = tester.getSemantics(fields.at(i));
+        expect(
+          node.getSemanticsData().flagsCollection.isTextField,
+          isTrue,
+          reason: 'the label is on the editable node itself',
+        );
+        expect(node.label, contains(label));
+      }
+      semantics.dispose();
+    });
+  }
 
   testWidgets('at the largest text size the labels sit above their fields, '
       'whole', (tester) async {
@@ -125,6 +160,26 @@ void main() {
           .opacity,
       1.0,
     );
+  });
+
+  testWidgets('a malformed URL is explained before anything is sent', (
+    tester,
+  ) async {
+    final api = FakeHaApiClient();
+    await tester.pumpWidget(_wrap(store: InMemorySettingsStore(), api: api));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'http://homeassistant.local:8123:8123',
+    );
+    await tester.enterText(find.byType(TextField).last, 'token');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('The port must be a number'), findsOneWidget);
+    expect(find.textContaining('Something went wrong'), findsNothing);
+    expect(api.registeredDevices, isEmpty);
   });
 
   testWidgets('LAN URL shows the Tailscale suggestion live', (tester) async {
@@ -464,6 +519,57 @@ void main() {
     expect(store.values.containsKey(HaConfigNotifier.configKey), isFalse);
     // Device id survives so a re-registration reuses the same HA entry.
     expect(store.values[HaConfigNotifier.deviceIdKey], 'dev1');
+  });
+
+  testWidgets('connecting again clears what was said of the old connection', (
+    tester,
+  ) async {
+    final api = FakeHaApiClient()
+      ..registerSensorError = const HaRegistrationRemovedException();
+    await tester.pumpWidget(_wrap(store: _registeredStore(), api: api));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HaSettingsScreen)),
+    );
+    await tester.runAsync(
+      () => container
+          .read(haForwarderProvider)
+          .onDecodedValues(
+            deviceId: 'd',
+            specChar: const CharacteristicDto(
+              uuid: '0000fff2-0000-1000-8000-00805f9b34fb',
+              name: 'Status',
+              canRead: true,
+              canWrite: false,
+              canNotify: true,
+              commands: [],
+              formatFields: [],
+            ),
+            values: const [
+              DecodedValueDto(
+                name: 'mode',
+                valueType: 'string',
+                display: 'eco',
+              ),
+            ],
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('was removed from Home'), findsOneWidget);
+
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'http://192.168.1.5:8123');
+    await tester.enterText(fields.at(1), 'tok');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Connect'));
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.textContaining('was removed from Home'), findsNothing);
   });
 
   // F-018 / F-055: the explicitly-padded ListViews ignored MediaQuery.padding

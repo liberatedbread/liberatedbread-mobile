@@ -1,0 +1,282 @@
+# Martian Notifier smartwatch (MN200) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - haise-dev/martian-notifier-toolkit (MIT) at b1afb5f, 2026-11-02:
+#     PROTOCOL.md, HARDWARE.md and its Linux tools. Its author found the messages
+#     by trying them on a Notifier with firmware 10.54.
+#   - research-notes/martian-watch.md: message numbers from the withdrawn app.
+#     Both sources agree on the numbers for battery, time and version.
+# Nothing here was run by this project, so every fact is `reported`.
+
+device:
+  name: "Martian Notifier Smartwatch (MN200)"
+  manufacturer: "Martian Watches"
+  manufacturer_status: "shutdown"
+  model: "MN200"
+  aliases: ["Martian T200"]
+  type: "smartwatch"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "wearable"
+  notes: >
+    An analog watch with a 96 x 16 pixel text strip, from 2014. The maker is gone
+    and the app was withdrawn. The hands run on their own coin cell; the text strip
+    has a rechargeable battery.
+
+    Over Bluetooth Classic a client can read the battery and firmware version and
+    set the clock and date of the text strip. Sending a notification, the watch's
+    main purpose, is not solved: see remaining_unknowns.
+
+    The voice models (Passport, Victory, G2G) use the same frame in the old app,
+    but nobody has tried these messages on them.
+
+  identification:
+    notes: "The Bluetooth name is not recorded. The FCC id is X4LT200."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["0000fff0-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Other products use FFF0 too. Confirm with read_battery."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once. No account."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "martian-notifier-toolkit README."
+        description: "Pair from the watch's own menu."
+        steps:
+          - action: "On Linux, start bluetoothd with -P input first (see host_compatibility)."
+            actor: "client"
+          - action: "On the watch, press the bottom-left button twice for the menu, then choose Setup, Android, Pair from app."
+            actor: "user"
+            expect: "The light flashes blue."
+          - action: "Pair from the computer or phone, and press the top-left button on the watch to confirm."
+            actor: "user"
+          - action: "Open RFCOMM channel 1 with authentication and encryption, and send read_battery."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair the new host from the watch's menu."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "The Bluetooth bond"
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: true
+      indicator: "The light flashes blue."
+      procedures:
+        - name: "Setup, Android, Pair from app"
+          verified: false
+          basis: "martian-notifier-toolkit README."
+          steps:
+            - action: "Press the bottom-left button twice, then choose Setup, Android, Pair from app."
+              actor: "user"
+    unpair:
+      supported: "unknown"
+    notes: "The toolkit's script is ready for a passkey, a PIN or a yes/no question, and does not say which one the watch asks."
+
+  host_compatibility:
+    - stack: "bluez"
+      link: "br_edr"
+      status: "degraded"
+      symptom: "disconnect"
+      workaround: "host_config"
+      verification: "reported"
+      basis: "martian-notifier-toolkit, on a current Linux."
+      notes: >
+        In its Android mode the watch also claims to be a keyboard. BlueZ tries to
+        use it as one and the link drops. Starting bluetoothd with -P input
+        prevents that, and also turns off Bluetooth keyboards and mice.
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM."
+      notes: "The watch also has a BLE service (protocol_details.ble), but what it accepts is unknown."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "secondary_control"
+  profiles:
+    - profile: "vendor"
+      uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+      channel: 1
+      role: "control"
+      secure: true
+      verification: "reported"
+    - profile: "hid"
+      role: "unused"
+      verification: "reported"
+      notes: "Offered in the watch's Android mode. It gets in the way on Linux."
+  serial:
+    profile_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    profile_channel: 1
+    encoding: "binary"
+    correlation: "in_order"
+    max_in_flight: 1
+    response_timeout_ms: 800
+    framing:
+      tx_start_bytes: "3c"
+      rx_start_bytes: ["3c"]
+      length_prefix: true
+      length_offset: 3
+      length_size: 1
+      length_adjust: 5
+      checksum: "none"
+      resync: "scan_to_start_bytes"
+      notes: >
+        3C, message number, 00, length of the data, data, 3E. The toolkit calls the
+        third byte a sequence number and always sends 0; the old app treats bytes 2
+        and 3 as one big-endian length. For data under 256 bytes both give the same
+        frame.
+    verification: "reported"
+    notes: "The watch may send a greeting after connecting. Read and drop it."
+  verification: "reported"
+
+commands:
+  read_battery:
+    description: "Battery level and internal firmware version."
+    transport: "rfcomm"
+    value: [0x3C, 0x0A, 0x00, 0x00, 0x3E]
+    response:
+      prefix: "3c 09"
+      length: 8
+      format:
+        - {offset: 4, length: 1, name: "firmware_major", type: "uint8", role: "identity"}
+        - {offset: 5, length: 1, name: "firmware_minor", type: "uint8", role: "identity"}
+        - {offset: 6, length: 1, name: "battery_percent", type: "uint8", device_class: "battery"}
+      notes: "Example: 3c 09 00 03 05 10 50 3e is version 5.16 and 80 percent."
+      verification: "reported"
+    verification: "reported"
+  read_build:
+    description: "Firmware build."
+    transport: "rfcomm"
+    value: [0x3C, 0x36, 0x00, 0x00, 0x3E]
+    response:
+      prefix: "3c 36"
+      length: 7
+      format:
+        - {offset: 4, length: 2, name: "build_bcd", type: "bytes", role: "identity", notes: "Read the hexadecimal digits: 10 54 is 10.54."}
+      verification: "reported"
+    verification: "reported"
+  keep_alive:
+    description: "Does nothing except keep the link open. The watch drops an idle link after about 20 seconds."
+    transport: "rfcomm"
+    value: [0x3C, 0x0C, 0x00, 0x00, 0x3E]
+    response:
+      prefix: "3c 03"
+      length: 5
+      verification: "reported"
+    verification: "reported"
+  set_time:
+    description: "Set the text strip's clock. The watch works out the weekday from it."
+    transport: "rfcomm"
+    template: [0x3C, 0x29, 0x00, 0x04, "{unix_time}", 0x3E]
+    parameters:
+      unix_time:
+        type: "uint32"
+        endianness: "big"
+        unit: "s"
+        description: "Seconds since 1970, UTC."
+    response:
+      prefix: "3c 03"
+      length: 5
+      verification: "reported"
+    verification: "reported"
+  set_date:
+    description: "Set the date shown on the text strip."
+    transport: "rfcomm"
+    template: [0x3C, 0x2E, 0x00, 0x02, "{month}", "{day}", 0x3E]
+    parameters:
+      month:
+        type: "uint8"
+        min: 1
+        max: 12
+      day:
+        type: "uint8"
+        min: 1
+        max: 31
+    response:
+      prefix: "3c 2e"
+      length: 7
+      verification: "reported"
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account."
+  covers: ["battery", "firmware version", "clock and date"]
+  not_covered: ["notifications", "alarms", "vibration patterns"]
+
+protocol_details:
+  answers:
+    "0x03": "accepted"
+    "0x04": "refused; the data byte repeats the message number"
+    "0x09": "battery and version"
+    "0x45": "error"
+  ble:
+    service: "dd721820-53a8-11e3-b3d3-0002a5d5c51b"
+    characteristic: "dd721821-53a8-11e3-b3d3-0002a5d5c51b"
+    properties: ["write", "write_without_response", "notify"]
+    notes: "Thought to carry notifications. Nobody has shown a message that works. The standard battery and device information services are there too."
+  hardware:
+    radio: "CSR8670 (Bluetooth 4.0, both kinds)"
+    usb: "The charging socket sits 9 mm deep, so most Micro-USB plugs do not reach."
+    hands: "The hands have a coin cell of their own (377 / SR626SW, about 2 years). USB does not charge it."
+
+evidence:
+  documentation_review: >
+    Read from the toolkit's protocol page, hardware page and tools. The numbers for
+    battery, time and version also appear in the message list that this project
+    recovered from the withdrawn app.
+
+remaining_unknowns:
+  - "How to show a notification. The old app has numbers for text (2), notification (5), caller id (37) and alert (40), but the toolkit found no data layout that the watch accepts."
+  - "What the BLE characteristic accepts. A capture of the old app sending a notification would answer both."
+  - "Messages 0x28 and 0x2A. The watch accepts them, but the two sources disagree about what 0x2A does."
+  - "Whether the Passport, Victory, G2G and mVoice models answer the same messages."
+  - "How to clear the bond on the watch."
+
+helpful_urls:
+  - title: "martian-notifier-toolkit"
+    url: "https://github.com/haise-dev/martian-notifier-toolkit"
+    kind: "implementation"
+    description: "Linux tools, protocol notes and a teardown with the coin-cell change."

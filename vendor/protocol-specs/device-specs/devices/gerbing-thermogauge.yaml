@@ -15,11 +15,16 @@ device:
   manufacturer: "GYDE (Gerbing Heated Clothing)"
   manufacturer_status: "unsupported"
   testing:
-    status: untested
+    status: verified
+    detail: minimally-verified
     notes: >
-      Offline analysis of the vendor's Android app 1.07, repeated 2026-12-23
-      for the heat, battery and temperature paths. No controller, garment or
-      GATT capture was used.
+      Driven on 2026-12-27 against one Gerbing 7V rev1 controller, firmware 4,
+      on battery power with no garment attached. Scanned, connected and read
+      every service without pairing; wrote 0, 1, 25, 50, 75 and 100 to both
+      heat outputs and read each back; received battery notifications; left
+      the link down for 65 seconds and reconnected. Not tested: actual
+      heating, a temperature sensor, a low battery, a 12 V model or a firmware
+      update. The rest is from the vendor's Android app 1.07.
   protocol: "ble"
   category: "wearable"
   notes: >
@@ -50,32 +55,30 @@ device:
 
     BATTERY: 1 byte, 0-100%, standard SIG Battery Level (0x2A19).
 
-    DEVICE TYPE: 1 byte, high nibble = heat outputs, low nibble = temp
-      inputs. e.g., 0x21 = 2 outputs, 1 input. Under Device Info
+    DEVICE TYPE: 1 byte. The app reads the high nibble as the number of heat
+      outputs and the low nibble as temperature inputs, so 0x21 is two and
+      one. Do not hide controls because of it: the tested 7V rev1 answers
+      0x01, which the app would read as no outputs, yet both heat
+      characteristics exist and keep separate values. Under Device Info
       (0x180A) as custom characteristic 0313fb4e-… (not standard DIS).
 
     SCAN FILTER: name Contains("Gerbing") || Contains("Gyde").
       Not a prefix match — substring anywhere in advertised name.
-      Auto-reconnect on device.ID match. The app scans NAME-ONLY —
-      it never filters by service UUID, so the advertisement contents
-      are unknown from the binary and identification.service_uuids /
-      discovery.ble.service_uuids are UNVERIFIABLE for Thermogauge
-      hardware. The sibling Snooz device advertises the HEAT service
-      729f0608-… (not the temp service), so scanning by ab06bd90-…
-      may well miss real devices — scan by name.
+      Auto-reconnect on device.ID match. The app never filters by service
+      UUID, and nor should a client: the tested controller advertises its
+      name ("Gerbing 7V rev1") and only the standard Battery Service, not
+      the heat service.
 
-    POLL LOOP: the app polls characteristics round-robin
-      (GetNextCharacteristicToPoll cycles channel index
-      1..NumDeviceOutputs) in addition to registering ValueUpdated —
-      device-side notify vs poll-only is unconfirmed.
+    UPDATES: battery notifies. Heat and temperature do not, so read those
+      again to follow a change. The app polls them in turn.
 
     TOKEN-AUTH SURFACE: the shared OEM module natively supports a
       SET_TOKEN command (command id 6, per pysnooz's Snooz command
       table) that the Thermogauge app never exercises. On Snooz, an
       8-byte pairing token rides in the BLE manufacturer data
-      (pysnooz advertisement parsing). Whether Thermogauge firmware
-      implements or requires token auth is unknown — no auth was
-      needed in the app.
+      (pysnooz advertisement parsing). The Thermogauge does not need one:
+      the tested controller took reads and heat writes with no token and no
+      pairing.
 
     BATTERY SAVER: level <=20% triggers heat clamp to max 20 (7.4V only,
       12V exempt). The app's battery-level setter compares with "greater
@@ -89,15 +92,11 @@ device:
       firmware (Snooz: 2-byte commands; Thermogauge: raw 1-byte level) —
       do NOT port Snooz command tables to Gerbing hardware.
 
-    CONFIDENCE: HIGH for all UUIDs and data formats — every value
-    backed by ldstr→stfld IL pairs (UUIDs) or IL bytecode ops (formats).
-    Characteristic *usage* is provable statically (heat chars written +
-    read back; temp/battery read); the advertised property bits are
-    per-product firmware — the Snooz GATT dump shows the same UUIDs with
-    different bits (90759319 write-only, 80c37f00 read+notify), so the
-    properties below list proven usage and notify needs a Thermogauge
-    GATT dump. Remaining unknowns: actual temp units (inferred °F),
-    notify support vs poll-only, firmware heat clamping above 100.
+    CONFIDENCE: HIGH. UUIDs and formats come from the app; the UUIDs, the
+    characteristic properties and the heat byte were then confirmed on a
+    7V rev1 controller. The Snooz uses the same UUIDs with different
+    properties, so do not carry its properties over. Still unknown: the
+    temperature unit (inferred °F) and what a heat byte above 100 does.
 
   safety_advisory:
     severity: "warning"
@@ -109,9 +108,11 @@ device:
       Choose the level with the wearer, start low, and show the commanded
       level at all times. Do not use it on anyone who cannot feel or react to
       heat. Never write above 100: the app does not clamp the value and the
-      controller's response is unknown. What the controller does when the link
-      drops is also unknown, so turn the heat off before disconnecting and
-      never re-apply a level on reconnect without asking. Try a new client on
+      controller's response is unknown. Losing the connection does not turn
+      the heat setting off: a tested controller still held its level after 65
+      seconds without a link. Turn the heat off before disconnecting, read
+      the level again after reconnecting, and never re-apply one without
+      asking. Try a new client on
       an unworn garment first. This spec is not affiliated with Gerbing or
       Gyde, whose instructions govern.
   identification:
@@ -119,9 +120,10 @@ device:
     # or "Gyde", and identification has no contains form -- the discovery
     # matcher below carries it.
     notes: >
-      Match by name only. What the controller advertises was never captured,
-      and the Snooz sound machine advertises the same heat-service UUID, so
-      a service match would offer heat controls for a Snooz.
+      Match by name only. The tested controller advertised "Gerbing 7V rev1"
+      and the Battery Service, which many devices share. It did not advertise
+      the heat service, and the Snooz sound machine does, so a heat-service
+      match would miss this controller and offer heat controls for a Snooz.
 
   discovery:
     methods:
@@ -140,18 +142,17 @@ device:
     confidence: "high"
     notes: >
       No provisioning required. Scan for devices with "Gerbing" or
-      "Gyde" in their name. Connect, discover services, read device
-      type to determine channel count. No pairing or bonding observed
-      in the app source.
+      "Gyde" in their name, connect and discover services. No pairing:
+      confirmed on a 7V rev1 controller.
     methods:
       - type: "ble_direct"
-        verified: false
+        verified: true
         description: >
           Scan for BLE advertisements with name containing "Gerbing"
-          or "Gyde". Connect, discover services, read DeviceType to
-          determine channel counts. Write 1-byte heat levels to
-          HeatChar1/2. Read TempChar1/2 for temperature feedback.
-          Read Battery Level (0x2A19) for battery percentage.
+          or "Gyde". Connect and discover services. Read both heat levels
+          first, since the controller keeps them across connections. Write
+          1-byte heat levels to HeatChar1/2. Read TempChar1/2 for
+          temperature. Subscribe to Battery Level (0x2A19).
         ble:
           pairing_required: false
         steps:
@@ -161,7 +162,7 @@ device:
               protocol: "ble_gatt"
           - action: "Connect and discover services (0x180A, 0x180F, ab06bd90-…, 729f0608-…)."
             actor: "client"
-          - action: "Read DeviceType (0313fb4e-…) to determine channel count."
+          - action: "Read both heat characteristics and show the levels already set."
             actor: "client"
     factory_reset:
       confidence: "low"
@@ -178,11 +179,11 @@ device:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device: []
       issued_to_client: []
-      notes: "BLE GATT. No auth or pairing in app source."
+      notes: "None. A tested controller took reads and heat writes with no pairing or credential."
 
   pairing:
     required: false
-    confidence: "medium"
+    confidence: "high"
     security_mode: "none"
     bonding: "none"
     enter_pairing_mode:
@@ -201,15 +202,36 @@ services:
     name: "Device Information"
     notes: "SIG standard Device Information Service."
     characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer Name"
+        properties: ["read"]
+        notes: "Text: Gerbing."
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number"
+        properties: ["read"]
+        notes: "Text: 7V rev1 on the tested controller."
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial Number"
+        properties: ["read"]
+        notes: "Six raw bytes, not text: on the tested controller, its Bluetooth address backwards. Do not log it."
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Revision"
+        properties: ["read"]
+        notes: "Text: 1 on the tested controller."
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision"
+        properties: ["read"]
+        notes: "Text: 4 on the tested controller."
       - uuid: "0313fb4e-198b-4f64-a883-52b218c10ccc"
         name: "Device Type"
         properties: ["read"]
         notes: >
-          Custom characteristic under standard DIS. 1 byte: high nibble =
-          number of heat output channels, low nibble = number of temperature
-          sensor inputs. e.g., 0x21 = 2 outputs, 1 input. Drives single/
-          dual-channel UI. Nibbles A-F silently fail to parse (the app
-          parses each hex digit as a decimal integer).
+          Custom characteristic under standard DIS. 1 byte. The app takes the
+          high nibble as the number of heat outputs and the low nibble as the
+          number of temperature inputs, and uses it to show one or two
+          channels. The tested 7V rev1 answers 0x01, which does not fit its
+          two working heat characteristics, so do not hide controls or count
+          sockets from this byte.
 
   - uuid: "ab06bd90-cc16-11e4-8830-0800200c9a66"
     name: "Temperature Service"
@@ -223,10 +245,8 @@ services:
         notes: >
           1 unsigned byte. Display: ceil((raw/2+85)/5)*5, inferred °F.
           Valid control range: 60 <= raw < 142 (~115-155°F).
-          Read usage proven statically; the app also registers
-          ValueUpdated, so notify is likely — but property bits are
-          per-product firmware (see device notes) and need a Thermogauge
-          GATT dump to confirm.
+          Read only, no notifications. Reads 0 when no sensor is connected,
+          so do not show raw 0 as 85 degrees.
         format:
           - offset: 0
             length: 1
@@ -247,8 +267,7 @@ services:
         name: "Temperature Channel 2"
         properties: ["read"]
         notes: >
-          Same format as Channel 1. Only active on dual-input devices.
-          Same property-bits caveat as Channel 1.
+          Same format as Channel 1, and also 0 with no sensor.
         format:
           - offset: 0
             length: 1
@@ -265,11 +284,14 @@ services:
     characteristics:
       - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
         name: "Battery Level"
-        properties: ["read"]
+        properties: ["read", "notify"]
         notes: >
-          Standard SIG Battery Level. 1 unsigned byte, 0-100%.
-          Read usage proven statically; notify unconfirmed (property
-          bits are per-product firmware — see device notes).
+          Standard SIG Battery Level. 1 unsigned byte, 0-100%. The tested
+          controller notified at once after subscribing, then about every 6
+          to 7 seconds. On our Linux (BlueZ) host, notifications also turned
+          themselves on 4 to 5 seconds after connecting, without the client
+          asking. A stop on its own then failed; a start followed by a stop
+          turned them off.
         format:
           - offset: 0
             length: 1
@@ -277,7 +299,7 @@ services:
             type: "uint8"
             unit: "%"
             device_class: "battery"
-            notes: "The SIG-defined layout; reported from the app's read path, not read back here."
+            notes: "The SIG-defined layout. Read 96 on the tested controller."
 
   - uuid: "729f0608-496a-47fe-a124-3a62aaa3fbc0"
     name: "Heat Control Service"
@@ -292,11 +314,11 @@ services:
         commands:
           heat_off_1:
             description: "Turn heat output 1 off (one byte, 0)."
-            verification: "reported"
+            verification: "confirmed"
             value: [0x00]
           set_heat_1:
             description: "Set heat output 1. One raw byte, no header or checksum. The outputs are independent."
-            verification: "reported"
+            verification: "confirmed"
             # Not advanced: warming the wearer is what the garment is for, and
             # an advanced command cannot sit behind the Heat Level slider.
             template: ["{level}"]
@@ -311,9 +333,9 @@ services:
           1 byte: (byte)heat_level where heat_level is a float 0-100.
           Write: new byte[1] { (byte)value }. Same byte format for read.
           Labels: <=25=LO, <=50=MED, <=75=HI, >75=EXTRM.
-          Write + read-back usage proven statically; notify unconfirmed —
-          on the sibling Snooz device this exact UUID is write-only
-          (property bits are per-product firmware, see device notes).
+          Confirmed on a 7V rev1 controller: 0, 1, 25, 50, 75 and 100 were
+          each written with response and read back unchanged. No
+          notifications. The level survives a lost connection.
         format:
           - offset: 0
             length: 1
@@ -330,11 +352,11 @@ services:
         commands:
           heat_off_2:
             description: "Turn heat output 2 off (one byte, 0)."
-            verification: "reported"
+            verification: "confirmed"
             value: [0x00]
           set_heat_2:
             description: "Set heat output 2. One raw byte, no header or checksum. The outputs are independent."
-            verification: "reported"
+            verification: "confirmed"
             # Not advanced: warming the wearer is what the garment is for, and
             # an advanced command cannot sit behind the Heat Level slider.
             template: ["{level}"]
@@ -346,15 +368,36 @@ services:
                 unit: "%"
                 description: "Heat level. The app truncates to a whole number and does not clamp; never send more than 100."
         notes: >
-          Same format as Channel 1. Only active on dual-output devices.
-          Same property-bits caveat as Channel 1 (on Snooz this UUID is
-          read+notify — per-product firmware).
+          Same format as Channel 1, and tested the same way. It keeps its own
+          value: changing one output leaves the other alone. The 7 V
+          controller has this characteristic but only one garment lead, so
+          what output 2 drives there is not known.
         format:
           - offset: 0
             length: 1
             name: "heat_percent"
             type: "uint8"
             unit: "%"
+
+  - uuid: "1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0"
+    name: "Firmware update"
+    notes: "The standard Silicon Labs update service. The tested controller has it; the vendor's app never uses it. See features."
+    characteristics:
+      - uuid: "f7bf3564-fb6d-4e53-88a4-5e37e0326063"
+        name: "Update control"
+        properties: ["write"]
+        commands:
+          enter_update_mode:
+            description: "Start a firmware update. The controller may restart into its bootloader and not work again until an update is sent."
+            value: [0x00]
+            advanced: true
+            advanced_reason: "May leave the controller waiting for a firmware image, and none is known to exist outside the vendor."
+            notes: "The Silicon Labs default. Never tried on this controller, and it may start an upload directly instead of restarting; see features."
+            verification: "hypothesis"
+      - uuid: "984227f3-34fc-4045-a5d0-2c581f81a153"
+        name: "Update data"
+        properties: ["write_without_response"]
+        notes: "Takes the image. Never written here."
 
 payload_formats:
   DeviceType:
@@ -363,8 +406,9 @@ payload_formats:
       - index: 0
         name: "channels"
         description: >
-          High nibble = heat output channels (1-2). Low nibble = temp sensor
-          inputs (1-2). e.g., 0x21 = 2 outputs, 1 input.
+          In the app, high nibble = heat outputs and low nibble = temperature
+          inputs. The tested 7V rev1 answers 0x01 and does not fit that; see
+          the characteristic.
 
   HeatLevel:
     description: "1-byte heat level. Write and read use same format."
@@ -408,12 +452,44 @@ protocol_details:
     12v: "Shown as ceil(level / 10), 0-10."
     notes: "Labels only. The byte on the wire is the 0-100 level in every case."
 
+  link_loss:
+    keeps_level: true
+    tested_seconds: 65
+    verification: "confirmed"
+    notes: "Output 1 was set to 25, the link closed for 65 seconds, and 25 read back. No garment was attached, so whether the output stayed powered was not measured. Longer gaps and a power cycle were not tried."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["silabs_ota"]
+      transport: "ble"
+      services: ["1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0"]
+      image:
+        signing: "unknown"
+        source: "unknown"
+        notes: "The format is not established. No image was found. The vendor's app has no update feature."
+      enter:
+        how: "stack_characteristic"
+        command: "enter_update_mode"
+        notes: "The Silicon Labs default: write 00 to the control characteristic, f7bf3564-…. Not tried."
+      dfu_mode:
+        notes: >
+          Not established. A stock Silicon Labs device restarts, advertises
+          as AppLoader or a name the vendor chose, keeps its address, and
+          only then shows the data characteristic 984227f3-…. This
+          controller already shows it in normal use, so it may differ and
+          take the update without restarting.
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "Only the presence of the service was seen on the controller. Nothing was written to it."
+
 remaining_unknowns:
-  - "Real characteristic properties, and whether temperature and battery notify."
-  - "What the controller does on link loss while heating."
+  - "Whether the output stays powered after the link drops, and whether it ever times out."
   - "The temperature unit, and what a heat byte above 100 does."
-  - "Whether the controller accepts an OS bond. The app never asks for one."
-  - "No firmware update path or image was found."
+  - "What the device type byte means on the 7V rev1, and what output 2 drives there."
+  - "How the 12 V models differ. Only a 7 V one was tested."
+  - "Whether any firmware image exists."
 
 entities:
   - platform: "number"
@@ -480,6 +556,9 @@ helpful_urls:
     description: >-
       Community thread on controlling the same module from ESPHome; practical detail on the shared
       protocol.
+  - title: "Silicon Labs AN984: over-the-air firmware upgrade (PDF)"
+    url: "https://www.silabs.com/documents/public/application-notes/AN984-Implementing-Over-the-Air-Firmware-Upgrade.pdf"
+    description: "Defines the update service this controller exposes."
   - title: "Gerbing ThermoGauge 12V controller"
     url: "https://web.archive.org/web/20250813042526/https://www.gerbing.com/products/gerbing-thermogauge-12v-bluetooth-temperature-controller"
     description: "Vendor product page for the controller; model names and voltage variants."

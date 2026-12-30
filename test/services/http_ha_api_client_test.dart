@@ -194,16 +194,51 @@ void main() {
       },
     );
 
-    test('tolerates an empty webhook response body', () async {
-      final client = HttpHaApiClient(
-        MockClient((_) async => http.Response('', 200)),
-      );
-      final results = await client.updateSensorStates(
-        baseUrl: _base,
-        webhookId: 'wh123',
-        states: const [HaSensorState(uniqueId: 'u1', type: 'sensor', state: 1)],
-      );
-      expect(results, isEmpty);
+    // Home Assistant answers these with a 2xx or a bare status, and none of
+    // them means the reading was stored: webhook/__init__.py (unknown id),
+    // mobile_app/webhook.py (deleted id, payload that fails its schema).
+    group('a reply that stored nothing', () {
+      Future<void> register(int status, String body) =>
+          HttpHaApiClient(
+            MockClient((_) async => http.Response(body, status)),
+          ).registerSensor(
+            baseUrl: _base,
+            webhookId: 'wh123',
+            sensor: const HaSensorRegistration(
+              uniqueId: 'u1',
+              name: 'n',
+              type: 'sensor',
+              state: 1,
+            ),
+          );
+      Future<void> update(int status, String body) =>
+          HttpHaApiClient(
+            MockClient((_) async => http.Response(body, status)),
+          ).updateSensorStates(
+            baseUrl: _base,
+            webhookId: 'wh123',
+            states: const [
+              HaSensorState(uniqueId: 'u1', type: 'sensor', state: 1),
+            ],
+          );
+
+      for (final (name, send) in [('register', register), ('update', update)]) {
+        test('$name: an empty 200 is an unrecognised webhook', () {
+          expect(send(200, ''), throwsA(isA<HaWebhookUnknownException>()));
+        });
+        test('$name: a 410 is a deleted registration', () {
+          expect(send(410, ''), throwsA(isA<HaRegistrationRemovedException>()));
+        });
+        test('$name: an empty object is a refused payload', () {
+          expect(send(200, '{}'), throwsA(isA<HaRejectedException>()));
+        });
+        test('$name: a page that is not JSON is a server failure', () {
+          expect(
+            send(200, '<html>proxy</html>'),
+            throwsA(isA<HaServerException>()),
+          );
+        });
+      }
     });
 
     test(

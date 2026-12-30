@@ -1,0 +1,214 @@
+# SpeedyBee flight controllers with Bluetooth — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - github.com/dunaevai135/speedybee_ble_bridge at
+#     85b2698086bc6818bf62e1739a77f970c24ba107: services and unlock steps,
+#     which its author took from a capture of the vendor app.
+#   - Betaflight source: MSP message numbers and layouts.
+
+device:
+  name: "SpeedyBee Flight Controllers (Bluetooth)"
+  manufacturer: "SpeedyBee"
+  manufacturer_status: "active"
+  aliases: ["SpeedyBee F405 V4", "SpeedyBee F405 Wing", "SpeedyBee eFLY-BLE"]
+  companion_apps:
+    - {name: "SpeedyBee", package: "com.runcam.android.runcambf", role: "primary", platform: "android"}
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: "Written from a public bridge and Betaflight. Not tried on a SpeedyBee by this project."
+  protocol: "ble"
+  type: "flight-controller"
+  category: "vehicle"
+  safety_advisory:
+    severity: "danger"
+    summary: "Take the propellers off before connecting. The serial link can start the motors."
+    detail: "It is the flight controller's own configuration port, so anything sent on it can arm the craft, spin motors or change how it flies. This spec only reads."
+    acknowledge_required: true
+  notes: >
+    Drone and wing flight controllers with a Bluetooth chip that passes the
+    flight controller's serial port through. After a short unlock, the link
+    carries whatever that port speaks: MSP, a text console or MAVLink.
+
+    Identify-only: a client has to unlock the link and then speak MSP. The
+    F405 Mini also has Bluetooth, but nobody has confirmed it works this way.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "MSP and MAVLink are open. SpeedyBee does not publish the unlock."
+
+  identification:
+    local_name_prefix: "SpeedyBee"
+    notes: "Match the name. Whether service abf0 is advertised is not recorded, and other products use that number."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "SpeedyBee"
+        notes: "The F405 V4 is 'SpeedyBee F405 V4'."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account. Some boards ask for a password set in the app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and unlock"
+        verified: false
+        basis: "The public bridge."
+        description: "Connect, unlock on ABF3 and ABF4, then use ABF1 and ABF2 as a serial port."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Take the propellers off and power the board."
+            actor: "user"
+          - action: "Subscribe to ABF2 and ABF4, then write unlock_start."
+            actor: "client"
+            expect: "03 00 02 08 03 (no password) or 07 00 06 08 03 10 02 1a 00 (password needed)."
+          - action: "If a password is needed, send it. See protocol_details.unlock."
+            actor: "client"
+            expect: "05 00 04 08 04 1a 00"
+          - action: "Send a client ID, then request_session."
+            actor: "client"
+            expect: "Board details, then one more reply."
+          - action: "Write request_variant to ABF1."
+            actor: "client"
+            expect: "The firmware's four-letter name on ABF2."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth password reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth password, if one is set"]
+      issued_to_client: []
+      notes: "The password is sent as plain text."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      recovery: "Close the SpeedyBee app before connecting."
+    enter_pairing_mode:
+      required: false
+      notes: "None is needed."
+
+  variants:
+    - {model: "F405 V4", notes: "No password in the capture."}
+    - {model: "F405 Wing / eFLY-BLE", notes: "Asked for a password, and sent nothing until it received an MSP request."}
+
+services:
+  - uuid: "0000abf0-0000-1000-8000-00805f9b34fb"
+    name: "SpeedyBee"
+    characteristics:
+      - uuid: "0000abf1-0000-1000-8000-00805f9b34fb"
+        name: "Serial to the flight controller"
+        properties: ["write_without_response"]
+        notes: "Split long messages to the connection's packet size."
+        commands:
+          request_variant:
+            description: "Ask which firmware it runs (MSP message 2)."
+            value: [0x24, 0x4d, 0x3c, 0x00, 0x02, 0x02]
+            verification: "reported"
+          request_battery:
+            description: "Ask for battery voltage, charge used, signal and current (MSP message 110)."
+            value: [0x24, 0x4d, 0x3c, 0x00, 0x6e, 0x6e]
+            verification: "reported"
+      - uuid: "0000abf2-0000-1000-8000-00805f9b34fb"
+        name: "Serial from the flight controller"
+        properties: ["notify"]
+        notes: "A stream. Join packets before reading a message."
+      - uuid: "0000abf3-0000-1000-8000-00805f9b34fb"
+        name: "Unlock"
+        properties: ["write"]
+        commands:
+          unlock_start:
+            description: "Start the unlock."
+            value: [0x02, 0x00, 0x08, 0x03]
+            verification: "reported"
+          request_session:
+            description: "Last step of the unlock."
+            value: [0x02, 0x00, 0x08, 0x2d]
+            verification: "reported"
+      - uuid: "0000abf4-0000-1000-8000-00805f9b34fb"
+        name: "Unlock replies"
+        properties: ["notify"]
+
+payload_formats:
+  MspRequest:
+    description: "MSP version 1, to the flight controller."
+    fields:
+      - {index: 0, length: 3, name: "start", role: "framing", description: "24 4d 3c, '$M<'."}
+      - {index: 3, length: 1, name: "size", role: "framing", description: "Data bytes."}
+      - {index: 4, length: 1, name: "message", role: "framing", description: "Message number."}
+      - {index: 5, length: 0, name: "data", description: "The data, then a checksum: XOR of size, message and data."}
+    example: "24 4d 3c 00 02 02"
+  MspVariantReply:
+    description: "Reply to message 2. Replies start '$M>', or '$M!' for an error."
+    fields:
+      - {index: 5, length: 4, name: "variant", type: "string", description: "BTFL for Betaflight, INAV, or ARDU for ArduPilot."}
+  MspBatteryReply:
+    description: "Reply to message 110. Numbers are low byte first."
+    fields:
+      - {index: 5, length: 1, name: "voltage_coarse", unit: "V", scale: 0.1}
+      - {index: 6, length: 2, name: "charge_used", unit: "mAh"}
+      - {index: 8, length: 2, name: "signal", description: "0-1023."}
+      - {index: 10, length: 2, name: "current", unit: "A", scale: 0.01, description: "Signed."}
+      - {index: 12, length: 2, name: "voltage", unit: "V", scale: 0.01, description: "Betaflight. Other firmware may leave it out."}
+
+protocol_details:
+  verification: "reported"
+  unlock:
+    request: "Length of the rest as two bytes, low byte first, then a protobuf message."
+    reply: "The same, with one more length inside: a varint for the protobuf message."
+    notes: "The bridge treats the first byte as a command number. In every sample it equals the length, so it is read as a length here."
+    fields: {1: "step number", 2: "text or status", 3: "data"}
+    steps:
+      - {step: 3, send: "02 00 08 03", reply: "03 00 02 08 03, or 07 00 06 08 03 10 02 1a 00 when a password is needed"}
+      - {step: 4, send: "Password. For four characters: 08 00 08 04 12 04, then the password in ASCII", reply: "05 00 04 08 04 1a 00 when it is right"}
+      - {step: 13, send: "Client ID: 0e 00 08 0d 12 0a, then ten random hex characters in ASCII", reply: "Board details as text pieces, each ending in zero"}
+      - {step: 45, send: "02 00 08 2d", reply: "38 bytes the bridge does not use"}
+  left_out: "Motor test, arming, settings, reboot and firmware messages exist in MSP and are not listed."
+
+remaining_unknowns:
+  - "What a wrong password returns."
+  - "Whether the F405 Mini and other boards work the same way."
+  - "What the client ID and last reply are for."
+
+helpful_urls:
+  - title: "speedybee_ble_bridge"
+    url: "https://github.com/dunaevai135/speedybee_ble_bridge"
+    kind: "implementation"
+    description: "Bridge from the board's Bluetooth to a ground station."
+  - title: "Betaflight MSP message numbers"
+    url: "https://github.com/betaflight/betaflight/blob/master/src/main/msp/msp_protocol.h"
+    kind: "protocol_writeup"
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "dunaevai135/speedybee_ble_bridge at 85b2698086bc6818bf62e1739a77f970c24ba107"
+      url: "https://github.com/dunaevai135/speedybee_ble_bridge"
+      description: "Characteristics and the unlock, with sample bytes."
+    - type: "public_implementation"
+      artifact: "Betaflight, src/main/msp, read 2026-12-28"
+      url: "https://github.com/betaflight/betaflight"
+      description: "Message numbers 2 and 110 and their layouts. The bridge calls message 2 the API version; it is the firmware name."

@@ -26,7 +26,11 @@ import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/main.dart' as entrypoint;
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/screens/home_shell.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
+import 'package:liberated_bread_mobile/services/keyring_fallback_settings_store.dart';
+import 'package:liberated_bread_mobile/services/keyring_probe.dart';
 import 'package:liberated_bread_mobile/services/secure_settings_store.dart';
+import 'package:liberated_bread_mobile/services/settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/emulated_ble.dart';
@@ -72,9 +76,14 @@ void main() {
           },
         );
     logs = Log.captureRecords();
+    // The launch-time wipe, which every platform but Linux runs; Linux's
+    // deferred one has its own group below.
+    entrypoint.debugDeferKeyringWipe = false;
   });
 
   tearDown(() {
+    entrypoint.debugDeferKeyringWipe = null;
+    entrypoint.debugKeyringProbe = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
@@ -242,6 +251,160 @@ void main() {
             'happening again, or every launch deletes what the user just '
             'entered.',
       );
+    });
+  });
+
+  group('Linux defers the wipe to the keyring\'s first use', () {
+    // A locked GNOME keyring answers any access with an unlock dialog, which
+    // stopped first run in front of the Terms screen. Booted as on Linux.
+    setUp(() => entrypoint.debugDeferKeyringWipe = true);
+
+    Future<SettingsStore> bootedStore(WidgetTester tester) async {
+      await boot(tester);
+      await tester.pump();
+      return ProviderScope.containerOf(
+        tester.element(find.byType(HomeShell)),
+      ).read(settingsStoreProvider);
+    }
+
+    testWidgets('booting does not touch the keyring at all', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        AppConstants.termsAcceptedKey: AppConstants.termsVersion,
+      });
+      entrypoint.debugKeyringProbe = () async => KeyringState.locked;
+      final store = await bootedStore(tester);
+      expect(store, isA<KeyringFallbackSettingsStore>());
+      expect(secureStorageCalls, isEmpty, reason: 'that is what prompts');
+    });
+
+    testWidgets('the wipe runs on first use, once the keyring is open', (
+      tester,
+    ) async {
+      // Fresh as main() saw it; the gate is then accepted before anything
+      // reads a secret, which must not turn this into an update.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      entrypoint.debugKeyringProbe = () async => KeyringState.unlocked;
+      await tester.runAsync(entrypoint.main);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        AppConstants.termsAcceptedKey,
+        AppConstants.termsVersion,
+      );
+      await tester.pump();
+      final store = ProviderScope.containerOf(
+        tester.element(find.byType(LiberatedBreadApp)),
+      ).read(settingsStoreProvider);
+      expect(secureStorageCalls, isEmpty);
+      await tester.runAsync(() => store.read('ha_token'));
+      expect(secureStorageCalls.first, 'deleteAll');
+      expect(secureStorageCalls.where((c) => c == 'deleteAll'), hasLength(1));
+      expect(prefs.getBool(SecureSettingsStore.freshInstallMarkerKey), isTrue);
+    });
+
+    testWidgets(
+      'a locked first launch still wipes, on the first unlocked one',
+      (tester) async {
+        // The keyring this install inherited, as the channel sees it.
+        final keyring = <String, String>{'ha_token': 'from the last install'};
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel(
+                'plugins.it_nomads.com/flutter_secure_storage',
+              ),
+              (call) async {
+                secureStorageCalls.add(call.method);
+                final args = (call.arguments as Map?) ?? const {};
+                final key = args['key'] as String?;
+                switch (call.method) {
+                  case 'deleteAll':
+                    keyring.clear();
+                  case 'read':
+                    return keyring[key];
+                  case 'containsKey':
+                    return keyring.containsKey(key);
+                  case 'write':
+                    keyring[key!] = args['value'] as String;
+                  case 'delete':
+                    keyring.remove(key);
+                  case 'readAll':
+                    return Map.of(keyring);
+                }
+                return null;
+              },
+            );
+        SettingsStore store() => ProviderScope.containerOf(
+          tester.element(find.byType(LiberatedBreadApp)),
+        ).read(settingsStoreProvider);
+
+        // First launch: fresh, keyring locked. The user accepts the Terms and
+        // enters a login, which stays in memory.
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        entrypoint.debugKeyringProbe = () async => KeyringState.locked;
+        await tester.runAsync(entrypoint.main);
+        await tester.pump();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(
+          AppConstants.termsAcceptedKey,
+          AppConstants.termsVersion,
+        );
+        await tester.runAsync(() => store().write('ha_url', 'http://ha:8123'));
+        expect(secureStorageCalls, isEmpty);
+
+        // Restart, keyring unlocked: a new process reads the same preferences
+        // from disk (the backing store survives; the cache does not).
+        SharedPreferences.resetStatic();
+        entrypoint.debugKeyringProbe = () async => KeyringState.unlocked;
+        await tester.runAsync(entrypoint.main);
+        await tester.pump();
+        expect(
+          secureStorageCalls,
+          isEmpty,
+          reason: 'boot still touches nothing',
+        );
+
+        expect(
+          await tester.runAsync(() => store().read('ha_token')),
+          isNull,
+          reason: 'the previous install\'s credential was adopted, unwiped',
+        );
+        expect(
+          secureStorageCalls.first,
+          'deleteAll',
+          reason: 'before any read',
+        );
+        expect(secureStorageCalls.where((c) => c == 'deleteAll'), hasLength(1));
+        final restarted = await SharedPreferences.getInstance();
+        expect(
+          restarted.getBool(SecureSettingsStore.freshInstallMarkerKey),
+          isTrue,
+        );
+        expect(
+          restarted.containsKey(SecureSettingsStore.wipePendingKey),
+          isFalse,
+        );
+
+        // And never again.
+        secureStorageCalls.clear();
+        SharedPreferences.resetStatic();
+        await tester.runAsync(entrypoint.main);
+        await tester.pump();
+        await tester.runAsync(() => store().read('ha_token'));
+        expect(secureStorageCalls, isNot(contains('deleteAll')));
+      },
+    );
+
+    testWidgets('a locked keyring is never opened, nor wiped', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      entrypoint.debugKeyringProbe = () async => KeyringState.locked;
+      await tester.runAsync(entrypoint.main);
+      await tester.pump();
+      final store = ProviderScope.containerOf(
+        tester.element(find.byType(LiberatedBreadApp)),
+      ).read(settingsStoreProvider);
+      await tester.runAsync(() => store.write('ha_token', 't'));
+      expect(await tester.runAsync(() => store.read('ha_token')), 't');
+      expect(secureStorageCalls, isEmpty);
+      expect((store as KeyringFallbackSettingsStore).sessionOnly.value, isTrue);
     });
   });
 }

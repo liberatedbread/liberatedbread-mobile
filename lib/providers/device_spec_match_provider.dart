@@ -261,16 +261,29 @@ bool isPackSpec(CatalogueSpec entry) => entry.key.startsWith('pack:');
 /// is still named here for every pack that carries a copy, because either
 /// pack's copy replaces it, and the screen asks right after an install or a
 /// refresh — when this pack is the newest, so its copy is the one in force.
+///
+/// [bundledYamls] is the bundle's own spec texts
+/// ([bundledDeviceSpecsProvider]), because [specs] alone no longer lists
+/// every built-in: a bundled spec some pack carries byte for byte is loaded
+/// once, as the pack's copy ([withoutBundledDuplicates]). Reading built-ins
+/// off the surviving non-pack entries lost every one of those. A pack that
+/// IS the bundle reported replacing nothing, and so did a later pack whose
+/// changed copy of such a spec really overrides it. A pack entry whose text
+/// is a bundled spec's stands for that built-in, so the built-in identities
+/// are the surviving bundled entries plus those, which is exactly the
+/// bundle's own without parsing it a second time.
 List<String> builtInSpecsShadowedByPack(
   List<CatalogueSpec> specs,
-  String packName,
-) {
+  String packName, {
+  Set<String> bundledYamls = const {},
+}) {
   // The pack's slug, not its name: `pack:a/` was also the start of every
   // key of a pack called "a/b", whose copies were credited to "a".
   final prefix = SpecPackService.packKeyPrefix(packName);
   final builtIn = {
     for (final e in specs)
-      if (!isPackSpec(e)) specKeyOf(e.deviceName, e.manufacturer),
+      if (!isPackSpec(e) || bundledYamls.contains(e.yaml))
+        specKeyOf(e.deviceName, e.manufacturer),
   };
   final labels = {
     for (final e in specs)
@@ -302,8 +315,16 @@ String shadowedSpecLabel(String manufacturer, String deviceName) {
 /// and a handful of pack names is nothing to hold.
 final packShadowedBuiltInsProvider =
     FutureProvider.family<List<String>, String>((ref, packName) async {
-      final catalogue = await ref.watch(specCatalogueProvider.future);
-      return builtInSpecsShadowedByPack(catalogue.specs, packName);
+      // Both watched before the first await (see deviceSpecsProvider).
+      final catalogueFuture = ref.watch(specCatalogueProvider.future);
+      final bundledFuture = ref.watch(bundledDeviceSpecsProvider.future);
+      final catalogue = await catalogueFuture;
+      final bundled = await bundledFuture;
+      return builtInSpecsShadowedByPack(
+        catalogue.specs,
+        packName,
+        bundledYamls: bundled.values.toSet(),
+      );
     });
 
 /// Strength of the evidence behind one [SpecMatch], strongest first.
@@ -363,6 +384,36 @@ bool isContradictedNameOnlyMatch(
 /// Device Information, Battery — so a spec declaring them says nothing about
 /// which device this is, and [gattFingerprintOf] leaves them out.
 const Set<String> _infrastructureServices = {'1800', '1801', '180a', '180f'};
+
+/// Whether [uuid] is one of the services nearly every peripheral has.
+bool isInfrastructureService(String uuid) =>
+    _infrastructureServices.contains(normalizeUuid(uuid));
+
+/// Whether nothing speaks for [match] but services the Bluetooth SIG defined
+/// for everyone: no name, no advertisement, no service of the maker's own.
+bool restsOnStandardServicesOnly(SpecMatch match) =>
+    match.confidence == MatchConfidence.possible &&
+    !match.matchedByNamePrefix &&
+    !match.advertised &&
+    match.matchedServiceUuids.isEmpty &&
+    match.serviceDataEvidence == ServiceDataEvidence.none;
+
+/// Whether the core's own profiles ([standard], by service) account for every
+/// one of [characteristics], those of the services every peripheral has aside.
+bool isStandardDevice(
+  List<FoundCharacteristic> characteristics,
+  Map<String, ServiceDto> standard,
+) {
+  final telling = [
+    for (final c in characteristics)
+      if (!_infrastructureServices.contains(c.service)) c,
+  ];
+  return telling.isNotEmpty &&
+      telling.every((c) {
+        final service = standard[c.service];
+        return service != null && findCharForUuid(service, c.uuid) != null;
+      });
+}
 
 /// The GATT services [entry] declares that do say which device it is.
 Set<String> tellingServicesOf(CatalogueSpec entry) => {
@@ -1008,6 +1059,24 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
         );
       }
 
+      // A device that is wholly the published standard is what the standard
+      // says, not whichever product happens to be specified with the same
+      // service: any environmental sensor opened as a Xiaomi thermometer.
+      if (best.isNotEmpty && best.every(restsOnStandardServicesOnly)) {
+        final standard = await ref.watch(
+          standardServicesProvider(
+            standardServicesKey(req.serviceUuids),
+          ).future,
+        );
+        if (isStandardDevice(req.characteristics, standard)) {
+          Log.spec.info(
+            '${req.deviceName} has standard Bluetooth services only; '
+            'not taking it for "${best.first.entry.deviceName}"',
+          );
+          return const SpecMatchOutcome.none();
+        }
+      }
+
       if (ranked.isEmpty) {
         // Name the inputs, not just their counts: "which UUIDs did matching
         // actually see" is the first question when a device that should match
@@ -1106,9 +1175,13 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
     });
 
 /// Find the [ServiceDto] in [spec] for a discovered service UUID, or null.
-ServiceDto? findServiceForUuid(DeviceSpecDto spec, String uuid) {
+ServiceDto? findServiceForUuid(DeviceSpecDto spec, String uuid) =>
+    serviceForUuid(spec.services, uuid);
+
+/// [findServiceForUuid] among [services], wherever they were described.
+ServiceDto? serviceForUuid(List<ServiceDto> services, String uuid) {
   final target = normalizeUuid(uuid);
-  for (final service in spec.services) {
+  for (final service in services) {
     if (normalizeUuid(service.uuid) == target) return service;
   }
   return null;

@@ -92,7 +92,7 @@ void main() {
       serviceUuids: <String>[_batteryService],
     );
     expect(profiles, hasLength(1));
-    expect(profiles.single.profileName, 'Battery Service');
+    expect(profiles.single.name, 'Battery Service');
     expect(profiles.single.characteristics, isNotEmpty);
 
     // A round trip that carries a real payload across the bridge in both

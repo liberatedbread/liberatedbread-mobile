@@ -18,7 +18,7 @@ use crate::spec::parser::parse_device_spec;
 use crate::spec::types::{
     name_has_prefix, normalize_service_type, Characteristic, CharacteristicProperty, Command,
     DeviceSpec, Entity, FormatField, Identification, MacPrefix, MacPrefixConfidence, Parameter,
-    SafetyAdvisory, SecurityAdvisory, Service,
+    SafetyAdvisory, SecurityAdvisory, Service, TemplateElement,
 };
 
 // ── DTO types for the FFI boundary ──────────────────────────────────────────
@@ -409,6 +409,9 @@ pub struct ImageWritePlanDto {
     /// A payload the device takes a window at a time, sent between two of
     /// [`Self::writes`].
     pub stream: Option<WindowedStreamDto>,
+    /// A reply to one of `reply_waits` that opens with this says the device
+    /// already holds what is being sent: stop there, successfully.
+    pub finished_reply: Option<Vec<u8>>,
 }
 
 /// Before write `before_write`, send `window_query` and read the device's
@@ -607,6 +610,67 @@ pub struct EntityActionDto {
     /// it sends; without them the command is missing a parameter and the
     /// encoder refuses it. Empty for a plain binding.
     pub fixed_params: HashMap<String, f64>,
+    /// The characteristic to read just before a `set_value`, and hand to
+    /// [`encode_entity_value`] as `current`: the value goes out inside the
+    /// frame that is there. `None` when it stands alone.
+    pub current_from: Option<String>,
+    /// What to ask before sending this. `None` sends on the tap.
+    pub ask_first: Option<AskFirstDto>,
+}
+
+/// The question to put before a command that starts heat, water or motion,
+/// and what to check on the device first. See
+/// [`crate::spec::types::AskFirst`].
+#[derive(Debug, Clone)]
+pub struct AskFirstDto {
+    pub message: String,
+    pub confirm_label: String,
+    /// What the user supplies or may change: every parameter the command
+    /// leaves open, and every defaulted one.
+    pub params: Vec<ParameterDto>,
+    /// Read this and show it with the question; if it cannot be read, do not
+    /// send. Both or neither are set.
+    pub read_service_uuid: Option<String>,
+    pub read_characteristic_uuid: Option<String>,
+    /// The decoded field naming the unit the numbers are in.
+    pub unit_field: Option<String>,
+    /// The decoded field that must read [`Self::require_value`], and what to
+    /// say when it does not. All three or none are set.
+    pub require_field: Option<String>,
+    pub require_value: Option<String>,
+    pub refusal: Option<String>,
+}
+
+fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
+    let ask = command.ask_first.as_ref()?;
+    let referenced = |name: &str| {
+        command.template.as_ref().is_some_and(|template| {
+            template
+                .iter()
+                .any(|e| matches!(e, TemplateElement::Param(p) if p == name))
+        })
+    };
+    let read = ask
+        .read
+        .as_deref()
+        .and_then(|uuid| spec.find_decodable_characteristic(uuid));
+    Some(AskFirstDto {
+        message: ask.message.clone(),
+        confirm_label: ask.confirm_label.clone(),
+        params: command
+            .parameters
+            .iter()
+            .flat_map(|set| set.params.iter())
+            .filter(|(name, p)| referenced(name) && p.auto.is_none() && p.source.is_none())
+            .map(|(name, p)| ParameterDto::from((name.as_str(), p)))
+            .collect(),
+        read_service_uuid: read.map(|(service, _)| service.uuid.clone()),
+        read_characteristic_uuid: read.map(|(_, c)| c.uuid.clone()),
+        unit_field: ask.unit_field.clone(),
+        require_field: ask.require.as_ref().map(|r| r.field.clone()),
+        require_value: ask.require.as_ref().map(|r| r.value.clone()),
+        refusal: ask.require.as_ref().map(|r| r.refusal.clone()),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -656,6 +720,8 @@ pub struct CommandDto {
     /// The text to show at the opt-in point when `advanced` is set. Free text
     /// from the spec, because the right warning is device-specific.
     pub advanced_reason: Option<String>,
+    /// See [`EntityActionDto::ask_first`].
+    pub ask_first: Option<AskFirstDto>,
 }
 
 #[derive(Debug, Clone)]
@@ -713,7 +779,8 @@ pub struct ParameterDto {
     /// is why this field exists. `None` for ordinary caller-owned parameters.
     pub auto: Option<String>,
     /// Where the client fetches this value: `credential:<name>`, a secret
-    /// stored at pairing. Never a control, and never defaulted — a send that
+    /// stored at pairing, or `phone_clock`, the seconds since 1970 as the
+    /// clock on the wall shows them. Never a control, and never defaulted — a send that
     /// reaches the wire without it must fail visibly.
     pub source: Option<String>,
     /// Whether a generic control surface should draw a control for this
@@ -1187,6 +1254,19 @@ pub struct ScanMatch {
     /// mDNS service types and SSDP search targets that matched, on the Wi-Fi
     /// path. Always empty for a BLE match.
     pub matched_service_types: Vec<String>,
+    /// One opaque key per piece of evidence that counted towards
+    /// `confidence`: the matched identifiers minus the ones reported and
+    /// counted for nothing (a `low` MAC block, a SIG-assigned service UUID, a
+    /// platform company id, an un-narrowed shared service type). Two matches
+    /// at one tier compare on THIS, never on the `matched_*` lists: a rival
+    /// whose evidence is a strict subset of the best match's is not a tie
+    /// (Dart's `ScanGuess.outranks`), and a diagnostic-only identifier must
+    /// not be what makes it a subset. Keys are equal exactly when the
+    /// evidence is the same; nothing else about their text is promised.
+    /// Defaulted on the Dart side so the fixtures that build a match by hand
+    /// need not name it.
+    #[frb(default = "const []")]
+    pub promotion_evidence: Vec<String>,
 }
 
 // ── Conversions from internal types ─────────────────────────────────────────
@@ -1249,6 +1329,13 @@ pub fn advertised_resolution(
     else {
         return Ok(None);
     };
+    if let Some(read) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.advertised) {
+        let size = read(&manufacturer_data).filter(|(width, height)| {
+            feature.max_width.is_none_or(|max| *width <= max)
+                && feature.max_height.is_none_or(|max| *height <= max)
+        });
+        return Ok(size.map(|(width, height)| PanelResolutionDto { width, height }));
+    }
     let Some(adv) = feature.resolution_advertisement.as_ref() else {
         return Ok(None);
     };
@@ -1538,7 +1625,7 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .flat_map(governed)
                 .chain(lan_protocol_fallbacks(spec, &lan_protocols))
                 .collect(),
-            services: spec.services.iter().map(ServiceDto::from).collect(),
+            services: services_dto(spec),
             local_access_status: local_access_text(spec, "status"),
             local_access_summary: local_access_text(spec, "summary"),
             protocol_handler: spec.protocol_handler.clone(),
@@ -1546,6 +1633,23 @@ impl From<&DeviceSpec> for DeviceSpecDto {
             hidden_entity_names,
         }
     }
+}
+
+/// The spec's services, each command with the question to put before it.
+fn services_dto(spec: &DeviceSpec) -> Vec<ServiceDto> {
+    let mut services: Vec<ServiceDto> = spec.services.iter().map(ServiceDto::from).collect();
+    for (service, dto) in spec.services.iter().zip(&mut services) {
+        for (characteristic, dto) in service.characteristics.iter().zip(&mut dto.characteristics) {
+            for dto in &mut dto.commands {
+                dto.ask_first = characteristic
+                    .commands
+                    .as_ref()
+                    .and_then(|commands| commands.get(&dto.name))
+                    .and_then(|command| ask_first_dto(spec, command));
+            }
+        }
+    }
+    services
 }
 
 /// One string out of the spec's top-level `local_access:` block, trimmed
@@ -1607,6 +1711,13 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         min: action.min.map(|v| v as f64),
         max: action.max.map(|v| v as f64),
         fixed_params: action.fixed_values.iter().cloned().collect(),
+        current_from: action
+            .needs_current
+            .then(|| action.characteristic.uuid.clone()),
+        ask_first: action
+            .command_name
+            .and_then(|name| action.characteristic.commands.as_ref()?.get(name))
+            .and_then(|command| ask_first_dto(spec, command)),
     };
     let actions: Vec<EntityActionDto> = resolved.iter().map(action_dto).collect();
     // Only worth asking when the answer can be decoded: without a `format:`
@@ -1775,6 +1886,8 @@ impl From<(&Characteristic, &str, &Command)> for CommandDto {
                 .map(|kind| kind.as_str().to_string()),
             advanced: cmd.advanced,
             advanced_reason: cmd.advanced_reason.clone(),
+            // The spec has the reading a question may need: see `services_dto`.
+            ask_first: None,
             // Same as commands: `params` is an IndexMap, so plain iteration
             // yields the spec's declaration order.
             parameters: cmd
@@ -1948,7 +2061,12 @@ pub fn load_device_spec(yaml: String) -> anyhow::Result<DeviceSpecDto> {
 /// one.
 pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let handshake = crate::spec::initialization::handshake(&spec);
+    let mut handshake = crate::spec::initialization::handshake(&spec);
+    let keep_alives = crate::protocol::keep_alive::keep_alives(&spec);
+    // A question can only be answered by whoever is listening for it.
+    for step in keep_alives.unheard(&handshake.steps) {
+        handshake.steps.push(step);
+    }
     Ok(BleHandshakeDto {
         steps: handshake
             .steps
@@ -1963,7 +2081,8 @@ pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> 
             })
             .collect(),
         described: handshake.described,
-        replies: crate::protocol::precaster_ldm::auto_replies(&spec)
+        replies: keep_alives
+            .replies
             .into_iter()
             .map(|reply| BleAutoReplyDto {
                 service_uuid: reply.service_uuid,
@@ -1973,10 +2092,21 @@ pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> 
                 write: reply.write,
             })
             .collect(),
+        timers: keep_alives
+            .timers
+            .into_iter()
+            .map(|timer| BleKeepAliveDto {
+                service_uuid: timer.service_uuid,
+                characteristic_uuid: timer.write_uuid,
+                every_ms: timer.every_ms,
+                writes: timer.writes,
+            })
+            .collect(),
     })
 }
 
 /// A spec's connect-time handshake: what to run, and what it could not say.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct BleHandshakeDto {
     /// The executable steps, in the order they must run.
@@ -1988,6 +2118,21 @@ pub struct BleHandshakeDto {
     /// answered from the subscription a step in [`Self::steps`] opened on its
     /// characteristic.
     pub replies: Vec<BleAutoReplyDto>,
+    /// What to go on sending, once the steps are done, for as long as the
+    /// link is up.
+    #[frb(default = "const []")]
+    pub timers: Vec<BleKeepAliveDto>,
+}
+
+/// A write to repeat while connected, so that the device does not hang up.
+#[derive(Debug, Clone)]
+pub struct BleKeepAliveDto {
+    pub service_uuid: String,
+    pub characteristic_uuid: String,
+    pub every_ms: u32,
+    /// One is sent each time, in order and then from the first again: a frame
+    /// that carries a counter is a different frame every time.
+    pub writes: Vec<Vec<u8>>,
 }
 
 /// A notification the device expects an answer to, and the answer.
@@ -2054,7 +2199,21 @@ pub fn encode_entity_value(
     value: f64,
 ) -> anyhow::Result<EntityWriteDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    encode_entity_value_with_spec(&spec, entity_name, entity_index, value)
+    encode_entity_value_with_spec(&spec, entity_name, entity_index, value, None)
+}
+
+/// [`encode_entity_value`] for an action that names an
+/// [`EntityActionDto::current_from`]: `current` is what that characteristic
+/// just read.
+pub fn encode_entity_value_into(
+    spec_yaml: String,
+    entity_name: String,
+    entity_index: Option<u32>,
+    value: f64,
+    current: Vec<u8>,
+) -> anyhow::Result<EntityWriteDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    encode_entity_value_with_spec(&spec, entity_name, entity_index, value, Some(current))
 }
 
 /// [`encode_entity_value`] against a spec that is already parsed — the body
@@ -2064,6 +2223,7 @@ pub(crate) fn encode_entity_value_with_spec(
     entity_name: String,
     entity_index: Option<u32>,
     value: f64,
+    current: Option<Vec<u8>>,
 ) -> anyhow::Result<EntityWriteDto> {
     let entity = select_entity(spec, &entity_name, entity_index)?;
 
@@ -2097,6 +2257,17 @@ pub(crate) fn encode_entity_value_with_spec(
     let raw = transform.encode_for(value, &value_type).ok_or_else(|| {
         anyhow::anyhow!("entity '{entity_name}' declares scale 0, which cannot be inverted")
     })?;
+
+    if action.needs_current {
+        let current = current.ok_or_else(|| {
+            anyhow::anyhow!("'{entity_name}' is set inside the device's current frame, unread")
+        })?;
+        return Ok(EntityWriteDto {
+            service_uuid: action.service.uuid.clone(),
+            characteristic_uuid: action.characteristic.uuid.clone(),
+            bytes: patch_current(action, current, raw)?,
+        });
+    }
 
     let mut sent_command = None;
     let bytes = match action.command_name {
@@ -2150,6 +2321,46 @@ pub(crate) fn encode_entity_value_with_spec(
         characteristic_uuid: action.characteristic.uuid.clone(),
         bytes,
     })
+}
+
+/// `current` with the field an action's one parameter is named after set to
+/// `raw`, and every other byte as the device had it.
+fn patch_current(
+    action: &bindings::ResolvedAction<'_>,
+    mut current: Vec<u8>,
+    raw: f64,
+) -> anyhow::Result<Vec<u8>> {
+    let name = action.user_params.first().copied().unwrap_or_default();
+    let command = action
+        .command_name
+        .and_then(|command| action.characteristic.commands.as_ref()?.get(command));
+    let field = action
+        .characteristic
+        .format
+        .iter()
+        .flatten()
+        .find(|f| f.name == name);
+    let (Some(command), Some(field)) = (command, field) else {
+        anyhow::bail!("'{name}' vanished from the spec");
+    };
+    let expected = crate::codec::types::encoded_len(command);
+    if expected != Some(current.len()) {
+        anyhow::bail!(
+            "the device's frame is {} bytes, not the {expected:?} this command writes",
+            current.len()
+        );
+    }
+    let (min, max) = (action.min.map(|v| v as f64), action.max.map(|v| v as f64));
+    if min.is_some_and(|m| raw < m) || max.is_some_and(|m| raw > m) {
+        anyhow::bail!("{raw} is outside what '{name}' may be");
+    }
+    let value =
+        crate::codec::types::encode_scalar(raw, &field.field_type, name, field.is_big_endian())?;
+    current
+        .get_mut(field.offset..field.offset + value.len())
+        .ok_or_else(|| anyhow::anyhow!("'{name}' is past the end of the frame"))?
+        .copy_from_slice(&value);
+    Ok(current)
 }
 
 // ── Network (SOAP) control ──────────────────────────────────────────────────
@@ -2231,6 +2442,17 @@ pub struct NetworkActionDto {
     /// them the command is missing a parameter and the renderer refuses it.
     #[frb(default = "const []")]
     pub fixed_params: Vec<NetworkFixedParamDto>,
+    /// What to ask a person before every send of this action. Null for one a
+    /// tap may simply send. A caller with nobody to ask must not send it: on
+    /// a grill it lights a fire.
+    pub confirm: Option<String>,
+    /// The values [`Self::confirm`] is about, or empty for all of them.
+    #[frb(default = "const []")]
+    pub confirm_values: Vec<String>,
+    /// The choices for this action's own value, on an entity that states no
+    /// list for itself. An air conditioner's mode and fan speed differ.
+    #[frb(default = "const []")]
+    pub choices: Vec<NetworkOptionDto>,
 }
 
 /// A command parameter filled from a client-held value rather than the UI:
@@ -2254,12 +2476,20 @@ pub struct NetworkSourceParamDto {
 /// response is the schema's: every element whose local name is [`Self::item`]
 /// is one entry, the attribute named [`Self::value_attribute`] is its raw
 /// value, the element's trimmed text is its label.
+///
+/// With [`Self::socket_uri`] it is asked for on the device's WebSocket
+/// instead, and answered in JSON: [`Self::item`] is the array in the reply's
+/// payload (empty for the payload itself), [`Self::value_attribute`] and
+/// [`Self::label_attribute`] members of each entry.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct QuerySourceDto {
     pub method: String,
     pub path: String,
     pub item: String,
     pub value_attribute: String,
+    pub socket_uri: Option<String>,
+    pub label_attribute: Option<String>,
 }
 
 /// A spec-declared control or reading on a network device: what to draw,
@@ -2410,6 +2640,13 @@ impl NetworkActionDto {
                     value: value.clone(),
                 })
                 .collect(),
+            confirm: action.confirm.as_ref().map(|(ask, _)| ask.to_string()),
+            confirm_values: action
+                .confirm
+                .iter()
+                .flat_map(|(_, values)| values.clone())
+                .collect(),
+            choices: Vec::new(),
         }
     }
 
@@ -2437,6 +2674,9 @@ impl NetworkActionDto {
             max: control.max,
             unit: (control.role == "set_color_temperature").then(|| "K".to_string()),
             fixed_params: Vec::new(),
+            confirm: None,
+            confirm_values: Vec::new(),
+            choices: Vec::new(),
         }
     }
 }
@@ -2529,12 +2769,22 @@ fn roomba_network_entities(spec: &DeviceSpec) -> Vec<NetworkEntityDto> {
                     max: None,
                     unit: None,
                     fixed_params: Vec::new(),
+                    confirm: None,
+                    confirm_values: Vec::new(),
+                    choices: Vec::new(),
                 })
                 .collect(),
             setpoint_min: None,
             setpoint_max: None,
             setpoint_step: None,
         })
+        .collect()
+}
+
+fn option_dtos(table: Vec<(String, String)>) -> Vec<NetworkOptionDto> {
+    table
+        .into_iter()
+        .map(|(raw, label)| NetworkOptionDto { raw, label })
         .collect()
 }
 
@@ -2548,12 +2798,24 @@ fn resolve_query_source(
     source: Option<&crate::spec::types::QuerySource>,
 ) -> Option<QuerySourceDto> {
     let source = source?;
+    if source.socket_uri.is_some() {
+        return Some(QuerySourceDto {
+            method: String::new(),
+            path: String::new(),
+            item: source.item.clone(),
+            value_attribute: source.value.clone(),
+            socket_uri: source.socket_uri.clone(),
+            label_attribute: source.label.clone(),
+        });
+    }
     let (method, path) = crate::protocol::http::endpoint_request(spec, &source.command)?;
     Some(QuerySourceDto {
         method,
         path,
         item: source.item.clone(),
         value_attribute: source.value.clone(),
+        socket_uri: None,
+        label_attribute: None,
     })
 }
 
@@ -2735,13 +2997,20 @@ fn network_surface_for(
                 // from the bound command's parameter when it does not — see
                 // `bindings::entity_options`, which is the one place that
                 // decides it.
-                options: bindings::entity_options(entity, &actions)
-                    .into_iter()
-                    .map(|(raw, label)| NetworkOptionDto { raw, label })
-                    .collect(),
+                options: option_dtos(bindings::entity_options(entity, &actions)),
                 options_source: resolve_query_source(&spec, entity.options_source.as_ref()),
                 state_source: resolve_query_source(&spec, entity.state_source.as_ref()),
-                actions: actions.iter().map(NetworkActionDto::from).collect(),
+                actions: actions
+                    .iter()
+                    .map(|action| NetworkActionDto {
+                        choices: if entity.options().is_empty() {
+                            option_dtos(bindings::action_choices(action))
+                        } else {
+                            Vec::new()
+                        },
+                        ..NetworkActionDto::from(action)
+                    })
+                    .collect(),
                 setpoint_min: entity.setpoint_min().or_else(|| {
                     actions
                         .iter()
@@ -2993,7 +3262,6 @@ pub struct HttpRequestDto {
     /// two correct paths and no way to know which board answered until it
     /// asks. Defaulted on the Dart side so the callers that build a request
     /// by hand need not name it.
-    #[frb(default = "null")]
     pub path_fallback: Option<String>,
 }
 
@@ -3204,6 +3472,8 @@ pub fn yeelight_decode_reply(request_json: String, line: String) -> YeelightRepl
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainLanRequestDto {
     /// `plain_udp_json` (one datagram, a JSON reply expected),
+    /// `plain_udp_text` and `plain_udp_frame` (one datagram, answered as
+    /// [`plain_lan_decode_binary_reply`] reads it),
     /// `plain_tcp_text` (one line down a socket, terminator included),
     /// `plain_tcp_hex` (one frame of bytes down a socket, complete),
     /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]) or
@@ -3216,6 +3486,8 @@ pub struct PlainLanRequestDto {
     /// no answer is expected. Read them with
     /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` or
     /// `plain_tcp_slip` one, anything but zero means "until it stops talking".
+    /// For a datagram read by the same function, not zero marks a reading and
+    /// zero a command.
     #[frb(default = "0")]
     pub reply_length: u32,
     /// What to ask first, on the same socket: [`plain_lan_address`] turns the
@@ -3225,6 +3497,66 @@ pub struct PlainLanRequestDto {
     /// [`plain_lan_decode_slip_reply`].
     #[frb(default = "const {}")]
     pub names: HashMap<u32, String>,
+    /// What [`plain_lan_settle`] has to fill in before `payload` can go out.
+    #[frb(default = "const []")]
+    pub blanks: Vec<PlainLanBlankDto>,
+    /// How many times a datagram may be sent before the device is called
+    /// silent. One means never again without a person asking.
+    #[frb(default = "3")]
+    pub attempts: u32,
+    /// What to ask the device first. [`plain_lan_refusal`] says whether the
+    /// answer allows this request at all.
+    pub check: Option<PlainLanCheckDto>,
+    /// A datagram to send just ahead of this one, when it can be filled.
+    pub lead: Option<PlainLanFrameDto>,
+    /// The port to send from and listen on, or zero for any.
+    #[frb(default = "0")]
+    pub local_port: u16,
+}
+
+/// Bytes of a datagram to be filled from a reply field, or from the client's
+/// own counter when `field` is `sequence`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanBlankDto {
+    pub offset: u32,
+    pub length: u32,
+    pub field: String,
+}
+
+/// A datagram and what is still missing from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanFrameDto {
+    pub payload: Vec<u8>,
+    pub blanks: Vec<PlainLanBlankDto>,
+}
+
+/// A question to put to the device ahead of a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanCheckDto {
+    pub question: PlainLanFrameDto,
+    /// What this device answered earlier will do.
+    pub remembered: bool,
+    /// Send the request even if nothing answers.
+    pub optional: bool,
+}
+
+impl From<crate::protocol::plain_lan::Blank> for PlainLanBlankDto {
+    fn from(blank: crate::protocol::plain_lan::Blank) -> Self {
+        Self {
+            offset: blank.offset as u32,
+            length: blank.length as u32,
+            field: blank.field,
+        }
+    }
+}
+
+impl From<crate::protocol::plain_lan::Frame> for PlainLanFrameDto {
+    fn from(frame: crate::protocol::plain_lan::Frame) -> Self {
+        Self {
+            payload: frame.bytes,
+            blanks: frame.blanks.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// A question whose answer completes a `plain_tcp_tagged` payload.
@@ -3252,6 +3584,15 @@ impl From<crate::protocol::plain_lan::PlainRequest> for PlainLanRequestDto {
                 blank: ask.blank,
             }),
             names: request.names.into_iter().collect(),
+            blanks: request.blanks.into_iter().map(Into::into).collect(),
+            attempts: request.attempts,
+            check: request.check.map(|check| PlainLanCheckDto {
+                question: check.question.into(),
+                remembered: check.remembered,
+                optional: check.optional,
+            }),
+            lead: request.lead.map(Into::into),
+            local_port: request.local_port,
         }
     }
 }
@@ -3308,7 +3649,55 @@ pub fn plain_lan_decode_reply(payload: Vec<u8>) -> PlainLanReplyDto {
     crate::protocol::plain_lan::decode_reply(&payload).into()
 }
 
-/// Read the status frame a `plain_tcp_hex` state request was answered with.
+/// Fill a datagram's blanks from what the device has said and the client's
+/// own `sequence`. An error names the first one nothing was given for.
+pub fn plain_lan_settle(
+    frame: PlainLanFrameDto,
+    fields: HashMap<String, String>,
+) -> anyhow::Result<Vec<u8>> {
+    let blanks: Vec<_> = frame
+        .blanks
+        .into_iter()
+        .map(|blank| crate::protocol::plain_lan::Blank {
+            offset: blank.offset as usize,
+            length: blank.length as usize,
+            field: blank.field,
+        })
+        .collect();
+    Ok(crate::protocol::plain_lan::settle(
+        &frame.payload,
+        &blanks,
+        &fields.into_iter().collect(),
+    )?)
+}
+
+/// Why a device that answered its check with `fields` must not be sent
+/// `payload`, in words for the person who asked. `None` when it may be.
+pub fn plain_lan_refusal(payload: Vec<u8>, fields: HashMap<String, String>) -> Option<String> {
+    crate::protocol::plain_lan::refusal(&payload, &fields.into_iter().collect())
+}
+
+/// Read a discovery reply that is a struct of bytes rather than text: what a
+/// spec's `binary:` identity keys name. `None` for a datagram that is not one
+/// of the kinds known here, this app's own broadcast coming back included.
+pub fn binary_discovery_fields(datagram: Vec<u8>) -> Option<HashMap<String, String>> {
+    crate::protocol::binary_discovery::fields(&datagram).map(|f| f.into_iter().collect())
+}
+
+/// The frame that asks a device's main WebSocket for a [`QuerySourceDto`].
+pub fn render_network_websocket_query(
+    spec_yaml: String,
+    uri: String,
+    request_id: i64,
+) -> anyhow::Result<String> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    Ok(crate::protocol::websocket::render_query(
+        &spec, &uri, request_id,
+    )?)
+}
+
+/// Read the status frame a `plain_tcp_hex` state request was answered with,
+/// or the datagram that answered a `plain_udp_text` or `plain_udp_frame` one.
 /// `request` is the payload that was sent, which is what says how to read it.
 pub fn plain_lan_decode_binary_reply(request: Vec<u8>, payload: Vec<u8>) -> PlainLanReplyDto {
     crate::protocol::plain_lan::decode_binary_reply(&request, &payload).into()
@@ -5130,6 +5519,53 @@ impl MatchAxes {
         }
     }
 
+    /// The individual pieces of evidence [`agreeing`](Self::agreeing) counts,
+    /// one key each, for [`ScanMatch::promotion_evidence`].
+    ///
+    /// Exactly the classes `agreeing` admits, item by item rather than axis
+    /// by axis -- keep the two in step. Everything `agreeing` leaves out is
+    /// left out here for the same reason: a low-confidence OUI, a SIG service
+    /// UUID, a platform company id and a shared service type are reported in
+    /// the `matched_*` lists and never count, so a caller comparing two
+    /// matches' evidence must not count them either. Before this existed the
+    /// app compared the diagnostic lists, and a Govee H5075's shared Telink
+    /// block (A4:C1:38, declared `low`) made its spec "better evidenced" than
+    /// the RGBIC light's, which it honestly ties with.
+    fn promotion_evidence(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+        if self.by_name_prefix {
+            keys.push("name".to_string());
+        }
+        keys.extend(
+            self.service_uuids
+                .iter()
+                .map(|u| format!("service:{}", normalize_uuid(u))),
+        );
+        keys.extend(self.manufacturer_prefixes.iter().map(|p| {
+            let hex: String = p.prefix.iter().map(|b| format!("{b:02x}")).collect();
+            format!("data:{:04x}:{hex}", p.company_id)
+        }));
+        keys.extend(
+            self.service_types
+                .iter()
+                .map(|t| format!("type:{}", t.to_ascii_lowercase())),
+        );
+        if self.narrowed_shared {
+            keys.push("narrowed-shared-type".to_string());
+        }
+        keys.extend(
+            self.company_ids
+                .iter()
+                .map(|id| format!("company:{id:04x}")),
+        );
+        if self.mac_prefix_confidence() >= MacPrefixConfidence::Medium {
+            if let Some(mac) = &self.mac_prefix {
+                keys.push(format!("mac:{}", mac.prefix.to_ascii_lowercase()));
+            }
+        }
+        keys
+    }
+
     fn confidence(&self) -> MatchConfidence {
         // Both lists here are only the vendor-specific half. A match on
         // `_hue._tcp` is proof-shaped, a match on `upnp:rootdevice` is not, and
@@ -5285,15 +5721,17 @@ pub struct TxtMatchGroupDto {
 /// dozen-odd regex specs would otherwise recompile on every scan tick. A
 /// pattern that fails to compile caches its failure too: a malformed spec
 /// must not be retried 137 times a second, and it must never match.
-fn regex_for(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
+fn regex_for(pattern: &str) -> Option<std::sync::Arc<fancy_regex::Regex>> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<regex::Regex>>>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<fancy_regex::Regex>>>>> =
+        OnceLock::new();
     /// Remote spec packs can feed a stream of never-repeating patterns, so
     /// the map is bounded the way the spec cache is — one arbitrary entry
     /// evicted per insert at the bound — tiny against hostility, generous
     /// for a catalogue's worth of matchers.
-    const CACHE_MAX_ENTRIES: usize = 64;
+    /// The catalogue alone has over 64.
+    const CACHE_MAX_ENTRIES: usize = 256;
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     // Poisoning is taken back, not swallowed: `.ok()?` here meant one panic
     // anywhere while the lock was held silently disabled EVERY regex matcher
@@ -5316,20 +5754,7 @@ fn regex_for(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
     }
     cache
         .entry(pattern.to_string())
-        .or_insert_with(|| {
-            // Bounded compilation: a hostile pattern may otherwise allocate
-            // regex's 10 MB default before failing. A megabyte covers every
-            // matcher shape the catalogue writes (short anchored
-            // alternations) many times over; one that will not fit fails
-            // closed into the cached None — matches nothing, like any other
-            // uncompilable pattern.
-            regex::RegexBuilder::new(pattern)
-                .size_limit(1 << 20)
-                .dfa_size_limit(1 << 20)
-                .build()
-                .ok()
-                .map(Arc::new)
-        })
+        .or_insert_with(|| crate::spec::matcher_regex::compile(pattern).map(Arc::new))
         .clone()
 }
 
@@ -5354,7 +5779,7 @@ pub(crate) fn value_matches(kind: &str, needle: &str, haystack: &str) -> bool {
         "contains" => haystack
             .to_ascii_lowercase()
             .contains(&needle.to_ascii_lowercase()),
-        "regex" => regex_for(needle).is_some_and(|re| re.is_match(haystack)),
+        "regex" => regex_for(needle).is_some_and(|re| re.is_match(haystack).unwrap_or(false)),
         // A comparison this build does not implement matches nothing. The
         // spec asked for something specific; guessing a looser rule is how a
         // matcher that exists to EXCLUDE devices starts including them.
@@ -6143,6 +6568,7 @@ fn rank_matches(
             let matched_service_types = axes.all_service_types();
             let matched_service_uuids = axes.all_service_uuids();
             let matched_company_ids = axes.all_company_ids();
+            let promotion_evidence = axes.promotion_evidence();
             (!axes.is_empty()).then(|| ScanMatch {
                 spec_index: index as u32,
                 device_name: identity.device_name.clone(),
@@ -6161,6 +6587,7 @@ fn rank_matches(
                 service_data_evidence: axes.service_data,
                 matched_mac_prefix: axes.mac_prefix,
                 matched_service_types,
+                promotion_evidence,
             })
         })
         .collect();
@@ -6271,7 +6698,7 @@ pub(crate) fn match_scanned_over(
 /// Encode a named command into bytes for a BLE write.
 ///
 /// Provide either `spec_yaml` (custom device) or `service_uuid` (standard
-/// profile — though standard profiles are read-only). When both are supplied,
+/// profile). When both are supplied,
 /// the spec wins — see [`select_protocol`].
 pub fn encode_command(
     spec_yaml: Option<String>,
@@ -6330,6 +6757,27 @@ pub fn encode_command_writes(
     }
     let proto = select_protocol(None, service_uuid.as_deref())?;
     Ok(proto.encode_command_writes(&char_uuid, &command_name, &params)?)
+}
+
+/// [`encode_command_writes`] for a command that carries stored credentials
+/// (`source: credential:<name>` on a `bytes` parameter), by credential name.
+/// One that is missing or of the wrong length fails the encode.
+pub fn encode_command_writes_with_credentials(
+    spec_yaml: String,
+    service_uuid: Option<String>,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    credentials: HashMap<String, Vec<u8>>,
+) -> anyhow::Result<Vec<Vec<u8>>> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let proto = crate::protocol::generic::GenericProtocol::scoped(spec, service_uuid);
+    Ok(proto.encode_command_writes_with_credentials(
+        &char_uuid,
+        &command_name,
+        &params,
+        &credentials,
+    )?)
 }
 
 pub(crate) fn encode_command_writes_with_spec(
@@ -6481,14 +6929,26 @@ pub fn panel_resolution_from_reply(
 /// answers in between. `None` for every command that is only a write, which
 /// [`encode_command_writes`] encodes; that one refuses what this returns a
 /// plan for, so a caller asks here first.
+///
+/// With no spec, `service_uuid` names a standard service, as for
+/// [`encode_command_writes`]: its control points answer every command.
 pub fn encode_command_exchange(
-    spec_yaml: String,
+    spec_yaml: Option<String>,
     service_uuid: Option<String>,
     char_uuid: String,
     command_name: String,
     params: HashMap<String, f64>,
     max_payload_per_write: u32,
 ) -> anyhow::Result<Option<ImageWritePlanDto>> {
+    let Some(spec_yaml) = spec_yaml else {
+        let Some((service_uuid, profile)) =
+            service_uuid.and_then(|uuid| profiles::lookup(&uuid).map(|p| (uuid, p)))
+        else {
+            return Ok(None);
+        };
+        let plan = profile.exchange(&char_uuid, &command_name, &params, None)?;
+        return Ok(plan.map(|plan| image_plan_in(service_uuid, plan, 0)));
+    };
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
     let Some(exchange) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.exchange)
     else {
@@ -6541,8 +7001,18 @@ fn image_plan_dto(
             reason: "the encoded plan targets no characteristic any declared service carries"
                 .to_string(),
         })?;
-    Ok(ImageWritePlanDto {
+    Ok(image_plan_in(service_uuid, frame, frame_index))
+}
+
+/// The plan of `frame`, whose every write is in `service_uuid`.
+fn image_plan_in(
+    service_uuid: String,
+    frame: crate::protocol::EncodedFrame,
+    frame_index: u32,
+) -> ImageWritePlanDto {
+    ImageWritePlanDto {
         service_uuid,
+        finished_reply: frame.finished_reply,
         inter_write_delay_ms: frame.inter_write_delay_ms,
         next_frame_index: frame_index.wrapping_add(frame.packets),
         writes: frame
@@ -6595,7 +7065,7 @@ fn image_plan_dto(
             notify_characteristic_uuid: s.notify_characteristic_uuid,
             timeout_ms: s.timeout_ms,
         }),
-    })
+    }
 }
 
 /// A decoded Brother QL 32-byte status reply, for the printer card.
@@ -7370,11 +7840,20 @@ pub(crate) fn decode_with_protocol(
     bytes: &[u8],
 ) -> anyhow::Result<Vec<DecodedValueDto>> {
     let decoded = proto.decode_value(char_uuid, bytes)?;
+    Ok(present(proto, char_uuid, &decoded))
+}
+
+/// Decoded fields with everything their protocol says about showing them.
+fn present(
+    proto: &dyn DeviceProtocol,
+    char_uuid: &str,
+    decoded: &crate::codec::types::DecodedValues,
+) -> Vec<DecodedValueDto> {
     // Presentation metadata is looked up by field name rather than by position:
     // `decode_all_fields` collapses a repeated field name into one entry, so the
     // two lists are not guaranteed to line up index for index.
     let meta = proto.field_meta_for_characteristic(char_uuid);
-    Ok(decoded
+    decoded
         .iter()
         .map(|(name, value)| {
             let mut dto = DecodedValueDto::from((name.as_str(), value));
@@ -7425,58 +7904,230 @@ pub(crate) fn decode_with_protocol(
             }
             dto
         })
-        .collect())
+        .collect()
 }
 
 // ── Standard profile types and API ─────────────────────────────────────────
 
-/// Info about a recognized standard Bluetooth profile.
-#[derive(Debug, Clone)]
-pub struct ProfileInfoDto {
-    pub service_uuid: String,
-    pub profile_name: String,
-    pub characteristics: Vec<ProfileCharacteristicDto>,
-}
-
-/// A characteristic within a standard profile.
-#[derive(Debug, Clone)]
-pub struct ProfileCharacteristicDto {
-    pub uuid: String,
-    pub name: String,
-    pub can_read: bool,
-    pub can_write: bool,
-    pub can_notify: bool,
-}
-
-/// Given a list of discovered service UUIDs, return info about any that
-/// match recognized standard Bluetooth profiles (Battery, Device Info, etc.).
+/// The services among `service_uuids` that the Bluetooth SIG defines and this
+/// core can read or drive with no device spec: Battery, Heart Rate, Fitness
+/// Machine and the rest of [`profiles`].
 ///
-/// Services that don't match a standard profile are omitted from the result.
-pub fn identify_standard_profiles(service_uuids: Vec<String>) -> Vec<ProfileInfoDto> {
+/// In the shape a spec's own services come in, so one set of controls draws
+/// both. Values are read with [`decode_standard_value`], and commands encoded
+/// by passing no spec. Services with no built-in profile are left out.
+pub fn identify_standard_profiles(service_uuids: Vec<String>) -> Vec<ServiceDto> {
     service_uuids
         .iter()
         .filter_map(|uuid| {
-            profiles::lookup(uuid).map(|profile| ProfileInfoDto {
+            let profile = profiles::lookup(uuid)?;
+            let proto = profile.create_protocol();
+            Some(ServiceDto {
                 // Lowercased for the same reason `match_device_to_spec`
                 // lowercases its matched UUIDs: Dart callers get one
                 // predictable casing regardless of what the platform's
                 // scanner reported.
-                service_uuid: uuid.to_ascii_lowercase(),
-                profile_name: profile.name().to_string(),
+                uuid: uuid.to_ascii_lowercase(),
+                name: profile.name().to_string(),
                 characteristics: profile
                     .characteristics()
                     .into_iter()
-                    .map(|c| ProfileCharacteristicDto {
-                        uuid: c.uuid,
-                        name: c.name,
-                        can_read: c.can_read,
-                        can_write: c.can_write,
-                        can_notify: c.can_notify,
-                    })
+                    .map(|c| standard_characteristic(profile, proto.as_ref(), c))
                     .collect(),
             })
         })
         .collect()
+}
+
+fn standard_characteristic(
+    profile: profiles::StandardProfile,
+    proto: &dyn DeviceProtocol,
+    c: profiles::ProfileCharacteristicInfo,
+) -> CharacteristicDto {
+    CharacteristicDto {
+        commands: profile
+            .commands(&c.uuid)
+            .iter()
+            .map(|command| CommandDto {
+                name: command.name.to_string(),
+                description: command.description.to_string(),
+                parameters: command.params.iter().map(standard_parameter).collect(),
+                is_fixed: command.params.iter().all(|p| p.wire.is_clock()),
+                is_encodable: true,
+                unsupported_encoding: None,
+                locate: None,
+                advanced: command.caution.is_some(),
+                advanced_reason: command.caution.map(str::to_string),
+                ask_first: None,
+            })
+            .collect(),
+        // Where each field sits depends on the record's own flags, so there is
+        // no offset or length to state.
+        format_fields: proto
+            .fields_for_characteristic(&c.uuid)
+            .into_iter()
+            .map(|name| FormatFieldDto {
+                name,
+                field_type: "standard".to_string(),
+                offset: 0,
+                length: 0,
+            })
+            .collect(),
+        uuid: c.uuid,
+        name: c.name,
+        can_read: c.can_read,
+        can_write: c.can_write,
+        can_notify: c.can_notify,
+    }
+}
+
+fn standard_parameter(p: &profiles::sig::ParamDef) -> ParameterDto {
+    let clock = p.wire.is_clock();
+    let choices = !p.labels.is_empty();
+    ParameterDto {
+        name: p.name.to_string(),
+        value_type: p.wire.type_name().to_string(),
+        min: Some(p.min as f64),
+        max: Some(p.max as f64),
+        allowed: choices.then(|| (p.min..=p.max).collect()),
+        labels: choices.then(|| p.labels.iter().map(|l| l.to_string()).collect()),
+        description: None,
+        scale: (p.per_unit != 1).then(|| 1.0 / f64::from(p.per_unit)),
+        value_offset: None,
+        unit: p.unit.map(str::to_string),
+        default: None,
+        auto: None,
+        source: clock.then(|| PHONE_CLOCK.to_string()),
+        user_settable: !clock,
+    }
+}
+
+/// The [`ParameterDto::source`] of a value the client reads off its own
+/// clock: seconds since 1970 as the clock on the wall shows them, with no
+/// time zone taken off.
+const PHONE_CLOCK: &str = "phone_clock";
+
+/// Decode a value of a standard service, whatever any spec says about it.
+///
+/// `recent` is the notifications of the same characteristic just before
+/// `bytes`, oldest first: a cadence is the difference between two records and
+/// a gym machine may split one set of readings over several. Empty is fine and
+/// yields what the one record holds by itself.
+pub fn decode_standard_value(
+    service_uuid: String,
+    char_uuid: String,
+    recent: Vec<Vec<u8>>,
+    bytes: Vec<u8>,
+) -> anyhow::Result<Vec<DecodedValueDto>> {
+    let proto = select_protocol(None, Some(&service_uuid))?;
+    let decoded = proto.decode_after(&char_uuid, &recent, &bytes)?;
+    Ok(present(proto.as_ref(), &char_uuid, &decoded))
+}
+
+/// The characteristic, in the same service, whose value a command to
+/// `char_uuid` is completed with: read it just before and hand it to
+/// [`encode_standard_command`]. `None` for nearly all of them, which
+/// [`encode_command_exchange`] and [`encode_command_writes`] encode.
+pub fn standard_command_needs(service_uuid: String, char_uuid: String) -> Option<String> {
+    profiles::lookup(&service_uuid)?.needs(&char_uuid)
+}
+
+/// A command of a standard service that is completed with `state`, the value
+/// just read of what [`standard_command_needs`] named: an audio device's
+/// change counter, or whether a glucose sensor wants a checksum.
+pub fn encode_standard_command(
+    service_uuid: String,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    state: Vec<u8>,
+) -> anyhow::Result<ImageWritePlanDto> {
+    let plan = profiles::lookup(&service_uuid)
+        .ok_or(crate::error::ProtocolError::NoProtocolForRequest)?
+        .exchange(&char_uuid, &command_name, &params, Some(&state))?
+        .ok_or_else(|| crate::error::ProtocolError::NoCommands {
+            uuid: char_uuid.clone(),
+        })?;
+    Ok(image_plan_in(service_uuid, plan, 0))
+}
+
+/// One signal of an Automation IO module's Digital characteristic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigitalStateDto {
+    Off,
+    On,
+    /// Driven neither way.
+    Floating,
+    /// The module cannot say.
+    Unknown,
+}
+
+/// The signals in a Digital characteristic's value, first to last. `count` is
+/// its Number of Digitals descriptor (0x2909), when that could be read.
+pub fn decode_digitals(bytes: Vec<u8>, count: Option<u8>) -> Vec<DigitalStateDto> {
+    use profiles::automation_io::{decode_digitals, DigitalState};
+    decode_digitals(&bytes, count)
+        .into_iter()
+        .map(|state| match state {
+            DigitalState::Off => DigitalStateDto::Off,
+            DigitalState::On => DigitalStateDto::On,
+            DigitalState::Floating => DigitalStateDto::Floating,
+            DigitalState::Unknown => DigitalStateDto::Unknown,
+        })
+        .collect()
+}
+
+/// The write that switches signal `index`, from 0, of a Digital
+/// characteristic of `count`, and leaves its other signals alone.
+pub fn encode_digital(count: u8, index: u8, on: bool) -> anyhow::Result<Vec<u8>> {
+    Ok(profiles::automation_io::encode_digital(count, index, on)?)
+}
+
+/// What an Analog characteristic's descriptors say about it.
+#[derive(Debug, Clone)]
+pub struct AnalogFormatDto {
+    pub unit: Option<String>,
+    /// Digits after the point worth showing.
+    pub places: u32,
+    /// What it can be set to, in `unit`.
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Read an Analog characteristic's Presentation Format (0x2904) and Valid
+/// Range (0x2906) descriptors, either of which may be missing.
+pub fn describe_analog(
+    presentation: Option<Vec<u8>>,
+    valid_range: Option<Vec<u8>>,
+) -> AnalogFormatDto {
+    let format = analog_format(&presentation, &valid_range);
+    AnalogFormatDto {
+        places: format.places(),
+        unit: format.unit,
+        min: format.min,
+        max: format.max,
+    }
+}
+
+/// An Analog characteristic's value in its unit, or `None` for no number.
+pub fn decode_analog(bytes: Vec<u8>, presentation: Option<Vec<u8>>) -> Option<f64> {
+    analog_format(&presentation, &None).decode(&bytes)
+}
+
+/// The write that sets an Analog characteristic to `value`, in its unit.
+pub fn encode_analog(
+    value: f64,
+    presentation: Option<Vec<u8>>,
+    valid_range: Option<Vec<u8>>,
+) -> anyhow::Result<Vec<u8>> {
+    Ok(analog_format(&presentation, &valid_range).encode(value)?)
+}
+
+fn analog_format(
+    presentation: &Option<Vec<u8>>,
+    valid_range: &Option<Vec<u8>>,
+) -> profiles::automation_io::AnalogFormat {
+    profiles::automation_io::AnalogFormat::new(presentation.as_deref(), valid_range.as_deref())
 }
 
 // ── Device adoption (WiFi SoftAP setup) ──────────────────────────────────────
@@ -9820,6 +10471,55 @@ device:
     }
 
     #[test]
+    fn promotion_evidence_leaves_out_what_does_not_vote() {
+        // ScanGuess.outranks compares two same-tier matches on this list. A
+        // low OUI, a SIG service UUID and a platform company id are all
+        // reported in `matched_*` and count for nothing in `agreeing`, so
+        // none may appear here either, or a Battery Service or a shared
+        // Telink block makes one of two honestly tied specs "better
+        // evidenced" than the other.
+        let mut identity = scan_identity();
+        identity.service_uuids = vec![
+            "0000fff0-0000-1000-8000-00805f9b34fb".into(),
+            "0000180f-0000-1000-8000-00805f9b34fb".into(),
+        ];
+        identity.company_ids = vec![0x03C1, 0x004C];
+        let device = ScannedDeviceDto {
+            name: "TEST_Kitchen".into(),
+            service_uuids: vec![
+                "0000FFF0-0000-1000-8000-00805F9B34FB".into(),
+                "0000180F-0000-1000-8000-00805F9B34FB".into(),
+            ],
+            company_ids: vec![0x03C1, 0x004C],
+            mac_address: Some("C4-7C-8D-11-22-33".into()),
+            ..anonymous_device()
+        };
+        let m = &match_scanned_device(vec![identity], device)[0];
+        assert_eq!(m.matched_service_uuids.len(), 2, "both still reported");
+        assert_eq!(m.matched_company_ids.len(), 2, "both still reported");
+        assert!(m.matched_mac_prefix.is_some(), "still reported");
+        assert_eq!(
+            m.promotion_evidence,
+            vec!["name", "service:fff0", "company:03c1"],
+            "battery service, Apple's id and the low block do not vote"
+        );
+    }
+
+    #[test]
+    fn promotion_evidence_keeps_a_medium_oui() {
+        let device = ScannedDeviceDto {
+            name: "TEST_Kitchen".into(),
+            mac_address: Some("C4-7C-8D-11-22-33".into()),
+            ..anonymous_device()
+        };
+        let m = &match_scanned_device(
+            vec![scan_identity_with_oui(MacPrefixConfidence::Medium)],
+            device,
+        )[0];
+        assert_eq!(m.promotion_evidence, vec!["name", "mac:c4:7c:8d"]);
+    }
+
+    #[test]
     fn two_weak_axes_agreeing_are_strong() {
         // A block that really is the vendor's, on a device also carrying the
         // vendor's name prefix: two independent signals, so this is the pile
@@ -10152,11 +10852,14 @@ device:
             );
         }
         assert!(
-            regex_for("(?i)^govee").unwrap().is_match("GOVEE_H6001"),
+            regex_for("(?i)^govee")
+                .unwrap()
+                .is_match("GOVEE_H6001")
+                .unwrap(),
             "(?i) must actually fold case"
         );
         assert!(
-            regex_for(r"^S\d").unwrap().is_match("S3"),
+            regex_for(r"^S\d").unwrap().is_match("S3").unwrap(),
             r"\d must actually match a digit"
         );
     }
@@ -11199,16 +11902,16 @@ device:
 
         let battery = profiles
             .iter()
-            .find(|p| p.profile_name == "Battery Service")
+            .find(|p| p.name == "Battery Service")
             .unwrap();
-        assert_eq!(battery.characteristics.len(), 1);
+        assert_eq!(battery.characteristics.len(), 2);
         assert_eq!(battery.characteristics[0].name, "Battery Level");
         assert!(battery.characteristics[0].can_read);
         assert!(battery.characteristics[0].can_notify);
 
         let device_info = profiles
             .iter()
-            .find(|p| p.profile_name == "Device Information")
+            .find(|p| p.name == "Device Information")
             .unwrap();
         assert_eq!(device_info.characteristics.len(), 7);
     }
@@ -11227,10 +11930,7 @@ device:
         let uuids = vec!["0000180F-0000-1000-8000-00805F9B34FB".to_string()];
         let profiles = identify_standard_profiles(uuids);
         assert_eq!(profiles.len(), 1);
-        assert_eq!(
-            profiles[0].service_uuid,
-            "0000180f-0000-1000-8000-00805f9b34fb"
-        );
+        assert_eq!(profiles[0].uuid, "0000180f-0000-1000-8000-00805f9b34fb");
     }
 
     #[test]

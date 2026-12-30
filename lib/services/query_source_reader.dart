@@ -68,3 +68,30 @@ String? readCurrentValue(String xml, QuerySourceDto source) {
   final entries = readQuerySource(xml, source);
   return entries.isEmpty ? null : entries.first.value;
 }
+
+/// Read the entries of a [QuerySourceDto] that was asked for over a WebSocket
+/// out of the reply's [payload].
+///
+/// An entry with no id cannot be sent, so it is left out. One with no name is
+/// called by what tells its id apart: `com.webos.app.hdmi1` is "HDMI1".
+List<QueryEntry> readSocketQuery(Object? payload, QuerySourceDto source) {
+  if (payload is! Map) return const [];
+  final listed = source.item.isEmpty ? [payload] : payload[source.item];
+  if (listed is! List) return const [];
+  final entries = <QueryEntry>[];
+  for (final entry in listed) {
+    if (entry is! Map) continue;
+    final value = entry[source.valueAttribute];
+    if (value is! String || value.isEmpty) continue;
+    final label = entry[source.labelAttribute];
+    entries.add(
+      QueryEntry(
+        value: value,
+        label: label is String && label.trim().isNotEmpty
+            ? label.trim()
+            : value.split('.').last.toUpperCase(),
+      ),
+    );
+  }
+  return entries;
+}

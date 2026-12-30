@@ -1,6 +1,6 @@
 # Data API
 
-The OpenGreenIoT Protocol Docs site publishes a machine-readable JSON API
+The Liberated Bread Protocol Specs site publishes a machine-readable JSON API
 so applications (Home Assistant integrations, mobile apps, CI pipelines)
 can programmatically consume structured device specifications and detect
 updates.

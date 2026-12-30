@@ -829,6 +829,8 @@ services:
               says must be done with the camera standing level on a stable
               surface, and a calibration taken in the hand can degrade
               stabilisation until it is redone.
+            advanced: true
+            advanced_reason: "On anything but a GO 3 this code may start a gyro calibration rather than read the battery. A calibration taken in the hand can spoil stabilisation. If that happens, stand the camera level on a still surface and calibrate it again."
             verification: "reported"
           framed_sync_reply:
             description: "The client's sync frame: envelope type 0x41 with seven zero bytes, sent in answer to the camera's sync (FF 06 41 ... with a repeating AB BA body). insta360ctl's GO 3 flow."

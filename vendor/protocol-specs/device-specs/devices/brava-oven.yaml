@@ -25,11 +25,15 @@ device:
   category: "appliance"
   notes: >
     Countertop "Pure Light Cooking" smart oven: six infrared lamps in three
-    cooking zones, internal cook camera, wired temperature probe, color
-    touchscreen, no knobs. Wi-Fi 2.4 GHz + 5 GHz only — the FCC grant
-    (2AOGABRAVAONE) covers no Bluetooth radio and the companion app holds no
-    Bluetooth or location permissions, so there is no BLE path in the reviewed
-    app. The reviewed app exposes no local discovery or control surface; that
+    cooking zones, internal cook camera, wired or wireless temperature probe,
+    color touchscreen, no knobs. The app reaches the oven through the cloud
+    only: it has no Bluetooth or location permission. Ovens do use Bluetooth
+    for one thing. Since the August 2023 update they pair with Brava's
+    wireless TempSensor, from the oven's own touchscreen
+    (protocol_details.wireless_probe). The 2018 FCC grant (2AOGABRAVAONE)
+    lists Wi-Fi only, so it does not describe the radio those ovens use.
+    No way to control the oven over Bluetooth is known.
+    The reviewed app exposes no local discovery or control surface; that
     is not proof that the oven has no undocumented listener or other local
     interface. App-mediated functions use the vendor's "DeviceNet" bus
     (Socket.IO 1.x / Engine.IO 3, WebSocket-only). Brava Home ceased normal
@@ -279,6 +283,35 @@ device:
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
+  wireless_probe:
+    verification: "reported"
+    link: "The oven pairs with the probe over Bluetooth, from its own touchscreen. The phone is not involved, and the pairing is kept."
+    introduced: "Oven software update of August 2023. The wired probe still works."
+    model: "PM891, a version of the Grandex MeatStick PM890 family (FCC 2AHDSPM890-01)."
+    docks: "One runs on two AA batteries; a later one is charged by cable."
+    direct_reading: >
+      MeatStick probes broadcast their temperature, and an open-source reader
+      exists for them (see helpful_urls). Nobody has shown that it works with
+      Brava's version. It would give a temperature only, not control of the
+      oven.
+  software_updates:
+    verification: "reported"
+    how_it_works: >
+      The app fetches the settings address, follows cohortIndex to the version
+      list, and compares it with the versions the oven reports. It only shows
+      a prompt; the oven does the download.
+    settings_url: "https://prefs.brava.com/settings/default"
+    version_list_url: "https://update.bravacontent.com/ota/oven/prod.json"
+    default_rootfs: "BravaOS_1.1"
+    default_release_id: 1572
+    privacy: "The version list also contains other owners' oven IDs. Do not republish it."
+    missing: "No download address, signature rule or offline installer is known."
+  public_recipes:
+    verification: "confirmed"
+    index_url: "https://packages.bravacontent.com/recipe-index/index-6be9f90.json"
+    detail_url: "https://api-94063.brava.com/publisher/recipev3/<id>/?detail_level=3"
+    contents: "3,695 recipe setups, 2,011 of them with the oven's cooking program. Fetched without an account on 2026-12-27."
+    offline_use: "No way to load them into an oven without the cloud is known."
   protocols:
     devicenet_socketio:
       description: >
@@ -489,8 +522,8 @@ protocol_details:
     local:
       description: >
         No app-visible local mDNS/Bonjour advertisement, SoftAP provisioning
-        flow or direct HTTP-to-oven client was recovered. The FCC grant lists
-        Wi-Fi client radios only and no Bluetooth. These app and filing facts
+        flow or direct HTTP-to-oven client was recovered. The oven's Bluetooth
+        is only known to be used for its wireless probe. These facts
         do not establish that the oven has no undocumented LAN listener or
         other local interface. Future local work requires hardware/firmware
         examination or an explicitly unverified DNS-redirect compatibility
@@ -503,6 +536,8 @@ cloud:
     - "https://api-94063.brava.com (REST API; QA: qa-api.brava.com)"
     - "https://devicenet.brava.com (socket.io realtime bus; QA: qa-devicenet.brava.com)"
     - "https://prefs.brava.com (preferences; QA: qa-prefs.brava.com)"
+    - "https://update.bravacontent.com (oven software version list)"
+    - "https://packages.bravacontent.com (public recipe index)"
     - "https://c0gw88ez6k.execute-api.us-east-2.amazonaws.com/default/cookvideo-prod (cook-camera video relay, AWS API Gateway)"
   auth:
     type: "other"
@@ -576,6 +611,12 @@ cloud:
     - "cook history and recipe usage tied to the account"
     - "account profile and preferences"
   notes: >
+    Status as of 2026-12-27, checked from one network: api-94063.brava.com
+    still answers, and so do prefs, the recipe details and the software
+    version list. devicenet.brava.com, which app control depends on, answered
+    503. That may be an outage, a block on that network, or the end of the
+    service. www.brava.com also answered 503.
+
     Status as of 2026-08-18 (live-checked): api-94063.brava.com answers 404
     with a JSON error body on / (alive), devicenet.brava.com answered the
     separate /devicenet/socket.io/ EIO4 polling probe, prefs.brava.com answers
@@ -588,8 +629,9 @@ cloud:
 local_access:
   status: "none_known"
   summary: >
-    No app-visible local discovery or control surface was recovered, and the
-    reviewed app has no BLE path. This does not prove that the oven exposes no
+    There is no known way to control the oven locally except its own
+    touchscreen. The app works only through Brava's cloud, and the oven's
+    Bluetooth is only known to be used for its wireless probe. This does not prove that the oven exposes no
     undocumented LAN listener or other local interface. Vendor documentation
     supports manual on-oven operation without Wi-Fi, with exact cached-content
     coverage unverified. A DNS-redirect replacement for DeviceNet and REST is
@@ -602,7 +644,7 @@ local_access:
     - "app control, remote enqueue, status, telemetry and camera (DeviceNet-brokered)"
     - "recipe library and custom-cook sync (cloud-delivered; on-device cache unknown)"
     - "account linking / re-registration of an oven"
-    - "firmware updates (oven-side OTA against vendor infrastructure; no update URL was recoverable from the app)"
+    - "firmware updates (the version list is public, but no download address or offline installer is known; see protocol_details.software_updates)"
   notes: >
     Priority preservation work is to export and encrypt the complete mobile
     auth JSON and owner content, then passively capture an already-linked
@@ -616,7 +658,7 @@ local_access:
 helpful_urls:
   - title: "FCC filing 2AOGABRAVAONE"
     url: "https://fccid.io/2AOGABRAVAONE"
-    description: "Brava Home 'BRAVAONE' grant (2018-10-05): Wi-Fi 2.4 GHz DTS and 5 GHz UNII only, no Bluetooth — the radio evidence for the no-BLE conclusion. Internal photos not yet mined for the Wi-Fi module identity."
+    description: "Brava Home 'BRAVAONE' grant (2018-10-05): Wi-Fi 2.4 GHz DTS and 5 GHz UNII only. It predates the wireless probe, so it does not show that current ovens lack Bluetooth. Internal photos not yet mined for the Wi-Fi module identity."
   - title: "Brava support site / shutdown notice"
     url: "https://support.brava.com/"
     description: "Vendor's cessation-of-operations notice (effective 2026-03-06): cloud and recipe library 'currently operational' but may be limited or discontinued at any time."
@@ -626,6 +668,16 @@ helpful_urls:
     kind: "vendor_support"
     description: >
       Source for the three reset levels in this spec, archived against the vendor's acquisition.
+  - title: "Brava support: using the wireless TempSensor"
+    url: "https://support.brava.com/hc/en-us/articles/15866920521239-Using-the-Wireless-TempSensor-Battery-Operated-Charging-Dock"
+    kind: "vendor_support"
+    description: "Pairing the wireless probe from the oven's touchscreen, and its AA-battery dock."
+  - title: "FCC filing 2AHDSPM890-01"
+    url: "https://fccid.io/2AHDSPM890-01"
+    description: "The Grandex MeatStick probe family that Brava's wireless probe belongs to."
+  - title: "ha-themeatstick-ble"
+    url: "https://github.com/jsittner/ha-themeatstick-ble"
+    description: "Reads MeatStick probes directly over Bluetooth. Not known to work with Brava's version."
 evidence:
   artifacts:
     - type: "static_analysis"
@@ -660,7 +712,9 @@ evidence:
 remaining_unknowns:
   - "Oven-side TLS posture: certificate pinning, trusted roots, hostname checks and any client-certificate requirement"
   - "Oven DeviceNet token custody, token-to-oven:XXXX-XXXX-XXXX actor binding and any additional message validation"
-  - "Firmware OTA URL, image format and signing (none recoverable from the app; needs on-hardware capture or eMMC dump)"
+  - "Where the oven downloads its software from, the image format and its signing. Only the version list is known."
+  - "Whether Brava's wireless probe can be read directly, and which Bluetooth radio the oven has"
+  - "Whether devicenet.brava.com is gone for good (503 on 2026-12-27)"
   - "Which cook programs, if any, are cached on-device and work fully offline from the touchscreen"
   - "Exact JSON schemas of telemetry.data.full.* frames, status responses and camera chunks"
   - "Server-side QR approval/link transitions, xToken TTL/single-use semantics and oven-visible result"

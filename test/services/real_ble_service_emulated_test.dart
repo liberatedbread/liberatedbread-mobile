@@ -1352,6 +1352,27 @@ void main() {
           0,
           1,
         ]);
+
+        // Each is read by its own address; the bare UUID is the first.
+        const first = EmulatedUuids.controlCommand;
+        expect(chars.map((c) => c.address), [first, '$first#1']);
+        Future<List<int>> read(String address) => service.readCharacteristic(
+          _bulbId,
+          EmulatedUuids.controlService,
+          address,
+        );
+        expect(await read(chars[0].address), [1]);
+        expect(await read(chars[1].address), [2]);
+        await expectLater(read('$first#2'), throwsStateError);
+        expect(
+          await service.readDescriptor(
+            _bulbId,
+            EmulatedUuids.controlService,
+            chars[1].address,
+            '2904',
+          ),
+          isNull,
+        );
       },
     );
 
@@ -1400,6 +1421,48 @@ void main() {
         );
       },
     );
+
+    test(
+      'parallel discoveries after a services reset share one platform walk',
+      () async {
+        ble.add(EmulatedPeripheral.bulb(id: _bulbId));
+        await service.connect(_bulbId);
+        await service.discoverServices(_bulbId);
+
+        ble.pushServicesReset(_bulbId);
+        await Future<void>.delayed(Duration.zero);
+        final discovered = await Future.wait([
+          for (var i = 0; i < 25; i++) service.discoverServices(_bulbId),
+        ]);
+
+        expect(discovered, everyElement(hasLength(2)));
+        expect(
+          ble.platformCalls.where((c) => c == 'discoverServices:$_bulbId'),
+          hasLength(2),
+          reason: 'the initial walk and one shared walk after the reset',
+        );
+      },
+    );
+
+    test('a reset during discovery does not join the old-table walk', () async {
+      ble.add(EmulatedPeripheral.bulb(id: _bulbId)).discoveryBlocksFor =
+          const Duration(milliseconds: 50);
+      await service.connect(_bulbId);
+      final oldWalk = service.discoverServices(_bulbId);
+      await _until(
+        () => ble.platformCalls.contains('discoverServices:$_bulbId'),
+      );
+
+      ble.pushServicesReset(_bulbId);
+      await Future<void>.delayed(Duration.zero);
+      final newWalk = service.discoverServices(_bulbId);
+      await Future.wait([oldWalk, newWalk]);
+
+      expect(
+        ble.platformCalls.where((c) => c == 'discoverServices:$_bulbId'),
+        hasLength(2),
+      );
+    });
 
     test('caches the tree so later reads do not re-discover', () async {
       ble.add(EmulatedPeripheral.bulb(id: _bulbId));
@@ -1450,8 +1513,8 @@ void main() {
           ble.platformCalls
               .where((c) => c.startsWith('discoverServices'))
               .length,
-          6,
-          reason: 'one attempt plus five retries',
+          9,
+          reason: 'one attempt, five retries and three after the bond',
         );
 
         expect(await service.discoverServices(_bulbId), isEmpty);
@@ -1459,12 +1522,53 @@ void main() {
           ble.platformCalls
               .where((c) => c.startsWith('discoverServices'))
               .length,
-          6,
+          9,
           reason: 'the settled verdict is cached, not re-laddered',
+        );
+        expect(
+          ble.platformCalls.where((c) => c.startsWith('createBond')),
+          hasLength(1),
         );
       },
       timeout: const Timeout(Duration(seconds: 60)),
     );
+
+    for (final accepts in [true, false]) {
+      test(
+        'bonds once with a device that hides its services, '
+        '${accepts ? 'and finds them' : 'and settles for none if refused'}',
+        () async {
+          final lock = ble.add(EmulatedPeripheral.bulb(id: _bulbId))
+            ..hidesServicesUntilBonded = true
+            ..acceptsPairing = accepts;
+          await service.connect(_bulbId);
+
+          final found = accepts ? isNotEmpty : isEmpty;
+          expect(await service.discoverServices(_bulbId), found);
+          expect(await service.discoverServices(_bulbId), found);
+          expect(
+            lock.bondState,
+            accepts ? EmulatedBondState.bonded : EmulatedBondState.none,
+          );
+          expect(
+            ble.platformCalls.where((c) => c.startsWith('createBond')),
+            hasLength(1),
+            reason: 'a refused dialog must not come straight back',
+          );
+        },
+        timeout: const Timeout(Duration(seconds: 60)),
+      );
+    }
+
+    test('does not bond with a device that shows its services', () async {
+      ble.add(EmulatedPeripheral.bulb(id: _bulbId));
+      await service.connect(_bulbId);
+      expect(await service.discoverServices(_bulbId), isNotEmpty);
+      expect(
+        ble.platformCalls.where((c) => c.startsWith('createBond')),
+        isEmpty,
+      );
+    });
 
     test('throws when the peripheral fails discovery outright', () async {
       final bulb = ble.add(EmulatedPeripheral.bulb(id: _bulbId));

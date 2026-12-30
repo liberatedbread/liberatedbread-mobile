@@ -1,0 +1,178 @@
+# ActronConnect air-conditioner module — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: fruffin/home-assistant-actron-connect at 4d4e30b, 2025-12-06 (no licence
+# file: facts only, nothing copied). Its author runs it at home.
+# Nothing here was run by this project, so every fact is `reported`.
+# The readings in the examples are invented.
+
+device:
+  name: "ActronConnect Wi-Fi module for Actron air conditioners (readings)"
+  manufacturer: "Actron Air"
+  manufacturer_status: "active"
+  aliases:
+    - "Actron Connect"
+  type: "air-conditioner"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  notes: >
+    The Wi-Fi module that Actron sold before its Que and Neo controllers, for
+    Classic, ESP Plus, ESP Ultima, Platinum Plus and Platinum Ultima systems. Owners
+    reported in December 2023 that its app was gone.
+
+    The module serves two small JSON files on the home network. They hold everything
+    the wall controller shows, but only for reading. Changes went through Actron's
+    cloud; no local way to send one is known.
+
+  identification:
+    default_port: 80
+
+  discovery:
+    none: >
+      No announcement is known. Find its address in the router and open /1.json: an
+      ActronConnect answers with MacAddress, BlockID and firmwareVersion.
+    identity:
+      stable_keys: ["MacAddress"]
+      display: "BlockID"
+    static_ip_required: true
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "A module that is already on the network can be read by its address. How one joins a network without the app is not known."
+    methods:
+      - type: "none"
+        name: "Read a module that is already on the network"
+        verified: false
+        description: "Find the address and read the two files."
+        steps:
+          - action: "Find the module's address in the router and give it a fixed one."
+            actor: "user"
+          - action: "GET /1.json, then /6.json."
+            actor: "client"
+            expect: "Two JSON objects with the fields listed below."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. A module that has lost its network may not be able to join one again, so don't reset it to try something out."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "Not known. When you change your router, keep the old network's name and password so that the module finds it again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Name and password of the home network"
+      issued_to_client: []
+      notes: "The local files hold no secret."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone on the network can read the files."
+
+http_endpoints:
+  - method: "GET"
+    path: "/1.json"
+    name: "Identity"
+    description: "JSON."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "MacAddress", type: "string"}
+        - {name: "BlockID", type: "string"}
+        - {name: "firmwareVersion", type: "string"}
+  - method: "GET"
+    path: "/6.json"
+    name: "State of the air conditioner"
+    description: "JSON. Poll it; the module sends nothing by itself."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "isOn", type: "boolean", description: "Whether the system is on."}
+        - {name: "mode", type: "integer", description: "0 auto, 1 heat, 2 cool, 3 fan only. It keeps its value while the system is off."}
+        - {name: "fanSpeed", type: "integer", description: "0 low, 1 medium, 2 high."}
+        - {name: "setPoint", type: "number", description: "Target, °C."}
+        - {name: "roomTemp_oC", type: "number", description: "Room, °C."}
+        - {name: "isInESP_Mode", type: "boolean", description: "Whether the fan speed is chosen by the system."}
+        - {name: "fanIsCont", type: "boolean", description: "Whether the fan also runs between cycles."}
+        - {name: "compressorActivity", type: "integer", description: "0 heating, 1 cooling, 2 idle."}
+        - {name: "enabledZones", type: "array", description: "One number per zone: 1 on, 0 off."}
+        - {name: "individualZoneTemperatures_oC", type: "array", description: "One temperature per zone, °C, on systems that measure it."}
+
+commands:
+  read_identity:
+    description: "Read the MAC address, block id and firmware version."
+    transport: "http"
+    method: "GET"
+    path: "/1.json"
+    verification: "reported"
+  read_state:
+    description: "Read the state, temperatures and zones."
+    transport: "http"
+    method: "GET"
+    path: "/6.json"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Room Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_endpoint: "/6.json"
+    notes: "Field roomTemp_oC."
+  - platform: "sensor"
+    name: "Target Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_endpoint: "/6.json"
+    notes: "Field setPoint."
+
+cloud:
+  required: true
+  vendor_service: "Actron's service at que.actronair.com.au"
+  failure_mode: "Only reading is left. The wall controller works as before."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Readings only, over plain HTTP. Control still needs Actron's cloud."
+  covers: ["on or off", "mode", "fan speed", "target", "room temperature", "zones", "compressor"]
+  not_covered: ["any change"]
+
+protocol_details:
+  cloud_commands:
+    notes: >
+      The open client sends every change to Actron's cloud as a PUT for the module's
+      block id, with an account's token, and the cloud passes it on. It was last
+      updated in December 2025. What travels between the module and the cloud is not
+      recorded; a DNS redirect may show it.
+
+evidence:
+  code_review: "Paths, field names and value tables come from the open integration's source."
+
+remaining_unknowns:
+  - "Which name the module calls, on which port, and how the cloud's commands look on that connection."
+  - "What the other numbered files hold. 2.json to 5.json are worth one look each."
+  - "How the module joins a network without its app."
+
+helpful_urls:
+  - title: "Actron Connect - Home Assistant integration"
+    url: "https://github.com/fruffin/home-assistant-actron-connect"
+    kind: "implementation"
+    description: "The integration this spec is built from."
+  - title: "Actron Connect App Discontinued"
+    url: "https://www.reddit.com/r/selfhosted/comments/18h2hcv/actron_connect_app_discontinued_rant/"
+    kind: "forum"
+    description: "An owner's report of December 2023."

@@ -56,6 +56,7 @@ from __future__ import annotations
 import argparse
 import base64
 import getpass
+import http.client
 import os
 import shutil
 import subprocess
@@ -63,7 +64,6 @@ import sys
 import time
 from dataclasses import dataclass
 from typing import Optional
-from urllib.error import URLError
 
 # Sibling modules: sys.path[0] is scripts/ when run as `python scripts/...`.
 from wemo_control import (  # noqa: E402
@@ -380,7 +380,7 @@ class Client:
                 control_path=control_path,
                 timeout=timeout or self.timeout,
             )
-        except URLError as exc:
+        except (OSError, http.client.HTTPException) as exc:
             raise SetupError(f"{action} failed: {exc}") from exc
 
         values = parse_soap_values(response)
@@ -882,6 +882,17 @@ are six combinations; try them in this order:
         action="store_true",
         help="Clear everything, the app's 'Factory Restore'.",
     )
+
+    # Accept the common options after the subcommand too, as the examples do.
+    # SUPPRESS keeps an unused one from overwriting a value given before it.
+    for command in sub.choices.values():
+        command.add_argument("--device", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        command.add_argument(
+            "--execute", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS
+        )
+        command.add_argument(
+            "--timeout", type=int, default=argparse.SUPPRESS, help=argparse.SUPPRESS
+        )
 
     return parser
 

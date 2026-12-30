@@ -28,7 +28,7 @@ transport:
 
 ble:
   advertising:
-    name_patterns: []  # TBD — live scan needed ("LumoLift" speculative)
+    name_patterns: ["LUMO:"]  # reported by LumoLift-Revive from a live scan
     service_uuids:
       - "af120101-31d4-48e8-a1f8-5c09c020ae42"  # LumoLift primary service
 
@@ -45,11 +45,19 @@ ble:
         - uuid: "af121002-31d4-48e8-a1f8-5c09c020ae42"
           name: options
           description: Options/config (LBLumoService); payload format TBD
-    - uuid: "af120201-31d4-48e8-a1f8-5c09c020ae42"
-      name: bulk_transfer_server_control
-      note: the app's bulk-transfer service; enum values overlap with LumoRun service id
-    - uuid: "af120202-31d4-48e8-a1f8-5c09c020ae42"
-      name: bulk_transfer_server_data
+    - uuid: "af120002-31d4-48e8-a1f8-5c09c020ae42"
+      name: bulk_transfer_service
+      description: Carries the application packets (reported by LumoLift-Revive from hardware)
+      characteristics:
+        - uuid: "af120201-31d4-48e8-a1f8-5c09c020ae42"
+          name: bulk_transfer_server_control
+          note: the enum value overlaps with the LumoRun service id
+        - uuid: "af120202-31d4-48e8-a1f8-5c09c020ae42"
+          name: bulk_transfer_server_data
+        - uuid: "af120203-31d4-48e8-a1f8-5c09c020ae42"
+          name: bulk_transfer_client_control
+        - uuid: "af120204-31d4-48e8-a1f8-5c09c020ae42"
+          name: bulk_transfer_client_data
   related_services:
     - uuid: "af120001-31d4-48e8-a1f8-5c09c020ae42"
       name: lumoback_primary_service
@@ -72,4 +80,6 @@ status:
   uuids_recovered: true   # Custom UUID scheme fully recovered
   protocol_recovered: false
   hci_snoop_needed: true
-  prior_art: none_found  # No community RE located as of 2026-08
+  prior_art:  # reported, not tested here
+    - https://github.com/VincentGuigui/LumoLift-Revive  # protocol record, partly verified on hardware
+    - https://github.com/ahgawad/PostureBeacon  # Swift and Web Bluetooth client

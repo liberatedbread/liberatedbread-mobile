@@ -98,18 +98,7 @@ fn encode7(packet: &[u8]) -> Vec<u8> {
 }
 
 fn crc16_orba(data: &[u8]) -> u16 {
-    let mut crc = 0u16;
-    for byte in data {
-        crc ^= u16::from(*byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xA001
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    crc
+    crate::codec::crc::crc16_reflected(0, data)
 }
 
 #[cfg(test)]

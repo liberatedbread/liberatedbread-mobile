@@ -1,0 +1,142 @@
+# SOOIL Dana RS, Dana-i and Dana-i2 insulin pumps — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - nightscout/AndroidAPS at 9c8787bc00cd6c82cdd8bce87135f9073fd05c6f:
+#     Bluetooth link, frame and models.
+
+device:
+  name: "SOOIL Dana Insulin Pumps"
+  manufacturer: "SOOIL Development"
+  manufacturer_status: "active"
+  aliases: ["DANA RS", "DANA RS Easy", "DANA-i", "DANA-i2"]
+  testing:
+    status: untested
+    notes: "Written from AndroidAPS source. Not tried on a pump by this project."
+  protocol: "ble"
+  type: "insulin-pump"
+  category: "health"
+  integration: "identify_only"
+  safety_advisory:
+    severity: "danger"
+    summary: "This pump delivers insulin. A wrong message can kill. Do not send it anything from this spec."
+    detail: >
+      This file only helps a program recognise the pump and leave it alone. It
+      has no commands, keys, pairing secrets or key derivation; all of those
+      were left out on purpose. If you want to use the pump with a phone, use
+      the maker's app, or follow the AndroidAPS documentation with your
+      diabetes team. Nothing here is for diagnosis or dosing.
+    advisory_url: "https://androidaps.readthedocs.io/en/latest/CompatiblePumps/DanaRS-Insulin-Pump.html"
+  notes: >
+    Insulin pumps with Bluetooth. This spec covers how to recognise one, what
+    a message looks like from outside, and how pairing works in outline.
+    Connecting can take the pump's only link away from the app that is
+    looking after someone, so a scanner should not connect.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/nightscout/AndroidAPS"
+    license: "AGPL-3.0"
+    notes: "Known through AndroidAPS, which is the supported way to use these pumps from open-source software."
+
+  identification:
+    notes: "The name is the serial number: three letters, five digits and two letters. Treat it as private, and do not log or show it. Other products could use the same pattern, so call a match a possible Dana pump."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^[a-zA-Z]{3}[0-9]{5}[a-zA-Z]{2}$"
+        notes: "Listen only."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "address"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Use the maker's app or AndroidAPS. This project offers no way to connect."
+    methods:
+      - type: "device_ui"
+        name: "Pair with a supported app"
+        verified: false
+        basis: "AndroidAPS documentation."
+        description: "Follow the AndroidAPS or the maker's instructions."
+        steps:
+          - action: "Follow the instructions for the app you use. The pump always asks you to confirm on its own screen."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not covered. Do not reset a pump that someone is using."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair again from the supported app."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Pairing data"]
+      issued_to_client: []
+      notes: "Pairing leaves secrets on the phone. How they are made was left out on purpose."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "The user approves pairing on the pump. See protocol_details.pairing_outline."
+
+  variants:
+    - {model: "DANA RS", notes: "Hardware model 05."}
+    - {model: "DANA RS Easy", notes: "Hardware model 06."}
+    - {model: "DANA-i", notes: "Hardware model 09."}
+    - {model: "DANA-i2", notes: "Hardware model 0B."}
+
+protocol_details:
+  left_out_on_purpose: "Every command code, including the ones that only read, and all keys, passwords, pairing secrets and how they are worked out."
+  characteristics:
+    from_pump: "0000fff1-0000-1000-8000-00805f9b34fb, notify"
+    to_pump: "0000fff2-0000-1000-8000-00805f9b34fb, write without response"
+    notes: "Many unrelated products use these two numbers. AndroidAPS finds them without naming the service."
+  envelope:
+    layout: "Start (2), length (1), type (1), code (1), contents, CRC (2), end (2)."
+    start_end:
+      - "a5 a5 and 5a 5a"
+      - "aa aa and ee ee, on pumps with the newer encryption"
+    length: "Counts the type, the code and the contents. A whole message is the length + 7 bytes."
+    pieces: "A message can arrive in several notifications. Join them and look for the start and end."
+    numbers: "Low byte first inside the contents."
+    encryption: "Everything between the length and the end is scrambled. DANA RS from firmware 3 and the DANA-i models add a second layer."
+  pairing_outline:
+    dana_rs_firmware_1: "The user confirms the phone on the pump."
+    dana_rs_firmware_3: "The pump shows two codes, which the user types into the app."
+    dana_i: "The phone's own Bluetooth pairing asks for a six-digit number shown on the pump."
+
+remaining_unknowns:
+  - "The service UUID."
+  - "Whether every pump sold keeps to this name pattern."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "nightscout/AndroidAPS at 9c8787bc00cd6c82cdd8bce87135f9073fd05c6f"
+      url: "https://github.com/nightscout/AndroidAPS"
+      description: "Name pattern, characteristics, message frame, model numbers and pairing."
+
+helpful_urls:
+  - title: "AndroidAPS: DanaRS and Dana-i"
+    url: "https://androidaps.readthedocs.io/en/latest/CompatiblePumps/DanaRS-Insulin-Pump.html"
+    kind: "manual"
+    description: "The supported way to use these pumps with open-source software."
+  - title: "OpenAPS documentation"
+    url: "https://openaps.readthedocs.io/en/latest/"
+    kind: "manual"
+    description: "Background on do-it-yourself insulin delivery and its risks."

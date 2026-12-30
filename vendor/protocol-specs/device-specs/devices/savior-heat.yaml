@@ -1,0 +1,253 @@
+# Savior Heat and Snow Deer heated gear — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Savior Heat app for Android 1.0.8, static analysis.
+
+device:
+  name: "Savior Heat and Snow Deer Heated Gear"
+  manufacturer: "Shenzhen Eigday Heating (Savior Heat, Snow Deer)"
+  manufacturer_status: "active"
+  aliases: ["Savior Heat gloves", "Snow Deer heated gloves"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on Savior gear by this project."
+  protocol: "ble"
+  type: "heated-clothing"
+  category: "wearable"
+  notes: >
+    Heated gloves, socks, hats, clothing and footwear. A pair is two Bluetooth
+    devices, and the app sends the same command to both, 100 to 200 ms apart.
+    Some products have a temperature sensor; the rest only have levels.
+
+    Macna gear from the same maker looks alike on the wire but uses different
+    command numbers. See macna-heated-gear.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The vendor publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      What the garment does when the Bluetooth link drops is unknown. Set the timer as well.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    local_name_prefixes: ["SAVIOR", "SNOW DEER"]
+    notes: "The app accepts either word anywhere in the name. The service UUID is a generic one used by many devices, so do not match on it alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "SAVIOR|SNOW DEER"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app connects directly."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Slide the power switch on, then hold the sync button for 1-2 seconds."
+            actor: "user"
+            expect: "The Bluetooth light blinks."
+          - action: "Connect and turn on notifications on 0000ae02."
+            actor: "client"
+            expect: "A status frame with 02 at byte 4."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No PIN or key was found."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "The app asks for this before the first connection. It is not a Bluetooth pairing."
+      procedures:
+        - name: "Sync button"
+          verified: false
+          basis: "Instructions in the vendor's app."
+          steps:
+            - action: "Turn the gear on and hold the sync button for 1-2 seconds."
+              actor: "user"
+              expect: "The Bluetooth light blinks."
+
+services:
+  - uuid: "0000ae00-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000ae01-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        notes: "Every frame ends with the XOR of all the bytes before it."
+        commands:
+          power_off:
+            description: "Turn the gear off. The app has no command to turn it on again, so use the power button."
+            value: [0xAA, 0x55, 0x01, 0x02, 0x06, 0x00, 0xFA]
+            verification: "reported"
+          heat_off:
+            description: "Level 0: stop heating but stay on."
+            value: [0xAA, 0x55, 0x01, 0x03, 0x03, 0x02, 0x00, 0xFC]
+            verification: "reported"
+          set_heat_level:
+            description: "Set the heat level."
+            template: [0xAA, 0x55, 0x01, 0x03, 0x03, 0x02, "{level}", "{checksum}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 3, labels: ["Off", "Low", "Medium", "High"], description: "The app shows low, medium and high as 40, 50 and 60 °C."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          set_temperature:
+            description: "Hold a temperature. Only for gear with a sensor."
+            template: [0xAA, 0x55, 0x01, 0x03, 0x04, 0x01, "{temperature}", "{checksum}"]
+            parameters:
+              temperature: {type: "uint8", min: 30, max: 65, unit: "C", description: "Whole degrees Celsius. The app's limits are 30-65."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          set_timer:
+            description: "Turn the gear off after this many seconds."
+            template: [0xAA, 0x55, 0x01, 0x03, 0x05, "{seconds}", "{checksum}"]
+            parameters:
+              seconds: {type: "uint16", endianness: "big", min: 0, max: 10800, unit: "s", description: "Up to three hours. 0 cancels the timer."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+      - uuid: "0000ae02-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["notify"]
+        format_match:
+          offset: 4
+          value: 2
+          notes: "Status. The app ignores anything else."
+        format:
+          - {offset: 5, length: 1, name: "has_sensor", role: "framing", type: "uint8", values: {0: "No", 1: "Yes"}}
+          - {offset: 6, length: 1, name: "mode", type: "uint8", values: {1: "Temperature", 2: "Level"}}
+          - {offset: 7, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 8, length: 1, name: "heat_level", type: "uint8", values: {0: "Off", 1: "Low", 2: "Medium", 3: "High"}}
+          - {offset: 9, length: 2, name: "time_left", type: "uint16", endianness: "big", unit: "s"}
+          - {offset: 12, length: 1, name: "target_temperature", type: "uint8", unit: "C", device_class: "temperature"}
+
+protocol_details:
+  low_battery: "The app warns at 20% and below."
+  vectors:
+    power_off: "aa 55 01 02 06 00 fa"
+    level_low: "aa 55 01 03 03 02 01 fd"
+
+entities:
+  - platform: "button"
+    name: "Heat Off"
+    icon: "mdi:radiator-off"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "heat_off"
+  - platform: "button"
+    name: "Power Off"
+    icon: "mdi:power-off"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "power_off"
+  - platform: "select"
+    name: "Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heat_level"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      select_option: "set_heat_level"
+  - platform: "number"
+    name: "Target Temperature"
+    icon: "mdi:thermometer"
+    unit: "C"
+    min: 30
+    max: 65
+    step: 1
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_temperature"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_temperature"
+  - platform: "number"
+    name: "Off Timer"
+    icon: "mdi:timer"
+    unit: "s"
+    min: 0
+    max: 10800
+    step: 60
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "time_left"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_timer"
+  - platform: "sensor"
+    name: "Mode"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mode"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+
+remaining_unknowns:
+  - "What byte 11 of the status means."
+  - "Whether the gear sends its status by itself or only after a change."
+  - "Whether the app's Snow Deer products differ."
+
+helpful_urls:
+  - title: "Savior Heat: Intelligent Heating App"
+    url: "https://saviorheat.com/pages/intelligent-heating-app"
+    description: "The vendor's page for the app, with the kinds of gear it works with."
+  - title: "Savior Heat on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.ky.savior"
+    description: "The vendor's app."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Savior Heat for Android, com.ky.savior 1.0.8 (12)"
+      sha256: "6f8311db249bbf04af48cef3d75f35b4d7c867af2f2a2180ef15487a00c6b736"
+      description: "Hash of the APK. Names, frames, limits, status and pairing instructions."

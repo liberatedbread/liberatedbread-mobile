@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/core/action_confirmation.dart';
 import 'package:liberated_bread_mobile/core/error_text.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
@@ -644,6 +645,35 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('a send nobody was asked about goes nowhere', () async {
+      const lights = NetworkActionDto(
+        role: 'turn_on',
+        commandName: 'power_on',
+        transport: 'http',
+        userParams: [],
+        readBack: [],
+        credentials: [],
+        instanceParams: [],
+        confirm: 'This lights the grill.',
+      );
+      var requests = 0;
+      final s = sender(
+        ssdpTargets: const [],
+        capabilities: null,
+        httpClient: MockClient((request) async {
+          requests++;
+          return http.Response('', 200);
+        }),
+      );
+      await expectLater(
+        s.sendAction(lights, const {}),
+        throwsA(isA<UnconfirmedActionException>()),
+      );
+      expect(requests, 0);
+      await s.sendAction(lights, const {}, confirmed: true);
+      expect(requests, 1);
     });
 
     test('a handler-less action is rendered and sent as its body', () async {
@@ -1329,6 +1359,23 @@ void main() {
         return tv;
       },
     );
+
+    test('asking is quiet only with a session or a stored key', () async {
+      final unpaired = wsSender(credential: null);
+      addTearDown(unpaired.close);
+      expect(await unpaired.canAskWebsocket(), isFalse);
+      expect(tvUrls, isEmpty, reason: 'finding out must not connect');
+
+      final paired = wsSender(credential: 'kept');
+      addTearDown(paired.close);
+      expect(await paired.canAskWebsocket(), isTrue);
+
+      await unpaired.sendAction(
+        action('press', 'press_power', transport: 'websocket'),
+        {},
+      );
+      expect(await unpaired.canAskWebsocket(), isTrue);
+    });
 
     test('renders the frame and writes it to the socket', () async {
       final s = wsSender();

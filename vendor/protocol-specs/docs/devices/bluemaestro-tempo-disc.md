@@ -63,8 +63,8 @@ are in `device-specs/devices/bluemaestro-tempo-disc.yaml`.
 ## Out of Scope
 
 Connected logger download, history, calibration, settings, reset commands,
-cloud export, firmware updates and BlueMaestro Pacif-i. No manual was verified,
-so no manual link is claimed.
+cloud export, firmware updates and the [Pacif-i pacifier](pacifi-smart-pacifier.md),
+which shares the company ID. No manual was verified, so no manual link is claimed.
 
 ## References
 

@@ -168,3 +168,24 @@ Future<InternetAddress?> primaryLanIpv4({
   if (private.isEmpty && public.length == 1) return public.single;
   return null;
 }
+
+/// Every address this host's own interfaces carry — IPv4 and IPv6, loopback
+/// and link-local included — as the strings `Datagram.address.address` gives.
+///
+/// What a scan checks a datagram's source against to tell its OWN broadcast,
+/// looped back by the OS, from a stranger's reply. Unfiltered on purpose: an
+/// echo comes back from whichever interface sent it, cellular and tunnels
+/// included, and the question is only "was this us?".
+Future<Set<String>> localAddresses({
+  InterfaceLister lister = NetworkInterface.list,
+}) async {
+  final interfaces = await lister(
+    includeLoopback: true,
+    includeLinkLocal: true,
+    type: InternetAddressType.any,
+  );
+  return {
+    for (final interface in interfaces)
+      for (final address in interface.addresses) address.address,
+  };
+}

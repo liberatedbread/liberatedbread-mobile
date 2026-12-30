@@ -1,0 +1,237 @@
+# Eaton HALO Home lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - tinic/ha-halo-home: packet, keys, commands and replies, measured on HALO Home lights.
+#   - nayaverdier/halohome: the same commands and the vendor cloud's lists.
+
+device:
+  name: "Eaton HALO Home"
+  manufacturer: "Cooper Lighting Solutions (formerly Eaton)"
+  manufacturer_status: "unsupported"
+  aliases: ["HALO Home", "Cooper HALO Home", "Avi-on"]
+  testing:
+    status: untested
+    notes: "Read from two open-source clients. Not tried on a HALO Home light by this project."
+  protocol: "ble"
+  type: "mesh-light"
+  category: "light"
+  notes: >
+    Downlights, floodlights, bulbs, dimmers and switches in a Bluetooth mesh.
+    Connect to any one light and it passes messages on to the rest. The
+    platform is Avi-on, on CSRmesh, which is not the Bluetooth SIG's mesh.
+
+    The line was discontinued in 2023, and the author of one client expects
+    the vendor's cloud to close around November 2028. The mesh works without
+    the cloud, but its passphrase is only available there. Save it now.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Two independent clients agree on the packet and commands."
+
+  identification:
+    local_name_prefix: "Avi-on"
+    notes: "Every light on the platform has this name, other Avi-on brands included. Whether a light is yours shows only when its messages check out against your key."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Avi-on"
+        notes: "Connect to whichever light has the best signal."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Lights already set up in the vendor's app need only the passphrase. Adding a new light without the app is not covered."
+    methods:
+      - type: "ble_direct"
+        name: "Fetch the passphrase once, then stay local"
+        verified: false
+        basis: "Two open-source clients."
+        description: "Sign in to the vendor's cloud, save the passphrase and the light numbers, then use Bluetooth only."
+        ble:
+          pairing_required: false
+          pin_source: "The mesh passphrase, from the owner's cloud account."
+        steps:
+          - action: "Sign in with the HALO Home account: POST /sessions at https://api.avi-on.com."
+            actor: "client"
+          - action: "Read the location list (GET /user/locations), then the location, its abstract_devices and its groups."
+            actor: "client"
+            expect: "A passphrase, and a number for each light and group."
+          - action: "Save them somewhere safe. The passphrase controls the whole mesh."
+            actor: "user"
+          - action: "Connect to any Avi-on light, subscribe to both characteristics and ask for the brightness."
+            actor: "client"
+            expect: "A reply from each light."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was looked for. A reset takes a light out of the mesh, and adding it back needs the app and cloud."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The lights keep their mesh when power is lost."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The mesh key"]
+      issued_to_client: ["The mesh passphrase"]
+      notes: "Anyone with the passphrase and in range can control every light. Do not log it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The clients connect without pairing. The key protects the messages."
+
+protocol_handler: "avion_csrmesh"
+
+initialization:
+  - characteristic: "c4edc000-9daf-11e3-8003-00025b000b00"
+    subscribe: true
+  - characteristic: "c4edc000-9daf-11e3-8004-00025b000b00"
+    subscribe: true
+
+services:
+  - uuid: "0000fef1-0000-1000-8000-00805f9b34fb"
+    name: "CSRmesh"
+    notes: "The clients find the two characteristics by their own UUIDs. fef1 is the Bluetooth SIG's number for CSRmesh and is this project's assumption for the service."
+    characteristics:
+      - uuid: "c4edc000-9daf-11e3-8003-00025b000b00"
+        name: "Mesh packet, bytes 0-19"
+        properties: ["write", "notify"]
+        notes: >
+          The commands here are message bodies, not Bluetooth writes. The
+          handler encrypts and signs a body as in protocol_details.packet and
+          splits the result over the two characteristics. A light ignores a
+          bare body.
+        commands:
+          turn_off:
+            description: "Turn off."
+            template: ["{device}", 0x73, 0x00, 0x0a, "{group}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              device: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "A light's number, 32896 or more. 0 when a group is addressed."}
+              group: {type: "uint16", endianness: "big", min: 0, max: 32895, description: "A group's number, or 0 for one light."}
+            verification: "reported"
+          turn_on:
+            description: "Turn on at full brightness."
+            template: ["{device}", 0x73, 0x00, 0x0a, "{group}", 0x00, 0xff, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              device: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "A light's number, 32896 or more. 0 when a group is addressed."}
+              group: {type: "uint16", endianness: "big", min: 0, max: 32895, description: "A group's number, or 0 for one light."}
+            verification: "reported"
+          set_brightness:
+            description: "Set the brightness. 0 is off."
+            template: ["{device}", 0x73, 0x00, 0x0a, "{group}", 0x00, "{level}", 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              device: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "A light's number, 32896 or more. 0 when a group is addressed."}
+              group: {type: "uint16", endianness: "big", min: 0, max: 32895, description: "A group's number, or 0 for one light."}
+              level: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          set_color_temperature:
+            description: "Set the white's colour temperature. Outdoor floodlights start at 3000 K; the cloud's cct_range gives each model's limits."
+            template: ["{device}", 0x73, 0x00, 0x1d, "{group}", 0x00, 0x01, "{kelvin}", 0x00, 0x00]
+            parameters:
+              device: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "A light's number, 32896 or more. 0 when a group is addressed."}
+              group: {type: "uint16", endianness: "big", min: 0, max: 32895, description: "A group's number, or 0 for one light."}
+              kelvin: {type: "uint16", endianness: "big", min: 2700, max: 5000, unit: "K"}
+            verification: "reported"
+          read_brightness:
+            description: "Ask every light for its brightness."
+            value: [0x00, 0x00, 0x73, 0x01, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+          read_color_temperature:
+            description: "Ask every light for its colour temperature."
+            value: [0x00, 0x00, 0x73, 0x01, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+          read_fixture_temperature:
+            description: "Ask every light how warm it is inside."
+            value: [0x00, 0x00, 0x73, 0x01, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+      - uuid: "c4edc000-9daf-11e3-8004-00025b000b00"
+        name: "Mesh packet, bytes 20 on"
+        properties: ["write", "notify"]
+
+payload_formats:
+  BrightnessReply:
+    description: "Decrypted reply to read_brightness, also sent when a wall dimmer is used. The light's number is the packet's source."
+    fields:
+      - {index: 0, length: 2, name: "destination", role: "framing", description: "Low byte first."}
+      - {index: 2, length: 3, name: "message", role: "framing", description: "73, a verb, 0a."}
+      - {index: 5, length: 1, name: "unknown", role: "framing", description: "00 in the author's captures."}
+      - {index: 6, length: 1, name: "brightness", type: "uint8", description: "0 off to 255 full."}
+    example: "80 80 73 00 0a 00 64"
+  ColorTemperatureReply:
+    description: "Decrypted reply to read_color_temperature."
+    fields:
+      - {index: 0, length: 2, name: "destination", role: "framing", description: "Low byte first."}
+      - {index: 2, length: 3, name: "message", role: "framing", description: "73, a verb, 1d."}
+      - {index: 5, length: 2, name: "unknown", role: "framing", description: "00 01 in the author's captures."}
+      - {index: 7, length: 2, name: "color_temperature", type: "uint16", endianness: "big", unit: "K"}
+  FixtureTemperatureReply:
+    description: "Decrypted reply to read_fixture_temperature."
+    fields:
+      - {index: 0, length: 2, name: "destination", role: "framing", description: "Low byte first."}
+      - {index: 2, length: 3, name: "message", role: "framing", description: "73, a verb, 27."}
+      - {index: 5, length: 1, name: "unknown", role: "framing", description: "Not used by the client."}
+      - {index: 6, length: 1, name: "fixture_temperature", type: "uint8", unit: "C", description: "Inside the light, not the room."}
+
+entities:
+  # One light stands for whatever the handler is aimed at: a light or a group.
+  - platform: "light"
+    name: "Light"
+    features: ["brightness", "color_temperature"]
+    command_characteristic: "c4edc000-9daf-11e3-8003-00025b000b00"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+    notes: "The Smart Switch only turns on and off. Dimmers have no colour temperature."
+
+protocol_details:
+  verification: "reported"
+  key: "SHA-256 of the passphrase followed by 00 4d 43 50. Reverse the 32 bytes and keep the first 16."
+  packet: >
+    Sequence (3 bytes), source (2 bytes), encrypted body, signature (8
+    bytes), one last byte. Numbers are low byte first. A client uses a random
+    sequence that differs each time, source 8000 and last byte ff. In received packets the last byte is a hop count; do not check it.
+  encryption: "AES-128 in OFB mode. The 16-byte start value is the sequence, 00, the source and ten zero bytes."
+  signature: "HMAC-SHA-256 with the key over eight zero bytes, sequence, source and encrypted body. Reverse the 32 bytes and keep the first 8."
+  splitting: "Bytes 0 to 19 go to the first characteristic and the rest to the second. Replies arrive the same way."
+  no_fades: "Brightness changes at once. The author found no way to set a fade."
+
+remaining_unknowns:
+  - "The service that holds the two characteristics, assumed to be fef1."
+  - "How a new light joins the mesh."
+  - "How to reset a light, and what that does to its place in the mesh."
+  - "Whether other Avi-on brands accept the same messages."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tinic/ha-halo-home, commit 1dc4727bce0b41bb5f7bce7cbd16001a845432d7"
+      url: "https://github.com/tinic/ha-halo-home/tree/1dc4727bce0b41bb5f7bce7cbd16001a845432d7"
+      description: "Packet, key, commands, replies, advertised name, colour temperature ranges."
+    - type: "public_implementation"
+      artifact: "nayaverdier/halohome, commit 17e85ff9af1f6200fd4c11058c03dbc4c049e9cc"
+      url: "https://github.com/nayaverdier/halohome/tree/17e85ff9af1f6200fd4c11058c03dbc4c049e9cc"
+      description: "The same commands and the cloud requests."
+
+helpful_urls:
+  - title: "Halo Home for Home Assistant"
+    url: "https://github.com/tinic/ha-halo-home"
+    kind: "implementation"
+    description: "Local control, and how to save the passphrase before the cloud closes."

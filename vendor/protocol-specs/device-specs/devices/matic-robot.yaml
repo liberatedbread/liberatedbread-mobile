@@ -42,8 +42,9 @@ device:
     severity: "caution"
     summary: "Resume, dock and cleaning-preference writes can move the robot or change how it cleans."
     detail: >
-      Keep the robot and its path under direct observation for those attended,
-      advanced operations. Stop and pause remain ordinary accessible controls
+      Keep the robot and its path under direct observation for those writes.
+      Dock is flagged advanced because during a task it can turn into
+      recharge-and-resume and start the robot moving again. Stop and pause remain ordinary accessible controls
       and need no map, room catalog or geometry proof. Full-floor and selected-
       area starts are deliberately omitted because their mission, partition,
       region and ownership contract is outside this bounded spec. Do not expose
@@ -370,9 +371,10 @@ payload_formats:
     fields:
       - {name: "user", index: 1, type: "bytes", required: true, min_length: 1, description: "Serialized TokenRequest, not bare UUID text."}
       - {name: "hashed_token", index: 2, type: "bytes", required: true, min_length: 1, description: "Robot-issued opaque secret. Never manufacture it from the message shape or log it."}
+      - {name: "display_name", index: 3, type: "string", required: false, description: "Field 3, optional string, a display name. Known to the vendor app 1.189.2 and absent from both open clients; keep it when re-serializing. The label here is ours; protobuf field names never go on the wire."}
     example: "0a260a2430303131323233332d343435352d343637372d383839392d6161626263636464656566661210000102030405060708090a0b0c0d0e0f"
     parse_rules:
-      - "Both fields are wire type 2 and must be nonempty. Decode user as TokenRequest and validate its UUIDv4 before use."
+      - "Fields 1 and 2 are wire type 2 and must be nonempty. Decode user as TokenRequest and validate its UUIDv4 before use."
       - "Canonical storage is standard padded Base64 of the complete protobuf. Import may strip quotes, outer whitespace and a case-insensitive Bearer: prefix, then stores canonical Base64."
   BotInformation:
     description: "mDNS TXT bot_information and GetBotInfo response schema from the primary generated bindings."
@@ -477,7 +479,7 @@ protocol_details:
         - "Resolve services on the encrypted link, write TokenRequest and read BotToken on the same characteristic. Require the returned nested user_id to match."
       write_rule: "Write with response unless write-without-response is the only discovered write property. Disconnect cleanup is bounded to 5 seconds and does not invalidate an otherwise valid grant."
     credential:
-      protobuf: "BotToken { bytes user = 1; bytes hashed_token = 2 }, with user containing TokenRequest { string user_id = 1 }"
+      protobuf: "BotToken { bytes user = 1; bytes hashed_token = 2; optional string display_name = 3 }, with user containing TokenRequest { string user_id = 1 }"
       storage: "standard padded Base64 of the complete serialized BotToken"
       authorization_metadata_key: "authorization"
       authorization_value: "Bearer: <canonical-base64-BotToken>"
@@ -567,6 +569,8 @@ protocol_details:
     dock:
       channel_name: "user_command"
       payload_hex: "12042a020800"
+      advanced: true
+      advanced_reason: "Sent while a task is cleaning, paused, returning or in an unresolved error, the robot can treat it as recharge-and-resume and start moving again once charged. Send STOP first and wait for a fresh idle snapshot. If it resumes anyway, send STOP or pause."
       notes: "Moves the robot to its dock. Use only while attended after status.active_session proves native inactivity and a final fresh snapshot is idle. Sending DOCK during cleaning, pause, return or unresolved error can be reinterpreted as recharge-and-resume. To end a task, send STOP once and apply that full predicate before DOCK; activity=ready alone and cached state are not permission."
       verification: "reported"
     child_lock:
@@ -895,6 +899,9 @@ evidence:
       artifact: "Burgess-Software/unofficial-matic-sdk 938a6b67c457c7bbb898c9b3a7e34f9f6493e0bb"
       url: "https://github.com/Burgess-Software/unofficial-matic-sdk/tree/938a6b67c457c7bbb898c9b3a7e34f9f6493e0bb"
       description: "Independent cross-check for fixed commands, channel/auth envelope and gRPC paths; no scope expansion."
+    - type: "static_analysis"
+      artifact: "Matic for Android 1.189.2, native library"
+      description: "Agrees with the open clients on three Hermes paths (SendToChannel, FetchCollection, Handshake), the hermes-target key, the TokenRequest and BotToken fields and the authorization value. Its embedded Matician root signs the intermediate CA pinned here, and it checks the robot serial in the certificate. The exact latest_pose request was not recovered."
     - type: "vendor_documentation"
       artifact: "Matic support setup, app, care, return and Wi-Fi guides"
       url: "https://support.maticrobots.com/"

@@ -419,4 +419,130 @@ void main() {
       expect(unitOf(_field(unit: '%'), entityUnit: ''), '%');
     });
   });
+
+  group('readingTextOf (LOW-10: one room, one precision)', () {
+    // The Airthings Wave Plus in demo mode, as Rust renders its three SIG
+    // characteristics: 0.1 Pa pressure, 0.01 °C temperature, 0.01 % humidity.
+    final pressure = _field(
+      uintValue: 1013250,
+      decodedNumber: 1013.25,
+      decodedText: '1013.250',
+      decimals: 3,
+      scale: 0.001,
+      unit: 'hPa',
+    );
+    final temperature = _field(
+      valueType: 'int',
+      intValue: 2204,
+      decodedNumber: 22.04,
+      decodedText: '22.04',
+      decimals: 2,
+      scale: 0.01,
+      unit: 'C',
+    );
+    final humidity = _field(
+      uintValue: 5512,
+      decodedNumber: 55.12,
+      decodedText: '55.12',
+      decimals: 2,
+      scale: 0.01,
+      unit: '%',
+    );
+
+    test('reads like a weather station: 1013 hPa, 22.0 C, 55 %', () {
+      expect(
+        readingTextOf(pressure, deviceClass: 'atmospheric_pressure'),
+        '1013',
+      );
+      expect(readingTextOf(temperature, deviceClass: 'temperature'), '22.0');
+      expect(readingTextOf(humidity, deviceClass: 'humidity'), '55');
+    });
+
+    test('a declared precision still wins', () {
+      expect(
+        readingTextOf(temperature, deviceClass: 'temperature', precision: 0.01),
+        '22.04',
+      );
+      expect(
+        readingTextOf(humidity, deviceClass: 'humidity', precision: 0.5),
+        '55.0',
+      );
+    });
+
+    test('never adds a place the device did not send', () {
+      final wholeDegrees = _field(
+        uintValue: 22,
+        decodedText: '22',
+        decimals: 0,
+        unit: 'C',
+      );
+      expect(readingTextOf(wholeDegrees, deviceClass: 'temperature'), '22');
+    });
+
+    test('a percentage that is not a humidity is left alone', () {
+      // A `%` alone says nothing about how finely it is read: battery, duty
+      // cycle, valve position. Only the humidity class is coarsened.
+      expect(readingTextOf(humidity), '55.12');
+      expect(readingTextOf(humidity, deviceClass: 'battery'), '55.12');
+    });
+
+    test('pressure in another unit keeps its resolution', () {
+      final kpa = _field(
+        uintValue: 101325,
+        decodedNumber: 101.325,
+        decodedText: '101.325',
+        decimals: 3,
+        unit: 'kPa',
+      );
+      expect(readingTextOf(kpa, deviceClass: 'pressure'), '101.325');
+      expect(
+        readingTextOf(pressure, deviceClass: 'pressure', entityUnit: 'mbar'),
+        '1013',
+      );
+    });
+
+    test('an entity scale is coarsened the same way', () {
+      final centi = _field(valueType: 'int', intValue: 2357, unit: 'C');
+      expect(
+        readingTextOf(centi, scaleOverride: 0.01, deviceClass: 'temperature'),
+        '23.6',
+      );
+    });
+
+    test('a code-table label is still the reading', () {
+      final labelled = _field(
+        uintValue: 3,
+        decodedText: '3',
+        decimals: 0,
+        valueLabel: 'Heating',
+      );
+      expect(readingTextOf(labelled, deviceClass: 'temperature'), 'Heating');
+    });
+
+    test('a field Rust gave no decimals is rendered as Rust rendered it', () {
+      final bare = _field(uintValue: 5512, decodedText: '5512', unit: '%');
+      expect(readingTextOf(bare, deviceClass: 'humidity'), '5512');
+    });
+
+    test('ambientDisplayPrecision', () {
+      expect(ambientDisplayPrecision(deviceClass: 'temperature'), 0.1);
+      expect(ambientDisplayPrecision(deviceClass: 'humidity'), 1.0);
+      expect(
+        ambientDisplayPrecision(
+          deviceClass: 'atmospheric_pressure',
+          unit: 'hPa',
+        ),
+        1.0,
+      );
+      expect(
+        ambientDisplayPrecision(deviceClass: 'pressure', unit: 'psi'),
+        isNull,
+      );
+      expect(ambientDisplayPrecision(unit: 'C'), isNull);
+      expect(
+        ambientDisplayPrecision(deviceClass: 'battery', unit: '%'),
+        isNull,
+      );
+    });
+  });
 }

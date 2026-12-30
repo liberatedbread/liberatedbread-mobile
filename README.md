@@ -431,7 +431,7 @@ instead, so building is the whole requirement.
 │       │   ├── dispatch.rs     # select_protocol() + spec cache
 │       │   ├── http.rs         # HTTP transport for Wi-Fi/LAN devices
 │       │   ├── soap.rs         # SOAP/UPnP transport (Wemo, older bridges)
-│       │   └── profiles/       # Standard BLE profiles (battery, device_info)
+│       │   └── profiles/       # Standard BLE profiles (battery, device_info, sig)
 │       └── spec/               # YAML parser and type definitions
 ├── assets/                     # App assets (no device specs — see vendor/)
 ├── vendor/
@@ -479,8 +479,9 @@ The Rust core (`rust/src/`) provides protocol logic independent of Flutter:
   values from bytes, driven by format field definitions.
 - **Protocol layer** — The `DeviceProtocol` trait with `GenericProtocol`
   (YAML-driven) and standard profile implementations.
-- **Standard profiles** — Built-in controllers for Battery Service (0x180F)
-  and Device Information (0x180A). No YAML needed.
+- **Standard profiles** — Built-in support for the Battery, Device
+  Information, Heart Rate, Fitness Machine, Environmental Sensing and other
+  services the Bluetooth SIG defines, so a device using them needs no spec
 - **Mock simulator** — Generates realistic fake BLE readings for each
   characteristic type.
 
@@ -557,6 +558,9 @@ app-store release:
   vendored under `vendor/protocol-specs/`
   (`AppConstants.defaultSpecPackUrl` in `lib/core/constants.dart`);
   the user can override it, and the override persists in `SharedPreferences`.
+  A manifest may also name a `bundle`: a weekly one-file copy of the same
+  specs. The app uses it when it is under a week old and fetches the raw files
+  otherwise, along with any spec listed since the bundle was built.
 - **How** — `lib/services/spec_pack_service.dart` does the fetching: requests
   are same-origin-only (redirects included), size-capped, and every downloaded
   spec is validated through the real Rust codec *before* install, so a spec

@@ -4,11 +4,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show md5;
 import 'package:http/http.dart' as http;
 
 import '../core/error_text.dart';
+import '../core/ha_url.dart' show isPrivateIpv4;
 import '../core/log.dart';
 import '../src/rust/api/eufy_api.dart';
+import 'pppp_link.dart' show p2pIdForLog;
 
 /// Signs in to a eufyMake / AnkerMake (Anker "passport") account and reads back
 /// each printer's local keys, then gets out of the way.
@@ -65,6 +68,12 @@ class EufyCloudService {
 
   static const timeout = Duration(seconds: 20);
 
+  /// Which client this is, for the sign-in. Without both of these the server
+  /// answers any sign-in at all with code 10000, "Failed to request.", before
+  /// it looks at the account. Tried against it on 2026-12-28 with an account
+  /// that does not exist: with them the answer is the one for a wrong password.
+  static const _clientHeaders = {'App_name': 'anker_make', 'Model_type': 'PC'};
+
   /// The MQTT broker beside [apiHost]: the one for US accounts, or the EU's.
   static String brokerFor(String apiHost) => apiHost.contains('-eu.')
       ? 'make-mqtt-eu.ankermake.com'
@@ -76,11 +85,15 @@ class EufyCloudService {
 
   /// Sign in and return the account's printers with their local keys.
   ///
-  /// Throws [EufyCloudException] with text meant to be shown.
+  /// Throws [EufyCloudException] with text meant to be shown. When that is an
+  /// [EufyCodeNeeded], eufyMake has emailed the owner a code: call this again
+  /// with it as [emailedCode], and with that exception's token as [codeToken].
   Future<EufyAccount> fetchAccount({
     required String email,
     required String password,
     String region = 'US',
+    String? emailedCode,
+    String? codeToken,
   }) async {
     final host = hostForRegion(region);
     final sealed = await _seal(password);
@@ -89,6 +102,8 @@ class EufyCloudService {
       email: email,
       sealed: sealed,
       region: region.toUpperCase(),
+      emailedCode: emailedCode,
+      codeToken: codeToken,
     );
     final devices = await _devices(session);
     return EufyAccount(
@@ -104,6 +119,8 @@ class EufyCloudService {
     required String email,
     required EufySealedPassword sealed,
     required String region,
+    required String? emailedCode,
+    required String? codeToken,
   }) async {
     final body = await _postJson(
       Uri.parse('$host/v2/passport/login'),
@@ -115,40 +132,59 @@ class EufyCloudService {
         'client_secret_info': {'public_key': sealed.clientPublicKeyHex},
         'ab': region,
         'login_id': '',
-        'verify_code': '',
+        'verify_code': emailedCode ?? '',
         'time_zone': 'UTC',
       },
       'sign-in',
-      // No token yet; this is the call that mints one.
-      authToken: null,
+      headers: {
+        ..._clientHeaders,
+        // This is the call that mints the token. There is one before that only
+        // to say which emailed code is being answered.
+        if (codeToken != null) ...{
+          'X-Auth-Token': codeToken,
+          'Country': region,
+        },
+      },
+      secrets: [email, ?emailedCode, ?codeToken],
     );
+    final data = body['data'];
+    final token = data is Map ? _text(data['auth_token']) : null;
 
     final code = body['code'];
-    if (code is num && code != 0) {
-      throw EufyCloudException(_loginCodeMessage(code.toInt(), body));
+    switch (code) {
+      case 26052:
+        throw EufyCodeNeeded(_codeSent, token: token ?? codeToken);
+      case 26050 || 26123:
+        throw EufyCodeNeeded(
+          'That is not the code eufyMake emailed. Check it and try again, or '
+          'leave the code empty to be sent a new one.',
+          token: codeToken,
+        );
+      case 26051:
+        throw const EufyCodeNeeded(
+          'That code has expired. Leave it empty and sign in again to be sent '
+          'a new one.',
+          token: null,
+        );
+      case final num code when code != 0:
+        throw EufyCloudException(_loginCodeMessage(code.toInt(), body));
     }
 
-    final data = body['data'];
     if (data is! Map) {
       throw const EufyCloudException(
         'eufyMake signed in but returned nothing this could read.',
       );
     }
-    // A trusted device skips the emailed second factor; without one the sign-in
-    // cannot complete here yet, so say so plainly rather than hang.
+    // Code 0 and not signed in: the token here is only for sending the emailed
+    // code back with. A device eufyMake trusts skips this.
     final fa = data['fa_info'];
     if (fa is Map && fa['step'] != null && fa['step'] != 0) {
-      throw const EufyCloudException(
-        'This account has two-factor sign-in on, which this app cannot do '
-        'yet: eufyMake emails a code and expects it back. Sign in on a device '
-        'eufyMake already trusts, or turn the second factor off, then try '
-        'again.',
-      );
+      Log.hub.info('eufyMake wants the emailed code (step ${fa['step']})');
+      throw EufyCodeNeeded(_codeSent, token: token);
     }
 
-    final authToken = data['auth_token'];
     final userId = data['user_id'];
-    if (authToken is! String || authToken.isEmpty || userId == null) {
+    if (token == null || userId == null) {
       throw const EufyCloudException(
         'eufyMake signed in but did not return the token needed to list your '
         'printers.',
@@ -162,7 +198,7 @@ class EufyCloudService {
         : host;
     return _Session(
       apiHost: apiHost,
-      authToken: authToken,
+      authToken: token,
       userId: userId.toString(),
     );
   }
@@ -179,7 +215,8 @@ class EufyCloudService {
         'time_zone': 'UTC',
       },
       'printer list',
-      authToken: session.authToken,
+      headers: session.headers,
+      secrets: session.secrets,
     );
     final list = listBody['data'];
     if (list is! List) {
@@ -224,8 +261,21 @@ class EufyCloudService {
           address: machine['ip_addr']?.toString(),
         ),
     ];
-    // Count only. The keys are exactly what must never reach a log line.
+    // The keys are exactly what must never reach a log line: only which came.
     Log.hub.info('eufyMake account returned ${devices.length} printer(s)');
+    for (final device in devices) {
+      final address = device.address;
+      final p2pId = device.p2pDid;
+      Log.hub.debug(
+        'eufyMake printer: ${logFields({'model': device.model, 'uv': device.isUvPrinter, 'mqttKey': redact(device.secretKey), 'p2pKey': redact(device.dskKey), 'p2pId': p2pId == null ? null : p2pIdForLog(p2pId), 'address': address == null || isPrivateIpv4(address) ? address : '<not a local one>', 'fields': _fieldNames(machines[device.stationSn])})}',
+      );
+    }
+    if (machines.length < list.length) {
+      Log.hub.debug(
+        'eufyMake listed ${list.length - machines.length} more, with no serial '
+        'number or no key',
+      );
+    }
     return devices;
   }
 
@@ -242,7 +292,8 @@ class EufyCloudService {
         Uri.parse('${session.apiHost}/v1/app/equipment/get_dsk_keys'),
         {'station_sns': stationSns, 'invalid_dsks': <String, Object?>{}},
         'printer keys',
-        authToken: session.authToken,
+        headers: session.headers,
+        secrets: session.secrets,
       );
     } on EufyCloudException catch (e) {
       Log.hub.warning('eufyMake sent no P2P keys', error: e);
@@ -267,79 +318,123 @@ class EufyCloudService {
     return text.isEmpty ? null : text;
   }
 
+  static const _codeSent =
+      'eufyMake has emailed you a code. Enter it below and sign in again.';
+
   String _loginCodeMessage(int code, Map<String, dynamic> body) {
     final detail = _errorDetail(body);
     final suffix = detail == null ? '' : ': $detail';
     return switch (code) {
       26006 ||
-      26108 => 'eufyMake did not recognise that email and password$suffix.',
+      26108 ||
+      26156 => 'eufyMake did not recognise that email and password$suffix.',
       100032 || 100033 =>
         'eufyMake wants a captcha solved, which this app cannot show yet. Sign '
             'in once in the eufyMake app, then try here again$suffix.',
-      26105 =>
+      26015 || 26105 =>
         'That eufyMake account is not activated yet — open the email eufyMake '
             'sent when it was created$suffix.',
       26084 => 'eufyMake has locked that account$suffix.',
+      100023 =>
+        'eufyMake says that is too many tries. Wait a while before the next '
+            'one$suffix.',
+      10000 =>
+        'eufyMake turned this app away before looking at the account (code '
+            '10000), so this is not about your password. Its sign-in has '
+            'probably changed$suffix.',
       _ => 'eufyMake rejected the sign-in (code $code)$suffix.',
     };
   }
 
   // ── HTTP plumbing ─────────────────────────────────────────────────────────
 
+  /// POST [body] and return the JSON object that comes back.
+  ///
+  /// Every exchange is logged: where it went, how long it took, and what the
+  /// reply was. A reply is described and never quoted, since a good one is made
+  /// of keys: its `code`, the server's own message, and the NAMES of its
+  /// fields. [secrets] are masked in that message, in case it repeats one.
   Future<Map<String, dynamic>> _postJson(
     Uri uri,
     Map<String, Object?> body,
     String what, {
-    required String? authToken,
-  }) => _send(
-    () => _client.post(
-      uri,
-      headers: {'Content-Type': 'application/json', 'X-Auth-Token': ?authToken},
-      body: jsonEncode(body),
-    ),
-    what,
-  );
+    required Map<String, String> headers,
+    List<String> secrets = const [],
+  }) async {
+    final watch = Stopwatch()..start();
+    void log(String outcome, {bool failed = false}) {
+      final line = redactAll(
+        'eufyMake $what: POST ${logSafeUrl(uri)} $outcome '
+        'after ${formatElapsed(watch.elapsed)}',
+        secrets,
+      );
+      failed ? Log.hub.warning(line) : Log.hub.debug(line);
+    }
 
-  Future<Map<String, dynamic>> _send(
-    Future<http.Response> Function() request,
-    String what,
-  ) async {
     final http.Response response;
     try {
-      response = await request().timeout(timeout);
+      response = await _client
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json', ...headers},
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
     } on SocketException catch (e) {
+      log('could not connect: ${e.message} (${e.osError})', failed: true);
       throw EufyCloudException(
         'Could not reach eufyMake for the $what (${e.message}). If you have '
         'already blocked this network from the internet, that block is why.',
       );
     } on TimeoutException {
+      log('got no answer', failed: true);
       throw EufyCloudException(
         'eufyMake did not answer the $what within ${timeout.inSeconds}s.',
       );
     } on http.ClientException catch (e) {
+      log('failed: ${e.message}', failed: true);
       throw EufyCloudException('The $what failed: ${e.message}');
     }
 
+    Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      // Described below by what it is instead.
+    }
+    final reply = decoded is Map<String, dynamic> ? decoded : null;
+    final code = reply?['code'];
+    log(
+      'answered ${logFields({'http': response.statusCode, 'code': code, 'message': reply == null ? null : _errorDetail(reply), 'fields': _fieldNames(reply), 'data': _fieldNames(reply?['data']), 'type': response.headers['content-type'], 'bytes': response.bodyBytes.length})}',
+      failed: response.statusCode >= 400 || reply == null || code != 0,
+    );
+
     if (response.statusCode >= 400) {
-      final detail = _errorDetailIn(response.body);
+      final detail = decoded is Map ? _errorDetail(decoded) : null;
       throw EufyCloudException(
         'eufyMake answered the $what with HTTP ${response.statusCode}'
         '${detail == null ? '' : ': $detail'}.',
       );
     }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(response.body);
-    } on FormatException {
+    if (decoded == null) {
       throw EufyCloudException("eufyMake's $what reply was not JSON.");
     }
-    if (decoded is! Map<String, dynamic>) {
+    if (reply == null) {
       throw EufyCloudException(
         "eufyMake's $what reply was not the object this expects.",
       );
     }
-    return decoded;
+    return reply;
   }
+
+  /// What is in [value], with nothing it says: the names of an object's
+  /// fields, or how long a list is.
+  static String? _fieldNames(Object? value) => switch (value) {
+    null => null,
+    final Map<Object?, Object?> map => '{${map.keys.join(',')}}',
+    final List<Object?> list => '[${list.length}]',
+    _ => value.runtimeType.toString(),
+  };
 
   /// A base URL from the sign-in reply, HTTPS or nothing. The auth token rides
   /// on every follow-on request, so a plaintext host would leak it.
@@ -359,17 +454,10 @@ class EufyCloudService {
   static String? _errorDetail(Map<Object?, Object?> body) {
     final message = body['message'] ?? body['msg'];
     if (message is! String || message.trim().isEmpty) return null;
-    final text = message.trim();
+    // Its own full stop too: this goes in the middle of a sentence.
+    final text = message.trim().replaceFirst(RegExp(r'\.+$'), '');
+    if (text.isEmpty) return null;
     return text.length <= 200 ? text : '${text.substring(0, 200)}…';
-  }
-
-  static String? _errorDetailIn(String body) {
-    try {
-      final decoded = jsonDecode(body);
-      return decoded is Map ? _errorDetail(decoded) : null;
-    } on FormatException {
-      return null;
-    }
   }
 
   void close() => _client.close();
@@ -380,6 +468,13 @@ class EufyCloudService {
 typedef EufyPasswordSealer =
     Future<EufySealedPassword> Function(String password);
 
+/// The sign-in waits for the code eufyMake emailed. [token] says which one, and
+/// goes back with it; null when only a new code will do.
+class EufyCodeNeeded extends EufyCloudException {
+  final String? token;
+  const EufyCodeNeeded(super.message, {required this.token});
+}
+
 class _Session {
   final String apiHost;
   final String authToken;
@@ -389,6 +484,15 @@ class _Session {
     required this.authToken,
     required this.userId,
   });
+
+  /// What a request made as this account carries: the two a client that is
+  /// known to work sends.
+  Map<String, String> get headers => {
+    'X-Auth-Token': authToken,
+    'Gtoken': md5.convert(utf8.encode(userId)).toString(),
+  };
+
+  List<String> get secrets => headers.values.toList();
 }
 
 /// One printer on the account, with the keys that drive it after sign-in.

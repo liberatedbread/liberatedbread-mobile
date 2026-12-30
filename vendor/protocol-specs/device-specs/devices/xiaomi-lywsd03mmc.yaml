@@ -177,10 +177,13 @@ device:
       # BTHome v2 advertisement format (pvvx firmware default since v5.8):
       # the ADV carries service data under 0xFCD2, and 0x181A only shows up
       # in the connected GATT table (hardware-verified 2026-08-22 on v5.8:
-      # GATT table = 181a with 2a1f/2a6e/2a6f). A scanner that matches on
-      # advertised service UUIDs therefore needs BOTH. The advertisement
-      # layout itself is payload_formats.BTHome_v2 below.
-      - "0000fcd2-0000-1000-8000-00805f9b34fb"
+      # GATT table = 181a with 2a1f/2a6e/2a6f). 0xFCD2 is deliberately NOT
+      # listed here: every BTHome device sends it, so it would claim any
+      # BTHome sensor as this thermometer. A BTHome-format unit is matched by
+      # its ATC name, with the 0xFCD2 service_data entry above as the
+      # tie-breaker; a renamed one falls through to the generic bthome-v2
+      # spec, which decodes the same records. The advertisement layout
+      # itself is payload_formats.BTHome_v2 below.
 
   discovery:
     methods:
@@ -191,7 +194,6 @@ device:
             value: "ATC"
           service_uuids:
             - "0000181a-0000-1000-8000-00805f9b34fb"
-            - "0000fcd2-0000-1000-8000-00805f9b34fb"
     identity:
       stable_keys: ["address"]
       display: "local_name"

@@ -47,3 +47,33 @@ class FakeRepeaterSource implements RepeaterSource {
     return byState[stateCode] ?? const [];
   }
 }
+
+/// A [FakeRepeaterSource] that can say its answer was short, per state —
+/// and fail per state, so a test can set a shortfall in one state against a
+/// failure in another.
+class ShortfallRepeaterSource extends FakeRepeaterSource
+    implements ReportsShortfall {
+  final Map<String, SourceFailure> shortfallByState;
+  final Map<String, SourceFailure> failureByState;
+
+  ShortfallRepeaterSource({
+    required super.id,
+    super.displayName,
+    super.byState,
+    this.shortfallByState = const {},
+    this.failureByState = const {},
+  });
+
+  @override
+  Future<StateFetch> fetchStateReporting(String stateCode) async {
+    final problem = failureByState[stateCode];
+    if (problem != null) {
+      fetched.add(stateCode);
+      throw RepeaterSourceException(problem);
+    }
+    return StateFetch(
+      await fetchByState(stateCode),
+      shortfall: shortfallByState[stateCode],
+    );
+  }
+}

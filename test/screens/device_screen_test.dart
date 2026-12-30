@@ -2137,6 +2137,23 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+
+  testWidgets('an unnamed device is titled as its scan row was', (
+    tester,
+  ) async {
+    final device = IoTDevice(
+      id: 'B8:94:D9:11:22:04',
+      name: '',
+      rssi: -78,
+      isConnectable: true,
+      discoveredAt: DateTime(2026),
+    );
+    await tester.pumpWidget(_wrap(FakeBleService(), device: device));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Device with a Texas Instruments radio'), findsOneWidget);
+    expect(find.textContaining('Unknown'), findsNothing);
+  });
 }
 
 /// The one catalogue entry the setup-CTA tests need: a spec that declares the

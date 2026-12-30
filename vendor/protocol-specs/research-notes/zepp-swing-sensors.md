@@ -36,6 +36,53 @@ Same hardware across sports; different app per sport.
 - Zepp Tennis Classic (`com.zepp.ztennis`) dex shows only SPP `00001101` — Zepp 1 may use
   classic Bluetooth SPP on Android in the old app; the newer per-sport apps use BLE.
 
+## What a live Zepp 2 shows (added 2026-12-28)
+From [open-zepp-swing](https://github.com/maraboux/open-zepp-swing) (2026-11-14), whose
+author connected to a round Zepp 2 from a Mac. Not repeated here.
+
+**Discovery**: it advertises the name `SQ` and two services,
+`5050455a-0000-1000-8000-00805f9b34fb` (the bytes spell ZEPP) and Nordic UART
+`6e400001-b5a3-f393-e0a9-e50e24dcca9e`. It sleeps after 1 to 2 minutes; press its button
+until the light blinks before connecting.
+
+**The Nordic UART service is the main channel**, not a firmware channel as guessed above:
+
+| Characteristic | Use |
+|---|---|
+| `6e400002-b5a3-f393-e0a9-e50e24dcca9e` | Write requests, 20 bytes at a time |
+| `6e400003-…` to `6e400009-…` | Notify. Subscribe to all seven before the first request |
+
+Firmware updates use `0000fee8-0000-1000-8000-00805f9b34fb` (Quintic). Leave it alone.
+
+**Frame**, 16 bytes: `AA 55`, message, `00`, address (4 bytes, little-endian), value
+(4 bytes, little-endian), `5A 45 50 50`. Only the calibration message is longer (168
+bytes, the same ending).
+
+| Message | Answer | Does |
+|---|---|---|
+| `01` | `11` | Read a register. The byte after the register number is `FF` |
+| `02` | `12` | Write a register |
+| `03` | `16` | Read stored swings from flash |
+| `04` | `14` | Read memory |
+| `07`, `0B`, `21`, `22`, `23`, `24`, `46` | `17`, `1B`, `31`, `32`, `33`, `34`, `56` | Unknown |
+| none | `13` | A swing: byte 5 length, byte 6 is 1 when live, byte 7 is 1 when packed, data from byte 8 |
+
+Registers: 5 sensor mode (read first), 38 power-on time, 54 active mode, 81 reset.
+Sport numbers: golf `20`, baseball `30`, tennis `40` or `41`, basketball `50` or `51`,
+soccer `60` or `61`.
+
+First requests of the old app, after subscribing:
+
+```
+AA 55 01 00 05 FF 00 00 00 00 00 00 5A 45 50 50   read register 5
+AA 55 04 00 00 00 00 00 98 00 00 00 5A 45 50 50   read memory 0
+AA 55 04 00 26 00 00 00 68 00 00 00 5A 45 50 50   read memory 38
+```
+
+**Still missing for a spec**: which mode value starts live swings, and how packed swing
+data is unpacked. The old app does that in native code. One capture of the old app
+during a swing would settle the first point.
+
 ## APK details (fetched via apkeep, apk-pure)
 | Package | Version | SHA-256 |
 |---|---|---|
@@ -44,9 +91,10 @@ Same hardware across sports; different app per sport.
 | `com.zepp.ztennis` | 2.2.1 | 2e4e80a5d4c2916f206349b1e6769ad9331afbec429b9c53101738f064be899d |
 
 ## Prior art / open questions
-- No public community RE of the Zepp BLE protocol found — this would be new work.
-- Confirm the full GATT table (service `d44bc439...` characteristics) via jadx of
-  `com.zepp.ble` classes or an nRF Connect scan of a live sensor.
+- open-zepp-swing (above) has the GATT table, the frame and the first requests of a
+  Zepp 2. It cannot read a swing yet.
+- `d44bc439…` belongs to older hardware, according to the same project. A scan of a Zepp 1
+  would confirm it.
 - Does the app allow guest/local use without login after first run? Determines difficulty.
 - Sensor firmware update channel (Nordic UART) — worth documenting for brick-avoidance.
 - Zepp Play Soccer uses a different app/protocol — see `zepp-play-soccer.md`.

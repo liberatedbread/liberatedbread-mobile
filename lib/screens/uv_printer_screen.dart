@@ -56,6 +56,16 @@ class UvPrinterScreen extends ConsumerWidget {
               children: [
                 UvStatusCard(printer),
                 for (final fault in status.faults) _FaultCard(fault),
+                if (status.lightOn case final on?)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.lightbulb_outline),
+                    title: const Text('Light'),
+                    value: on,
+                    onChanged: (on) => unawaited(
+                      askUvPrinter(context, () => printer.run(UvLight(on: on))),
+                    ),
+                  ),
                 if (status.supplies.isNotEmpty) ...[
                   const _Heading('Ink and fluids'),
                   for (final supply in status.supplies) _SupplyRow(supply),

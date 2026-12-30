@@ -559,6 +559,8 @@ connects, after any safety advisory is accepted:
 A device whose spec has a `scheduling` block with slots, and a command that
 writes one, also gets `ClassicAlarmsCard`. Rust fills every slot on each change
 (`alarm_writes`), and the app remembers what it sent, as the box cannot say.
+Which repeats it offers (once, chosen weekdays) comes from the spec's
+`repeat_choices` for that model.
 
 ### RadioDeviceScreen — `lib/screens/radio_device_screen.dart`
 
@@ -647,13 +649,13 @@ eufyMake sign-in that is each E1 on the account (`E1Printer`). Mock mode has two
 simulated ones, one with everything and one with little.
 
 `E1Printer` keeps the latest of each message its printer sends and works its
-status out from those. It hears them over an `E1Link`, which today is
-`E1CloudLink`: the maker's MQTT broker, connected only while a screen shows the
-printer. Meanwhile `PpppLink.find` looks for the printer on the local network
-by its P2P id, so that the status can say whether it is the cloud or the
-printer that is away. That takes the stored sign-in alone, and where the
-printer was found is stored with it, for networks that pass no broadcast on. It
-takes no jobs yet, so the studio saves files for it.
+status out from those. It hears them over an `E1Link`, held only while a screen
+shows the printer. `openE1Link` picks which: `E1LocalLink`, a P2P session on
+the printer's own network, and when the printer is not there `E1CloudLink`, the
+maker's MQTT broker. The status card says which way it is
+(`UvPrinterStatus.route`). The local way takes the stored sign-in alone, and
+where the printer was found is stored with it, for networks that pass no
+broadcast on. It takes no jobs yet, so the studio saves files for it.
 
 ### UvPrinterScreen — `lib/screens/uv_printer_screen.dart`
 
@@ -762,7 +764,8 @@ rust/src/
 │   └── profiles/
 │       ├── mod.rs      # StandardProfile enum + UUID normalization
 │       ├── battery.rs  # Battery Service (0x180F)
-│       └── device_info.rs  # Device Information (0x180A)
+│       ├── device_info.rs  # Device Information (0x180A)
+│       └── sig.rs      # Heart Rate, Fitness Machine and the other SIG services
 └── spec/
     ├── mod.rs
     ├── types.rs        # DeviceSpec, Service, Characteristic, Command, etc.
@@ -872,6 +875,7 @@ same YAML skip the parse and clone the inner `DeviceSpec` from the cached
 
 **`profiles/battery.rs`** — `BatteryServiceProtocol`:
 - Battery Level (0x2A19): single uint8, 0-100%
+- Battery Level Status (0x2BED): charging, power source, faults
 - `decode_value` → `{"battery_percent": Uint(N)}`
 - Read-only (encode returns `ProfileReadOnly` error)
 
@@ -882,6 +886,40 @@ same YAML skip the parse and clone the inner `DeviceSpec` from the cached
   - 0x2A23 System ID (8 bytes → colon-separated hex)
 - Text characteristics: UTF-8 decode with null trim, hex fallback
 - `decode_value` → `{"value": String("...")}`
+
+**`profiles/sig.rs`** — `SigServiceProtocol`:
+- One table (`SERVICES`) of the SIG's measurement and alert services: each
+  characteristic's fields, units and commands. Adding a service is a row
+  and, if its record is new, a decoder
+- `decode_after()` takes the notifications before the latest, because a cadence
+  is the difference of two running totals and a gym machine may split one set of
+  readings over several records
+- A control point (`CharDef::answers`) answers every command, so `exchange()`
+  plans it as a conversation, sent by `runCommandExchange`. A gym machine is
+  asked for control first. Stop does not wait for that answer
+- Some commands are completed with what the device says right now
+  (`CharDef::needs`): an LE Audio control point wants the change counter of its
+  state echoed, a glucose sensor may want a CRC. `runCommandExchange` asks
+  `standard_command_needs()`, reads that characteristic and hands its value to
+  `encode_standard_command()`
+- `CommandDef::caution` files a command under "Advanced commands", where it asks
+  with that text first
+- The tables for LE Audio are in `audio.rs`, continuous glucose in `cgm.rs`, and
+  a few small services in `simple.rs`
+- HID (0x1812) is only named: phones keep it to themselves, so the panel says to
+  pair the device in the phone's settings
+
+**`profiles/automation_io.rs`** — Automation IO (0x1815), drawn by
+`StandardIoSignals`:
+- Every signal has one of two UUIDs. `BleDiscoveredCharacteristic.address` tells
+  them apart: the UUID, then `#1`, `#2` for the repeats within a service. Any
+  service may repeat a characteristic, and the raw and standard cards use it too
+- What a signal is comes from its descriptors, read through the optional
+  `BleDescriptorReader`: name, how many digitals it packs, format and unit
+- Two *services* of one UUID cannot be told apart by the Bluetooth plugin. The
+  panel says so on the second rather than drawing the first twice
+- `TreadmillControlCard` draws a standard treadmill too, through
+  `StandardTreadmillCard`, with the speed range the treadmill gives
 
 ### Mock Simulator — `mock/simulator.rs`
 
@@ -923,7 +961,10 @@ Public API functions:
 | `match_device_to_spec(specs, name, uuids)` | Return every matching spec with categorical reasons (`Vec<MatchResult>`) |
 | `encode_command(spec_yaml, service_uuid, char, cmd, params)` | Encode command → bytes via `dispatch::select_protocol` |
 | `decode_value(spec_yaml, service_uuid, char, bytes)` | Decode bytes → values via `dispatch::select_protocol` |
-| `identify_standard_profiles(uuids)` | Identify standard BT profiles |
+| `identify_standard_profiles(uuids)` | The standard services among these, shaped like a spec's |
+| `decode_standard_value(service, char, recent, bytes)` | Decode a standard service's value with no spec |
+| `standard_command_needs(service, char)` | What to read before a command to it, if anything |
+| `encode_standard_command(service, char, cmd, params, state)` | Encode such a command with the value read |
 
 Both `encode_command` and `decode_value` take optional `spec_yaml` and
 optional `service_uuid`; spec wins over standard profile when both are

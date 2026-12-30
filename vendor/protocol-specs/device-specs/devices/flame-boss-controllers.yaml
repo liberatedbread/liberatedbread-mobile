@@ -1,0 +1,399 @@
+# Flame Boss grill and smoker controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Flame Boss's own API notes, flameboss/fb-api-doc at d72e8b6,
+# 2026-12-24 (CC BY-NC-SA 4.0: facts only, nothing copied); its support pages on
+# joining Wi-Fi; three open clients: jsttylr/flameboss-ha 97f6363,
+# jsttylr/flameboss-hub ea0f434 and sampscl/open_boss 4d01f57 (MIT).
+# Nothing here was run by this project, so every fact is `reported`.
+# The device id, PIN and readings in the examples are invented.
+
+device:
+  name: "Flame Boss grill and smoker controllers (200, 300, 400, 500, EGG Genius)"
+  manufacturer: "Flame Boss"
+  manufacturer_status: "active"
+  aliases:
+    - "Flame Boss 200"
+    - "Flame Boss 300"
+    - "Flame Boss 400"
+    - "Flame Boss 500"
+    - "Big Green Egg EGG Genius"
+  type: "grill-controller"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "The maker publishes the messages, the network login and the Bluetooth ids."
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "mqtt"
+  category: "appliance"
+  notes: >
+    A fan that holds a charcoal grill at a set temperature, with a pit probe and up
+    to three meat probes. The controller has a small MQTT broker of its own, so
+    everything works on the home network with no account.
+
+    Flame Boss announced in April 2024 that the FB200 would lose its cloud and app.
+    Its support pages tell an FB200 from an FB200v2, and its API notes say only
+    "200" when they describe the local broker. If yours is the first version, try
+    the switch request below: the answer settles it.
+
+    The 200, 300 and 500 have a display and no Bluetooth. They run one local server
+    at a time: a web page after every start, and the broker once asked.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "It feeds air to a charcoal fire, and a client can raise the target from anywhere on the network."
+    detail: >
+      A higher target makes the grill burn hotter with nobody standing at it. Keep
+      the target inside the limits that the controller reports, and keep the
+      controller on a network you trust: the login is a short PIN, sent as readable
+      text.
+
+  identification:
+    mdns_service_type: "_flameboss._tcp.local."
+    default_port: 1883
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_flameboss._tcp.local."
+          port: 1883
+          identity_mapping:
+            stable_keys:
+              - source: "hostname"
+                key: "device_id"
+            display:
+              source: "name"
+        verification: "reported"
+        notes: "The host is called fb-<device id>.local. The digits are the id that the MQTT topics need."
+    identity:
+      stable_keys: ["device_id"]
+      display: "device_id"
+      notes: "The controller also sends device_id in its id message."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Two ways without the phone app: the web page on the controller's own network, or, on models with a display, its Wi-Fi menu."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "Join the controller's own network and fill in the form on its web page."
+        softap:
+          ssid_prefix: "FB-"
+          gateway_ip: "192.168.4.1"
+          port: 80
+        steps:
+          - action: "200, 300 and 500: open the Wi-Fi menu, go to WiFi Mode and choose Access Point. 400 and EGG Genius: press the reset button for one second."
+            actor: "user"
+            expect: "A 400 or EGG Genius blinks slowly. The others show the name of their network."
+          - action: "Join the Wi-Fi network FB- followed by the controller's number."
+            actor: "user"
+          - action: "Open http://192.168.4.1/."
+            actor: "client"
+            expect: "A page called Flame Boss Controller."
+          - action: "Under Configure WiFi, at the bottom, type the name and the password of the home network and submit."
+            actor: "client"
+            expect: "The page says that the controller switched to station mode."
+          - action: "Read the ID and the PIN off the controller's settings screen."
+            actor: "user"
+            notes: "The 400 and EGG Genius have no display. The phone app shows their PIN."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to factory settings. The home network's name and password are erased."
+      procedures:
+        - name: "400 and EGG Genius: the reset button"
+          glyph: "generic/hold-button.svg"
+          verified: false
+          basis: "Flame Boss support pages and an owner's review."
+          hold_seconds: 5
+          power_state: "on"
+          indicator: "The light goes back to a slow blink."
+          steps:
+            - action: "Hold the reset button for five seconds with a paper clip."
+              actor: "user"
+              expect: "The light blinks slowly, and the network FB- with its number appears."
+        - name: "200, 300 and 500: the menu"
+          verified: false
+          basis: "Flame Boss 300 manual."
+          power_state: "on"
+          steps:
+            - action: "Go through the settings to Factory Reset and press Up three times."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Repeat the set-up with the new network, or send set_wifi while it is still on the old one."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Names and passwords of up to two networks"
+        - "Its PIN"
+      issued_to_client: []
+      notes: "The controller also reports its Wi-Fi settings to clients on the local broker. Never log its wifi message."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    pin:
+      source: "device_screen"
+      notes: "The PIN on the settings screen is the password; the user name is always fb. The phone app shows it under Controllers, Security."
+    notes: >
+      Older firmware had an open mode that needed no login. Flame Boss has retired
+      it: current firmware offers "authenticated" or "none".
+
+mqtt:
+  transport_security: "plaintext"
+  auth:
+    credentials:
+      - name: "username"
+        description: "Always fb."
+      - name: "password"
+        description: "The controller's PIN, from its settings screen or the phone app."
+    client_id: "generated"
+
+mqtt_topics:
+  - topic: "flameboss/{device_id}/send/data"
+    name: "Readings and settings"
+    direction: "subscribe"
+    description: >
+      One JSON object per message; its name field says which one. Temperatures are
+      tenths of a degree Celsius, whatever the display shows, and -32767 means that
+      no probe is plugged in. Older firmware writes the same text as hexadecimal
+      digits, so decode it once more when a message does not start with a brace.
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "name", type: "string", description: "temps, set_temp, set_temp_limits, state, labels, pit_alarm, meat_alarm, meat_alarm_triggered, timer, sound, vent_advice, open_pit, id, synced and others."}
+        - {name: "temps", type: "array", description: "In temps: pit, then meat probes 1 to 3, in tenths of a degree Celsius."}
+        - {name: "set_temp", type: "integer", description: "In temps: target for the pit, in tenths of a degree Celsius."}
+        - {name: "blower", type: "integer", description: "In temps: fan, in hundredths of a percent. 2500 is 25 %."}
+        - {name: "sec", type: "integer", description: "In temps: time of the reading, Unix seconds."}
+        - {name: "cook_id", type: "integer", description: "In temps: the current cook. 0 means none."}
+        - {name: "value", type: "string", description: "In set_temp: the target. In state: idle, run, error or production."}
+        - {name: "min", type: "integer", description: "In set_temp_limits: lowest target it accepts, in tenths of a degree Celsius."}
+        - {name: "max", type: "integer", description: "In set_temp_limits: highest target it accepts, in tenths of a degree Celsius."}
+        - {name: "status", type: "string", description: "In pit_alarm: inactive, active or alerting. In timer: false, active or triggered."}
+  - topic: "flameboss/{device_id}/recv"
+    name: "Requests and settings"
+    direction: "publish"
+    description: "One JSON object per message. A message with only a name asks for that setting or reading."
+    payload_format:
+      encoding: "json"
+
+http_endpoints:
+  - method: "GET"
+    path: "/switch"
+    name: "Stop the web page and start the MQTT broker (200, 300, 500)"
+    description: >
+      These models listen on port 80 after every start or Wi-Fi reconnect, and not
+      on 1883. The answer is "Switched to Flame Boss Protocol". Wait two seconds,
+      then connect to 1883. If the request fails, try 1883 all the same: the
+      controller may have switched already.
+  - method: "GET"
+    path: "/"
+    name: "Status page"
+    description: "A web page for people, with the pit, the blower and the first meat probe."
+
+commands:
+  switch_to_mqtt:
+    description: "Only the 200, 300 and 500: start the local broker. Repeat it whenever port 1883 refuses."
+    transport: "http"
+    method: "GET"
+    path: "/switch"
+    verification: "reported"
+  sync:
+    description: "Ask for every setting and reading. A message named synced follows the last one."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"sync"}'
+    parameters:
+      device_id: &device_id
+        type: "string"
+        source: "credential:device_id"
+        description: "The controller's number: in its host name fb-<number>.local and on its settings screen."
+    verification: "reported"
+  read_temps:
+    description: "Ask for the temperatures, the target and the fan now."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"temps"}'
+    parameters:
+      device_id: *device_id
+    verification: "reported"
+  set_target:
+    description: "Set the pit temperature."
+    advanced: true
+    advanced_reason: "Feeds air to a charcoal fire."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"set_temp","value":{tenths_c}}'
+    parameters:
+      device_id: *device_id
+      tenths_c:
+        type: "integer"
+        min: 380
+        max: 3430
+        description: "Tenths of a degree Celsius: 1070 is 107 °C (225 °F). Stay between min and max of its set_temp_limits message; these bounds are what one client assumes until it has seen that."
+    verification: "reported"
+  set_pit_alarm:
+    description: "Warn when the pit strays from the target."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"pit_alarm","enabled":{enabled},"range":{tenths_c}}'
+    parameters:
+      device_id: *device_id
+      enabled:
+        type: "string"
+        allowed: ["true", "false"]
+      tenths_c:
+        type: "integer"
+        min: 1
+        description: "How far it may stray, in tenths of a degree Celsius."
+    verification: "reported"
+  set_meat_alarm:
+    description: "Warn when a meat probe is done, or lower the pit to a holding temperature."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"meat_alarm","sensor":{probe},"action":{action},"done_temp":{done_tenths_c},"warm_temp":{warm_tenths_c}}'
+    parameters:
+      device_id: *device_id
+      probe: {type: "integer", min: 1, max: 3, description: "Meat probe number."}
+      action:
+        type: "string"
+        allowed: ["false", "true", '"keep_warm"']
+        labels: ["off", "warn", "warn and keep warm"]
+        description: "Goes into the message as it stands here: false and true have no quotes, keep_warm has them."
+      done_tenths_c: {type: "integer", description: "Tenths of a degree Celsius."}
+      warm_tenths_c: {type: "integer", description: "Tenths of a degree Celsius."}
+    verification: "reported"
+  silence:
+    description: "Silence and reset whatever is sounding: pit, meat or timer. Older firmware does not answer."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"alarm_ack"}'
+    parameters:
+      device_id: *device_id
+    verification: "reported"
+  set_wifi:
+    description: "Move the controller to another network."
+    advanced: true
+    advanced_reason: "A wrong name or password takes the controller off the network."
+    transport: "mqtt"
+    path: "flameboss/{device_id}/recv"
+    body: '{"name":"wifi","index":{slot},"ssid":"{ssid}","key":"{password}"}'
+    parameters:
+      device_id: *device_id
+      slot: {type: "integer", min: 0, max: 1, description: "It remembers two networks."}
+      ssid: {type: "string", description: "Network name, written as JSON text."}
+      password: {type: "string", description: "Network password, written as JSON text."}
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Pit Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_topic: "flameboss/{device_id}/send/data"
+    notes: "First number of temps, divided by 10. -32767 means no probe."
+  - platform: "sensor"
+    name: "Meat Probe 1"
+    device_class: "temperature"
+    unit: "C"
+    state_topic: "flameboss/{device_id}/send/data"
+    notes: "Second number of temps, divided by 10. -32767 means no probe."
+  - platform: "sensor"
+    name: "Meat Probe 2"
+    device_class: "temperature"
+    unit: "C"
+    state_topic: "flameboss/{device_id}/send/data"
+    notes: "Third number of temps, divided by 10. -32767 means no probe."
+  - platform: "sensor"
+    name: "Meat Probe 3"
+    device_class: "temperature"
+    unit: "C"
+    state_topic: "flameboss/{device_id}/send/data"
+    notes: "Fourth number of temps, divided by 10. -32767 means no probe."
+  - platform: "sensor"
+    name: "Blower"
+    unit: "%"
+    state_topic: "flameboss/{device_id}/send/data"
+    notes: "blower of temps, divided by 100."
+  - platform: "button"
+    name: "Silence Alarm"
+    commands:
+      press: "silence"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The controller's own MQTT broker, documented by its maker. No cloud and no account."
+
+protocol_details:
+  connection:
+    keep_alive_s: 5
+    notes: >
+      The controller drops an MQTT client that is silent for about 10 seconds, so
+      ping every 5. It accepts only a few local clients at a time, and some
+      controllers end a session after about 10 seconds all the same: reconnect.
+  older_firmware:
+    login: "none"
+    encoding: "hexadecimal digits of the JSON text, in both directions"
+    notes: "The retired open mode, as OpenBoss uses it. Example: 7b226e616d65223a2273796e63227d is the sync request."
+  bluetooth:
+    models: "Flame Boss and EGG Genius models with Bluetooth, BBQ Guru, Cookshack and others. Not the 200, 300 or 500."
+    service: "838f0001-5250-4c31-bebf-4020b71e8574"
+    write: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    notify: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    bbq_guru_service: "ea2b0001-c5ce-41a0-a76f-715fb5f63288"
+    bbq_guru_write: "ea2b0002-c5ce-41a0-a76f-715fb5f63288"
+    bbq_guru_notify: "ea2b0003-c5ce-41a0-a76f-715fb5f63288"
+    framing: "The same JSON messages, each followed by a line feed, in both directions."
+    login: '{"name":"auth","pin":1234} first. The answer holds the PIN when it is accepted, 1 when it is not, and 0 when none is set; in that last case the PIN you send next becomes its PIN.'
+    keep_alive: 'It sends {"name":"ping"} about every 5 seconds and hangs up after 15 seconds of silence. Answer with {"name":"pong"}.'
+  factory_network:
+    ssid: "fb"
+    password: "fb200200"
+    notes: "After a factory reset, a 400 or EGG Genius in station mode looks for this network. Flame Boss publishes it so that a guest network with that name can take the controller in."
+  cloud:
+    broker: "myflameboss.com, port 8883 with TLS or 1883 without"
+    notes: "The same topics and messages, with an account's own login."
+
+evidence:
+  documentation_review: "Topics, messages, login, Bluetooth ids and the switch request come from the maker's notes. Units, the no-probe value, the discovery name and the timing come from the three open clients, which agree."
+
+remaining_unknowns:
+  - "Whether the first FB200, the one that lost its cloud, has the broker. Send it /switch and note the answer and the firmware version."
+  - "Which firmware version made the login compulsory."
+  - "Whether set_temp uses the display's unit on any firmware. The notes say 'configured temp scale'; all three clients use tenths of a degree Celsius."
+
+helpful_urls:
+  - title: "Flame Boss API notes"
+    url: "https://github.com/flameboss/fb-api-doc"
+    kind: "protocol_writeup"
+    description: "Every message, from the maker."
+  - title: "Flame Boss / EGG Genius for Home Assistant (local)"
+    url: "https://github.com/jsttylr/flameboss-ha"
+    kind: "implementation"
+    description: "Uses the login. Does not send the switch request."
+  - title: "OpenBoss"
+    url: "https://github.com/sampscl/open_boss"
+    kind: "implementation"
+    description: "Sends the switch request and uses the older open mode."
+  - title: "FB200 Cloud and App Connectivity to be Discontinued"
+    url: "https://support.flameboss.com/support/solutions/articles/14000150044-fb200-cloud-and-app-connectivity-to-be-discontinued"
+    kind: "vendor_support"
+    description: "The notice of April 2024."
+  - title: "Connect FB200v2, FB300 or FB500 to WiFi using a web browser"
+    url: "https://support.flameboss.com/support/solutions/articles/14000099500-connect-fb200v2-fb300-or-fb500-to-wifi-using-web-browser-method"
+    kind: "vendor_support"
+    description: "The set-up steps used here."

@@ -163,13 +163,18 @@ pub struct StreamAlarms {
     clear: String,
     once: f64,
     daily: f64,
+    /// Whether this model takes one that rings once.
+    pub one_off: bool,
+    /// The code for each day, Monday first, on a model that takes them.
+    pub weekdays: Option<[u8; 7]>,
 }
 
-/// One alarm. The date is the day a one-off rings, and for a daily one the
-/// day it is written.
+/// One alarm. The date is the day a one-off rings, and for a repeating one
+/// the day it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Alarm {
-    pub daily: bool,
+    /// The days it rings, Monday first; none for a one-off.
+    pub weekdays: [bool; 7],
     pub year: u16,
     pub month: u8,
     pub day: u8,
@@ -180,6 +185,15 @@ pub struct Alarm {
 /// A command and what goes in it.
 pub type Filled = (String, HashMap<String, f64>);
 
+const WEEKDAYS: [&str; 7] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
 const ALARM_DATE_AND_TIME: [&str; 5] = ["year", "month", "day", "hour", "minute"];
 
 fn settable(command: &StreamCommand) -> Vec<&str> {
@@ -205,15 +219,17 @@ fn alarms(
     if scheduling.get("supported").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let slots = scheduling.get("storage")?.get("slots")?;
+    let this_model = |model: &Value| {
+        variants.is_empty() || variants.iter().any(|v| Some(v.as_str()) == model.as_str())
+    };
+    let storage = scheduling.get("storage")?;
+    let slots = storage.get("slots")?;
     let slots = slots.as_u64().or_else(|| {
         // With the model unknown, the fewest any has.
         slots
             .as_mapping()?
             .iter()
-            .filter(|(model, _)| {
-                variants.is_empty() || variants.iter().any(|v| Some(v.as_str()) == model.as_str())
-            })
+            .filter(|(model, _)| this_model(model))
             .filter_map(|(_, n)| n.as_u64())
             .min()
     })?;
@@ -226,6 +242,31 @@ fn alarms(
     let code = |key| match hex(details.get("repeat_byte")?, key)[..] {
         [byte] => Some(f64::from(byte)),
         _ => None,
+    };
+    let weekdays = || {
+        let bits = details.get("repeat_byte")?.get("weekday_bits")?;
+        let mut codes = [0; 7];
+        for (code, day) in codes.iter_mut().zip(WEEKDAYS) {
+            let [byte] = hex(bits, day)[..] else {
+                return None;
+            };
+            *code = byte;
+        }
+        Some(codes)
+    };
+    // With the model unknown, only what every one takes.
+    let choices = storage.get("editor").and_then(|e| e.get("repeat_choices"));
+    let takes = |choice: &str| {
+        choices.and_then(Value::as_mapping).is_none_or(|models| {
+            models
+                .iter()
+                .filter(|(model, _)| this_model(model))
+                .all(|(_, takes)| {
+                    takes
+                        .as_sequence()
+                        .is_some_and(|t| t.iter().any(|c| c.as_str() == Some(choice)))
+                })
+        })
     };
     let writes_a_slot = |c: &&StreamCommand| {
         let named = settable(c);
@@ -241,6 +282,8 @@ fn alarms(
         clear: clear.name.clone(),
         once: code("one_shot")?,
         daily: code("every_day")?,
+        one_off: takes("once"),
+        weekdays: weekdays().filter(|_| takes("weekdays")),
     })
 }
 
@@ -864,6 +907,21 @@ impl ClassicSpec {
         if wanted.len() > usize::from(alarms.slots) {
             return Err(refuse(format!("it holds {} alarms", alarms.slots)));
         }
+        let repeat = |days: &[bool; 7]| match (days, alarms.weekdays) {
+            ([false, false, false, false, false, false, false], _) => Ok(alarms.once),
+            ([true, true, true, true, true, true, true], _) => Ok(alarms.daily),
+            (_, Some(codes)) => Ok(f64::from(
+                days.iter()
+                    .zip(codes)
+                    .filter(|(on, _)| **on)
+                    .fold(0, |mask, (_, code)| mask | code),
+            )),
+            _ => Err(refuse("its alarms cannot be set for some days only".into())),
+        };
+        let repeats: Vec<f64> = wanted
+            .iter()
+            .map(|a| repeat(&a.weekdays))
+            .collect::<Result<_, _>>()?;
         let set = self.commands.iter().find(|c| c.name == alarms.set);
         let raw = |name: &str, value: f64| {
             let p = set.and_then(|c| c.command.parameters.as_ref()?.params.get(name));
@@ -883,15 +941,10 @@ impl ClassicSpec {
                     f64::from(alarm.hour),
                     f64::from(alarm.minute),
                 ];
-                let repeat = if alarm.daily {
-                    alarms.daily
-                } else {
-                    alarms.once
-                };
                 let mut values = HashMap::from([
                     slot,
                     ("enabled".to_string(), 1.0),
-                    ("repeat".to_string(), repeat),
+                    ("repeat".to_string(), repeats[usize::from(i)]),
                 ]);
                 for (name, value) in ALARM_DATE_AND_TIME.into_iter().zip(when) {
                     values.insert(name.to_string(), raw(name, value));

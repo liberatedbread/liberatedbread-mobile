@@ -38,8 +38,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/screens/scan_screen.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
-import 'package:liberated_bread_mobile/services/casambi_ble_service.dart';
-import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
+import 'package:liberated_bread_mobile/services/ble_service_layer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/emulated_ble.dart';
@@ -189,20 +188,13 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ScanScreen)),
       );
-      // Under the two session layers, which pass every other device
-      // straight through.
-      expect(
-        container.read(bleServiceProvider),
-        isA<CasambiBleService>().having(
-          (b) => b.inner,
-          'inner',
-          isA<MattelMpidBleService>().having(
-            (b) => b.inner,
-            'inner',
-            isA<RealBleService>(),
-          ),
-        ),
-      );
+      // Under the session layers, which pass every other device straight
+      // through.
+      var service = container.read(bleServiceProvider);
+      while (service is BleServiceLayer) {
+        service = service.inner;
+      }
+      expect(service, isA<RealBleService>());
 
       await tester.tap(find.byType(FloatingActionButton));
       await _pumpUntil(tester, find.text('ACME_Living_Room'));

@@ -1,0 +1,269 @@
+# PulsePet GoBone — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static review of the Android app com.pulsepet.gobone 1.3.13. See
+# research-notes/gobone-smart-bone.md for its hash and for what is known about the product.
+# Nothing here was tried on hardware, so every fact is `reported`.
+# The test vectors are invented (tests/test_app_review_specs.py).
+
+device:
+  name: "PulsePet GoBone"
+  manufacturer: "PulsePet"
+  manufacturer_status: "shutdown"
+  model: "GB112"
+  aliases: ["GoBone", "GoBone Smart Bone"]
+  type: "pet-toy"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  notes: >
+    A motorized bone on two wheels that a dog chases, sold from 2017. A phone can
+    drive it or start its automatic play. The maker is gone and the app was
+    withdrawn. Everything goes over Bluetooth LE, with no account.
+
+    Which way each wheel turns for a positive value is not known. Hold the toy off
+    the floor for the first try, and send stop when done.
+
+  identification:
+    notes: "The advertised name is not recorded."
+
+  discovery:
+    none: >
+      The app looks only for the Nordic UART service, which many unrelated
+      products offer, and the toy's name is not recorded. Choose it by hand from
+      nearby devices, then confirm with read_firmware.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Connect and subscribe. The app makes a pet profile, but only for itself."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The app."
+        description: "Connect, subscribe, then read the version."
+        ble:
+          service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+          write_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+          read_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        steps:
+          - action: "Turn the toy on and connect."
+            actor: "user"
+          - action: "Subscribe to 6e400003-b5a3-f393-e0a9-e50e24dcca9e."
+            actor: "client"
+          - action: "Write read_firmware."
+            actor: "client"
+            expect: "A notification that starts with fa 10 81."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The automatic play program"]
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app never asks for a bond itself. Whether the toy insists on one is not known."
+
+initialization:
+  - characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    subscribe: true
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Nordic UART"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        notes: "fa 10, an operation byte, then its data. There is no length and no checksum."
+        commands:
+          read_firmware:
+            description: "Firmware version. Answer 81."
+            value: [0xFA, 0x10, 0x01]
+            verification: "reported"
+          read_hardware:
+            description: "Hardware version. Answer 82."
+            value: [0xFA, 0x10, 0x02]
+            verification: "reported"
+          read_bootloader:
+            description: "Bootloader version. Answer 8f."
+            value: [0xFA, 0x10, 0x0F]
+            verification: "reported"
+          read_serial:
+            description: "Serial number as text. Answer 8b."
+            value: [0xFA, 0x10, 0x0B]
+            verification: "reported"
+          read_mode:
+            description: "Remote or automatic. Answer 86."
+            value: [0xFA, 0x10, 0x06, 0xAA]
+            verification: "reported"
+          mode_remote:
+            description: "Let the phone drive."
+            value: [0xFA, 0x10, 0x06, 0x00]
+            verification: "reported"
+          mode_auto:
+            description: "Start automatic play, from the program stored in the toy."
+            value: [0xFA, 0x10, 0x06, 0xF4, 0x00]
+            verification: "reported"
+          drive:
+            description: "Set the two motors. The app sends 0 for both when the joystick is let go."
+            template: [0xFA, 0x10, 0x03, "{right}", "{left}"]
+            parameters:
+              right:
+                type: "int8"
+                min: -127
+                max: 127
+              left:
+                type: "int8"
+                min: -127
+                max: 127
+            verification: "reported"
+          stop:
+            description: "Both motors off."
+            value: [0xFA, 0x10, 0x03, 0x00, 0x00]
+            verification: "reported"
+          read_step:
+            description: "Read one step of the automatic play program. Answer 88."
+            template: [0xFA, 0x10, 0x08, "{index}"]
+            parameters:
+              index:
+                type: "uint8"
+            verification: "reported"
+          write_step:
+            description: "Write one step of the automatic play program. Answer 87."
+            template: [0xFA, 0x10, 0x07, "{index}", "{move}", "{repeat}", "{power}", "{duration}", "{delay}"]
+            parameters:
+              index:
+                type: "uint8"
+              move:
+                type: "uint8"
+              repeat:
+                type: "uint8"
+              power:
+                type: "int8"
+              duration:
+                type: "uint8"
+              delay:
+                type: "uint8"
+            advanced: true
+            advanced_reason: "Replaces a stored step. Read it first and keep a copy. The units and the move numbers are not known."
+            verification: "reported"
+          delete_step:
+            description: "Remove one step of the automatic play program."
+            template: [0xFA, 0x10, 0x07, "{index}"]
+            parameters:
+              index:
+                type: "uint8"
+            advanced: true
+            advanced_reason: "Erases a stored step. Read it first and keep a copy."
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        notes: "fa 10, an answer byte, then its data. protocol_details.answers has each layout. The names of the two characteristics are swapped in some notes: the app writes 6e400002 and listens on 6e400003."
+  - uuid: "0000fe59-0000-1000-8000-00805f9b34fb"
+    name: "Nordic Secure DFU"
+    notes: "The firmware-update path. Leave it alone; see features[type: firmware_update]."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    notes: "The app's general Bluetooth code reads this. Whether the toy has it is not known."
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", device_class: "battery"}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "unknown"
+      services: ["0000fe59-0000-1000-8000-00805f9b34fb"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "fa 10 7b puts the toy in update mode, and it answers fb. No firmware file is known, so it is left out of the commands."
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "stop"
+  - platform: "button"
+    name: "Automatic play"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "mode_auto"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. The app signs in anonymously for its own statistics."
+
+protocol_details:
+  answers:
+    layout: "fa 10, answer byte, data from byte 3"
+    "0x81": "Firmware: major at 3, minor at 4, build at 5 (uint16 little-endian). Written major-minor-build, with at least two digits for the build."
+    "0x82": "Hardware: three numbers at 3, 4 and 5."
+    "0x83": "Motors. The app checks whether byte 3 is 1. What that means is not known."
+    "0x86": "Mode at 3: f4 automatic, 00 remote. It may be missing."
+    "0x87": "A program step was written."
+    "0x88": "Program step: algorithm 3, move 4, repeat 5, power 6 (signed), duration 7, delay 8. Fewer than 9 bytes means no such step."
+    "0x8b": "Serial number as text from byte 3."
+    "0x8f": "Bootloader, laid out like 81."
+  test_vectors:
+    origin: "Built here; not captured from a toy."
+    drive_right_100_left_minus_100: "fa1003649c"
+    write_step: "fa10070201039c0a05"
+    firmware_answer: "fa108101030700"
+    firmware_text: "1-3-07"
+
+evidence:
+  documentation_review: >
+    Read from the app. A second, separate disassembly gave the same directions for
+    the two characteristics.
+
+remaining_unknowns:
+  - "Which way each wheel turns for a positive value, and whether the toy stops by itself when the phone goes away."
+  - "Whether the toy needs a Bluetooth bond."
+  - "The move numbers and the units of duration and delay."
+  - "Whether automatic play goes on after the phone disconnects."
+
+helpful_urls:
+  - title: "GoBone quick start guide"
+    url: "https://m.media-amazon.com/images/I/617ps2e0lvL.pdf"
+    kind: "manual"
+    description: "Charging, buttons and first use."

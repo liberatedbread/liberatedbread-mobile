@@ -4,11 +4,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/gatt_read_policy.dart';
 import '../core/hex.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/ble_provider.dart';
 import '../core/error_text.dart';
 import '../core/mono_text.dart';
+import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
 
 /// GATT services whose whole job is replacing the device's firmware, keyed by
@@ -114,7 +116,8 @@ class _RawCharacteristicWidgetState
   void initState() {
     super.initState();
     if (widget.writeOnly) return;
-    if (widget.characteristic.canRead) {
+    if (widget.characteristic.canRead &&
+        allowsAutomaticGattRead(widget.characteristic.uuid)) {
       _read();
     }
     if (widget.characteristic.canNotify) {
@@ -140,7 +143,7 @@ class _RawCharacteristicWidgetState
       final value = await bleService.readCharacteristic(
         widget.deviceId,
         widget.serviceUuid,
-        widget.characteristic.uuid,
+        widget.characteristic.address,
       );
       // Applied in arrival order, with no arrival-sequence guard like
       // DecodedValueWidget's: there is no async decode here to reorder
@@ -157,7 +160,7 @@ class _RawCharacteristicWidgetState
         setState(() {
           _readError = friendlyErrorText(
             e,
-            context: 'read ${widget.characteristic.uuid}',
+            context: 'read ${widget.characteristic.address}',
             fallback: 'Could not read this characteristic.',
           );
           _loading = false;
@@ -169,7 +172,7 @@ class _RawCharacteristicWidgetState
   /// This characteristic's entry in [rawWriteConfirmationsProvider].
   String get _confirmKey =>
       '${widget.deviceId}|${normalizeUuid(widget.serviceUuid)}|'
-      '${normalizeUuid(widget.characteristic.uuid)}';
+      '${normalizeUuid(widget.characteristic.address)}';
 
   String get _unlockKey => 'firmware|$_confirmKey';
 
@@ -191,34 +194,20 @@ class _RawCharacteristicWidgetState
   /// is not there to be typed into by someone exploring.
   Future<void> _unlockFirmwareWrites() async {
     final scheme = Theme.of(context).colorScheme;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(Icons.warning_amber_rounded, color: scheme.error),
-        title: const Text('Unlock firmware writes?'),
-        content: Text(
+    final ok = await confirmAction(
+      context,
+      title: 'Unlock firmware writes?',
+      message:
           'This is the device\'s firmware update service '
           '(${_firmwareService ?? 'firmware update'}). $_firmwareWarning\n\n'
           'Only unlock it if you are deliberately updating the firmware and '
           'know the exact bytes to send.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Keep locked'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Unlock'),
-          ),
-        ],
-      ),
+      cancelLabel: 'Keep locked',
+      confirmLabel: 'Unlock',
+      warning: scheme.error,
+      dangerous: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => ref.read(rawWriteConfirmationsProvider).add(_unlockKey));
   }
 
@@ -229,43 +218,22 @@ class _RawCharacteristicWidgetState
     final firmware = _firmwareService != null;
     if (!firmware && confirmed.contains(_confirmKey)) return true;
     final scheme = Theme.of(context).colorScheme;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(
-          Icons.warning_amber_rounded,
-          color: firmware ? scheme.error : scheme.secondary,
-        ),
-        title: Text(firmware ? 'Write to firmware update?' : 'Send raw bytes?'),
-        content: Text(
-          firmware
-              ? 'You are about to send ${bytesToHex(bytes)} to the device\'s '
-                    'firmware update service. $_firmwareWarning'
-              : 'You are about to send ${bytesToHex(bytes)} straight to the '
-                    'device. The app cannot check raw bytes: the wrong ones '
-                    'can change settings or stop the device working until '
-                    'it is reset.\n\nYou will not be asked again for this '
-                    'value until the app restarts.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: firmware
-                ? FilledButton.styleFrom(
-                    backgroundColor: scheme.error,
-                    foregroundColor: scheme.onError,
-                  )
-                : null,
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(firmware ? 'Write anyway' : 'Write'),
-          ),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      title: firmware ? 'Write to firmware update?' : 'Send raw bytes?',
+      message: firmware
+          ? 'You are about to send ${bytesToHex(bytes)} to the device\'s '
+                'firmware update service. $_firmwareWarning'
+          : 'You are about to send ${bytesToHex(bytes)} straight to the '
+                'device. The app cannot check raw bytes: the wrong ones '
+                'can change settings or stop the device working until '
+                'it is reset.\n\nYou will not be asked again for this '
+                'value until the app restarts.',
+      confirmLabel: firmware ? 'Write anyway' : 'Write',
+      warning: firmware ? scheme.error : scheme.secondary,
+      dangerous: firmware,
     );
-    if (ok != true) return false;
+    if (!ok) return false;
     if (!firmware) confirmed.add(_confirmKey);
     return true;
   }
@@ -330,7 +298,7 @@ class _RawCharacteristicWidgetState
         container,
         deviceId: widget.deviceId,
         serviceUuid: widget.serviceUuid,
-        charUuid: widget.characteristic.uuid,
+        charUuid: widget.characteristic.address,
         bytes: bytes,
       );
       if (mounted) {
@@ -346,7 +314,7 @@ class _RawCharacteristicWidgetState
           _writing = false;
           _writeError = friendlyErrorText(
             e,
-            context: 'write ${widget.characteristic.uuid}',
+            context: 'write ${widget.characteristic.address}',
             fallback: 'The write was rejected by the device.',
           );
         });
@@ -379,7 +347,7 @@ class _RawCharacteristicWidgetState
         .subscribeCharacteristic(
           widget.deviceId,
           widget.serviceUuid,
-          widget.characteristic.uuid,
+          widget.characteristic.address,
         )
         .listen(
           (value) {
@@ -398,7 +366,7 @@ class _RawCharacteristicWidgetState
               setState(
                 () => _notifyError = friendlyErrorText(
                   e,
-                  context: 'notify ${widget.characteristic.uuid}',
+                  context: 'notify ${widget.characteristic.address}',
                   fallback: 'Live updates stopped.',
                 ),
               );

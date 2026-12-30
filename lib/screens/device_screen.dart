@@ -36,6 +36,7 @@ import '../providers/scan_match_provider.dart';
 import '../providers/spec_choice_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../services/ble_connect_within.dart';
+import '../services/ble_keep_alive.dart';
 import '../services/ble_service.dart';
 import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart'
@@ -407,6 +408,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// they have to go when the link does, or the next connect stacks another
   /// set on top.
   final List<StreamSubscription<List<int>>> _handshakeSubs = [];
+
+  /// What this connection goes on sending so that the device does not hang up.
+  List<Timer> _keepAlives = const [];
 
   /// Completed to stop a handshake in flight: by the connection watcher when
   /// the link drops, and by _cleanupConnection when the screen leaves.
@@ -1036,7 +1040,17 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     }
   }
 
+  void _endKeepAlives() {
+    for (final timer in _keepAlives) {
+      timer.cancel();
+    }
+    _keepAlives = const [];
+  }
+
+  /// Let go of what the handshake left running: its subscriptions, and the
+  /// writes that follow it.
   void _endHandshakeSubs() {
+    _endKeepAlives();
     for (final sub in _handshakeSubs) {
       unawaited(sub.cancel());
     }
@@ -1101,7 +1115,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       if (chosen == null) return;
       if (_superseded(generation) || !mounted || !_connected) return;
       if (_openedOwnPanel(chosen)) return;
-      await _runHandshakeOf(chosen, generation);
+      await _runHandshakeOf(chosen, generation, services);
     } catch (e) {
       Log.ble.warning(
         'could not wait for the match of ${widget.device.id}',
@@ -1125,6 +1139,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     await _runHandshakeOf(
       chosen,
       generation,
+      _services,
       // Not over live controls, whose commands would land between its steps.
       // Nor over the news that the link has gone.
       onStart: () {
@@ -1147,7 +1162,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Rust: which steps, in which order, against which service.
   Future<void> _runHandshakeOf(
     MatchedSpec chosen,
-    int generation, {
+    int generation,
+    List<BleDiscoveredService> services, {
     VoidCallback? onStart,
   }) async {
     _handshakeOf = specKeyFor(chosen.spec);
@@ -1155,7 +1171,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       final handshake = await ref
           .read(specCodecProvider)
           .specBleHandshake(specYaml: chosen.yaml);
-      if (handshake.steps.isEmpty && handshake.described.isEmpty) return;
+      if (handshake.steps.isEmpty &&
+          handshake.described.isEmpty &&
+          handshake.timers.isEmpty) {
+        return;
+      }
       if (_superseded(generation) || !mounted || !_connected) return;
       if (handshake.steps.isNotEmpty) onStart?.call();
       final abort = _handshakeAbort = Completer<void>();
@@ -1203,6 +1223,13 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         return;
       }
       _handshakeSubs.addAll(subs);
+      _endKeepAlives();
+      _keepAlives = startKeepAlives(
+        ble: _bleService,
+        deviceId: widget.device.id,
+        timers: handshake.timers,
+        services: services,
+      );
     } catch (e) {
       // Logged, not surfaced: the user's question is "do my controls work",
       // and the answer to a half-run handshake is found by trying one.
@@ -1326,6 +1353,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // And stop a handshake in flight: what it has not written yet it must
         // not write to a link that is gone.
         _abortHandshake();
+        _endKeepAlives();
       }
     });
   }
@@ -1398,6 +1426,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final match = _state == _ScreenState.ready
         ? ref.watch(matchedDeviceSpecProvider(_matchRequest)).valueOrNull
         : null;
+    // The name its scan row had: an unnamed device goes by its maker there.
+    final title = deviceTitle(
+      widget.device,
+      describeWith(
+        ref.watch(numberRegistryProvider),
+        widget.device,
+        specCompanies: ref.watch(specCompanyNamesProvider),
+      ),
+    );
     return Scaffold(
       // The device-targeted promo (label-roll supplies for a BLE label printer,
       // a filter kit for a Rabbit Air, …), shown only ONCE a spec has matched —
@@ -1414,7 +1451,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(widget.device.displayName),
+            Text(title),
             // A live status line under the name: connection state was
             // previously only inferable from whichever body state happened to
             // be on screen.
@@ -1714,6 +1751,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           description: describeWith(
             ref.watch(numberRegistryProvider),
             widget.device,
+            specCompanies: ref.watch(specCompanyNamesProvider),
           ),
           onFind: _openFind,
           onDisconnect: () async {

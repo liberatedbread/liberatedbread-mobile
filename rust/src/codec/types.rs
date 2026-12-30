@@ -671,7 +671,7 @@ fn written_bytes(command: &Command) -> Option<Vec<u8>> {
 
 /// How many bytes `command` encodes to, when that does not depend on the
 /// values sent with it.
-fn encoded_len(command: &Command) -> Option<usize> {
+pub(crate) fn encoded_len(command: &Command) -> Option<usize> {
     let len = match &command.template {
         Some(template) => template.iter().try_fold(0, |len, element| {
             Some(
@@ -724,6 +724,14 @@ pub const SPOTLED_RECORD_SCHEME: &str = "spotled_record";
 /// layer seals it per connection.
 pub const CASAMBI_SCHEME: &str = "casambi_operation";
 
+/// A JSON object sent as the Base64 of its text. Stated by
+/// `protocol::anova_mini::bind_handler` at parse time.
+pub const BASE64_TEXT_SCHEME: &str = "base64_text";
+/// A command for a device that answers only inside a session its owner's
+/// credentials open. Stated by `protocol::ble_session::bind_handler` at parse
+/// time; the session checks and seals it.
+pub const BLE_SESSION_SCHEME: &str = "ble_session";
+
 /// Whether `name` is a framing scheme this build wraps packets in, rather than
 /// merely parses. A characteristic whose `framing.scheme` is implemented is
 /// sendable through the generic encoder; an unknown one is not.
@@ -736,7 +744,9 @@ pub fn implemented_framing_scheme(name: &str) -> bool {
             | SEEBLUE_ENVELOPE_SCHEME
             | MATTEL_MPID_SCHEME
             | CASAMBI_SCHEME
+            | BLE_SESSION_SCHEME
             | COOLLEDX_FRAME_SCHEME
+            | BASE64_TEXT_SCHEME
     ) || exchange_framing_scheme(name)
 }
 
@@ -840,6 +850,9 @@ pub fn framing_scheme_name(characteristic: &Characteristic) -> Option<String> {
 /// Only parameters the template actually references count. A spec may declare
 /// a parameter it does not use, and an unused `bytes` definition costs the
 /// command nothing.
+///
+/// A `bytes` parameter naming a stored credential is carried: its value comes
+/// from the credential store, through [`encode_command_with_bytes`].
 fn unsupported_parameter_kind(command: &Command) -> Option<String> {
     let template = command.template.as_ref()?;
     let defs = command.parameters.as_ref()?;
@@ -848,11 +861,31 @@ fn unsupported_parameter_kind(command: &Command) -> Option<String> {
             continue;
         };
         let def = defs.params.get(name.as_str())?;
-        if !def.carried_type().is_encodable_param() {
+        let stored = def.value_type == ValueType::Bytes && def.credential_name().is_some();
+        if !stored && !def.carried_type().is_encodable_param() {
             return Some(format!("{} parameter '{name}'", def.value_type));
         }
     }
     None
+}
+
+/// Refuse a value of the wrong length. A short one would shift every byte
+/// after it, and padding to `fixed_length` would then hide that.
+fn check_byte_length(name: &str, len: usize, def: &Parameter) -> Result<(), ProtocolError> {
+    if def.min_length.is_none_or(|min| len >= min) && def.max_length.is_none_or(|max| len <= max) {
+        return Ok(());
+    }
+    let wants = match (def.min_length, def.max_length) {
+        (Some(min), Some(max)) if min == max => format!("{min}"),
+        (Some(min), Some(max)) => format!("{min} to {max}"),
+        (Some(min), None) => format!("{min} or more"),
+        (None, max) => format!("up to {}", max.unwrap_or_default()),
+    };
+    Err(ProtocolError::ParameterInvalid {
+        name: name.to_string(),
+        value: len as f64,
+        reason: format!("must be {wants} bytes long"),
+    })
 }
 
 /// The text a number stands for; see [`Parameter::carried_type`].
@@ -862,6 +895,12 @@ fn text_for(name: &str, value: f64, def: &Parameter) -> Result<String, ProtocolE
         value,
         reason: reason.into(),
     };
+    if let Some(decimals @ 1..) = def.decimals {
+        if !value.is_finite() {
+            return Err(invalid("must be a number"));
+        }
+        return Ok(format!("{value:.0$}", usize::from(decimals)));
+    }
     if value.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&value) {
         return Err(invalid("must be a whole number, 0 or more"));
     }
@@ -927,8 +966,9 @@ pub fn encode_command(
 /// `bytes`-typed template parameters (a `{payload}` a protobuf/CRC builder
 /// produced). The header, message-type and framing still come from the spec
 /// template — only the opaque payload is filled here. The FFI's numeric-only
-/// param map cannot carry these, which is why they stay a Rust-side entry
-/// point (set_playlist, and any other command whose payload this crate builds).
+/// param map cannot carry these, so they come from a Rust payload builder
+/// (set_playlist) or, for a `source: credential:<name>` parameter, from the
+/// credential store, filed under the credential's name.
 pub fn encode_command_with_bytes(
     command: &Command,
     params: &HashMap<String, f64>,
@@ -1001,10 +1041,15 @@ pub fn encode_command_with_bytes(
                 }
                 // A `bytes` template param (an opaque payload a Rust builder
                 // produced) is appended verbatim — it has no numeric coercion.
-                if matches!(def.map(|d| &d.value_type), Some(ValueType::Bytes)) {
+                if let Some(def) = def.filter(|d| d.value_type == ValueType::Bytes) {
+                    let credential = def.credential_name();
                     let payload = bytes_params
                         .get(name.as_str())
-                        .ok_or_else(|| ProtocolError::ParameterMissing(name.clone()))?;
+                        .or_else(|| credential.and_then(|c| bytes_params.get(c)))
+                        .ok_or_else(|| {
+                            ProtocolError::ParameterMissing(credential.unwrap_or(name).to_string())
+                        })?;
+                    check_byte_length(name, payload.len(), def)?;
                     bytes.extend_from_slice(payload);
                     continue;
                 }
@@ -1258,42 +1303,16 @@ fn compute_checksum(
 }
 
 /// CRC-16/MODBUS: reflected polynomial 0xA001, init 0xFFFF, no final xor.
-///
-/// Bitwise rather than table-driven on purpose — these frames are a handful of
-/// bytes sent on a user action, so a 512-byte table would cost more to carry
-/// and to review than the eight shifts it saves.
 fn crc16_modbus(data: &[u8]) -> u16 {
-    let mut crc: u16 = 0xFFFF;
-    for byte in data {
-        crc ^= u16::from(*byte);
-        for _ in 0..8 {
-            let lsb = crc & 1 != 0;
-            crc >>= 1;
-            if lsb {
-                crc ^= 0xA001;
-            }
-        }
-    }
-    crc
+    super::crc::crc16_reflected(0xFFFF, data)
 }
 
 /// CRC-8/SMBUS: polynomial 0x07, init 0x00, no reflection, no final xor.
 ///
-/// Bitwise for the same reason [`crc16_modbus`] is. The cat-printer clients
-/// all ship this as a 256-entry table; the table is this loop, precomputed.
+/// The cat-printer clients all ship this as a 256-entry table; the table is
+/// this loop, precomputed.
 fn crc8_smbus(data: &[u8]) -> u8 {
-    let mut crc: u8 = 0;
-    for byte in data {
-        crc ^= byte;
-        for _ in 0..8 {
-            crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ 0x07
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
+    super::crc::crc8(0x07, 0, data)
 }
 
 /// Validate that `val` is within `[def.min, def.max]` if either bound is set.
@@ -2098,6 +2117,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let bytes = encode_command(&cmd, &HashMap::new()).unwrap();
         assert_eq!(bytes, vec![0x01, 0x01]);
@@ -2130,6 +2150,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         cmd.parameters = Some(pset([
             ("zone", param(ValueType::Uint8, None, None)),
@@ -2172,6 +2193,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(8),
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("sdk".to_string(), 34.0)]);
         assert_eq!(
@@ -2225,6 +2247,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(8),
             protocol_id: None,
+            ask_first: None,
         };
         let bytes = encode_command(&cmd, &HashMap::new()).unwrap();
         assert_eq!(bytes.len(), 8);
@@ -2251,6 +2274,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(3),
             protocol_id: None,
+            ask_first: None,
         };
         assert!(matches!(
             encode_command(&cmd, &HashMap::new()),
@@ -2279,6 +2303,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("brightness".into(), 75.0)]);
         let bytes = encode_command(&cmd, &params).unwrap();
@@ -2306,6 +2331,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("brightness".into(), 150.0)]);
         assert!(encode_command(&cmd, &params).is_err());
@@ -2330,6 +2356,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2375,6 +2402,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         // 200 -> two-byte varint [0xC8, 0x01], total length 6 (BE in len).
         let bytes = encode_command(&cmd, &HashMap::from([("brightness".into(), 200.0)])).unwrap();
@@ -2412,6 +2440,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         assert!(matches!(
             encode_command(&cmd, &HashMap::new()),
@@ -2448,6 +2477,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2505,6 +2535,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("b".into(), 0x53 as f64), ("c".into(), 0x0A as f64)]);
         assert_eq!(
@@ -2585,6 +2616,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("b".into(), 0x53 as f64)]);
         assert_eq!(
@@ -2622,6 +2654,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(6),
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("b".into(), 0x05 as f64)]);
         assert_eq!(
@@ -2667,6 +2700,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2769,6 +2803,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2857,6 +2892,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2920,6 +2956,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let out = encode_command(&cmd, &HashMap::from([("arg".into(), 0x10 as f64)])).unwrap();
         let sum = (0xAAu32 + 0x55 + 0x10) as u8;
@@ -3049,6 +3086,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let lo = HashMap::from([("n".into(), -128.0)]);
         assert_eq!(encode_command(&cmd, &lo).unwrap(), vec![0x80]);
@@ -3072,6 +3110,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("n".into(), -2.0)]);
         assert_eq!(
@@ -3101,6 +3140,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("n".into(), 4_000_000_000.0)]);
         assert_eq!(
@@ -3175,6 +3215,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         // Even pathological parameter values should be ignored.
         let params = HashMap::from([("nonsense".into(), f64::NAN)]);
@@ -3200,6 +3241,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -3354,6 +3396,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -3410,6 +3453,64 @@ mod tests {
             }
             other => panic!("expected UnsupportedParameterType, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_stored_credential_fills_a_bytes_parameter() {
+        let stored = || {
+            let mut p = param(ValueType::Bytes, None, None);
+            p.source = Some("credential:unlock_password".into());
+            p.min_length = Some(2);
+            p.max_length = Some(2);
+            p
+        };
+        let mut sum = param(ValueType::Uint8, None, None);
+        sum.auto = Some(AutoRole::SubtractChecksum);
+        sum.checksum_start = Some(0);
+        sum.checksum_xor = Some(0x5A);
+        let mut cmd = bare_cmd();
+        cmd.template = Some(vec![
+            TemplateElement::Byte(0x01),
+            TemplateElement::Param("old".into()),
+            TemplateElement::Param("new".into()),
+            TemplateElement::Param("sum".into()),
+        ]);
+        cmd.parameters = Some(pset([("old", stored()), ("new", stored()), ("sum", sum)]));
+        assert_eq!(unsupported_parameter_kind(&cmd), None);
+
+        let send = |held: &[(&str, &[u8])]| {
+            let held = held
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_vec()))
+                .collect();
+            encode_command_with_bytes(&cmd, &HashMap::new(), &held)
+        };
+        // 0x5A - (0x01 + 0x10 + 0x20 + 0x10 + 0x20) = 0xF9, mod 256.
+        assert_eq!(
+            send(&[("unlock_password", &[0x10, 0x20])]).unwrap(),
+            [0x01, 0x10, 0x20, 0x10, 0x20, 0xF9]
+        );
+        // The error names what to ask for, not the parameter.
+        assert!(matches!(
+            send(&[]),
+            Err(ProtocolError::ParameterMissing(name)) if name == "unlock_password"
+        ));
+        for wrong in [&[0x10][..], &[0x10, 0x20, 0x30][..]] {
+            assert!(matches!(
+                send(&[("unlock_password", wrong)]),
+                Err(ProtocolError::ParameterInvalid { .. })
+            ));
+        }
+
+        // Bytes nobody stored still have no way in.
+        let mut typed = stored();
+        typed.source = None;
+        cmd.parameters
+            .as_mut()
+            .unwrap()
+            .params
+            .insert("old".into(), typed);
+        assert!(unsupported_parameter_kind(&cmd).is_some());
     }
 
     #[test]

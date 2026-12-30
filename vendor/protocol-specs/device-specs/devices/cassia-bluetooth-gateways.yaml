@@ -1,0 +1,249 @@
+# Cassia Bluetooth gateways — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Cassia SDK guide, RESTful API page, wiki commit
+#     283846c915aaebe146e943bda859be3cb119c41a.
+#   - Cassia User Manual EN-20240716-YJ: hotspot, settings, reset.
+
+device:
+  name: "Cassia Bluetooth Gateway (E1000, X1000, X2000, S2000)"
+  manufacturer: "Cassia Networks"
+  manufacturer_status: "active"
+  aliases: ["Cassia E1000", "Cassia X1000", "Cassia X2000", "Cassia S2000"]
+  testing:
+    status: untested
+    notes: "Written from the maker's published API. Not tried on a Cassia by this project."
+  protocol: "wifi"
+  transport: "http"
+  type: "bluetooth-gateway"
+  category: "hub"
+  integration: "identify_only"
+  notes: >
+    Gateways that put Bluetooth Low Energy on the network. A program on the
+    LAN can scan, connect to nearby devices, and read and write them with
+    plain HTTP, so any BLE device in this collection can be reached from a
+    server with no Bluetooth of its own.
+
+    The local API is off until you turn it on in the gateway's settings.
+    Cassia also sells a central controller with the same API; this spec
+    covers talking to one gateway directly.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://github.com/CassiaNetworks/CassiaSDKGuide/wiki/RESTful-API"
+        title: "Cassia RESTful API"
+        covers: "Every request below and more."
+
+  identification:
+    ssid_prefix: "cassia-"
+    mac_prefixes: ["CC:1B:E0"]
+    default_port: 80
+    notes: "The hotspot is cassia- and the last six digits of the address on the label."
+
+  discovery:
+    none: >
+      No network discovery is documented. Take the gateway's address from the
+      router, or from its settings page.
+    identity:
+      stable_keys: ["mac"]
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "high"
+    notes: "Set the gateway up once through its hotspot, or its Ethernet address, and turn on the local API."
+    methods:
+      - type: "softap_http"
+        name: "Set up from the hotspot"
+        verified: false
+        basis: "The Cassia User Manual."
+        description: "Join the gateway's hotspot, open its page, turn on the local API."
+        softap:
+          ssid_prefix: "cassia-"
+          open_network: false
+          passphrase_source: "The same as the network name, until changed."
+          gateway_ip: "192.168.40.1"
+          port: 80
+        steps:
+          - action: "Join the 2.4 GHz network cassia- and six digits. The password is the network name."
+            actor: "user"
+          - action: "Open http://192.168.40.1, log in as admin and set a password."
+            actor: "user"
+          - action: "Connect the gateway to your network and turn on Local RESTful API. If others share the network, also turn on the OAuth2 token for the local API; it is off by default."
+            actor: "user"
+          - action: "Ask for the connected devices."
+            actor: "client"
+            request:
+              protocol: "http"
+              action: "GET /gap/nodes?connection_state=connected"
+            expect: "JSON with a nodes list, empty at first."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the login password, the network settings and the controller address, brings the hotspot back and turns the local API off. The country, containers and installed programs stay."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "The Cassia User Manual."
+          hold_seconds: 10
+          power_state: "on"
+          steps:
+            - action: "With the gateway on, hold the reset button for 10 to 15 seconds. The manual shows where it is on each model."
+              actor: "user"
+              expect: "The cassia- network comes back."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the network from the settings page."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["The Wi-Fi password", "The settings page password", "Bonds with Bluetooth devices"]
+      issued_to_client: ["An OAuth2 token, if that is turned on"]
+      notes: "With the local API on and OAuth2 off, anyone on the network can use every Bluetooth device in range."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Clients do not pair with the gateway. It pairs with Bluetooth devices for them."
+
+  variants:
+    - {model: "E1000", notes: "Indoor. Up to 40 connections."}
+    - {model: "X1000", notes: "Outdoor. Up to 22 connections."}
+    - {model: "X2000", notes: "Outdoor, long range. Up to 40 connections."}
+    - {model: "S2000", notes: "Indoor, one radio. Up to 20 connections."}
+
+http_endpoints:
+  - method: "GET"
+    path: "/gap/nodes?event=1"
+    name: "Scan"
+    description: "Advertisements as server-sent events, until the client hangs up. Add active=1 for scan responses, and filter_name, filter_mac, filter_uuid or filter_rssi to narrow it."
+    response_body:
+      content_type: "text/event-stream"
+      fields:
+        - {name: "bdaddrs", type: "array", description: "The device's address (bdaddr) and its type, public or random (bdaddrType)."}
+        - {name: "name", type: "string"}
+        - {name: "rssi", type: "integer", unit: "dBm"}
+        - {name: "adData", type: "string", description: "The advertisement in hex. A scan response is in scanData."}
+  - method: "POST"
+    path: "/gap/nodes/{mac}/connection"
+    name: "Connect"
+    description: "Connect to a Bluetooth device. One at a time: wait for the answer."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "type", type: "string", required: true, enum: ["public", "random"], description: "The address type from the scan."}
+        - {name: "timeout", type: "integer", min: 200, max: 20000, unit: "ms"}
+      example: '{"type": "random", "timeout": 10000}'
+    response_body:
+      example: "OK"
+  - method: "DELETE"
+    path: "/gap/nodes/{mac}/connection"
+    name: "Disconnect"
+  - method: "GET"
+    path: "/gap/nodes?connection_state=connected"
+    name: "Connected devices"
+    description: "JSON with a nodes list: each device's id (its address), name, rssi, connectionState and pairStatus."
+  - method: "GET"
+    path: "/gatt/nodes/{mac}/services/characteristics/descriptors"
+    name: "Services, characteristics and descriptors"
+    description: "Use it to turn a UUID into the handle the next requests need."
+  - method: "GET"
+    path: "/gatt/nodes/{mac}/handle/{handle}/value"
+    name: "Read"
+    response_body:
+      fields:
+        - {name: "handle", type: "string"}
+        - {name: "value", type: "string", description: "Hex."}
+      example: '{"handle":"36","value":"56312e362e31"}'
+  - method: "GET"
+    path: "/gatt/nodes/{mac}/handle/{handle}/value/{hex}"
+    name: "Write"
+    description: "A GET, although it writes. Add ?noresponse=1 to write without response. Write 0100 to a characteristic's descriptor 2902 for notifications, 0200 for indications, 0000 to stop."
+  - method: "GET"
+    path: "/gatt/nodes?event=1"
+    name: "Notifications"
+    description: "Notifications and indications from every connected device, as server-sent events."
+    response_body:
+      content_type: "text/event-stream"
+      fields:
+        - {name: "id", type: "string", description: "The device's address."}
+        - {name: "handle", type: "integer"}
+        - {name: "value", type: "string", description: "Hex."}
+        - {name: "dataType", type: "string", description: "notification or indication."}
+  - method: "GET"
+    path: "/management/nodes/connection-state"
+    name: "Connection changes"
+    description: "Server-sent events when a device connects or drops."
+  - method: "POST"
+    path: "/management/nodes/{mac}/pair"
+    name: "Pair"
+    description: "Pair with a connected device. The answer's pairingStatusCode is in protocol_details.pairing_status."
+  - method: "POST"
+    path: "/management/nodes/{mac}/pair-input"
+    name: "Pairing code"
+    description: "Send the code the device shows."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "passkey", type: "string", required: true}
+      example: '{"passkey": "123456"}'
+  - method: "DELETE"
+    path: "/management/nodes/{mac}/bond"
+    name: "Forget a pairing"
+  - method: "GET"
+    path: "/cassia/info"
+    name: "Gateway details"
+    description: "Model, version and network settings. Needs a login. It can include the Wi-Fi password: do not log it."
+  - method: "POST"
+    path: "/cassia/reboot"
+    name: "Restart the gateway"
+    description: "Needs a login."
+    advanced: true
+    advanced_reason: "Drops every Bluetooth connection."
+
+protocol_details:
+  base_url: "http://{gateway-ip}. HTTPS on port 443 if that is turned on."
+  address_format: "{mac} is the Bluetooth device, as CC:1B:E0:00:00:00."
+  event_streams: "Keep one scan stream and one notification stream open, not one per device. Beyond roughly 20 to 30 open streams the gateway answers 500."
+  pairing_status:
+    0: "Failed"
+    1: "Paired"
+    5: "Send the code the device shows"
+    6: "The gateway made a code: type it on the device"
+    7: "Compare the numbers"
+  login: "Only /cassia requests need one. From firmware 2.1.1 the login page encrypts the password in the browser, and Cassia does not publish how."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Everything here is a request to the gateway on the LAN."
+
+remaining_unknowns:
+  - "How to log in from a program on firmware 2.1.1 and later."
+  - "Which requests older firmware lacks."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "CassiaNetworks/CassiaSDKGuide wiki at 283846c915aaebe146e943bda859be3cb119c41a, RESTful API"
+      url: "https://github.com/CassiaNetworks/CassiaSDKGuide/wiki/RESTful-API"
+    - type: "vendor_documentation"
+      artifact: "Cassia User Manual EN-20240716-YJ"
+      url: "https://www.cassianetworks.com/download/docs/Cassia_User_Manual.pdf"
+
+helpful_urls:
+  - title: "Cassia RESTful API"
+    url: "https://github.com/CassiaNetworks/CassiaSDKGuide/wiki/RESTful-API"
+    kind: "protocol_writeup"
+  - title: "Cassia User Manual"
+    url: "https://www.cassianetworks.com/download/docs/Cassia_User_Manual.pdf"
+    kind: "manual"
+    description: "All Cassia gateways, including the E1000, X1000, X2000 and S2000."

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/light_color_params.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart';
 import '../core/log.dart';
@@ -116,7 +117,16 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
       : _claimedRoles.difference({'set_effect'});
 
   /// Parameters this card already supplies from its own controls.
-  static const _cardParams = {'brightness', 'level', 'red', 'green', 'blue'};
+  static const _cardParams = {
+    'brightness',
+    'level',
+    'red',
+    'green',
+    'blue',
+    'hue',
+    'saturation',
+    'value',
+  };
 
   /// Names a spec gives the parameter that picks the effect. Only a
   /// tie-break: a parameter with declared choices wins over any name.
@@ -250,10 +260,27 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// (ember's LED packs both into one write).
   bool get _hasBrightnessControl =>
       _setBrightness != null ||
-      (_setColor?.userParams.contains('brightness') ?? false);
+      (_setColor?.userParams.contains('brightness') ?? false) ||
+      _colorValue != null;
 
-  double get _brightnessMin => _setBrightness?.min ?? kUndeclaredBrightnessMin;
-  double get _brightnessMax => _setBrightness?.max ?? kUndeclaredBrightnessMax;
+  /// How bright the colour is, on a light whose colour command takes hue,
+  /// saturation and value: its only brightness control.
+  ParameterDto? get _colorValue {
+    final action = _setColor;
+    if (action == null || !action.userParams.contains('hue')) return null;
+    return _parametersOf(
+      action,
+    )?.where((p) => p.name == 'value' && (p.max ?? 0) > 0).firstOrNull;
+  }
+
+  double get _brightnessMin =>
+      _setBrightness?.min ??
+      (_colorValue == null ? null : 0) ??
+      kUndeclaredBrightnessMin;
+  double get _brightnessMax =>
+      _setBrightness?.max ??
+      (_colorValue == null ? null : 100) ??
+      kUndeclaredBrightnessMax;
 
   /// The unit the spec declares on the parameter the slider sends, spelled
   /// the way the typed command card spells it — so the two cards for one
@@ -262,6 +289,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// unitless brightness while its typed card said a bare 40, and left
   /// idotmatrix's 5..100 without one.
   String? get _brightnessUnit {
+    if (_setBrightness == null && _colorValue != null) return '%';
     final action = _setBrightness ?? _setColor;
     if (action == null) return null;
     final parameters = _parametersOf(action);
@@ -313,6 +341,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// ParameterMissing — both honest answers, unlike a zero nobody chose.
   Map<String, double> _paramsFor(EntityActionDto action) {
     final color = _color ?? lightSwatches.first;
+    final spelled = lightColorParams(
+      color,
+      _parametersOf(action)?.where((p) => action.userParams.contains(p.name)) ??
+          const [],
+      level: _colorValue == null || _setBrightness != null
+          ? null
+          : _effectiveBrightness / _brightnessMax,
+    );
     final values = <String, double>{};
     for (final p in action.userParams) {
       // The effect picker supplies its own; see [_sendEffect].
@@ -322,7 +358,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         'red' => color.r * 255.0,
         'green' => color.g * 255.0,
         'blue' => color.b * 255.0,
-        _ => null,
+        _ => spelled[p],
       };
       if (value == null) {
         Log.ui.debug(
@@ -427,7 +463,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     }
     final color = _setColor;
     if (color != null &&
-        color.userParams.contains('brightness') &&
+        (color.userParams.contains('brightness') || _colorValue != null) &&
         _color != null) {
       _send(color);
     }
@@ -543,7 +579,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Containers, both this and the switch: bare annotations
+                    // are merged into whatever node encloses the card, and
+                    // inside one (a list item, a scroll view's node) the card
+                    // became a single "Bulb, switch" with every swatch as a
+                    // child. NetworkLightCard and HubChildLightCard do the
+                    // same.
                     Semantics(
+                      container: true,
                       header: true,
                       child: Text(
                         widget.entity.name,
@@ -563,6 +606,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 // Named: a bare Switch is announced as "On, switch button"
                 // with nothing to say which light it belongs to.
                 Semantics(
+                  container: true,
                   label: widget.entity.name,
                   child: Switch(
                     value: shownOn,
@@ -662,6 +706,18 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 _send(_setColor!);
               },
             ),
+            CustomColorButton(
+              current: _color,
+              enabled: !_sending,
+              onPick: (picked) {
+                if (!mounted) return;
+                setState(() {
+                  _touchedColor = true;
+                  _color = picked;
+                });
+                _send(_setColor!);
+              },
+            ),
           ],
           if (_effect case final effect?) ...[
             const SizedBox(height: 8),
@@ -750,8 +806,10 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
               onSend: _sendRole,
               onSendValue: (role, value) async {
                 final action = _action(role);
-                if (action == null) return;
-                await _send(action, extra: {action.userParams.single: value});
+                if (action != null) {
+                  await _send(action, extra: {action.userParams.single: value});
+                }
+                return null;
               },
               sendingRole: _sendingRole,
               enabled: !_sending,

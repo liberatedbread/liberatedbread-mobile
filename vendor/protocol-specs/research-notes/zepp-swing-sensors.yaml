@@ -19,26 +19,31 @@ transport:
 
 ble:
   advertising:
-    name_patterns: []  # TBD — likely "ZEPP"-prefixed; needs nRF Connect scan
-    service_uuids: []  # TBD
+    name_patterns: ["SQ"]  # Zepp 2, seen on a live sensor (open-zepp-swing, 2026-11-14)
+    service_uuids:
+      - "5050455a-0000-1000-8000-00805f9b34fb"
+      - "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 
   services:
     - uuid: "d44bc439-abfd-45a2-b575-925416129600"
       name: zepp_sensor_service
       description: >
         Suspected primary Zepp sensor GATT service (single UUID literal found in
-        com.zepp.baseball / com.zepp.zgolf dex). Characteristic UUIDs appear to be
-        derived from this base in code — needs jadx pass or HCI snoop to enumerate.
+        com.zepp.baseball / com.zepp.zgolf dex). Said to belong to older hardware.
+        A Zepp 2 uses the Nordic UART service below instead.
       confirmed: false
 
   alternate_services:
     - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
       name: nordic_uart_service
-      description: Nordic UART — present in app; likely DFU/firmware channel
+      description: >
+        Main channel of a Zepp 2 (open-zepp-swing, live sensor). 16-byte frames,
+        see the .md note.
       characteristics:
         - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
-          name: uart_rx
-        # 6e400003 TX not seen as literal in these APKs but standard for the service
+          name: requests
+        - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+          name: answers  # 6e400004 to 6e400009 notify too; subscribe to all
 
   standard_services:
     - uuid: "00002902-0000-1000-8000-00805f9b34fb"

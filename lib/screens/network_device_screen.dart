@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import '../core/action_confirmation.dart';
 import '../core/local_network.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart' show decimalsForStep, snapToStep;
@@ -25,12 +26,15 @@ import '../providers/roomba_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart';
+import '../services/android_tv_control_service.dart';
 import '../services/http_control_service.dart';
 import '../services/json_fields.dart';
 import '../services/mqtt_session.dart' show MqttMessage;
 import '../services/kasa_control_service.dart';
+import '../services/lan_session.dart';
 import '../services/network_command_sender.dart';
 import '../services/popled_udp_image_link.dart';
+import '../services/plain_lan_control_service.dart';
 import '../services/query_source_reader.dart';
 import '../services/rabbit_air_control_service.dart';
 import '../services/rabbit_air_control_transport.dart';
@@ -39,11 +43,13 @@ import '../services/roomba_control_service.dart';
 import '../services/roomba_controller.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
+import '../services/tuya_control_service.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/binary_sensor_card.dart' show binarySensorWording;
 import '../widgets/camera_view_card.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/android_tv_pairing_card.dart';
 import '../widgets/device_credentials_card.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/led_image_widget.dart';
@@ -571,12 +577,43 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     ),
   );
 
+  /// Whether this is one of the devices a command checks on before it goes
+  /// out: a pellet grill, a BGH air conditioner.
+  bool get _asksBeforeSending => _entities.any(
+    (e) => e.actions.any(
+      (a) =>
+          a.transport == PlainLanControlClient.udpTextTransport ||
+          a.transport == PlainLanControlClient.udpFrameTransport,
+    ),
+  );
+
   /// Whether this device is a Philips purifier read and driven over its
   /// enveloped CoAP. Asked of the spec's handler rather than of an action,
   /// because a unit whose controls are all hidden still has readings.
   bool get _isPhilipsAir =>
       widget.controls.capabilities?.protocolHandler ==
       NetworkCommandSender.philipsAirTransport;
+
+  /// The handler of a device spoken to over one encrypted session (an Android
+  /// TV, a Tuya device), or null.
+  String? get _lanHandler {
+    final handler = widget.controls.capabilities?.protocolHandler;
+    return NetworkCommandSender.isLanSessionTransport(handler) ? handler : null;
+  }
+
+  bool get _isAndroidTv => _lanHandler == kAndroidTvTransport;
+
+  /// An Android TV this app has not paired with.
+  bool _tvUnpaired = false;
+
+  /// The device turned the stored key or pairing away. Asking again with the
+  /// same one is pointless, so polling stops and the way to replace it shows.
+  bool _lanKeyRefused = false;
+
+  /// What the spec has a person type in, held or not.
+  List<NetworkCredentialDto> _askedCredentials = const [];
+
+  bool get _lanKeyMissing => _tvUnpaired || _missingCredentials.isNotEmpty;
 
   /// Whether an instanced entity enumerated any children this poll — a power
   /// strip. Drives the render fork: per-outlet switches instead of the single
@@ -776,6 +813,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     setState(() {
       _loading = true;
       _certificateChanged = false;
+      _lanKeyRefused = false;
       _error = null;
     });
     try {
@@ -783,7 +821,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         // Nothing to fetch and nothing to poll: the robot pushes. Opening the
         // session IS the load, and state arrives on a stream from here on.
         await _connectRoomba();
-      } else if (_isKasa || _isYeelight || _isPhilipsAir) {
+      } else if (_isKasa ||
+          _isYeelight ||
+          _isPhilipsAir ||
+          _lanHandler != null) {
         // No description to fetch and no control URLs to resolve — poll the
         // relay state straight over the socket. The port is the protocol's, not
         // a UPnP LOCATION, so the SOAP port check below does not apply.
@@ -853,6 +894,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       setState(() {
         _loading = false;
         _certificateChanged = e is ControlCertificateChangedException;
+        _lanKeyRefused = e is LanSessionKeyException;
         _error = friendlyErrorText(
           e,
           context: 'device control',
@@ -1040,7 +1082,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       final missing = asked
           .where((c) => (held[c.name] ?? '').isEmpty)
           .toList(growable: false);
-      if (mounted) setState(() => _missingCredentials = missing);
+      if (mounted) {
+        setState(() {
+          _askedCredentials = asked;
+          _missingCredentials = missing;
+          _tvUnpaired = _isAndroidTv && !AndroidTvCredentials.paired(held);
+        });
+      }
     } catch (e) {
       Log.net.debug('credential requirements unreadable: $e');
     }
@@ -1072,11 +1120,29 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // The screen can be gone by the time the keychain answers, and the
     // refresh below reads providers through a ref that death disposed.
     if (!mounted) return;
-    // The sender holds what it read; this is the moment that changed.
+    await _credentialsChanged();
+  }
+
+  /// The sender holds what it read; this is the moment that changed.
+  Future<void> _credentialsChanged() async {
     _sender.refreshCredentials();
+    await _sender.resetLanSession();
     await _refreshMissingCredentials();
     if (mounted) await _load();
   }
+
+  Future<void> _savePairing(Map<String, String> credentials) async {
+    final store = ref.read(deviceCredentialStoreProvider);
+    for (final MapEntry(key: name, :value) in credentials.entries) {
+      await store.save(_credentialIdentity, name, value);
+    }
+    if (mounted) await _credentialsChanged();
+  }
+
+  /// How to give this device the key it is missing, or another one.
+  Widget _keyCard(List<NetworkCredentialDto> asked) => _isAndroidTv
+      ? AndroidTvPairingCard(host: widget.device.host, onPaired: _savePairing)
+      : DeviceCredentialsCard(missing: asked, onSave: _saveCredential);
 
   /// Begin (or restart) the background state poll. A device with no state
   /// commands — a Roku's stateless button remote — has nothing to poll and
@@ -1091,10 +1157,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // description, logged, and then re-decoded and setState the whole screen
     // — a full rebuild every four seconds that could not change a thing.
     if (_isRabbitAir) return;
+    if (_lanHandler != null && _lanKeyMissing) return;
     // A purifier read is a sync and a GET on a fresh socket, and the spec
     // says nothing of how many sessions a unit tolerates; it asks less often.
+    // A grill holds one conversation at a time and wants 5 to 10 s between
+    // them.
     _statePoll = Timer.periodic(
-      _isPhilipsAir ? const Duration(seconds: 10) : const Duration(seconds: 4),
+      _isPhilipsAir || _asksBeforeSending
+          ? const Duration(seconds: 10)
+          : const Duration(seconds: 4),
       (_) => unawaited(_tickStatePoll()),
     );
   }
@@ -1106,6 +1177,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// the manual Refresh still surface failures.
   Future<void> _tickStatePoll() async {
     if (!mounted || _polling || _loading || _sending.isNotEmpty) return;
+    if (_lanKeyRefused) return;
     _polling = true;
     final gen = _stateGen;
     try {
@@ -1133,6 +1205,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     }
     if (_isPhilipsAir) {
       await _refreshStatePhilipsAir(superseded: superseded);
+      return;
+    }
+    if (_lanHandler case final handler?) {
+      await _refreshStateLanSession(handler, superseded: superseded);
       return;
     }
     if (_isPlainLan) {
@@ -1365,6 +1441,28 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       widget.device.host,
       _sender.philipsAirPort,
     );
+    if (superseded?.call() ?? false) return;
+    for (final command in _pollCommands) {
+      _stateByCommand[command] = fields;
+    }
+    await _decodeEntities();
+  }
+
+  /// What an encrypted session knows of its device: a television pushes, a
+  /// Tuya device is asked now and then. Nothing without a key, which the card
+  /// above the controls asks for.
+  Future<void> _refreshStateLanSession(
+    String handler, {
+    bool Function()? superseded,
+  }) async {
+    if (_lanKeyMissing) return;
+    final Map<String, String> fields;
+    try {
+      fields = await _sender.readLanSession(handler);
+    } on LanSessionKeyException {
+      if (mounted) setState(() => _lanKeyRefused = true);
+      rethrow;
+    }
     if (superseded?.call() ?? false) return;
     for (final command in _pollCommands) {
       _stateByCommand[command] = fields;
@@ -1713,6 +1811,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     });
   }
 
+  /// Whether a WebSocket device's lists are waiting for somebody to ask.
+  bool _listsWait = false;
+
   /// Whether a decode pass is running, and whether pushes arrived during it.
   ///
   /// The poll path coalesces with [_polling]; this is the push path's
@@ -1848,9 +1949,21 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// are refused. So a failure here costs the list and nothing else — the
   /// buttons beside it still work, and the screen must not become an error
   /// page over a channel list.
-  Future<void> _refreshQuerySources() async {
-    if (_sender.controlPort == null) return;
-    if (!_entities.any((e) => e.optionsSource != null)) return;
+  ///
+  /// A list asked for over a WebSocket needs a session, and opening the first
+  /// one makes the device ask its owner whether to allow it. That is for a
+  /// tap to start ([asked]), not for looking at the screen.
+  Future<void> _refreshQuerySources({bool asked = false}) async {
+    final sources = _entities.map((e) => e.optionsSource).nonNulls;
+    if (sources.isEmpty) return;
+    if (sources.any((source) => source.socketUri != null)) {
+      final waits = !asked && !await _sender.canAskWebsocket();
+      if (!mounted) return;
+      setState(() => _listsWait = waits);
+      if (waits) return;
+    } else if (_sender.controlPort == null) {
+      return;
+    }
 
     if (mounted) setState(() => _loadingOptions = true);
     try {
@@ -1860,23 +1973,30 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     }
   }
 
+  /// The entries [source] lists, by whichever way it is asked for.
+  Future<List<QueryEntry>> _readQuerySource(QuerySourceDto source) async {
+    final uri = source.socketUri;
+    if (uri != null) {
+      return readSocketQuery(await _sender.askWebsocket(uri), source);
+    }
+    final body = await _sendNetworkHttp(
+      HttpRequestDto(method: source.method, path: source.path, body: ''),
+    );
+    return readQuerySource(body, source);
+  }
+
   Future<void> _fetchQuerySources() async {
     for (final entity in _entities) {
       final options = entity.optionsSource;
       if (options == null) continue;
       try {
-        final body = await _sendNetworkHttp(
-          HttpRequestDto(method: options.method, path: options.path, body: ''),
-        );
-        _fetchedOptions[entity.name] = readQuerySource(body, options);
+        _fetchedOptions[entity.name] = await _readQuerySource(options);
         _optionsUnavailable.remove(entity.name);
 
         final state = entity.stateSource;
         if (state == null) continue;
-        final current = await _sendNetworkHttp(
-          HttpRequestDto(method: state.method, path: state.path, body: ''),
-        );
-        _currentOption[entity.name] = readCurrentValue(current, state);
+        final current = await _readQuerySource(state);
+        _currentOption[entity.name] = current.firstOrNull?.value;
       } on ControlRefusedException {
         // A refused list is the same device-side gate as a refused keypress —
         // show the note that names the setting. Without this the user sees an
@@ -1904,6 +2024,23 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     String? value,
     Map<String, String>? values,
   }) async {
+    if (action.transport == kTuyaTransport) {
+      final warning = tuyaWarning(action.commandName);
+      if (warning != null) {
+        final sure = await confirmAction(
+          context,
+          title: '${entity.name}?',
+          message: warning,
+          confirmLabel: 'Continue',
+          dangerous: true,
+        );
+        if (!mounted) return false;
+        if (!sure) {
+          setState(() => _pendingSetpoints.remove(entity.name));
+          return false;
+        }
+      }
+    }
     // Everything but SOAP is independent — no read-back coupling — so it does
     // not serialize behind the single-SOAP-write gate the Crock-Pot needs.
     // Asked of the sender rather than restated here: this was a third copy of
@@ -1914,6 +2051,24 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // The disabled controls are the visible gate; this is the real one — a
     // tap can race the rebuild that greys the SOAP controls out.
     if (!independent && _soapSending != null) return false;
+    final sent = <String, String>{...?values};
+    if (value != null && action.userParams.isNotEmpty) {
+      sent[action.userParams.first] = value;
+    }
+    // Asked here, once, for every card that can reach this action.
+    final question = confirmationFor(action, sent);
+    if (question != null) {
+      final label = UnclaimedActions.labelFor(action.role);
+      final yes = await confirmAction(
+        context,
+        title: '${entity.name}: $label?',
+        message: question,
+        confirmLabel: label,
+        warning: Theme.of(context).colorScheme.error,
+        dangerous: true,
+      );
+      if (!yes || !mounted) return false;
+    }
     setState(() {
       _sending.add(entity.name);
       if (!independent) _soapSending = entity.name;
@@ -1922,10 +2077,6 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       _stateGen++;
     });
     try {
-      final sent = <String, String>{...?values};
-      if (value != null && action.userParams.isNotEmpty) {
-        sent[action.userParams.first] = value;
-      }
       // The ROBOT's path, not the transport's. `roombaTransport` is literally
       // 'mqtt', so keying the fork on it alone sent every Hisense key press
       // and every Bambu print command into `_sendRoomba`, which answered
@@ -1947,6 +2098,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // the user key. Nothing that reaches this generic send is on the
           // Rabbit Air transport.
           rabbitAirKey: null,
+          confirmed: question != null,
         );
       }
       if (mounted) {
@@ -1976,7 +2128,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (_stateCommands.isNotEmpty) await _refreshState();
         // A launch changes which option is current, and nothing else reports
         // that — re-read the selection the device now names.
-        if (entity.stateSource != null) await _refreshQuerySources();
+        if (entity.stateSource != null || _listsWait) {
+          await _refreshQuerySources();
+        }
       } catch (e) {
         if (!mounted) return true;
         setState(() {
@@ -2002,6 +2156,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (value != null && e is! ControlTimeoutException) {
           _pendingSetpoints.remove(entity.name);
         }
+        if (e is LanSessionKeyException) _lanKeyRefused = true;
         // A refusal is a device setting, not a transient failure: remember it
         // so the screen can explain the gate instead of leaving the user to
         // read one error at a time.
@@ -2172,6 +2327,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             error,
             actions: [
               _setupHelpButton(),
+              if (_lanKeyRefused && !_lanKeyMissing)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _keyCard(_askedCredentials),
+                ),
               if (_certificateChanged)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
@@ -2264,11 +2424,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // been given — a printer's serial, read off its own touchscreen.
           // Above the controls because it is why they do not work: every
           // send below fails on the missing name until it is here.
-          if (_missingCredentials.isNotEmpty) ...[
-            DeviceCredentialsCard(
-              missing: _missingCredentials,
-              onSave: _saveCredential,
-            ),
+          if (_tvUnpaired || _missingCredentials.isNotEmpty) ...[
+            _keyCard(_missingCredentials),
             const SizedBox(height: 12),
           ],
           // The device answered our questions but refused a command. That
@@ -3097,8 +3254,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         },
         onSendValue: (role, value) async {
           final action = _actionFor(entity, role);
-          if (action == null) return;
-          await _send(
+          if (action == null) return false;
+          return _send(
             entity,
             action,
             values: {action.userParams.single: '${value.round()}'},
@@ -3108,6 +3265,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         // per-role wait to show: the row goes inert while this entity is
         // mid-send instead of putting a spinner on the wrong button.
         enabled: !_sending.contains(entity.name) && !unclaimed.any(_lockedFor),
+        alwaysEnabled: _asksBeforeSending ? const {'turn_off'} : const {},
       ),
     );
   }
@@ -3132,6 +3290,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // A Switch needs both directions to be honest: one that can only turn off
     // is a control whose on side is broken, which is worse than no Switch.
     final drawsSwitch = turnOn != null && turnOff != null;
+    final togglesOverMqtt =
+        turnOn == null &&
+        turnOff == null &&
+        _actionFor(entity, 'toggle')?.transport ==
+            NetworkCommandSender.mqttTransport;
     // A switch the spec binds no state to will never learn where it stands
     // (a Roku reports no power state). A Switch there is always drawn Off, so
     // a set that is on shows a toggle saying otherwise, and flipping it
@@ -3213,10 +3376,22 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // anyway filtered the entity's ONLY sendable action out of the row
           // below, leaving a title, a state line and a dead toggle: the exact
           // shape UnclaimedActions exists to end.
-          _unclaimedActions(
-            entity,
-            drawsSwitch ? const {'turn_on', 'turn_off'} : const {},
-          ),
+          //
+          // A broker on the device itself is down while the device is off, so
+          // a toggle over it can only mean off, and goes out only once the
+          // device has said it is on. Unknown is not on.
+          if (togglesOverMqtt && isOn != true)
+            Text(
+              isOn == null
+                  ? 'Available once the device says it is on.'
+                  : 'On standby. Turn it on with its own remote.',
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else
+            _unclaimedActions(
+              entity,
+              drawsSwitch ? const {'turn_on', 'turn_off'} : const {},
+            ),
         ],
       ),
     );
@@ -3347,6 +3522,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               child: Text(
                 (_loading || _loadingOptions)
                     ? 'Asking the device...'
+                    : _listsWait
+                    ? 'The list is on the device, which may ask on its own '
+                          'screen whether to allow this app.'
                     : _controlRefused
                     ? 'The device is refusing to share this list. Enable '
                           'control by mobile apps on it, then refresh.'
@@ -3356,6 +3534,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                     : 'The device listed nothing here.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+            ),
+          if (_listsWait && !_loadingOptions && options.isEmpty)
+            TextButton(
+              onPressed: () => unawaited(_refreshQuerySources(asked: true)),
+              child: const Text('Get the list'),
             ),
           const SizedBox(height: 8),
           Wrap(
@@ -3415,10 +3598,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                       shown == null
                           ? (reading == null
                                 ? 'Unknown'
-                                : '${reading.raw}${unit == null ? '' : ' $unit'}')
+                                // Words, or a number that is not one: no
+                                // unit belongs behind either.
+                                : reading.raw)
                           : '${_trimNumber(shown)}${unit == null ? '' : ' $unit'}',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
+                    if (_climateNow(entity, unit) case final now?)
+                      Text(now, style: Theme.of(context).textTheme.bodySmall),
                   ],
                 ),
               ),
@@ -3472,6 +3659,25 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         ],
       ),
     );
+  }
+
+  /// What a climate device says it is doing, under the temperature it is set
+  /// to: "Now 212 F · Lit". Only what it reports, and null for nothing.
+  String? _climateNow(NetworkEntityDto entity, String? unit) {
+    if (entity.platform != 'climate') return null;
+    final roles = _roleReadings[entity.name] ?? const {};
+    final now = roles['current_temperature']?.number;
+    final parts = [
+      if (now != null) 'Now ${_trimNumber(now)}${unit == null ? '' : ' $unit'}',
+      for (final (role, name) in const [
+        ('hvac_mode', ''),
+        ('fan_mode', 'Fan '),
+      ])
+        if (roles[role] case final reading?
+            when reading.kind == NetworkReadingKind.text)
+          '$name${reading.raw}',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   /// A number for display, and as an unstepped slider sends it: whole when
@@ -4007,6 +4213,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       // No verdict is not "off": an all-clear nobody gave.
       NetworkReadingKind.onOff =>
         sensedOn == null ? 'Unknown' : wording.label(isOn: sensedOn),
+      // "Not plugged in" is not a number of degrees.
+      NetworkReadingKind.text => reading!.raw,
       _ => '${reading!.raw}${unit == null ? '' : ' $unit'}',
     };
     // The BLE readings' presentation, ported: the spec's icon (or what the

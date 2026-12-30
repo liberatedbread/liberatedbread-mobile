@@ -1,15 +1,19 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 
+pub mod ble_session_api;
 pub mod casambi_api;
 pub mod classic_api;
 pub mod device_api;
+pub mod dohm_api;
 pub mod enphase_api;
 pub mod eufy_api;
 pub mod ferrite_api;
 pub mod health_api;
 pub mod ht_w01_api;
+pub mod hunter_api;
 pub mod ipl_api;
+pub mod lan_crypto_api;
 pub mod mock_api;
 pub mod mpid_api;
 pub mod philips_air_api;

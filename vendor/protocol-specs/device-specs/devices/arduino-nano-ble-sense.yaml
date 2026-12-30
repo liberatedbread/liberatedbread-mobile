@@ -1,0 +1,212 @@
+# Arduino Nano 33 BLE Sense with Science Journal firmware — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Arduino's firmware, arduino-libraries/Arduino_ScienceJournal at
+#     3a34082261090aafa91a3c7dfae668f485231ecb (LGPL-2.1). Facts only.
+#   - Arduino's app, Arduino-Science-Journal-Android at
+#     6642be4663ef9a8898c0c173cf1567494785d17d.
+
+device:
+  name: "Arduino Nano 33 BLE Sense (Science Journal)"
+  manufacturer: "Arduino"
+  manufacturer_status: "active"
+  aliases: ["Nano 33 BLE Sense", "Nano 33 BLE Sense Rev2", "Arduino Science Kit"]
+  companion_apps:
+    - {name: "Arduino Science Journal", package: "cc.arduino.sciencejournal", role: "primary", platform: "android"}
+  testing:
+    status: untested
+    notes: "Written from Arduino's firmware source. Not tried on a board by this project."
+  protocol: "ble"
+  type: "sensor-kit"
+  category: "sensor"
+  notes: >
+    A small board with motion, climate, light and sound sensors. This spec is
+    for a board running Arduino's Science Journal firmware. With any other
+    sketch it will not have this service.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/arduino-libraries/Arduino_ScienceJournal"
+    license: "LGPL-2.1"
+
+  identification:
+    service_uuids:
+      - "555a0002-0000-467a-9538-01f0652c74e8"
+    notes: "Other Arduino boards with this firmware advertise it too. The Sense's name is 'BLE Sense - ' and the last four digits of its address."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["555a0002-0000-467a-9538-01f0652c74e8"]
+        notes: "The firmware advertises it."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The board needs the Science Journal firmware. No account is needed."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Arduino's firmware source."
+        description: "Load the firmware, connect and subscribe."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "If it was not sold in a Science Kit, load the ScienceKit example for your board from the Arduino_ScienceJournal library."
+            actor: "user"
+          - action: "Connect and subscribe to the readings you want."
+            actor: "client"
+            expect: "Version 1 on the version characteristic, then readings."
+    factory_reset:
+      applicable: false
+      confidence: "medium"
+      effect: "There is nothing to reset. Loading the firmware again replaces the sketch."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Anyone nearby can connect."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "None is needed."
+
+  variants:
+    - {model: "Nano 33 BLE Sense", notes: "First version."}
+    - {model: "Nano 33 BLE Sense Rev2", notes: "Different sensors, same service."}
+
+services:
+  - uuid: "555a0002-0000-467a-9538-01f0652c74e8"
+    name: "Science Journal"
+    notes: "Everything is low byte first. Floats are 32-bit."
+    characteristics:
+      - uuid: "555a0002-0001-467a-9538-01f0652c74e8"
+        name: "Version"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "version", type: "uint32", endianness: "little", role: "framing"}
+      - uuid: "555a0002-0011-467a-9538-01f0652c74e8"
+        name: "Acceleration"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "x", type: "float32", endianness: "little", unit: "g"}
+          - {offset: 4, length: 4, name: "y", type: "float32", endianness: "little", unit: "g"}
+          - {offset: 8, length: 4, name: "z", type: "float32", endianness: "little", unit: "g"}
+      - uuid: "555a0002-0012-467a-9538-01f0652c74e8"
+        name: "Rotation"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "x", type: "float32", endianness: "little", unit: "°/s"}
+          - {offset: 4, length: 4, name: "y", type: "float32", endianness: "little", unit: "°/s"}
+          - {offset: 8, length: 4, name: "z", type: "float32", endianness: "little", unit: "°/s"}
+      - uuid: "555a0002-0013-467a-9538-01f0652c74e8"
+        name: "Magnetic field"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "x", type: "float32", endianness: "little", unit: "µT"}
+          - {offset: 4, length: 4, name: "y", type: "float32", endianness: "little", unit: "µT"}
+          - {offset: 8, length: 4, name: "z", type: "float32", endianness: "little", unit: "µT"}
+      - uuid: "555a0002-0014-467a-9538-01f0652c74e8"
+        name: "Temperature"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "temperature", type: "float32", endianness: "little", unit: "C", notes: "The first-version firmware already takes off 5 °C for the board's own heat."}
+      - uuid: "555a0002-0015-467a-9538-01f0652c74e8"
+        name: "Pressure"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "pressure", type: "float32", endianness: "little", unit: "kPa"}
+      - uuid: "555a0002-0016-467a-9538-01f0652c74e8"
+        name: "Humidity"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "humidity", type: "float32", endianness: "little", unit: "%"}
+      - uuid: "555a0002-0017-467a-9538-01f0652c74e8"
+        name: "Proximity"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "proximity", type: "uint32", endianness: "little", notes: "0 is near, 255 is far. No unit."}
+      - uuid: "555a0002-0018-467a-9538-01f0652c74e8"
+        name: "Colour"
+        properties: ["notify"]
+        notes: "Raw counts."
+        format:
+          - {offset: 0, length: 4, name: "red", type: "int32", endianness: "little"}
+          - {offset: 4, length: 4, name: "green", type: "int32", endianness: "little"}
+          - {offset: 8, length: 4, name: "blue", type: "int32", endianness: "little"}
+          - {offset: 12, length: 4, name: "clear", type: "int32", endianness: "little"}
+      - uuid: "555a0002-0019-467a-9538-01f0652c74e8"
+        name: "Sound level"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 2, name: "sound_level", type: "uint16", endianness: "little", notes: "Relative, not decibels."}
+      - uuid: "555a0002-0020-467a-9538-01f0652c74e8"
+        name: "Resistance"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "resistance", type: "float32", endianness: "little", notes: "1024 divided by the reading on pin A0. Not ohms."}
+
+entities:
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "555a0002-0014-467a-9538-01f0652c74e8"
+    state_mapping: {value: "temperature"}
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "555a0002-0016-467a-9538-01f0652c74e8"
+    state_mapping: {value: "humidity"}
+  - platform: "sensor"
+    name: "Pressure"
+    device_class: "pressure"
+    unit: "kPa"
+    state_characteristic: "555a0002-0015-467a-9538-01f0652c74e8"
+    state_mapping: {value: "pressure"}
+  - platform: "sensor"
+    name: "Proximity"
+    icon: "mdi:signal-distance-variant"
+    state_characteristic: "555a0002-0017-467a-9538-01f0652c74e8"
+    state_mapping: {value: "proximity"}
+  - platform: "sensor"
+    name: "Sound Level"
+    icon: "mdi:volume-high"
+    state_characteristic: "555a0002-0019-467a-9538-01f0652c74e8"
+    state_mapping: {value: "sound_level"}
+
+remaining_unknowns:
+  - "How the Science Kit's other boards differ. They use the same service with more characteristics."
+
+helpful_urls:
+  - title: "Arduino_ScienceJournal"
+    url: "https://github.com/arduino-libraries/Arduino_ScienceJournal"
+    kind: "implementation"
+    description: "The firmware."
+
+evidence:
+  artifacts:
+    - type: "vendor_source"
+      artifact: "arduino-libraries/Arduino_ScienceJournal at 3a34082261090aafa91a3c7dfae668f485231ecb"
+      url: "https://github.com/arduino-libraries/Arduino_ScienceJournal"
+      description: "Service, characteristics, units and name. Its text calls some characteristics read-only; the firmware uses notify."

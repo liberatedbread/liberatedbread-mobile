@@ -373,57 +373,6 @@ pub fn control_request(
     )
 }
 
-/// What one datagram means for the request in flight.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoapReply {
-    /// True when this is the reply to the token asked about.
-    pub answers_request: bool,
-    /// Bytes the client owes the sender: an empty ACK for a confirmable
-    /// reply, a Reset for a confirmable message on a token it never asked.
-    pub owe: Option<Vec<u8>>,
-    pub code: u8,
-    pub payload: Vec<u8>,
-    pub max_age: Option<u32>,
-}
-
-/// Read a datagram against `token`. Never an error: garbage, another
-/// token's message, or an empty ACK promising a separate reply are all "not
-/// the answer", and the caller's timeout reports a device that never gives
-/// one.
-pub fn read_reply(datagram: &[u8], token: &[u8]) -> CoapReply {
-    let not_ours = |owe| CoapReply {
-        answers_request: false,
-        owe,
-        code: 0,
-        payload: Vec::new(),
-        max_age: None,
-    };
-    let Ok(message) = coap::decode(datagram) else {
-        return not_ours(None);
-    };
-    let confirmable = message.message_type == MessageType::Confirmable;
-    if message.code == coap::code::EMPTY || coap::code::class(message.code) == 0 {
-        // An empty ACK (separate response to follow), a ping, or a request:
-        // none of them is the answer.
-        return not_ours(None);
-    }
-    if message.token != token {
-        let reset = confirmable.then(|| {
-            let mut out = coap::empty_ack(message.message_id);
-            out[0] = (coap::VERSION << 6) | (3 << 4);
-            out
-        });
-        return not_ours(reset);
-    }
-    CoapReply {
-        answers_request: true,
-        owe: confirmable.then(|| coap::empty_ack(message.message_id)),
-        code: message.code,
-        max_age: message.uint_option(coap::option::MAX_AGE),
-        payload: message.payload,
-    }
-}
-
 /// The counter a sync reply carries.
 pub fn parse_sync_reply(payload: &[u8]) -> Result<u32, ProtocolError> {
     let text = std::str::from_utf8(payload).map_err(|_| malformed("sync reply is not text"))?;
@@ -458,6 +407,7 @@ pub fn decode_status(payload: &[u8]) -> Result<String, ProtocolError> {
 
 #[cfg(test)]
 mod tests {
+    use super::coap::read_reply;
     use super::*;
     use crate::spec::parser::parse_device_spec;
 

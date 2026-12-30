@@ -89,6 +89,18 @@ def test_petsafe_frames():
     assert sum(b"9999") < 256
 
 
+def test_petsafe_static_warning_is_acknowledged():
+    # The 10 s cap lives in the vendor app, not the collar, and the manual warns of
+    # skin sores; the result of "static" is evident, so the command carries no flag.
+    spec = load("petsafe-smart-dog-trainer")
+    advisory = spec["device"]["safety_advisory"]
+    assert advisory["severity"] == "warning"
+    assert advisory["acknowledge_required"] is True
+    static = characteristic(spec, "e7add780")["commands"]["static"]
+    assert not static.get("advanced")
+    assert "level 1" in static["description"] and "10 seconds" in static["description"]
+
+
 def decode_ride(data: bytes) -> dict:
     if data[:2] == b"\x02\x01":
         data = data[2:]

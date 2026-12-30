@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_pack_service.dart';
 
+import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
 
 const _envoyPath =
@@ -571,5 +572,34 @@ void main() {
         isA<InstallFailed>(),
       );
     });
+  });
+
+  group('the floor\'s fast path', () {
+    test(
+      'a verbatim copy of a bundled spec passes without being parsed',
+      () async {
+        // The default pack republishes the bundled catalogue, and comparing
+        // each copy in full (a parse and six FFI calls) was most of a ~3.5
+        // minute install. A byte-identical copy cannot be weaker than itself.
+        var bundledReads = 0;
+        final floor = SpecPackService.bundledSecurityFloor(
+          // Any parse throws: the fast path must not reach one.
+          codec: FakeSpecCodec(loadError: StateError('parsed')),
+          bundledSpecs: () async {
+            bundledReads++;
+            return {'vendor/envoy.yaml': 'device_name: Envoy\n'};
+          },
+        );
+
+        expect(await floor('device_name: Envoy\n'), isNull);
+        expect(await floor('device_name: Envoy\n'), isNull);
+        expect(bundledReads, 1, reason: 'the bundled texts are read once');
+        // Anything else still goes through the full comparison.
+        await expectLater(
+          floor('device_name: Envoy\n# changed\n'),
+          throwsA(isA<StateError>()),
+        );
+      },
+    );
   });
 }

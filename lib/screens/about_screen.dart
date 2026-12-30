@@ -30,6 +30,13 @@ class AboutScreen extends StatelessWidget {
             AppConstants.appName,
             style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
+          const SizedBox(height: 4),
+          // Stamped by scripts/release.sh (`git describe`); 'dev build'
+          // otherwise. Selectable, because it is what a bug report needs.
+          SelectableText(
+            'Version ${AppConstants.appVersion}',
+            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
           const SizedBox(height: 8),
           Text(
             'Independent and unofficial. Liberated Bread talks to your devices '
@@ -66,6 +73,7 @@ class AboutScreen extends StatelessWidget {
             onTap: () => showLicensePage(
               context: context,
               applicationName: AppConstants.appName,
+              applicationVersion: AppConstants.appVersion,
             ),
           ),
         ],

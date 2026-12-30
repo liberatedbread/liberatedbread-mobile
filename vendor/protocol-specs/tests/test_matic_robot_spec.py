@@ -1525,9 +1525,13 @@ def test_bounded_scope_identify_only_and_no_dangerous_generic_controls() -> None
     }
     assert controls["stop"]["advanced"] is False
     assert controls["pause"]["advanced"] is False
-    for name in ("resume", "dock", "child_lock", "pet_waste_avoidance", "voice"):
+    for name in ("resume", "child_lock", "pet_waste_avoidance", "voice"):
         assert not controls[name].get("advanced")
         assert controls[name]["notes"]
+    # DOCK can become recharge-and-resume, which is not what its name says.
+    assert controls["dock"]["advanced"] is True
+    assert "recharge-and-resume" in controls["dock"]["advanced_reason"]
+    assert "recharge-and-resume" in SPEC["device"]["safety_advisory"]["detail"]
     assert "start" not in controls
     assert "reset" not in controls and "reboot" not in controls
     assert "firmware" not in controls and "remove_bond" not in controls

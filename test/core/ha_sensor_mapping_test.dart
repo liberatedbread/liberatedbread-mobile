@@ -65,6 +65,13 @@ void main() {
       );
     });
 
+    test('keeps several characteristics of one UUID apart', () {
+      const uuid = '00002a6e-0000-1000-8000-00805f9b34fb';
+      expect(haUniqueId('d', uuid, 't'), 'ogiot_d_2a6e_t');
+      expect(haUniqueId('d', '$uuid#1', 't'), 'ogiot_d_2a6e_1_t');
+      expect(haUniqueId('d', '$uuid#2', 't'), 'ogiot_d_2a6e_2_t');
+    });
+
     test('same field name on two characteristics stays unique', () {
       final a = haUniqueId('d', _statusChar.uuid, 'level');
       final b = haUniqueId('d', _customChar.uuid, 'level');
@@ -302,6 +309,8 @@ void main() {
         'state': 85,
         'device_class': 'battery',
         'unit_of_measurement': '%',
+        'state_class': 'measurement',
+        'entity_category': 'diagnostic',
         'icon': 'mdi:battery',
         'attributes': <String, dynamic>{},
       });
@@ -322,6 +331,47 @@ void main() {
       specChar: _customChar,
       value: value,
     );
+
+    DecodedValueDto number(String name, double value, {String? unit}) =>
+        DecodedValueDto(
+          name: name,
+          valueType: 'float',
+          display: '$value',
+          rawNumber: value,
+          decodedNumber: value,
+          decimals: 1,
+          unit: unit,
+        );
+
+    test('asks for statistics only on what goes up and down', () {
+      expect(map(number('temperature', 21, unit: 'C')).stateClass, isNotNull);
+      expect(map(number('supply', 12, unit: 'V')).stateClass, 'measurement');
+      // A running total averaged is a wrong chart nobody can correct later.
+      expect(map(number('energy', 5, unit: 'kWh')).stateClass, isNull);
+      expect(map(number('odometer', 5, unit: 'km')).stateClass, isNull);
+      expect(map(number('level', 5)).stateClass, isNull);
+    });
+
+    test('a switch never claims statistics: HA refuses the sensor', () {
+      final sensor = map(
+        const DecodedValueDto(
+          name: 'battery_low',
+          valueType: 'bool',
+          display: 'on',
+          boolValue: true,
+        ),
+      );
+      expect(sensor.toWebhookJson(), isNot(contains('state_class')));
+    });
+
+    test('a number that is not one is sent as unknown', () {
+      // jsonEncode throws on these, which failed every reading beside them.
+      for (final value in [double.nan, double.infinity]) {
+        final sensor = map(number('temperature', value, unit: 'C'));
+        expect(sensor.state, isNull);
+        expect(sensor.unitOfMeasurement, '°C');
+      }
+    });
 
     test('forwards the DECODED value, not the wire integer', () {
       // The state a device sends and the state HA records for good must be

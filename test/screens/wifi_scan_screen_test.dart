@@ -27,6 +27,7 @@ import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/network_scan_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_description_provider.dart';
+import 'package:liberated_bread_mobile/screens/eufy_account_screen.dart';
 import 'package:liberated_bread_mobile/screens/wifi_scan_screen.dart';
 import 'package:liberated_bread_mobile/services/ad_banner_service.dart';
 import 'package:liberated_bread_mobile/services/ha_api_client.dart';
@@ -415,6 +416,45 @@ void main() {
     // "_ipp._tcp" is a printer, and saying so beats saying nothing. The
     // .local suffix is on every service type and carries no information.
     expect(find.text('_ipp._tcp'), findsOneWidget);
+  });
+
+  testWidgets('a port of 0 is not shown, on the row or in the details', (
+    tester,
+  ) async {
+    final service = _FakeNetworkScanService(
+      devices: [_device(host: '192.168.1.50', name: 'Bridge', port: 0)],
+    );
+    await tester.pumpWidget(_wrap(service, matchFor: (_) => const []));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining(':0'), findsNothing);
+    expect(find.textContaining('192.168.1.50'), findsWidgets);
+    await tester.tap(find.text('Bridge'));
+    await tester.pumpAndSettle();
+    expect(find.text('Port'), findsNothing);
+  });
+
+  testWidgets('a Home Assistant is filed as recognised, and says so', (
+    tester,
+  ) async {
+    final service = _FakeNetworkScanService(
+      devices: [
+        _device(
+          host: '192.168.1.80',
+          name: 'Home',
+          port: 8123,
+          serviceTypes: const ['_home-assistant._tcp.local'],
+        ),
+      ],
+    );
+    await tester.pumpWidget(_wrap(service, matchFor: (_) => const []));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Home Assistant'), findsWidgets);
+    expect(find.text('Recognized, not controlled here'), findsOneWidget);
+    expect(find.textContaining('Other devices'), findsNothing);
   });
 
   testWidgets('an empty scan on Apple offers the hedged guidance', (
@@ -1059,5 +1099,39 @@ void main() {
         'https://github.com/mbillow/localthings',
       );
     });
+  });
+
+  testWidgets('a found eufyMake printer goes to the sign-in for its keys', (
+    tester,
+  ) async {
+    final service = _FakeNetworkScanService(
+      devices: [
+        _device(
+          name: 'USPRAKM-012345-ABCDE',
+          txt: const {'p2p_did': 'USPRAKM-012345-ABCDE'},
+          source: NetworkDiscoverySource.lanProbe,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          networkScanServiceProvider.overrideWithValue(service),
+          numberRegistryProvider.overrideWith((ref) async => _registry),
+          deviceSpecsProvider.overrideWith((ref) => {'hue.yaml': 'yaml'}),
+          specCodecProvider.overrideWithValue(
+            FakeSpecCodec(spec: _spec, networkMatches: (_) => const []),
+          ),
+          settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+        ],
+        child: const MaterialApp(home: WifiScanScreen()),
+      ),
+    );
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sign in to eufyMake to control it'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EufyAccountScreen), findsOneWidget);
   });
 }

@@ -1,0 +1,353 @@
+# UNI-T Bluetooth environmental meters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - iENV for Android 3.7.2, static analysis: names, identifiers, frames and
+#     command codes.
+#   - UNI-T user manuals: what each model measures.
+
+device:
+  name: "UNI-T Bluetooth Environmental Meters (UT333BT, UT353BT, UT363BT, UT383BT)"
+  manufacturer: "UNI-T"
+  manufacturer_status: "active"
+  aliases: ["UT333BT", "UT353BT", "UT363BT", "UT383BT", "UT325F", "UT372D"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a meter by this project."
+  protocol: "ble"
+  type: "environmental-meter"
+  category: "sensor"
+  notes: >
+    Small handheld meters for temperature and humidity, sound, wind and light.
+    The BT matters: the same model without it has no Bluetooth.
+
+    READINGS ARE TEXT. A meter sends the characters on its display, such as
+    " 23.5", with a code for what it is and another for the unit. A meter that
+    measures two things sends them in turn.
+
+    Two larger UNI-T meters use the same service with other layouts: the
+    UT372D tachometer and the UT325F thermometer. Their readings are in
+    payload_formats, without controls.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "UNI-T publishes the iENV app but no protocol."
+
+  identification:
+    local_name_prefixes: ["UT333BT", "UT353BT", "UT363BT", "UT383BT", "UT325F", "UT372D"]
+    notes: "The app looks for these names. The service, ff12, is used by unrelated products, so it is not a matcher."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT333BT"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT353BT"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT363BT"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT383BT"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT325F"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT372D"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or PIN was found in the app or manuals."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app, and the manuals."
+        description: "Connect and subscribe to ff02."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the meter's Bluetooth on. On the UT325F and UT372D, hold MAX until the Bluetooth symbol flashes."
+            actor: "user"
+          - action: "Connect and subscribe to ff02."
+            actor: "client"
+            expect: "A 19-byte reading that starts aa bb 10 01."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No account or password was found, so anyone nearby may be able to connect while Bluetooth is on."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+
+  variants:
+    - {model: "UT333BT", notes: "Temperature and humidity."}
+    - {model: "UT353BT", notes: "Sound level."}
+    - {model: "UT363BT", notes: "Wind speed and temperature."}
+    - {model: "UT383BT", notes: "Light."}
+    - {model: "UT325F", notes: "Four-channel contact thermometer. Its own layout."}
+    - {model: "UT372D", notes: "Tachometer. Its own layout."}
+
+services:
+  - uuid: "0000ff12-0000-1000-8000-00805f9b34fb"
+    name: "Meter"
+    characteristics:
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Readings"
+        properties: ["notify"]
+        notes: "The fields are for the four BT models. See payload_formats for the UT325F and UT372D."
+        format_match: {offset: 2, value: 0x10, notes: "Length of a 19-byte reading. The UT325F and UT372D have other values here."}
+        format:
+          - {offset: 4, length: 1, name: "quantity", type: "uint8", values: {0x30: "Temperature", 0x31: "Wet-bulb temperature", 0x32: "Dew point", 0x33: "Wind chill", 0x34: "Humidity", 0x37: "Wind speed", 0x3a: "Light", 0x3b: "Sound level"}}
+          - {offset: 5, length: 6, name: "reading", type: "string", notes: "The number as text, padded with spaces or zeros."}
+          - {offset: 14, length: 1, name: "reading_unit", type: "uint8", values: {0x30: "C", 0x31: "F", 0x32: "%RH", 0x33: "%", 0x34: "m/s", 0x35: "km/h", 0x36: "ft/min", 0x37: "knots", 0x38: "mph", 0x3b: "lux", 0x3c: "fc", 0x3d: "dBA", 0x3e: "dBC"}}
+          - {offset: 16, length: 1, name: "showing", type: "uint8", mask: 0x0e, values: {0: "live", 1: "average", 2: "minimum", 4: "maximum"}}
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write"]
+        notes: "aa bb 04 30, one code, then the sum of all five bytes, high byte first."
+        commands:
+          hold:
+            description: "Freeze or release the reading."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x42, 0x01, 0xdb]
+            verification: "reported"
+          max:
+            description: "Show the highest reading."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x3f, 0x01, 0xd8]
+            verification: "reported"
+          min:
+            description: "Show the lowest reading."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x40, 0x01, 0xd9]
+            verification: "reported"
+          unit_celsius:
+            description: "Show temperature in °C."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x30, 0x01, 0xc9]
+            verification: "reported"
+          unit_fahrenheit:
+            description: "Show temperature in °F."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x31, 0x01, 0xca]
+            verification: "reported"
+          unit_ms:
+            description: "Show wind speed in m/s."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x34, 0x01, 0xcd]
+            verification: "reported"
+          unit_kmh:
+            description: "Show wind speed in km/h."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x35, 0x01, 0xce]
+            verification: "reported"
+          unit_ftmin:
+            description: "Show wind speed in ft/min."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x36, 0x01, 0xcf]
+            verification: "reported"
+          unit_knots:
+            description: "Show wind speed in knots."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x37, 0x01, 0xd0]
+            verification: "reported"
+          unit_mph:
+            description: "Show wind speed in mph."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x38, 0x01, 0xd1]
+            verification: "reported"
+          unit_lux:
+            description: "Show light in lux."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x3b, 0x01, 0xd4]
+            verification: "reported"
+          unit_fc:
+            description: "Show light in foot-candles."
+            value: [0xaa, 0xbb, 0x04, 0x30, 0x3c, 0x01, 0xd5]
+            verification: "reported"
+
+payload_formats:
+  UT372DReading:
+    description: "UT372D tachometer. 35 bytes, starting aa bb 20 01."
+    fields:
+      - {index: 4, length: 1, name: "mode", description: "0 non-contact, 1 contact, 2 the 0.1 m wheel, 3 the 6-inch wheel."}
+      - {index: 5, length: 1, name: "unit", description: "Modes 0-1: 0 RPM, 1 Hz, 2 revolutions. Modes 2-3: 0 m/min, 1 in/min, 2 ft/min, 3 m, 4 in, 5 ft."}
+      - {index: 6, length: 1, name: "function", description: "Not decoded."}
+      - {index: 7, length: 6, name: "reading", description: "Over-range mark, decimal places to show, then a 32-bit number, high byte first, in hundredths."}
+      - {index: 13, length: 6, name: "maximum", description: "As reading."}
+      - {index: 19, length: 6, name: "minimum", description: "As reading."}
+      - {index: 25, length: 6, name: "average", description: "As reading."}
+      - {index: 31, length: 1, name: "status", description: "0 hold, 1 measuring."}
+      - {index: 32, length: 1, name: "battery", description: "0 good, 1 low."}
+      - {index: 33, length: 2, name: "check", description: "Sum of all bytes before it, high byte first."}
+    parse_rules:
+      - "It can arrive in more than one notification. The third byte is the number of bytes after it."
+  UT325FReading:
+    description: "UT325F thermometer. 36 bytes, starting aa 55 00 20 01."
+    fields:
+      - {index: 5, length: 16, name: "temperatures", description: "T1 to T4: four floats, low byte first."}
+      - {index: 21, length: 4, name: "channel_types", description: "One byte for each channel. High half: 0 good, 1 or 2 over range, 3 invalid. Low half, thermocouple type: 0 K, 1 J, 2 T, 3 E, 4 R, 5 S, 6 N, 7 B."}
+      - {index: 25, length: 4, name: "surroundings", description: "Temperature of the meter's surroundings. Float, low byte first."}
+      - {index: 29, length: 4, name: "mode_time", description: "32-bit count, high byte first."}
+      - {index: 33, length: 1, name: "mode", description: "Not decoded."}
+      - {index: 34, length: 2, name: "check", description: "Sum of all bytes before it, high byte first."}
+    parse_rules:
+      - "Ignore a temperature whose channel is not good."
+      - "It can arrive in more than one notification. Bytes 2-3 are the number of bytes after them, high byte first."
+
+entities:
+  - platform: "sensor"
+    name: "Reading"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    state_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "reading"
+  - platform: "sensor"
+    name: "Quantity"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    state_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "quantity"
+  - platform: "sensor"
+    name: "Unit"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    state_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "reading_unit"
+  - platform: "sensor"
+    name: "Showing"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    state_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "showing"
+  - platform: "button"
+    name: "Hold"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "hold"
+  - platform: "button"
+    name: "Max"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "max"
+  - platform: "button"
+    name: "Min"
+    variants: ["UT333BT", "UT353BT", "UT363BT", "UT383BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "min"
+  - platform: "button"
+    name: "Show °C"
+    variants: ["UT333BT", "UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_celsius"
+  - platform: "button"
+    name: "Show °F"
+    variants: ["UT333BT", "UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_fahrenheit"
+  - platform: "button"
+    name: "Show m/s"
+    variants: ["UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_ms"
+  - platform: "button"
+    name: "Show km/h"
+    variants: ["UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_kmh"
+  - platform: "button"
+    name: "Show ft/min"
+    variants: ["UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_ftmin"
+  - platform: "button"
+    name: "Show knots"
+    variants: ["UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_knots"
+  - platform: "button"
+    name: "Show mph"
+    variants: ["UT363BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_mph"
+  - platform: "button"
+    name: "Show Lux"
+    variants: ["UT383BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_lux"
+  - platform: "button"
+    name: "Show Foot-candles"
+    variants: ["UT383BT"]
+    icon: "mdi:gesture-tap-button"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "unit_fc"
+
+remaining_unknowns:
+  - "What the hold bit means. The app reads it from bit 0 of byte 16 and draws Hold as pressed when it is 0."
+  - "How the sound meter's fast, slow, dBA and dBC settings are chosen."
+  - "How to switch Bluetooth on at the four BT models; the text of their manuals does not say."
+  - "What a meter sends when it is over range."
+  - "Which unit the UT325F sends its temperatures in."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "iENV for Android, com.unitrend.ienv 3.7.2 (372)"
+      sha256: "f932e58276b49cdcef75bd183015c56be29f2ea3d46018c69de84a616d57beea"
+      description: "Names, identifiers, frames, units and command codes."
