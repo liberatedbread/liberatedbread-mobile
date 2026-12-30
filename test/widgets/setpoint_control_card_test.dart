@@ -10,43 +10,13 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
-import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
 import 'package:liberated_bread_mobile/widgets/setpoint_control_card.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/status_beside_card.dart';
 
 const _stateChar = '90759319-1668-44da-9ef3-492d593bd1e5';
-
-/// A second readable characteristic in the written service, which no card
-/// reads itself.
-const _statusChar = '0000beef-0000-1000-8000-00805f9b34fb';
-
-/// A readable Status under [serviceUuid], mounted beside the card: the
-/// reading the card's writes must re-read.
-Widget _besideStatus(Widget card, String serviceUuid) => SingleChildScrollView(
-  child: Column(
-    children: [
-      card,
-      DecodedValueWidget(
-        deviceId: 'd',
-        serviceUuid: serviceUuid,
-        specYaml: 'y',
-        specChar: const CharacteristicDto(
-          uuid: _statusChar,
-          name: 'Status',
-          canRead: true,
-          canWrite: false,
-          canNotify: false,
-          commands: [],
-          formatFields: [],
-        ),
-        canRead: true,
-        canNotify: false,
-      ),
-    ],
-  ),
-);
 
 EntityActionDto _setValue({String? command}) => EntityActionDto(
   fixedParams: const {},
@@ -76,8 +46,10 @@ EntityDto _heatEntity({bool writable = true}) => EntityDto(
   variants: const [],
 );
 
+/// Not the shared `maybeBesideStatus`: this suite has always put the lone
+/// card in a scroll view as well, and that is kept as it was.
 Widget _maybeBesideStatus(Widget card, String? svc) =>
-    svc == null ? SingleChildScrollView(child: card) : _besideStatus(card, svc);
+    svc == null ? SingleChildScrollView(child: card) : besideStatus(card, svc);
 
 Widget _wrap(
   EntityDto entity, {
@@ -158,7 +130,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     int statusReads() =>
-        ble.reads.where((r) => r.charUuid == _statusChar).length;
+        ble.reads.where((r) => r.charUuid == statusChar).length;
     expect(statusReads(), 1);
 
     await tester.drag(find.byType(Slider), const Offset(400, 0));

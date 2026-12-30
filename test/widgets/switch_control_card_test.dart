@@ -8,46 +8,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
-import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
 import 'package:liberated_bread_mobile/widgets/switch_control_card.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/announcements.dart';
+import '../helpers/status_beside_card.dart';
 
 const _cmdChar = '00010203-0405-0607-0809-0a0b0c0d2b11';
 const _cmdService = '00010203-0405-0607-0809-0a0b0c0d1910';
 const _stateChar = 'fc540003-236c-4c94-8fa9-944a3e5353fa';
-
-/// A second readable characteristic in the written service, which no card
-/// reads itself.
-const _statusChar = '0000beef-0000-1000-8000-00805f9b34fb';
-
-/// A readable Status under [serviceUuid], mounted beside the card: the
-/// reading the card's writes must re-read.
-Widget _besideStatus(Widget card, String serviceUuid) => SingleChildScrollView(
-  child: Column(
-    children: [
-      card,
-      DecodedValueWidget(
-        deviceId: 'd',
-        serviceUuid: serviceUuid,
-        specYaml: 'y',
-        specChar: const CharacteristicDto(
-          uuid: _statusChar,
-          name: 'Status',
-          canRead: true,
-          canWrite: false,
-          canNotify: false,
-          commands: [],
-          formatFields: [],
-        ),
-        canRead: true,
-        canNotify: false,
-      ),
-    ],
-  ),
-);
 
 EntityActionDto _fixedAction(String role, String command) => EntityActionDto(
   fixedParams: const {},
@@ -57,9 +27,6 @@ EntityActionDto _fixedAction(String role, String command) => EntityActionDto(
   commandName: command,
   userParams: const [],
 );
-
-Widget _maybeBesideStatus(Widget card, String? svc) =>
-    svc == null ? card : _besideStatus(card, svc);
 
 Widget _wrap(
   EntityDto entity, {
@@ -76,7 +43,7 @@ Widget _wrap(
   ],
   child: MaterialApp(
     home: Scaffold(
-      body: _maybeBesideStatus(
+      body: maybeBesideStatus(
         SwitchControlCard(
           deviceId: 'd',
           stateServiceUuid: stateServiceUuid,
@@ -121,7 +88,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     int statusReads() =>
-        ble.reads.where((r) => r.charUuid == _statusChar).length;
+        ble.reads.where((r) => r.charUuid == statusChar).length;
     expect(statusReads(), 1);
 
     await tester.tap(find.text('On'));
