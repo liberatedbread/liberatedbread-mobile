@@ -14,9 +14,11 @@ import '../models/radio_target.dart';
 import '../models/saved_record.dart';
 import '../providers/ble_provider.dart';
 import '../providers/device_group_provider.dart';
+import '../providers/health_history_provider.dart';
 import '../providers/hub_control_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/panel_resolution_cache_provider.dart';
+import '../providers/reading_history_provider.dart';
 import '../providers/roomba_provider.dart';
 import '../providers/saved_designs_provider.dart';
 import '../providers/saved_device_provider.dart';
@@ -146,7 +148,10 @@ Future<bool> _confirmForget(
             'bring it back. Its backups stay.',
       _ =>
         'It comes off this list and out of any groups it is in. Connect to '
-            'it again from the Nearby tab to bring it back.',
+            'it again from the Nearby tab to bring it back.'
+            '${_hasReadings(container, record) ? ' The readings saved from it '
+                      'stay on this phone. To remove them, clear them on its '
+                      'own screen first.' : ''}',
     },
     confirmLabel: 'Forget',
   );
@@ -171,6 +176,36 @@ Future<bool> _confirmForget(
   return true;
 }
 
+bool _hasReadings(ProviderContainer container, SavedRecord record) =>
+    record is SavedDevice &&
+    ((container.read(readingHistoryStoreProvider)?.load(record.id).isNotEmpty ??
+            false) ||
+        !(container.read(healthHistoryStoreProvider)?.load(record.id).isEmpty ??
+            true));
+
+/// Notes which groups [memberId] is in, and where, before it is forgotten.
+/// The answer puts it back.
+Future<void> Function() _groupRestorer(
+  ProviderContainer container,
+  String memberId,
+) {
+  final groups = container.read(deviceGroupsProvider.notifier);
+  final memberships = {
+    for (final group in container.read(deviceGroupsProvider))
+      if (group.deviceIds.contains(memberId))
+        group.id: group.deviceIds.indexOf(memberId),
+  };
+  return () async {
+    for (final group in container.read(deviceGroupsProvider)) {
+      final at = memberships[group.id];
+      if (at == null || group.deviceIds.contains(memberId)) continue;
+      final ids = [...group.deviceIds];
+      ids.insert(at.clamp(0, ids.length), memberId);
+      await groups.update(group.copyWith(deviceIds: ids));
+    }
+  };
+}
+
 Future<void> _forgetBluetooth(
   ProviderContainer container,
   ScaffoldMessengerState messenger,
@@ -187,11 +222,7 @@ Future<void> _forgetBluetooth(
   final specChoices = container.read(specChoicesProvider.notifier);
   final savedDesigns = container.read(savedDesignsStoreProvider);
   final panelResolutions = container.read(panelResolutionCacheProvider);
-  final memberships = {
-    for (final group in container.read(deviceGroupsProvider))
-      if (group.deviceIds.contains(saved.id))
-        group.id: group.deviceIds.indexOf(saved.id),
-  };
+  final restoreGroups = _groupRestorer(container, saved.id);
   final specChoice = container.read(specChoicesProvider)[saved.id];
   final designs = savedDesigns.load(saved.id);
   final panel = panelResolutions.get(saved.id);
@@ -214,13 +245,7 @@ Future<void> _forgetBluetooth(
   }
   Future<void> undo() async {
     await savedDevices.save(saved);
-    for (final group in container.read(deviceGroupsProvider)) {
-      final at = memberships[group.id];
-      if (at == null || group.deviceIds.contains(saved.id)) continue;
-      final ids = [...group.deviceIds];
-      ids.insert(at.clamp(0, ids.length), saved.id);
-      await groups.update(group.copyWith(deviceIds: ids));
-    }
+    await restoreGroups();
     if (specChoice != null) await specChoices.choose(saved.id, specChoice);
     if (designs.isNotEmpty) await savedDesigns.replaceAll(saved.id, designs);
     if (panel != null) {
@@ -270,11 +295,7 @@ Future<void> _forgetNetwork(
   final rabbitAir = container.read(rabbitAirKeyStoreProvider);
   final hub = container.read(hubCredentialStoreProvider);
   final memberId = networkMemberId(saved.id);
-  final memberships = {
-    for (final group in container.read(deviceGroupsProvider))
-      if (group.deviceIds.contains(memberId))
-        group.id: group.deviceIds.indexOf(memberId),
-  };
+  final restoreGroups = _groupRestorer(container, memberId);
   Future<void> wipe() => forgetNetworkDevice(
     savedDevices: savedDevices,
     groups: groups,
@@ -337,13 +358,7 @@ Future<void> _forgetNetwork(
     settled = true;
     lifecycle?.dispose();
     await savedDevices.save(saved);
-    for (final group in container.read(deviceGroupsProvider)) {
-      final at = memberships[group.id];
-      if (at == null || group.deviceIds.contains(memberId)) continue;
-      final ids = [...group.deviceIds];
-      ids.insert(at.clamp(0, ids.length), memberId);
-      await groups.update(group.copyWith(deviceIds: ids));
-    }
+    await restoreGroups();
   }
 
   lifecycle = AppLifecycleListener(

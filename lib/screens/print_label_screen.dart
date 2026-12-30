@@ -291,14 +291,18 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   }
 
   Future<void> _openSavedLabels() async {
-    final current = _mode == _Mode.text && !_content.isEmpty
-        ? SavedLabel.of(_content, withDate: _withDate)
-        : null;
-    final picked = await showSavedLabels(context, current: current);
+    final typed = _content.isEmpty
+        ? null
+        : SavedLabel.of(_content, withDate: _withDate);
+    final picked = await showSavedLabels(
+      context,
+      current: _mode == _Mode.text ? typed : null,
+    );
     if (picked == null || !mounted) return;
-    if (current != null &&
-        !current.sameAs(picked) &&
-        !ref.read(savedLabelsProvider).any(current.sameAs)) {
+    // Text typed before switching to a photo is replaced too.
+    if (typed != null &&
+        !typed.sameAs(picked) &&
+        !ref.read(savedLabelsProvider).any(typed.sameAs)) {
       final replace = await confirmAction(
         context,
         title: 'Replace this label?',

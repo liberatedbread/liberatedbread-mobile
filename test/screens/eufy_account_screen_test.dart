@@ -308,6 +308,7 @@ void main() {
 
       await tester.tap(find.text('Sign out and remove keys'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('to print'), findsNothing);
       await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
       await tester.pumpAndSettle();
 
