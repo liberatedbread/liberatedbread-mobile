@@ -3,7 +3,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
@@ -14,6 +13,7 @@ import 'package:liberated_bread_mobile/widgets/switch_control_card.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 
 const _cmdChar = '00010203-0405-0607-0809-0a0b0c0d2b11';
 const _cmdService = '00010203-0405-0607-0809-0a0b0c0d1910';
@@ -90,29 +90,6 @@ Widget _wrap(
     ),
   ),
 );
-
-/// Every screen-reader announcement the widgets under test send, in order.
-List<String> _captureAnnouncements(WidgetTester tester) {
-  final spoken = <String>[];
-  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
-    SystemChannels.accessibility,
-    (message) async {
-      final map = (message as Map).cast<String, dynamic>();
-      if (map['type'] == 'announce') {
-        spoken.add((map['data'] as Map)['message'] as String);
-      }
-      return null;
-    },
-  );
-  addTearDown(
-    () => tester.binding.defaultBinaryMessenger
-        .setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-  );
-  return spoken;
-}
 
 void main() {
   testWidgets('a switch sent from the card re-reads the Status in the same '
@@ -651,7 +628,7 @@ void main() {
   });
 
   testWidgets('a refused command is announced, not only drawn', (tester) async {
-    final spoken = _captureAnnouncements(tester);
+    final spoken = captureAnnouncements(tester);
     final entity = EntityDto(
       options: const [],
       name: 'Plug Outlet',

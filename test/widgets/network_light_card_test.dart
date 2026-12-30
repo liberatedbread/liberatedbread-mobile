@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/widgets/network_light_card.dart';
 import 'package:liberated_bread_mobile/widgets/unclaimed_actions.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 
 /// A [LifxControlClient] that records sends and never touches a socket, so the
@@ -1267,25 +1268,7 @@ void main() {
   // Old code: the status line turned red and nothing was said, so a refused
   // command sounded exactly like one that worked.
   testWidgets('a command the light did not take is announced', (tester) async {
-    final said = <String>[];
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockDecodedMessageHandler<dynamic>(
-      SystemChannels.accessibility,
-      (message) async {
-        final event = message as Map<Object?, Object?>;
-        if (event['type'] == 'announce') {
-          final data = event['data']! as Map<Object?, Object?>;
-          said.add(data['message']! as String);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => messenger.setMockDecodedMessageHandler<dynamic>(
-        SystemChannels.accessibility,
-        null,
-      ),
-    );
+    final said = captureAnnouncements(tester);
     final light = _UnpluggableLifxClient()..answers = false;
     await tester.pumpWidget(_wrap(_lightEntity(), FakeSpecCodec(), light));
     await tester.pumpAndSettle();

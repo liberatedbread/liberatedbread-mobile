@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +36,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 
 class _RecordingForwarder extends HaSensorForwarder {
@@ -911,27 +911,7 @@ void main() {
   testWidgets('a dropped link and the reconnect after it are announced', (
     tester,
   ) async {
-    final announced = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
-      SystemChannels.accessibility,
-      (message) async {
-        final map = (message! as Map).cast<String, Object?>();
-        if (map['type'] == 'announce') {
-          announced.add(
-            ((map['data']! as Map).cast<String, Object?>())['message']!
-                as String,
-          );
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(
-            SystemChannels.accessibility,
-            null,
-          ),
-    );
+    final announced = captureAnnouncements(tester);
 
     final conn = StreamController<BleConnectionState>.broadcast();
     addTearDown(conn.close);

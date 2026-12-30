@@ -3,7 +3,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/color_names.dart';
@@ -16,6 +15,7 @@ import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 
 const _cmdChar = '0000fff3-0000-1000-8000-00805f9b34fb';
@@ -168,29 +168,6 @@ Widget _wrap(
     ),
   ),
 );
-
-/// Every screen-reader announcement the widgets under test send, in order.
-List<String> _captureAnnouncements(WidgetTester tester) {
-  final spoken = <String>[];
-  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
-    SystemChannels.accessibility,
-    (message) async {
-      final map = (message as Map).cast<String, dynamic>();
-      if (map['type'] == 'announce') {
-        spoken.add((map['data'] as Map)['message'] as String);
-      }
-      return null;
-    },
-  );
-  addTearDown(
-    () => tester.binding.defaultBinaryMessenger
-        .setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-  );
-  return spoken;
-}
 
 void main() {
   testWidgets('renders only the controls whose roles resolved', (tester) async {
@@ -766,7 +743,7 @@ void main() {
   });
 
   testWidgets('a refused command is announced, not only drawn', (tester) async {
-    final spoken = _captureAnnouncements(tester);
+    final spoken = captureAnnouncements(tester);
     await tester.pumpWidget(
       _wrap(
         _stripEntity(),

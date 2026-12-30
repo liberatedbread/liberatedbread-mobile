@@ -49,6 +49,7 @@ import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../fakes/wrapped_socket_failure.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 
 /// The ECP2 override for tests that assert the PLAIN path: a service that
@@ -5041,30 +5042,6 @@ void main() {
 
     // ---- What a screen reader hears.
 
-    /// The spoken announcements made while the test runs.
-    List<String> announcements(WidgetTester tester) {
-      final said = <String>[];
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockDecodedMessageHandler<dynamic>(
-        SystemChannels.accessibility,
-        (message) async {
-          final event = message as Map<Object?, Object?>;
-          if (event['type'] == 'announce') {
-            final data = event['data']! as Map<Object?, Object?>;
-            said.add(data['message']! as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => messenger.setMockDecodedMessageHandler<dynamic>(
-          SystemChannels.accessibility,
-          null,
-        ),
-      );
-      return said;
-    }
-
     Semantics sliderSemantics(WidgetTester tester) => tester.widget<Semantics>(
       find.byWidgetPredicate(
         (w) => w is Semantics && w.properties.slider == true,
@@ -5124,7 +5101,7 @@ void main() {
     // Old code: nothing was said. The error line is at the top of the list
     // and the focus is on the control that was just used.
     testWidgets('a refused command is announced, once', (tester) async {
-      final said = announcements(tester);
+      final said = captureAnnouncements(tester);
       await pumpUtility(tester, entities: [coverWithPosition()]);
       expect(said, isEmpty, reason: 'a clean load says nothing');
 
@@ -5142,7 +5119,7 @@ void main() {
     testWidgets('a value the device cannot take is announced with its range', (
       tester,
     ) async {
-      final said = announcements(tester);
+      final said = captureAnnouncements(tester);
       final speed = utilityEntities.firstWhere((e) => e.platform == 'number');
       await pumpUtility(
         tester,

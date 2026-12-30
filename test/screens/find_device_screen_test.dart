@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -472,31 +473,6 @@ void main() {
   // and said nothing, so "closer or farther" — the whole screen — was only
   // on the display.
   group('screen reader', () {
-    List<String> captureAnnouncements(WidgetTester tester) {
-      final announced = <String>[];
-      tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(SystemChannels.accessibility, (
-            message,
-          ) async {
-            final map = (message! as Map).cast<String, Object?>();
-            if (map['type'] == 'announce') {
-              announced.add(
-                ((map['data']! as Map).cast<String, Object?>())['message']!
-                    as String,
-              );
-            }
-            return null;
-          });
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger
-            .setMockDecodedMessageHandler<Object?>(
-              SystemChannels.accessibility,
-              null,
-            ),
-      );
-      return announced;
-    }
-
     testWidgets('the proximity is spoken when it changes, not every second', (
       tester,
     ) async {
