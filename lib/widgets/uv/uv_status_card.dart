@@ -34,6 +34,26 @@ class UvStatusCard extends StatelessWidget {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             if (status.activity case final activity?) Text(activity),
+            if (status.route case final route?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Tooltip(
+                  message: route.detail,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        route == UvRoute.local
+                            ? Icons.lan_outlined
+                            : Icons.cloud_outlined,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text(route.label)),
+                    ],
+                  ),
+                ),
+              ),
             if (status.busy) ...[
               const SizedBox(height: 12),
               LinearProgressIndicator(value: progress),

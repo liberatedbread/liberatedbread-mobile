@@ -1,0 +1,246 @@
+# Sevenhugs Smart Remote (SR1A) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: Ldo-fr/smart-remote-rebirth (MIT) at e1fbadd, 2026-12-17:
+# docs/PROTOCOL_AND_API.md, which marks what was checked on a remote with firmware
+# 0.76.4 and what comes from the withdrawn app.
+# Nothing here was run by this project, so every fact is `reported`.
+# The test vectors are ours, with an invented secret (tests/test_dead_product_specs.py).
+
+device:
+  name: "Sevenhugs Smart Remote (SR1A)"
+  manufacturer: "Sevenhugs"
+  manufacturer_status: "shutdown"
+  model: "SR1A"
+  type: "touch-remote"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "other"
+  notes: >
+    A remote control with a touch screen, from 2018. Its cloud closed in May 2022,
+    and the app has shown a blank page since then.
+
+    The remote has a web server of its own with an encrypted interface for its
+    screens, devices and settings. An open project uses it to put buttons on the
+    screen that call web addresses on the home network, such as Home Assistant's.
+    So the remote works again as a touch panel. The infrared code library, the
+    room beacons and the weather came from the cloud and are not back.
+
+    Consumers need a dedicated handler: pairing is a variant of HomeKit's.
+
+  security_advisory:
+    severity: "reported"
+    summary: "The encryption reuses one nonce for every message, so someone who records the traffic can weaken it."
+    detail: >
+      The firmware accepts no other nonce. Keep the remote on a network you trust,
+      and open a new session after about 50 requests, as the open client does. The
+      set-up pages for buttons are not encrypted at all.
+
+  identification:
+    mdns_service_type: "_smart_remote._tcp.local."
+    mac_prefixes:
+      - prefix: "38:D7:CA"
+        confidence: "low"
+        notes: "Block that the IEEE registry gives to 7hugs Labs. Whether every remote uses it is not recorded."
+    default_port: 80
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_smart_remote._tcp.local."
+          port: 80
+          txt_record_keys: ["md", "id", "sn", "fw", "pv", "sf"]
+          identity_mapping:
+            stable_keys:
+              - source: "txt:sn"
+                key: "serial"
+              - source: "txt:id"
+                key: "id"
+            display:
+              source: "txt:md"
+        verification: "reported"
+        notes: >
+          md is the model, id a short number, sn the serial number, fw the firmware.
+          sf is 1 while the remote is not paired. It answers only while awake.
+    identity:
+      stable_keys: ["serial"]
+      display: "id"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Covers a remote that is already on the home network. How a reset remote gets
+      onto Wi-Fi without the app is not described.
+    methods:
+      - type: "device_ui"
+        verified: false
+        description: "Pair with the 8-digit code that the remote shows."
+        steps:
+          - action: "Wake the remote and send the first pairing message, POST /pair-setup."
+            actor: "client"
+            expect: "The answer takes about 16 seconds. Wait at least 30."
+          - action: "Read the code (XXX-XX-XXX) from the screen and enter it within 30 to 45 seconds."
+            actor: "user"
+          - action: "Finish /pair-setup and store your own key pair, the remote's id and its public key."
+            actor: "client"
+          - action: "Open a session with /pair-verify and read /api/settings."
+            actor: "client"
+        troubleshooting:
+          - symptom: "HTTP 500 on the first message."
+            causes:
+              - "An older attempt was still open. Send the message again."
+          - symptom: "HTTP 400 in /pair-verify."
+            causes:
+              - "The two messages went over different connections, or the X-UUID header was missing."
+          - symptom: "HTTP 403 on everything."
+            causes:
+              - "Older firmware. Lower X-Version and X-Min-Version to the values in its answer."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Do not reset it. The devices and infrared codes on it came from the cloud and cannot be restored."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded. Assume that the remote keeps its settings, and do not reset it to find out."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "The public key of each paired client"
+      issued_to_client:
+        - "The remote's id and public key"
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+      notes: "8 digits, new for each attempt, used with the dashes."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: "unknown"
+
+protocol_handler: "sevenhugs_sr1a"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/hello"
+    name: "Is it awake"
+    description: "Not encrypted, and can answer 404. Its headers X-Version and X-Min-Version give the interface version."
+  - method: "POST"
+    path: "/pair-setup"
+    name: "Pair"
+    description: "Messages 1, 3 and 5. See protocol_details.pairing."
+    request_body:
+      content_type: "application/pairing+tlv8"
+  - method: "POST"
+    path: "/pair-verify"
+    name: "Open a session"
+    description: "Messages 1 and 3, on one connection. See protocol_details.session."
+    request_body:
+      content_type: "application/pairing+tlv8"
+  - method: "GET"
+    path: "/api/settings"
+    name: "Settings and order of the screens"
+    description: "PATCH changes them and must repeat the config_id that GET returned."
+  - method: "GET"
+    path: "/api/devices"
+    name: "Devices on the remote"
+    description: "DELETE with the device as its body removes one for good."
+  - method: "GET"
+    path: "/api/manifests"
+    name: "Device types it can add"
+  - method: "GET"
+    path: "/api/custom/{package_id}:{device_id}"
+    name: "Layout of a screen"
+    description: "PUT changes it."
+  - method: "POST"
+    path: "/api/devices"
+    name: "Add a device or a screen of buttons"
+    description: "Returns the address of a set-up conversation. See protocol_details.buttons."
+  - method: "GET"
+    path: "/api/home-scenes"
+    name: "Scenes"
+    status: "unverified"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Pairing, screens and buttons work on the home network."
+  covers: ["buttons that call local web addresses", "names and order of screens"]
+  not_covered: ["new infrared codes", "pointing at devices", "weather", "getting a reset remote onto Wi-Fi"]
+
+protocol_details:
+  headers:
+    X-UUID: "The client's id, on every request, pairing included"
+    X-Version: "31 on firmware 0.76.4"
+    X-Min-Version: "24"
+    Connection: "Keep-Alive, needed for /pair-verify"
+  pairing:
+    basis: "HomeKit Accessory Protocol pair-setup: SRP-6a with the 3072-bit group, g = 5 and SHA-512, in TLV8"
+    code: "The user name is Pair-Setup; the password is the code with its dashes."
+    differences: "k = SHA-512(N || g) and u = SHA-512(A || B), each number padded to 384 bytes. The client signs with an Ed25519 key of its own."
+    last_step: "Messages 5 and 6 use ChaCha20-Poly1305 with the nonces 00000000 || PS-Msg05 and PS-Msg06, as in HomeKit."
+  session:
+    basis: "HomeKit pair-verify: X25519, then Ed25519 signatures, with the nonces PV-Msg02 and PV-Msg03"
+    keys: >
+      HKDF-SHA512 over the X25519 secret, salt Control-Salt, 32 bytes each.
+      Client to remote: info Control-Write-Encryption-Key. Remote to client: info
+      Control-Read-Encryption-Key.
+    body: >
+      Every /api/ body that is not empty is one ChaCha20-Poly1305 message with the
+      16-byte tag at the end, no extra data and always the nonce 00000000 ||
+      HuMiThFr. Unlike HomeKit, there are no blocks and no length fields.
+    not_encrypted: ["/api/hello", "/api/devices/{package_id}/setup"]
+    errors: "JSON {code, message}. An error that decrypts means that the session is fine and the request was refused."
+  buttons:
+    start: "POST /api/devices with the manifest of sevenhugs.control.webhooks. The answer holds the address /api/devices/sevenhugs.control.webhooks/setup."
+    conversation: >
+      GET that address without encryption and keep the cookie 7HUGS_SID. Then POST
+      JSON that names the next state: {}, main_page, add_choice, advanced_add_edit,
+      post_advanced_add_edit, done. The remote answers with a description of each
+      page. A button needs a method (get, post, put or delete), an address and a
+      name; a body is optional.
+    unknown: "Which field names the remote really reads. The open client sends each value under several names, and that works on 0.76.4."
+    result: "Each run adds a new screen with its own id. Delete the old one afterwards."
+  test_vectors:
+    origin: "Computed here from an invented secret; not captured from a remote."
+    shared_secret: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    write_key: "c3ca130c7033dbe5e7ff7f91d117ead869bac476994c7a48ca170c111136ed96"
+    read_key: "c09403ef8aa6c5045cbd8cf9bf3e665b2caed623af2be0e87c8f80f519914d3d"
+    body: '{"config_id":"home"}'
+    encrypted_body: "9af72d49f6cbcb4de5057753641a6a1f18b274a1e55de40a459ef7d88946ad992e4915a5"
+
+evidence:
+  documentation_review: >
+    Pairing, sessions, settings, devices and screens were checked on a real remote
+    by the project's author. Scenes and a few other addresses come only from the
+    withdrawn app.
+
+remaining_unknowns:
+  - "How a reset remote joins a Wi-Fi network without the app. The app's own set-up traffic would show it."
+  - "Which field names the button conversation reads."
+  - "Whether the remote's own light and media screens can drive other systems. A first trial through an emulated Hue bridge worked in part."
+  - "How older firmware (interface version 21) differs."
+
+helpful_urls:
+  - title: "Smart Remote Rebirth"
+    url: "https://github.com/Ldo-fr/smart-remote-rebirth"
+    kind: "implementation"
+    description: "Home Assistant integration that puts your own buttons on the remote."
+  - title: "Protocol notes (French)"
+    url: "https://github.com/Ldo-fr/smart-remote-rebirth/blob/main/docs/PROTOCOL_AND_API.md"
+    kind: "protocol_writeup"
+    description: "Pairing, encryption and every known address, with a mark for what was tried."

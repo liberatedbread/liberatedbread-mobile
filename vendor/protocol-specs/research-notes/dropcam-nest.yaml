@@ -16,6 +16,8 @@ transport:
     no RTSP, no ONVIF, no local HTTP API, no documented LAN surface.
     Google ended all support 2024-04-08; units are non-functional as
     networked cameras. Only path would be cloud MITM — out of scope.
+    This is about stock firmware. A rooted Dropcam HD can serve local RTSP:
+    see status.prior_art.
 
 lan:
   endpoints: none  # verified: no local access (SmartThings community 2016;
@@ -28,7 +30,10 @@ status:
   protocol_recovered: false
   hci_snoop_needed: false
   cloud_dead: true   # support ended 2024-04-08
-  rating: rejected   # dud: cloud-locked, no local path, service dead
+  rating: rejected   # stock firmware: cloud-locked, no local path, service dead
+  prior_art:  # reported, not tested here; Dropcam HD only
+    - https://github.com/weegeeday/Dropcam-Rooter  # USB root for Ambarella A5s Dropcams
+    - https://github.com/weegeeday/Droprcam  # replaces the cloud client: RTSP and an HTTP API
   references:
     - it.slashdot.org/story/23/04/07/195217 (2023-04-07, kill date announcement)
     - pcworld.com/article/2597897 (2025-02-10, deactivation recap)

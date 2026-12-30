@@ -1,0 +1,320 @@
+# Honeywell HPA250B Bluetooth air purifier — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - v-yarotsky/hpa250b-ble: connecting, commands, state and test vectors.
+#   - Zenith08/Honeywell-HPA250B: the same commands from Home Assistant, filter life.
+#   - philippeportesppo/Honeywell_HPA250B_SmartThings: filter life, keeping the link.
+
+device:
+  name: "Honeywell HPA250B Bluetooth Air Purifier"
+  manufacturer: "Kaz (Honeywell brand)"
+  manufacturer_status: "unsupported"
+  aliases: ["Honeywell HPA250B", "Honeywell HPA-250B"]
+  testing:
+    status: untested
+    notes: "Read from three open-source clients. Not tried on an HPA250B by this project."
+  protocol: "ble"
+  type: "air-purifier"
+  category: "climate"
+  notes: >
+    A room air purifier with four fan modes, a VOC sensor with an automatic
+    mode, a pollen mode, a timer and a light that dims. Every command is a
+    button press: it toggles or steps, it never sets. A client that wants a
+    given state reads the state, presses, and reads it again.
+
+    The vendor's app also lists the HPA8350 and HFD360. Whether they use the
+    same messages is not known.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Three independent clients agree on the messages."
+
+  safety_advisory:
+    severity: "caution"
+    summary: "This turns on a mains fan. Make sure the purifier is assembled, upright and clear before starting it from elsewhere."
+    detail: "Commands toggle, so a repeated or lost write leaves the fan in the opposite state. Read the state after every write."
+
+  identification:
+    notes: >
+      No client records the advertised name; all three ask the owner for the
+      Bluetooth address. After connecting, characteristics ffe9 (write) and
+      ffe4 (notify) and a System ID (2a23) must be present. Those short
+      numbers are used by many unrelated products, so they are a check and
+      not a match.
+
+  discovery:
+    none: >
+      No source records what the purifier advertises, and its service numbers
+      are shared by many unrelated products, so a match on them would claim
+      the wrong device. The owner picks it from a scan list or enters its
+      address, as the known clients do.
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or Wi-Fi."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send the address"
+        verified: false
+        basis: "Three open-source clients."
+        description: "Connect, subscribe to the state, then write the purifier's own address. It answers with its state."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+          service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Plug the purifier in and close other apps connected to it."
+            actor: "user"
+          - action: "Connect and subscribe to ffe4."
+            actor: "client"
+          - action: "Write the hello message with the purifier's address to ffe9."
+            actor: "client"
+            expect: "A state message on ffe4."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. Reconnect and send the hello again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The clients connect without pairing."
+    notes: "The hello message is not a secret: it is the purifier's own address."
+
+initialization:
+  - characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+  - description: "Write the hello command to ffe9 with the purifier's six-byte address. Where the platform hides the address, read System ID 2a23: the address is its bytes 7, 6, 5, 2, 1, 0 in that order."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Air purifier"
+    notes: >
+      The Home Assistant client names this service, but no client looks the
+      characteristics up through it. Find ffe9 and ffe4 by their own UUIDs.
+    characteristics:
+      - uuid: "0000ffe9-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        notes: >
+          20 bytes: a5, a mode bit, a timer or light bit, then zeros. Bits may
+          be combined in one write. Write with response and wait about two
+          seconds for the new state. Two of the clients put 93 16 at bytes 3
+          and 4 instead of zeros; both forms are reported to work.
+        commands:
+          hello:
+            description: "Say hello after connecting, with the purifier's own address, most significant byte first."
+            template: [0x4d, 0x41, 0x43, 0x2b, "{address}"]
+            parameters:
+              address: {type: "bytes", min_length: 6, max_length: 6, description: "The purifier's Bluetooth address in the order it is printed."}
+            verification: "reported"
+          power_toggle:
+            description: "Press Power: on if off, off if on."
+            value: [0xa5, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          mode_germ:
+            description: "Germ mode."
+            value: [0xa5, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            notes: "The clients turn the purifier on first."
+            verification: "reported"
+          mode_general:
+            description: "General Clean mode."
+            value: [0xa5, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          mode_allergen:
+            description: "Allergen mode."
+            value: [0xa5, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          mode_turbo:
+            description: "Turbo mode."
+            value: [0xa5, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          voc_toggle:
+            description: "Press Auto VOC: the fan follows the VOC sensor."
+            value: [0xa5, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          pollen_toggle:
+            description: "Press Pollen."
+            value: [0xa5, 0, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          timer_up:
+            description: "One step more on the timer."
+            value: [0xa5, 0, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          timer_down:
+            description: "One step less on the timer."
+            value: [0xa5, 0, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+          light_cycle:
+            description: "Step the panel light: on, dim, off."
+            value: [0xa5, 0, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            verification: "reported"
+      - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
+        name: "State"
+        properties: ["read", "notify"]
+        notes: >
+          Sent after the hello and after every change. Trailing zero bytes may
+          be missing, so accept five bytes or more. A mode bit can stay set
+          while the purifier is off: ignore the modes unless power is 1. When
+          both automatic bits and a fan mode are set, the automatic ones win.
+        format_match: {offset: 0, value: 0xa5}
+        format:
+          - {offset: 0, length: 1, name: "header", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "power", type: "uint8", mask: 0x01, values: {0: "off", 1: "on"}}
+          - {offset: 1, length: 1, name: "auto_voc", type: "uint8", mask: 0x02, values: {0: "off", 1: "on"}}
+          - {offset: 1, length: 1, name: "pollen", type: "uint8", mask: 0x04, values: {0: "off", 1: "on"}}
+          - {offset: 1, length: 1, name: "fan_mode", type: "uint8", mask: 0x78, values: {0: "none", 1: "Germ", 2: "General Clean", 4: "Allergen", 8: "Turbo"}}
+          - {offset: 2, length: 1, name: "panel_light", type: "uint8", mask: 0x03, values: {0: "on", 1: "dim", 2: "off"}}
+          - {offset: 2, length: 1, name: "voc_level", type: "uint8", mask: 0xfc, values: {0: "green", 1: "amber", 2: "red"}, notes: "Meaningful in Auto VOC mode."}
+          - {offset: 4, length: 1, name: "timer", type: "uint8", notes: "0 is no timer. The clients do not state the unit; 10 and 18 appear in their tests."}
+          - {offset: 5, length: 1, name: "prefilter_life", type: "uint8", unit: "%", no_reading: {values: {0: "not reported"}}}
+          - {offset: 6, length: 1, name: "hepa_life", type: "uint8", unit: "%", no_reading: {values: {0: "not reported"}}}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information (standard)"
+    characteristics:
+      - uuid: "00002a23-0000-1000-8000-00805f9b34fb"
+        name: "System ID"
+        properties: ["read"]
+        notes: "The purifier's address, least significant byte first, with two filler bytes in the middle."
+        format:
+          - {offset: 0, length: 8, name: "system_id", type: "bytes", role: "identity"}
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      is_on: "power"
+    commands:
+      toggle: "power_toggle"
+    notes: "Toggle only. Send it when the state is not the wanted one."
+  - platform: "sensor"
+    name: "Fan Mode"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "fan_mode"
+  - platform: "button"
+    name: "Germ"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "mode_germ"}
+  - platform: "button"
+    name: "General Clean"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "mode_general"}
+  - platform: "button"
+    name: "Allergen"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "mode_allergen"}
+  - platform: "button"
+    name: "Turbo"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "mode_turbo"}
+  - platform: "switch"
+    name: "Auto VOC"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      is_on: "auto_voc"
+    commands:
+      toggle: "voc_toggle"
+  - platform: "switch"
+    name: "Pollen"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      is_on: "pollen"
+    commands:
+      toggle: "pollen_toggle"
+  - platform: "sensor"
+    name: "VOC Level"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "voc_level"
+  - platform: "sensor"
+    name: "Panel Light"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "panel_light"
+  - platform: "button"
+    name: "Change Panel Light"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "light_cycle"}
+  - platform: "sensor"
+    name: "Timer"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "timer"
+  - platform: "button"
+    name: "Timer Up"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "timer_up"}
+  - platform: "button"
+    name: "Timer Down"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "timer_down"}
+  - platform: "sensor"
+    name: "Pre-filter Life"
+    unit: "%"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "prefilter_life"
+  - platform: "sensor"
+    name: "HEPA Filter Life"
+    unit: "%"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "hepa_life"
+
+protocol_details:
+  verification: "reported"
+  examples:
+    "a5 09 00": "On, Germ, panel light on"
+    "a5 07 05 00 0a": "On, Auto VOC and Pollen, light dim, VOC amber, timer 10"
+    "a5 03 0a 00 12": "On, Auto VOC, light off, VOC red, timer 18"
+  link: "The SmartThings client subscribed to ffe4 again about every five seconds to keep the link. The other two do not."
+
+remaining_unknowns:
+  - "The advertised name and whether service fff0 is in the advertisement."
+  - "The unit of the timer. Hours is likely."
+  - "What bytes 3 and 4 of a command mean where some clients send 93 16."
+  - "Whether the HPA8350 and HFD360 use the same messages."
+  - "How to reset the filter life over Bluetooth."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "v-yarotsky/hpa250b-ble, commit e203f52436388448d30a4cf3f430d4ece69509dd"
+      url: "https://github.com/v-yarotsky/hpa250b-ble/tree/e203f52436388448d30a4cf3f430d4ece69509dd"
+      description: "Connection, command and state layouts, test vectors."
+    - type: "public_implementation"
+      artifact: "Zenith08/Honeywell-HPA250B, commit 1d61f8929773a4843ea71857053936bbd3bcbcbb"
+      url: "https://github.com/Zenith08/Honeywell-HPA250B/tree/1d61f8929773a4843ea71857053936bbd3bcbcbb"
+      description: "Service number, commands, filter life."
+    - type: "public_implementation"
+      artifact: "philippeportesppo/Honeywell_HPA250B_SmartThings, commit 1900e2223c3b0dae545af56941ee41ff713ac581"
+      url: "https://github.com/philippeportesppo/Honeywell_HPA250B_SmartThings/tree/1900e2223c3b0dae545af56941ee41ff713ac581"
+      description: "Filter life, keeping the link open."
+
+helpful_urls:
+  - title: "Honeywell air purifier support"
+    url: "https://www.honeywellpluggedin.com/honeywell_support_airpurifiers/"
+    kind: "vendor_support"
+    description: "Manuals and support for Honeywell brand purifiers."

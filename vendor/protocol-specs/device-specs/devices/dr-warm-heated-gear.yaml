@@ -1,0 +1,248 @@
+# Dr.warm heated insoles, socks and clothing — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Dr.warm app for Android 1.0.2, static analysis.
+
+device:
+  name: "Dr.warm Heated Gear"
+  manufacturer: "Dongguan S-King (Dr.warm)"
+  manufacturer_status: "active"
+  aliases: ["Dr.warm heated insoles", "Dr.warm heated socks"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on Dr.warm gear by this project."
+  protocol: "ble"
+  type: "heated-clothing"
+  category: "wearable"
+  notes: >
+    Heated insoles, socks, shoes, caps, tops and trousers. Left and right are
+    separate Bluetooth devices, and the app sends the same command to both.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Dr.warm publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      What the garment does when the Bluetooth link drops is unknown. The app offers up to 100 °C for
+      everything but insoles. That number is not a measured skin temperature, and
+      nothing shows what it means, so keep well below it.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    local_names:
+      - "Dr.warm Insole_L"
+      - "Dr.warm Insole_R"
+      - "Dr.warm Socks_L"
+      - "Dr.warm Socks_R"
+      - "Dr.warm Shoes_L"
+      - "Dr.warm Shoes_R"
+      - "Dr.warm Cap"
+      - "Dr.warm Top"
+      - "Dr.warm Bottom"
+    notes: "The app looks for Dr.warm in the name. The service UUID is a generic one used by many devices, so do not match on it alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "Dr\\.warm"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app connects directly."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Charge the gear fully and switch it on. The app says charging activates a new one."
+            actor: "user"
+          - action: "Connect, turn on notifications on 0000fff6 and 00002a19, and read 0000fff7."
+            actor: "client"
+            expect: "The last command, such as 18 41 28 e7 for 40 °C."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No PIN or key was found."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The app only asks for the gear to be charged and close to the phone."
+
+  variants:
+    - {model: "Insoles", notes: "25-55 °C. Reports a measured temperature."}
+    - {model: "Socks, shoes, cap, top and bottom", notes: "The app offers 30-100."}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000fff7-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["read", "write"]
+        notes: "Frames are 18, command, value, e7, with no checksum. Reading returns the current setting in the same shape."
+        format_match:
+          offset: 1
+          value: 0x41
+          notes: "A temperature. After off it reads 18 48 00 e7."
+        format:
+          - {offset: 2, length: 1, name: "target_temperature", type: "uint8", unit: "C", device_class: "temperature"}
+        commands:
+          heat_off:
+            description: "Turn the heat off. The app sends this twice."
+            value: [0x18, 0x48, 0x00, 0xE7]
+            verification: "reported"
+          set_temperature_insole:
+            description: "Turn insoles on at a temperature."
+            template: [0x18, 0x41, "{temperature}", 0xE7]
+            parameters:
+              temperature: {type: "uint8", min: 25, max: 55, unit: "C", description: "Whole degrees Celsius. The app sends the frame twice."}
+            verification: "reported"
+          set_temperature:
+            description: "Turn other gear on at a temperature. The app goes up to 100; this stops at the insole limit."
+            template: [0x18, 0x41, "{temperature}", 0xE7]
+            parameters:
+              temperature: {type: "uint8", min: 30, max: 55, unit: "C", description: "Whole degrees Celsius. The app sends the frame twice."}
+            verification: "reported"
+          set_temperature_full_range:
+            description: "As set_temperature, over the app's full range."
+            template: [0x18, 0x41, "{temperature}", 0xE7]
+            parameters:
+              temperature: {type: "uint8", min: 30, max: 100, unit: "C", description: "Whole degrees Celsius. The app sends the frame twice."}
+            advanced: true
+            advanced_reason: "Values this high could burn if they are real temperatures at the skin."
+            verification: "reported"
+
+      - uuid: "0000fff6-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["notify"]
+        notes: "Four bytes."
+        format_match:
+          offset: 0
+          value: 0xAF
+          notes: "Status."
+        format:
+          - {offset: 1, length: 1, name: "mode", type: "uint8", values: {1: "Charging", 2: "Fully charged", 3: "Set by button", 4: "Set by app", 5: "Sleep"}}
+          - {offset: 2, length: 1, name: "level", type: "uint8", values: {1: "Low", 2: "Medium", 3: "High"}}
+          - {offset: 3, length: 1, name: "temperature", type: "uint8", mask: 0x7F, unit: "C", device_class: "temperature", notes: "Size only: bit 7 set means below zero. The app shows it for insoles only and stops at 60."}
+          - {offset: 3, length: 1, name: "below_zero", role: "framing", type: "uint8", mask: 0x80, values: {0: "No", 1: "Yes"}}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery Service"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+
+protocol_details:
+  repeats: "The app sends each command twice, to each side in turn, with about 60 ms between writes."
+  level_bands: "Insoles: low to 45, medium 46-50, high from 51. Other gear: low to 50, medium 51-70, high from 71."
+  unused_commands: "The app also contains 18 48 ff e7 for on and 18 4d 01, 02 and 03 e7 for the three levels, but never sends them."
+
+entities:
+  - platform: "button"
+    name: "Heat Off"
+    icon: "mdi:power-off"
+    command_characteristic: "0000fff7-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "heat_off"
+  - platform: "number"
+    name: "Insole Temperature"
+    icon: "mdi:thermometer"
+    unit: "C"
+    min: 25
+    max: 55
+    step: 1
+    state_characteristic: "0000fff7-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_temperature"
+    command_characteristic: "0000fff7-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_temperature_insole"
+  - platform: "number"
+    name: "Temperature"
+    icon: "mdi:thermometer"
+    unit: "C"
+    min: 30
+    max: 55
+    step: 1
+    state_characteristic: "0000fff7-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_temperature"
+    command_characteristic: "0000fff7-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_temperature"
+  - platform: "sensor"
+    name: "Mode"
+    state_characteristic: "0000fff6-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mode"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+
+remaining_unknowns:
+  - "What the temperature setting means on gear without a sensor."
+  - "Whether the unused on and level commands work."
+  - "Whether the gear turns itself off."
+
+helpful_urls:
+  - title: "Dr.warm on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.wear.drwarmnew"
+    description: "The vendor's app."
+  - title: "Dr.warm"
+    url: "https://www.drwarm.com/"
+    description: "The vendor's site."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Dr.warm for Android, com.wear.drwarmnew 1.0.2 (7)"
+      sha256: "a17dade5776e3e922786ac0cf933c31f722e01d13dabbe5d88033a45753d179e"
+      description: "Hash of the XAPK. Names, frames, limits and status."

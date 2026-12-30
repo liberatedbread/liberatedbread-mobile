@@ -23,7 +23,6 @@ import pytest
 
 import _lan_inventory as lan
 import router_setup as rs
-from generate_blocklists import load_specs
 
 ROBOT = rs.Choice("80:a5:89:00:00:01", "192.168.1.50", "Roomba", "irobot-roomba", ("internet",))
 LG = rs.Choice("50:14:79:00:00:02", "192.168.1.51", "LG TV", "lg-webos", ("updates", "ads"))
@@ -32,11 +31,6 @@ LAMP = rs.Choice("aa:bb:cc:00:00:04", "192.168.1.53", "Lamp", None, (), ("192.16
 PLUG = rs.Choice("aa:bb:cc:00:00:05", "192.168.1.54", "Plug")
 ALL = [ROBOT, LG, ROKU, LAMP, PLUG]
 HOME = lan.Network("192.168.1.20", ipaddress.ip_network("192.168.1.0/24"), "192.168.1.1")
-
-
-@pytest.fixture(scope="module")
-def specs() -> dict[str, dict]:
-    return load_specs()
 
 
 def _plan(specs, devices, router="openwrt") -> rs.Plan:
@@ -133,6 +127,28 @@ def test_a_hostile_device_name_cannot_reach_the_router(tmp_path, specs, router):
     script = rs.RENDER[router](rs.make_plan(rs.load(path), specs))
     assert "reboot" in script  # the harmless letters stay
     assert "$(reboot)" not in script and "`reboot" not in script and "/system reset" not in script
+
+
+@pytest.mark.parametrize("host", [
+    "a.com' ; reboot ; '",
+    "x name=y",
+    "evil.com\n/system reset",
+    "$(reboot).example.com",
+    "-x.example.com",
+    "192.168.1.1",
+    "example",
+])
+def test_a_blocklist_name_that_is_not_a_dns_name_is_refused(specs, monkeypatch, host):
+    """A host goes unquoted into RouterOS and inside single quotes in a root shell."""
+    rule = rs.Rule(host, True, ("lg-webos",), ("update",), "reported")
+    monkeypatch.setattr(rs, "select", lambda entries, profile: SimpleNamespace(block=[rule], vetoed=[]))
+    with pytest.raises(SystemExit, match="not a plain DNS name"):
+        _plan(specs, [LG])
+
+
+def test_every_catalogue_blocklist_name_is_a_plain_dns_name(specs):
+    plan = _plan(specs, [LG])
+    assert plan.names and all(rs.DNS_NAME.match(r.host) for r in plan.names)
 
 
 # --------------------------------------------------------------------- OpenWrt

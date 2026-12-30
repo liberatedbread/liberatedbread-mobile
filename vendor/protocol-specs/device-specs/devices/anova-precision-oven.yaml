@@ -1,0 +1,375 @@
+# Anova Precision Oven (original and 2.0): Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Anova Precision Oven"
+  manufacturer: "Anova Culinary (Electrolux)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No oven was used. The client connection and its commands come from Anova's
+      developer documentation. State fields, timing and the local route come from
+      open source projects that worked with real ovens.
+  protocol: "wifi"
+  category: "appliance"
+  type: "oven"
+  pictogram: "oven"
+  transport: "websocket"
+  aliases:
+    - "Anova Precision Oven 2.0"
+    - "APO"
+  companion_apps:
+    - name: "Anova Oven"
+      package: "com.anovaculinary.anovaoven"
+      role: "primary"
+      platform: "android"
+      notes: "Version 1.2.11 reviewed. It creates the access token."
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://developer.anovaculinary.com/docs/devices/wifi/oven-commands"
+        title: "Anova developer portal: Precision Oven commands"
+        covers: "Connection, access tokens, listing ovens, start, stop, temperature unit, limits."
+    notes: "Anova documents the cloud connection. The local route for the original oven is community work."
+  safety_advisory:
+    severity: "warning"
+    summary: "This can start an oven of up to 250 °C from another room."
+    detail: >
+      Start a cook only when someone is with the oven and its contents are known.
+      Keep Stop in reach on every screen. When a timer ends the oven keeps heating
+      until it is told to stop. An "ok" reply only means that the cloud took the
+      command, so check the oven's state after every start and stop.
+    advisory_url: "https://fccid.co/fcc/2APBOAN900"
+  notes: >
+    A countertop steam oven that a client controls through Anova's cloud, using an
+    access token the owner makes in the app. Two generations use the same
+    connection but different start messages: `oven_v1` (original) and `oven_v2`
+    (2.0). The oven's buttons and screen work without the cloud.
+
+  identification:
+    notes: >
+      No local discovery is known. After connecting, the cloud sends the account's
+      ovens with their id, name and type.
+
+  discovery:
+    none: >
+      The oven announces nothing on the local network that is known. After a client
+      connects to the cloud, EVENT_APO_WIFI_LIST names the account's ovens.
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Put the oven on Wi-Fi with the Anova app, then make a token for other clients."
+    methods:
+      - type: "cloud_account"
+        name: "Anova app and access token"
+        role: "primary"
+        verified: false
+        basis: "Anova's developer documentation and support pages."
+        description: "Add the oven in the app, make a token, connect with it."
+        cloud:
+          provider: "Anova"
+          local_alternative: "For the original oven only: see protocol_details.local_emulation."
+        issues_credentials:
+          anova_token:
+            user_entered: true
+            notes: "The access token. It starts with anova-. An account can hold ten."
+          cooker_id:
+            reply_path: "payload[0].cookerId"
+            notes: "From EVENT_APO_WIFI_LIST. The list has one entry per oven, so let the owner choose."
+        steps:
+          - action: "Original oven: hold its Wi-Fi button for five seconds. Oven 2.0: tap the Wi-Fi icon, then Connect."
+            actor: "user"
+            expect: "The original shows a 4-digit code. The 2.0 shows a QR code."
+          - action: "In the app choose More, then Connect My Oven, and enter or scan the code. The original needs 2.4 GHz Wi-Fi."
+            actor: "user"
+            expect: "The oven's Wi-Fi icon stays lit."
+          - action: "In the app choose More, Developer, Personal Access Tokens, and create one."
+            actor: "user"
+          - action: "Open the socket with the token and wait for the list of ovens."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The original oven's firmware notes mention a factory reset, but no steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Run the app's Connect My Oven steps again. No reset is mentioned."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Home Wi-Fi name and password", "Cloud identity"]
+      issued_to_client: ["Personal access token"]
+      notes: "The token is part of the web address, so keep that address out of logs."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A client needs only the access token. Bluetooth is used by the app for Wi-Fi setup and is not described here."
+
+  variants:
+    - {model: "AN900", notes: "Original oven, oven_v1. Bottom element alone: up to 180 °C."}
+    - {model: "Precision Oven 2.0", notes: "oven_v2. Bottom element alone: up to 230 °C."}
+
+websocket:
+  connect:
+    port: 443
+    scheme: "wss"
+    path: "/?token={anova_token}&supportedAccessories=APO"
+    tls:
+      self_signed: false
+      verification: "standard"
+  channels:
+    - name: "command"
+      default: true
+      encoding: "json"
+      frame:
+        command: "{action}"
+        requestId: "{request_id}"
+        payload:
+          id: "{cooker_id}"
+          type: "{action}"
+          payload: "{arguments}"
+      description: "Commands with settings. requestId is a new UUID version 4 as text."
+    - name: "command_without_settings"
+      encoding: "json"
+      frame:
+        command: "{action}"
+        requestId: "{request_id}"
+        payload:
+          id: "{cooker_id}"
+          type: "{action}"
+      description: "Stop has no inner payload."
+    - name: "events"
+      direction: "receive"
+      encoding: "json"
+      description: "EVENT_APO_WIFI_LIST, EVENT_APO_STATE and RESPONSE. See payload_formats."
+  notes: >
+    The host is devices.anovaculinary.io, not the oven. The connection closes after
+    30 minutes without traffic and is rate limited.
+
+commands:
+  stop:
+    description: "Stop cooking and turn the heaters off."
+    channel: "command_without_settings"
+    action: "CMD_APO_STOP"
+    arguments: {}
+    parameters: &cooker
+      cooker_id: {type: "string", source: "credential:cooker_id", description: "cookerId from EVENT_APO_WIFI_LIST."}
+    verification: "reported"
+  set_unit_celsius:
+    description: "Show temperatures in °C on the oven."
+    action: "CMD_APO_SET_TEMPERATURE_UNIT"
+    arguments: {temperatureUnit: "C"}
+    parameters: *cooker
+    verification: "reported"
+  set_unit_fahrenheit:
+    description: "Show temperatures in °F on the oven."
+    action: "CMD_APO_SET_TEMPERATURE_UNIT"
+    arguments: {temperatureUnit: "F"}
+    parameters: *cooker
+    verification: "reported"
+  start_v1:
+    description: "Original oven: preheat and cook with the rear element, full fan and no steam."
+    advanced: true
+    advanced_reason: "Turns on an oven of up to 250 °C. Use it only with someone at the oven."
+    action: "CMD_APO_START"
+    body_encoding: "json"
+    body: '{"command":"CMD_APO_START","requestId":"{request_id}","payload":{"id":"{cooker_id}","type":"CMD_APO_START","payload":{"cookId":"{cook_id}","stages":[{"stepType":"stage","id":"{stage_id_1}","title":"","description":"","type":"preheat","userActionRequired":false,"temperatureBulbs":{"mode":"dry","dry":{"setpoint":{"celsius":{celsius},"fahrenheit":{fahrenheit}}}},"heatingElements":{"top":{"on":false},"bottom":{"on":false},"rear":{"on":true}},"fan":{"speed":100},"vent":{"open":false},"rackPosition":3,"stageTransitionType":"automatic"},{"stepType":"stage","id":"{stage_id_2}","title":"","description":"","type":"cook","userActionRequired":false,"temperatureBulbs":{"mode":"dry","dry":{"setpoint":{"celsius":{celsius},"fahrenheit":{fahrenheit}}}},"heatingElements":{"top":{"on":false},"bottom":{"on":false},"rear":{"on":true}},"fan":{"speed":100},"vent":{"open":false},"rackPosition":3,"stageTransitionType":"automatic"}]}}}'
+    parameters:
+      request_id: {type: "string", description: "New UUID version 4 for each message."}
+      cooker_id: {type: "string", source: "credential:cooker_id"}
+      cook_id: {type: "string", description: "New UUID version 4."}
+      stage_id_1: {type: "string", description: "New UUID version 4."}
+      stage_id_2: {type: "string", description: "New UUID version 4."}
+      celsius: {type: "number", min: 25, max: 250, description: "Target in °C."}
+      fahrenheit: {type: "number", min: 77, max: 482, description: "The same target in °F. Both must agree."}
+    notes: "Runs until stopped. Starting a cook with a timer is not supported by this spec, so send stop to end it."
+    verification: "reported"
+  start_v2:
+    description: "Oven 2.0: cook with the rear element, full fan and no steam."
+    advanced: true
+    advanced_reason: "Turns on an oven of up to 250 °C. Use it only with someone at the oven."
+    action: "CMD_APO_START"
+    body_encoding: "json"
+    body: '{"command":"CMD_APO_START","requestId":"{request_id}","payload":{"id":"{cooker_id}","type":"CMD_APO_START","payload":{"stages":[{"id":"{stage_id}","do":{"type":"cook","fan":{"speed":100},"heatingElements":{"top":{"on":false},"bottom":{"on":false},"rear":{"on":true}},"exhaustVent":{"state":"closed"},"temperatureBulbs":{"mode":"dry","dry":{"setpoint":{"celsius":{celsius}}}}},"exit":{"conditions":{"and":{}}},"entry":{"conditions":{"and":{"nodes.temperatureBulbs.dry.current.celsius":{">=":{celsius}}}}},"title":"","description":"","rackPosition":3}],"cookId":"{cook_id}","cookerId":"{cooker_id}","cookableId":"","title":"","type":"oven_v2","originSource":"api","cookableType":"manual"}}}'
+    parameters:
+      request_id: {type: "string", description: "New UUID version 4 for each message."}
+      cooker_id: {type: "string", source: "credential:cooker_id"}
+      cook_id: {type: "string", description: "New UUID version 4."}
+      stage_id: {type: "string", description: "New UUID version 4."}
+      celsius: {type: "number", min: 25, max: 250, description: "Target in °C."}
+    notes: "Runs until stopped. Starting a cook with a timer is not supported by this spec, so send stop to end it."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Use Celsius"
+    commands: {press: "set_unit_celsius"}
+  - platform: "button"
+    name: "Use Fahrenheit"
+    commands: {press: "set_unit_fahrenheit"}
+
+payload_formats:
+  EVENT_APO_WIFI_LIST:
+    description: "The account's ovens, sent after connecting. payload is a list."
+    fields:
+      - {name: "cookerId", role: "identity", description: "Id to use in commands."}
+      - {name: "name", description: "Owner's name for the oven."}
+      - {name: "type", description: "oven_v1 or oven_v2. Selects the start message."}
+    example: '{"command":"EVENT_APO_WIFI_LIST","payload":[{"cookerId":"example-oven","name":"Kitchen","pairedAt":"2025-05-20T20:14:40.118Z","type":"oven_v2"}]}'
+  RESPONSE:
+    description: "Answer to a command, with the same requestId. It comes from the cloud, before the oven acts."
+    fields:
+      - {name: "payload.status", description: "ok or error."}
+      - {name: "payload.error", description: "Reason, such as unauthorized for a command the token does not allow."}
+  EVENT_APO_STATE:
+    description: "Oven state. The first one after connecting is the cloud's stored copy; check updatedTimestamp."
+    fields:
+      - {name: "payload.cookerId", role: "identity", description: "Which oven."}
+      - {name: "payload.state.updatedTimestamp", role: "timestamp", description: "UTC time of this state."}
+      - {name: "payload.state.systemInfo.online", description: "False when the cloud has lost the oven."}
+      - {name: "payload.state.systemInfo.firmwareVersion", description: "Oven firmware."}
+      - {name: "payload.state.state.mode", description: "idle, cook or descale."}
+      - {name: "payload.state.state.temperatureUnit", description: "C or F, display only. Readings carry both units."}
+      - {name: "payload.state.state.processedCommandIds", role: "framing", description: "The last ten requestIds the oven handled, newest first."}
+      - {name: "payload.state.nodes.temperatureBulbs.mode", description: "dry or wet."}
+      - {name: "payload.state.nodes.temperatureBulbs.dry.current.celsius", description: "Oven temperature, °C."}
+      - {name: "payload.state.nodes.temperatureBulbs.dry.setpoint.celsius", description: "Target, °C."}
+      - {name: "payload.state.nodes.temperatureBulbs.wet.current.celsius", description: "Wet bulb temperature, °C."}
+      - {name: "payload.state.nodes.temperatureProbe.connected", description: "Whether the food probe is plugged in."}
+      - {name: "payload.state.nodes.temperatureProbe.current.celsius", description: "Food probe, °C. Absent when unplugged."}
+      - {name: "payload.state.nodes.steamGenerators.relativeHumidity.current", description: "Humidity, percent."}
+      - {name: "payload.state.nodes.fan.speed", description: "Fan, 0 to 100 percent."}
+      - {name: "payload.state.nodes.timer.initial", description: "Timer length, seconds."}
+      - {name: "payload.state.nodes.timer.current", description: "Seconds. Sources disagree on whether it counts up or down."}
+      - {name: "payload.state.nodes.timer.mode", description: "idle, running or completed."}
+      - {name: "payload.state.nodes.door.closed", description: "True when the door is shut."}
+      - {name: "payload.state.nodes.waterTank.empty", description: "True when the tank needs water."}
+    parse_rules:
+      - "A command has reached the oven when its requestId is in processedCommandIds."
+      - "Ignore a single 0 °C reading. Brief zero readings have been seen."
+      - "Element power can stay above zero in the state for about 30 seconds after a stop."
+    example: '{"command":"EVENT_APO_STATE","payload":{"cookerId":"example-oven","type":"oven_v1","state":{"version":1,"updatedTimestamp":"2024-01-03T22:09:05Z","nodes":{"door":{"closed":true},"fan":{"speed":0},"steamGenerators":{"mode":"idle","relativeHumidity":{"current":100}},"temperatureBulbs":{"mode":"dry","dry":{"current":{"celsius":24.36,"fahrenheit":75.85},"setpoint":{"celsius":58.33,"fahrenheit":137}},"wet":{"current":{"celsius":24.36,"fahrenheit":75.85}}},"temperatureProbe":{"connected":false},"timer":{"current":0,"initial":0,"mode":"idle"},"waterTank":{"empty":false}},"state":{"mode":"idle","temperatureUnit":"F","processedCommandIds":[]},"systemInfo":{"online":true,"firmwareVersion":"2.1.7"}}}}'
+
+protocol_details:
+  verification: "reported"
+  limits:
+    dry_celsius: {min: 25, max: 250}
+    wet_celsius: {min: 25, max: 100}
+    probe_celsius: {min: 1, max: 100}
+    bottom_element_only_celsius: {oven_v1: 180, oven_v2: 230}
+    heating_elements: "The three elements cannot all be on, or all be off."
+    fan_percent: {min: 0, max: 100}
+    steam_percent: {min: 0, max: 100}
+    timer: "Whole seconds."
+  steam:
+    modes: ["idle", "relative-humidity", "steam-percentage"]
+    fields: {relative-humidity: "steamGenerators.relativeHumidity.setpoint", steam-percentage: "steamGenerators.steamPercentage.setpoint"}
+    notes: "On the 2.0, steam was seen to need a fan speed of 100."
+  reporting:
+    oven_v1: "About every 10 seconds while cooking and every 10 minutes when idle."
+    oven_v2: "About every second while cooking and every 4 minutes when idle."
+    fresh_state: "On the 2.0, sending the unit it already uses brings a new state within about a second."
+  token_commands: ["CMD_APO_START", "CMD_APO_STOP", "CMD_APO_SET_TEMPERATURE_UNIT"]
+  local_emulation:
+    applies_to: "Original oven, seen on firmware 2.1.16. Not shown to work on the 2.0."
+    summary: >
+      The oven dials out to iot-prod.anovaculinary.io on TCP 443 as a secure
+      WebSocket client. With local DNS pointing that name at your own server and
+      the oven restarted, it connects there instead.
+    tls: "TLS 1.2, no server name sent. It accepted a self-signed certificate."
+    from_oven: '{"action":"state","data":{}}'
+    from_oven_actions: ["state", "pairing", "healthcheck", "timezone", "diagnostic"]
+    to_oven: '{"id":"<uuid>","type":"CMD_APO_STOP","payload":{}}'
+    server_duties:
+      - "Send CMD_APO_HEALTHCHECK every 10 seconds."
+      - "Answer the oven's pings, which come every 10 seconds."
+      - "Join fragmented text messages."
+      - 'After each connection send CMD_APO_SET_REPORT_STATE_RATE with {"idle":30,"cooking":10}, in seconds.'
+    side_effect: "Anova's app and cloud cannot reach the oven while it is redirected."
+
+cloud:
+  required: true
+  vendor_service: "Anova device cloud"
+  hosts: ["devices.anovaculinary.io", "iot-prod.anovaculinary.io"]
+  egress:
+    - host: "devices.anovaculinary.io"
+      ports: [{port: 443, protocol: "tcp"}]
+      contacted_by: "app"
+      roles: ["api"]
+      when_blocked: {impact: "breaks", effect: "Clients cannot reach the oven. Its own controls still work."}
+      verification: "reported"
+      basis: "Anova's developer documentation."
+    - host: "iot-prod.anovaculinary.io"
+      ports: [{port: 443, protocol: "tcp"}]
+      contacted_by: "device"
+      roles: ["device_cloud"]
+      when_blocked: {impact: "degraded", effect: "The app and token clients lose the oven. Its own controls still work.", workaround: "For the original oven, a local server in place of this host."}
+      verification: "reported"
+      basis: "Seen by an open source project on an original oven."
+  auth:
+    type: "bearer_token"
+    notes: "Personal access token in the connection address."
+    verification: "reported"
+  failure_mode: "No remote control. Cooking from the oven's own controls continues to work."
+  data_leaves_device: ["Oven state", "Cooks", "Firmware details"]
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The buttons work offline. Network control needs Anova's cloud, or on the original oven a local stand-in for it."
+  covers: ["The oven's own controls", "Original oven: state and commands through a local server"]
+  not_covered: ["Local network control of the 2.0"]
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      url: "https://developer.anovaculinary.com/docs/devices/wifi/oven-commands"
+      description: "Connection, commands and limits."
+    - type: "open_source"
+      artifact: "anova-culinary/developer-project-wifi@76a94ef827f00f81042e7711676cd8a902f0ba26"
+      url: "https://github.com/anova-culinary/developer-project-wifi"
+      description: "Anova's own sample client."
+    - type: "open_source"
+      artifact: "bogd/anova-oven-api@a4db418a4a070763b1d347576a4ccc9210950a5e"
+      url: "https://github.com/bogd/anova-oven-api"
+      description: "State message from an original oven, used in the tests."
+    - type: "open_source"
+      artifact: "robdimsdale/anova-oven-rs@62ba9a9016f4d4616fd67abb6e2785b6f277c72c"
+      url: "https://github.com/robdimsdale/anova-oven-rs"
+      description: "Local route and timing on an original oven."
+    - type: "open_source"
+      artifact: "sinabahram/anova-oven-bridge@92d7ba78105b4e9938033969528490171aa4d7ea"
+      url: "https://github.com/sinabahram/anova-oven-bridge"
+      description: "Behaviour of a 2.0 oven."
+
+helpful_urls:
+  - title: "Creating an access token"
+    url: "https://developer.anovaculinary.com/docs/devices/wifi/personal-access-tokens"
+    kind: "other"
+    description: "Where the token is in the app, and its limits."
+  - title: "Anova Precision Oven user guide (FCC filing 2APBOAN900)"
+    url: "https://fccid.co/fcc/2APBOAN900"
+    kind: "manual"
+    description: "Guide for the original oven, model AN900."
+  - title: "Pairing the oven with the app"
+    url: "https://support.anovaculinary.com/hc/en-us/articles/32870122614157-Pairing-the-Anova-Precision-Oven-with-Mobile-App"
+    kind: "vendor_support"
+    description: "Wi-Fi setup for both generations."
+
+remaining_unknowns:
+  - "Whether timer.current counts up or down."
+  - "Whether a 2.0 oven accepts a redirected cloud address."
+  - "How to factory reset either oven."
+  - "The Bluetooth messages used for Wi-Fi setup."

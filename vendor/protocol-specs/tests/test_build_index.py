@@ -43,6 +43,20 @@ def minimal_valid_spec() -> dict:
     }
 
 
+@pytest.fixture(scope="module")
+def schema() -> dict:
+    return build_index.load_schema()
+
+
+@pytest.fixture(scope="module")
+def built(schema) -> list[build_index.Spec]:
+    """Every device spec, loaded, validated and serialized once."""
+    return [
+        build_index.load_and_serialize_spec(Path(p), schema)
+        for p in build_index.discover_specs()
+    ]
+
+
 def test_discover_specs():
     """Glob finds every YAML file under device-specs/devices/."""
     paths = build_index.discover_specs()
@@ -69,18 +83,16 @@ def test_load_yaml():
     assert spec["device"]["name"] == "Chef iQ Sense"
 
 
-def test_validate_all_specs_pass():
+def test_validate_all_specs_pass(schema):
     """Every device spec in devices/ validates against schema.json."""
-    schema = build_index.load_schema()
     paths = build_index.discover_specs()
     for path in paths:
         spec = build_index.load_yaml(Path(path))
         build_index.validate_spec(spec, schema, Path(path))
 
 
-def test_helpful_references_are_optional():
+def test_helpful_references_are_optional(schema):
     """Existing specs do not need helpful_urls or helpful_videos."""
-    schema = build_index.load_schema()
     build_index.validate_spec(
         minimal_valid_spec(),
         schema,
@@ -88,8 +100,18 @@ def test_helpful_references_are_optional():
     )
 
 
-def test_helpful_references_accept_well_formed_entries():
-    schema = build_index.load_schema()
+def test_the_api_build_applies_the_checks_the_schema_cannot_express():
+    """The published API must not carry a spec that validate_specs.py rejects."""
+    spec = minimal_valid_spec()
+    spec["protocol_details"] = {"gain": {"type": "int8", "allowed": [1, 128]}}
+
+    with pytest.raises(jsonschema.ValidationError, match="128 does not fit int8"):
+        build_index.validate_spec(
+            spec, build_index.load_schema(), build_index.REPO_ROOT / "minimal.yaml"
+        )
+
+
+def test_helpful_references_accept_well_formed_entries(schema):
     spec = minimal_valid_spec()
     spec["helpful_urls"] = [
         {
@@ -109,8 +131,7 @@ def test_helpful_references_accept_well_formed_entries():
 
 
 @pytest.mark.parametrize("missing_key", ["title", "url"])
-def test_helpful_references_require_title_and_url(missing_key):
-    schema = build_index.load_schema()
+def test_helpful_references_require_title_and_url(missing_key, schema):
     spec = minimal_valid_spec()
     reference = {
         "title": "Protocol write-up",
@@ -124,8 +145,7 @@ def test_helpful_references_require_title_and_url(missing_key):
 
 
 @pytest.mark.parametrize("bad_url", ["javascript:alert(1)", "ftp://example.com/file"])
-def test_helpful_references_reject_non_http_urls(bad_url):
-    schema = build_index.load_schema()
+def test_helpful_references_reject_non_http_urls(bad_url, schema):
     spec = minimal_valid_spec()
     spec["helpful_videos"] = [
         {
@@ -138,9 +158,8 @@ def test_helpful_references_reject_non_http_urls(bad_url):
         build_index.validate_spec(spec, schema, build_index.REPO_ROOT / "minimal.yaml")
 
 
-def test_manifest_structure(monkeypatch):
+def test_manifest_structure(monkeypatch, schema, built):
     """Manifest has the documented keys and valid device entries."""
-    schema = build_index.load_schema()
     paths = build_index.discover_specs()
 
     generated_at = "2026-01-01T00:00:00+00:00"
@@ -150,7 +169,7 @@ def test_manifest_structure(monkeypatch):
     )
 
     # Load + serialize every spec
-    specs = [build_index.load_and_serialize_spec(Path(p), schema) for p in paths]
+    specs = built
     manifest = build_index.build_manifest(specs, schema, generated_at)
 
     assert manifest["api_version"] == "1"
@@ -177,8 +196,7 @@ def test_manifest_structure(monkeypatch):
     assert ids == sorted(ids), f"devices not sorted: {ids}"
 
 
-def test_manifest_carries_helpful_references_when_present(monkeypatch):
-    schema = build_index.load_schema()
+def test_manifest_carries_helpful_references_when_present(monkeypatch, schema):
     spec = minimal_valid_spec()
     spec["helpful_urls"] = [
         {"title": "Protocol write-up", "url": "https://example.com/protocol"}
@@ -206,8 +224,7 @@ def test_manifest_carries_helpful_references_when_present(monkeypatch):
     assert entry["helpful_videos"] == spec["helpful_videos"]
 
 
-def test_manifest_omits_helpful_references_when_absent(monkeypatch):
-    schema = build_index.load_schema()
+def test_manifest_omits_helpful_references_when_absent(monkeypatch, schema):
     spec = minimal_valid_spec()
     json_text, checksum = build_index.serialize_device_spec(spec)
     loaded = build_index.Spec(
@@ -259,23 +276,20 @@ def test_checked_in_index_entry_omits_helpful_references_when_absent():
     assert "helpful_videos" not in entry
 
 
-def test_deterministic_output():
+def test_deterministic_output(schema, built):
     """Two runs produce the same manifest and per-device JSON."""
-    schema = build_index.load_schema()
-    paths = build_index.discover_specs()
     generated_at = "2026-01-01T00:00:00+00:00"
 
-    specs = [build_index.load_and_serialize_spec(Path(p), schema) for p in paths]
+    specs = built
     m1 = build_index.build_manifest(specs, schema, generated_at)
     m2 = build_index.build_manifest(specs, schema, generated_at)
 
     assert build_index.json_dumps(m1) == build_index.json_dumps(m2)
 
 
-def test_per_device_json():
+def test_per_device_json(schema):
     """Per-device JSON is valid JSON with expected structure."""
     paths = build_index.discover_specs()
-    schema = build_index.load_schema()
 
     for path in paths:
         spec = build_index.load_yaml(Path(path))
@@ -310,19 +324,17 @@ def test_per_device_json():
         )
 
 
-def test_manifest_checksums_match_disk_files():
+def test_manifest_checksums_match_disk_files(schema, built):
     """Every manifest checksum equals sha256 of the bytes-on-disk JSON file.
 
     This is the regression test for the blocking bug: the manifest checksum
     must match the EXACT bytes written to each ``<id>.json`` file, including
     the trailing newline.
     """
-    schema = build_index.load_schema()
-    paths = build_index.discover_specs()
     generated_at = "2026-01-01T00:00:00+00:00"
 
     # Load + serialize every spec once (single source of truth)
-    specs = [build_index.load_and_serialize_spec(Path(p), schema) for p in paths]
+    specs = built
     manifest = build_index.build_manifest(specs, schema, generated_at)
 
     with tempfile.TemporaryDirectory() as tmpdir:

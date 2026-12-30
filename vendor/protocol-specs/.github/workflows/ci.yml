@@ -80,34 +80,16 @@ jobs:
       # (or is invalid) still fails here, where it is cheap to fix.
       - name: Build the spec index (result discarded; CI publishes it on main)
         run: python scripts/generate_index.py
-      # The whole point of moving the build into CI is that index.json stops
-      # appearing in branches — it is one file every parallel spec PR touches,
-      # so every pair of them conflicted. A branch that carries it puts that
-      # conflict right back.
-      - name: Reject a hand-carried index.json
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          # Against the merge base, not the base tip: main gains index commits
-          # of its own, and a branch must not be blamed for those.
-          base="$(git merge-base "origin/$BASE_REF" HEAD)"
-          if git diff --quiet "$base" HEAD -- device-specs/index.json; then
-            echo "index.json untouched by this branch — good."
-            exit 0
-          fi
-          msg="device-specs/index.json is generated and committed by CI on main."
-          msg="$msg Drop it from this branch:"
-          msg="$msg git checkout $base -- device-specs/index.json && git commit -m 'drop generated index'"
-          echo "::error file=device-specs/index.json::$msg"
-          exit 1
       # pack.json is the mobile app's spec-pack manifest — same story as the
       # index: generated, published by CI on main (see publish-index), never
       # carried in a branch. Build it and throw it away so a broken generator
       # fails here rather than on main.
       - name: Build the spec pack (result discarded; CI publishes it on main)
         run: python scripts/generate_pack.py
-      - name: Reject a hand-carried pack.json
+      # The whole point of moving the build into CI is that these files stop
+      # appearing in branches: every parallel spec PR touches them, so every
+      # pair of PRs conflicted. A branch that carries one puts that right back.
+      - name: Reject a hand-carried index.json or pack.json
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -115,30 +97,23 @@ jobs:
           # Against the merge base, not the base tip: main gains generated
           # commits of its own, and a branch must not be blamed for those.
           base="$(git merge-base "origin/$BASE_REF" HEAD)"
-          if git diff --quiet "$base" HEAD -- pack.json; then
-            echo "pack.json untouched by this branch — good."
-            exit 0
-          fi
-          msg="pack.json is generated and committed by CI on main."
-          msg="$msg Drop it from this branch:"
-          # Once CI has published pack.json on main, the merge base carries a
-          # copy: restoring THAT version is the remediation that makes this
-          # diff empty (mirroring the index.json gate above). `git rm` there
-          # would leave a deletion diff against the base and fail the gate
-          # again; it is the right advice only while the base predates the
-          # first publish and the branch added the file outright.
-          if git cat-file -e "$base:pack.json" 2>/dev/null; then
-            msg="$msg git checkout $base -- pack.json && git commit -m 'drop generated pack'"
-          else
-            msg="$msg git rm --cached pack.json && git commit -m 'drop generated pack'"
-          fi
-          echo "::error file=pack.json::$msg"
-          exit 1
+          status=0
+          for file in device-specs/index.json pack.json; do
+            if git diff --quiet "$base" HEAD -- "$file"; then
+              echo "$file untouched by this branch — good."
+              continue
+            fi
+            msg="$file is generated and committed by CI on main. Drop it from this branch:"
+            msg="$msg git checkout $base -- $file && git commit -m 'drop generated file'"
+            echo "::error file=$file::$msg"
+            status=1
+          done
+          exit $status
 
   # device-specs/index.json is generated, and used to be committed by hand in
   # every branch that added a spec. With several spec PRs open at once that is a
-  # guaranteed conflict on a 60 kB machine-written file, resolved by
-  # regenerating it — work no one should be doing. Build it here instead, once,
+  # guaranteed conflict on a machine-written file, resolved by regenerating
+  # it — work no one should be doing. Build it here instead, once,
   # after the specs have landed. Downstream consumers (the mobile app vendors
   # this repo as a subtree and bundles index.json as an asset) still read a
   # committed file; it is just written by CI now.

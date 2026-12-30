@@ -22,10 +22,6 @@ Credentials:
       BLE RTS protocol during pairing.
     - The GUID is returned by the UserAuthentication RPC after
       authenticating with a cloud session token or wire-pod.
-
-Requires:
-    pip install requests   (for REST fallback)
-    pip install grpcio     (for raw gRPC, preferred)
 """
 
 from __future__ import annotations
@@ -179,16 +175,19 @@ def get_robot_state(host: str, port: int, cert_path: str, guid: str) -> dict:
 
     try:
         with urlopen(req, context=ctx, timeout=_timeout) as resp:
-            # Read first line of newline-delimited JSON stream
-            chunk = resp.read(4096)
-            lines = chunk.decode("utf-8").strip().split("\n")
-            for line in lines:
-                if "robotState" in line.lower() or "robot_state" in line.lower():
+            # Newline-delimited JSON that never ends: read a line at a time,
+            # because read(n) would wait for n bytes.
+            first = None
+            for _ in range(20):
+                line = resp.readline().decode("utf-8").strip()
+                if not line:
+                    break
+                if "robotState" in line or "robot_state" in line:
                     return json.loads(line)
-            # Return raw first event
-            if lines:
-                return json.loads(lines[0])
-            return {"note": "no robot_state event received in first chunk"}
+                first = first or line
+            if first:
+                return json.loads(first)
+            return {"note": "no robot_state event received"}
     except HTTPError as e:
         body = e.read().decode("utf-8", errors="replace") if e.fp else ""
         raise RuntimeError(
@@ -216,14 +215,9 @@ BATTERY_STATUS_MAP = {
 }
 
 
-def _safe_get(d: dict, *keys: str, default: Any = None) -> Any:
-    """Safely traverse nested dict keys."""
-    for k in keys:
-        if isinstance(d, dict):
-            d = d.get(k, default)
-        else:
-            return default
-    return d
+def _first_of(d: dict, *keys: str, default: Any = None) -> Any:
+    """The value of the first of *keys* that *d* has: camelCase or snake_case."""
+    return next((d[k] for k in keys if k in d), default)
 
 
 def print_status(
@@ -276,9 +270,9 @@ def print_status(
 
     # ---- Version ----
     if version:
-        os_ver = _safe_get(version, "osVersion", "os_version", default="?")
-        engine = _safe_get(version, "engineBuildId", "engine_build_id", default="?")
-        serial = _safe_get(version, "robotSerial", "robot_serial", default="?")
+        os_ver = _first_of(version, "osVersion", "os_version", default="?")
+        engine = _first_of(version, "engineBuildId", "engine_build_id", default="?")
+        serial = _first_of(version, "robotSerial", "robot_serial", default="?")
 
         print("  ── Version ──")
         print(f"    OS:            {os_ver}")

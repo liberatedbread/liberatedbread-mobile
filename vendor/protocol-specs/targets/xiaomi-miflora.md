@@ -55,7 +55,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/xiaomi-miflora.md
+- device-specs/devices/xiaomi-miflora.yaml
 
 ## References (URLs only)
 - https://github.com/basnijholt/miflora

@@ -56,6 +56,13 @@ class UvMove extends UvCommand {
   const UvMove(this.axis, this.mm);
 }
 
+/// Turn the light inside it on or off. For printers whose
+/// [UvPrinterStatus.lightOn] is not null.
+class UvLight extends UvCommand {
+  final bool on;
+  const UvLight({required this.on});
+}
+
 class UvPause extends UvCommand {
   const UvPause();
 }
@@ -175,6 +182,9 @@ abstract class UvPrinterController {
       // Not held back while another command is on its way: this is what
       // someone reaches for when that one was a mistake.
       UvStop() => now.canStop ? null : 'This cannot be stopped.',
+      // Nor is the light: it is no part of what the printer is doing.
+      UvLight() =>
+        now.lightOn == null ? 'This printer has no light to switch.' : null,
       _ when _sending => 'The printer is busy.',
       UvPause() => now.canPause ? null : 'This cannot be paused.',
       UvResume() => now.canResume ? null : 'There is nothing to resume.',
@@ -182,7 +192,7 @@ abstract class UvPrinterController {
       UvRunTask() || UvCalibrate() || UvMove() => now.blocker,
     };
     if (refusal != null) throw UvPrinterException(refusal);
-    if (command is UvStop) return send(command);
+    if (command is UvStop || command is UvLight) return send(command);
     _sending = true;
     try {
       await send(command);

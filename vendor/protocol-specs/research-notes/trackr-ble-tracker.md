@@ -13,8 +13,15 @@ Coin-sized BLE item trackers (CR1616/CR2016, buzzer + button) from TrackR, Inc. 
   - `0x1803` Link Loss — separation alerts.
   - `0x180F` Battery / `0x2A19`; `0x180A` Device Info / `0x2A26` firmware rev; `0x2A05` Service Changed.
 - Hardware prior art: [TrackR Bravo teardown (diystuff.nl, 2024-07)](https://diystuff.nl/embedded/trackr-bravo-teardown/) — PCB/component analysis.
-- No known open-source client for TrackR specifically (node-tile exists for Tile — greenfield but trivial given standard profiles).
+- Two open-source clients exist (see Prior art).
 - TrackR also worked as a "find your phone" button (press tracker → phone rings); the button-to-host path is likely a notify on a custom characteristic or HID — NOT yet identified. Open question.
+
+## Prior art (found 2026-12-27)
+- [kennethchoe/trackr-finder](https://github.com/kennethchoe/trackr-finder) (Android, MIT, last change 2026-11-15): rings a **TrackR pixel**, reads its battery and warns when it is left behind. Its author reports all three verified, on one phone.
+- [danielweidman/TrackR-Web-Bluetooth-API](https://github.com/danielweidman/TrackR-Web-Bluetooth-API) (Web Bluetooth, no licence file, last change 2022-05-25): the earlier proof of concept for ringing.
+- Both ring it by writing the standard alert level to `2A06`, which matches the static pass above. The first uses `0x01` or `0x02` to ring and `0x00` to stop, and needs no pairing or bonding.
+- The pixel advertises with a name that starts `tkr`.
+- Neither reads the tracker's own button.
 
 ## APK details
 - **Package**: `com.phonehalo.itemtracker`
@@ -26,7 +33,7 @@ Coin-sized BLE item trackers (CR1616/CR2016, buzzer + button) from TrackR, Inc. 
 ## Open questions
 - Which characteristic carries the tracker's button-press event (reverse ring)?
 - Whether newer Adero-era tags use the same GATT (Adero "smart tags" were a different, org-based system — likely out of scope).
-- Advertising name prefix not yet extracted (scan filter builds `BluetoothLeScanFilter` with mDeviceName — needs one jadx look or an HCI scan; candidate names: "TrackR bravo", "TrackR pixel").
+- Whether the bravo also advertises as `tkr` (reported for the pixel only).
 - Battery: bravo = CR1616, pixel = CR2016 (verify per model).
 
 ## Sources

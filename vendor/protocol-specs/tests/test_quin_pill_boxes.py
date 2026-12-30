@@ -83,3 +83,13 @@ def test_a1281_clock_example():
     assert build(command, hour=14, minute=5, second=9) == bytes.fromhex(
         command["example_body"]
     )
+
+
+def test_advisories_say_that_volume_off_silences_every_reminder():
+    for name, off_label in (("quin-pillcalendar", "off"), ("quin-a1281", "silent")):
+        spec = load(name)
+        detail = " ".join(spec["device"]["safety_advisory"]["detail"].split())
+        assert "silences every reminder" in detail, name
+        volume = spec["commands"]["set_ring_volume"]["parameters"]["volume"]
+        assert volume["labels"][0] == off_label, name
+        assert f"set_ring_volume {volume['min']}" in detail, name

@@ -1,0 +1,259 @@
+# Rapsodo MLM2PRO — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - adamkoehler1990/mlm2pro-gspro-connector at
+#     7d675bd308fae4f9f7111e9c1424b53f07788ba1: services, session and
+#     messages.
+#   - Duwaynef/MLM2PRO-BT-APP at 37312b17781cfd7325521c7f2ba97d271accf930:
+#     an independent client for the same service.
+
+device:
+  name: "Rapsodo MLM2PRO"
+  manufacturer: "Rapsodo"
+  manufacturer_status: "active"
+  aliases: ["MLM2PRO", "Mobile Launch Monitor 2 Pro"]
+  testing:
+    status: untested
+    notes: "Written from two open-source clients. Not tried on an MLM2PRO by this project."
+  protocol: "ble"
+  type: "golf-launch-monitor"
+  category: "fitness"
+  notes: >
+    A golf launch monitor. Battery, versions, signal strength and warnings can
+    be read without logging in. Shot data needs an encrypted session and a
+    token from Rapsodo's own web service, which needs a Rapsodo account with
+    third-party access.
+
+    The clients carry keys that belong to Rapsodo. They are left out here on
+    purpose, so this file alone is not enough to get shot data. Ask Rapsodo
+    for access of your own.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Rapsodo has a third-party program but publishes no protocol."
+
+  identification:
+    local_name_prefixes: ["MLM2-", "MLM2_BT_"]
+    notes: "Neither client shows which services are advertised, so match the name. The rest of the name is the serial number, so do not log it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^MLM2(-|_BT_)"
+        notes: "Some units show up as BlueZ 5.50 once connected."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair it with the computer first. For shots, also turn on third-party access in the Rapsodo app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Two open-source clients."
+        description: "Pair, connect, and read the open characteristics."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Switch the monitor on and pair it in the computer's Bluetooth settings."
+            actor: "user"
+          - action: "Connect and read 62030e19."
+            actor: "client"
+            expect: "Versions and a battery level that match the Rapsodo app."
+          - action: "For shots: allow third-party access in the Rapsodo app. It has to be renewed about every 24 hours."
+            actor: "user"
+          - action: "For shots: get a token from Rapsodo with your own access, then follow protocol_details.session."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth bonds"]
+      issued_to_client: []
+      notes: "The session key is made by the client. The token comes from Rapsodo."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: false
+      notes: "Neither client describes a pairing mode."
+
+services:
+  - uuid: "daf9b2a4-e4db-4be4-816d-298a050f25cd"
+    name: "MLM2PRO"
+    characteristics:
+      - uuid: "62030e19-e702-4fa7-8d18-c9903af84875"
+        name: "Versions and battery"
+        properties: ["read", "notify"]
+        notes: "Plain. No login needed."
+        format:
+          - {offset: 0, length: 1, name: "hardware_major", type: "uint8", role: "identity"}
+          - {offset: 1, length: 1, name: "hardware_minor", type: "uint8", role: "identity"}
+          - {offset: 2, length: 1, name: "firmware_major", type: "uint8", role: "identity"}
+          - {offset: 3, length: 1, name: "firmware_minor", type: "uint8", role: "identity"}
+          - {offset: 4, length: 1, name: "firmware_patch", type: "uint8", role: "identity"}
+          - {offset: 5, length: 1, name: "battery", type: "uint8", unit: "%"}
+      - uuid: "3e428ebf-31d1-45c7-9ad7-3b03f0cfaff4"
+        name: "Signal strength"
+        properties: ["read", "notify"]
+        notes: "Plain."
+        format:
+          - {offset: 0, length: 1, name: "signal", type: "int8", unit: "dBm", no_reading: {values: {1: "not connected"}}}
+      - uuid: "1115eb30-16dc-4fb6-8d0f-0012a4e1f741"
+        name: "Alerts"
+        properties: ["notify"]
+        notes: "Plain. A type and a code; see protocol_details.alerts."
+        format:
+          - {offset: 0, length: 1, name: "alert_type", type: "uint8", values: {1: "Failure", 2: "Warning", 3: "Information"}}
+          - {offset: 1, length: 1, name: "alert_code", type: "uint8"}
+      - uuid: "ef6a028e-f78b-47a4-b56c-dda6dae85cbf"
+        name: "Heartbeat"
+        properties: ["read", "write", "notify"]
+        commands:
+          heartbeat:
+            description: "Send every 2 seconds during a session."
+            value: [0x01]
+            verification: "reported"
+      - uuid: "b1e9ce5b-48c8-4a28-89dd-12ffd779f5e1"
+        name: "Session start"
+        properties: ["write"]
+        notes: "Six bytes and the client's session key. See protocol_details.session."
+      - uuid: "cfbbcb0d-7121-4bc2-bf54-8284166d61f0"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Answers to the session start and the settings."
+      - uuid: "df5990cf-47fb-4115-8fdd-40061d40af84"
+        name: "Settings"
+        properties: ["write"]
+        notes: "Encrypted. See payload_formats.Settings."
+      - uuid: "1ea0fa51-1649-4603-9c5f-59c940323471"
+        name: "Commands"
+        properties: ["write"]
+        notes: "Encrypted. See protocol_details.session."
+      - uuid: "02e525fd-7960-4ef0-bfb7-de0f514518ff"
+        name: "Events"
+        properties: ["notify"]
+        notes: "Encrypted. See payload_formats.Event."
+      - uuid: "76830bce-b9a7-4f69-aeaa-fd5b9f6b0965"
+        name: "Shots"
+        properties: ["notify"]
+        notes: "Encrypted. See payload_formats.Shot."
+
+payload_formats:
+  Status:
+    description: "An example of 62030e19: hardware 1.11, firmware 4.1.19, battery 76%."
+    fields:
+      - {index: 0, length: 6, name: "status", description: "See 62030e19."}
+    example: "01 0b 04 01 13 4c 00"
+  Shot:
+    description: "One shot, after decryption. Low byte first."
+    fields:
+      - {index: 0, length: 2, name: "club_speed", unit: "m/s", scale: 0.1, description: "Signed."}
+      - {index: 2, length: 2, name: "ball_speed", unit: "m/s", scale: 0.1, description: "Signed."}
+      - {index: 4, length: 2, name: "horizontal_launch_angle", unit: "°", scale: 0.1, description: "Signed."}
+      - {index: 6, length: 2, name: "vertical_launch_angle", unit: "°", scale: 0.1, description: "Signed."}
+      - {index: 8, length: 2, name: "spin_axis", unit: "°", scale: 0.1, description: "Signed."}
+      - {index: 10, length: 2, name: "total_spin", unit: "rpm"}
+      - {index: 12, length: 2, name: "carry", description: "Unit not confirmed."}
+      - {index: 14, length: 2, name: "total_distance", description: "Unit not confirmed."}
+    example: "44 00 4f 00 e2 ff 0a 01 c8 ff fc 07 05 00 0a 00 00 00 00 00"
+  Event:
+    description: "After decryption."
+    fields:
+      - {index: 0, length: 1, name: "event", description: "0 shot, 1 working it out, 2 ready, 3 battery, 5 armed or disarmed."}
+      - {index: 1, length: 1, name: "value", description: "Battery percent for 3. For 5, 0 is armed and 1 is disarmed."}
+  Settings:
+    description: "Before encryption. Low byte first. The clients send it twice, 200 ms apart."
+    fields:
+      - {index: 0, length: 1, name: "start", role: "framing", description: "1."}
+      - {index: 1, length: 1, name: "ball", description: "0 premium, 1 range, 2 Rapsodo, 3 Titleist Pro V1 with marks, 4 Pro V1x with marks."}
+      - {index: 2, length: 1, name: "place", description: "0 limited flight, 1 outdoors."}
+      - {index: 3, length: 1, name: "zero", role: "framing"}
+      - {index: 4, length: 2, name: "air_pressure", description: "Pascals - 50000, as signed 16-bit."}
+      - {index: 6, length: 2, name: "air_temperature", unit: "C", scale: 0.01, description: "Signed."}
+      - {index: 8, length: 8, name: "token", role: "key_material", description: "From Rapsodo's service. A credential: do not log it."}
+      - {index: 16, length: 2, name: "end", role: "framing", description: "Zeros."}
+
+protocol_details:
+  session:
+    cipher: "AES-256 in CBC mode with PKCS7 padding. The client makes a random 32-byte key for each session."
+    left_out: "The fixed starting block (IV) and the partner credentials for Rapsodo's web service. They are Rapsodo's, and both clients carry them."
+    steps:
+      - "Subscribe to replies, events, shots and the heartbeat."
+      - "Write 01 00 00 00 00 01 and the 32-byte key to b1e9ce5b, unencrypted."
+      - "A reply starting 02 00 is followed by a user number, 4 bytes, low byte first. 02 01 means access has run out and must be renewed in the Rapsodo app."
+      - "Use that number to get a token from Rapsodo."
+      - "Write the encrypted settings. A reply starting 00 means accepted."
+      - "Send the heartbeat every 2 seconds."
+    commands_before_encryption:
+      arm: "01 0d 00 01 00 00 00"
+      disarm: "01 0d 00 00 00 00 00"
+      disconnect: "00 00 00 00 00 00 00"
+  alerts:
+    "1/0": "Encryption failed"
+    "1/1": "Network change failed"
+    "1/2": "Login failed"
+    "2/0": "Battery low"
+    "2/1": "Battery very low"
+    "2/2": "Too hot or too cold"
+    "3/0": "Network changed"
+    "3/1": "Going to sleep"
+    "3/2": "Switching off"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "62030e19-e702-4fa7-8d18-c9903af84875"
+    state_mapping:
+      value: "battery"
+  - platform: "sensor"
+    name: "Signal Strength"
+    device_class: "signal_strength"
+    unit: "dBm"
+    state_characteristic: "3e428ebf-31d1-45c7-9ad7-3b03f0cfaff4"
+    state_mapping:
+      value: "signal"
+
+remaining_unknowns:
+  - "The units of carry and total distance. Work them out from the speeds instead."
+  - "Newer firmware has a second set of characteristics, which one client detects by a1b2c3d4-0001-4000-8000-00805f9b34fb. It is not covered."
+  - "The camera and network modes."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "adamkoehler1990/mlm2pro-gspro-connector at 7d675bd308fae4f9f7111e9c1424b53f07788ba1"
+      url: "https://github.com/adamkoehler1990/mlm2pro-gspro-connector"
+      description: "Characteristics, session, messages and test values."
+    - type: "public_implementation"
+      artifact: "Duwaynef/MLM2PRO-BT-APP at 37312b17781cfd7325521c7f2ba97d271accf930"
+      url: "https://github.com/Duwaynef/MLM2PRO-BT-APP"
+      description: "The same session and messages, written separately."
+
+helpful_urls:
+  - title: "mlm2pro-gspro-connector"
+    url: "https://github.com/adamkoehler1990/mlm2pro-gspro-connector"
+    kind: "implementation"
+    description: "Client with protocol notes."

@@ -1,0 +1,163 @@
+# RainPoint HCS048B water flow meter — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: agspoon/rp_flow_meter, an ESPHome reader for this meter.
+
+device:
+  name: "RainPoint HCS048B Water Flow Meter"
+  manufacturer: "RainPoint"
+  manufacturer_status: "active"
+  aliases: ["HCS048B"]
+  testing:
+    status: untested
+    notes: "Written from an open-source reader whose author uses three of these meters. Not tried by this project."
+  protocol: "ble"
+  type: "water-meter"
+  category: "sensor"
+  category_hierarchy: ["measurement", "other"]
+  notes: >
+    A battery meter that screws onto a garden tap. It broadcasts its water
+    totals about once a second, so nothing has to connect to it and no account
+    is needed.
+
+    This layout is only for the HCS048B. Many other RainPoint sensors use a
+    433 MHz radio and a hub, not Bluetooth.
+
+  companion_apps:
+    - name: "RainPoint Home"
+      platform: "android"
+      package: "com.baldr.rainpointSmartPlus"
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "RainPoint publishes no protocol. The layout was worked out by the author of rp_flow_meter."
+
+  identification:
+    service_uuids: ["011b9191-0000-1000-8000-00805f9b34fb"]
+    mac_prefixes:
+      - prefix: "DC:23:53:62"
+        confidence: low
+        notes: "Shared by the three meters the rp_flow_meter author owns. Other products may use it."
+    service_data:
+      - uuid: "011b9191-0000-1000-8000-00805f9b34fb"
+        notes: "A 32-bit service UUID, 0x011b9191."
+    notes: "The service data is the only signal known to be specific to this meter."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["011b9191-0000-1000-8000-00805f9b34fb"]
+        notes: "Look for service data under the 32-bit UUID 0x011b9191 (AD type 0x20). Listen only."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "address"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Listening needs no setup. The vendor's app needs an account; this does not."
+    methods:
+      - type: "ble_direct"
+        name: "Listen"
+        verified: false
+        basis: "The rp_flow_meter project, which reads the meter this way."
+        description: "Scan and decode the broadcast."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Fit three AAA alkaline batteries and connect the meter so that water flows in the marked direction."
+            actor: "user"
+          - action: "Scan for service data under 0x011b9191 and decode it."
+            actor: "client"
+            expect: "Totals that match the meter's own screen."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The vendor describes resetting the usage figure on the meter. A full reset was not found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Totals are broadcast in the clear, so a neighbour in range can read them. The packet also carries a fixed device ID."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Listening needs no pairing. The vendor's app connects during the first 2 minutes after the batteries go in, or after holding the Direction button."
+
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "Placeholder. What the meter offers over a connection is not known; everything here is in the broadcast (payload_formats.FlowMeterBroadcast)."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device Name"
+        properties: ["read"]
+        notes: "Placeholder; see the service note."
+
+payload_formats:
+  FlowMeterBroadcast:
+    description: >
+      The service data after its UUID, normally 24 bytes. Numbers are low byte
+      first. Positions are for 24 bytes.
+    fields:
+      - {index: 0, length: 4, name: "device_id", role: "identity", description: "Fixed for each meter. Do not log it."}
+      - {index: 4, length: 1, name: "status", description: "Bit 5 (0x20) is set when the battery is low, and stays set until the batteries are changed. The other bits are not fully known."}
+      - {index: 5, length: 4, name: "unknown", role: "framing", description: "The same in every packet seen."}
+      - {index: 9, length: 1, name: "session_marker", role: "framing", description: "9f."}
+      - {index: 10, length: 4, name: "last_session", unit: "L", scale: 0.1, description: "Water used in the last run that has finished. It does not change during a run."}
+      - {index: 14, length: 1, name: "today_marker", role: "framing", description: "cb."}
+      - {index: 15, length: 4, name: "today", unit: "L", scale: 0.1, description: "Since the meter's own midnight."}
+      - {index: 19, length: 1, name: "total_marker", role: "framing", description: "b3."}
+      - {index: 20, length: 4, name: "total", unit: "L", scale: 0.1, description: "Since the meter was new or reset."}
+    parse_rules:
+      - "Find the three totals from the END: they are always the last 15 bytes. Now and then the meter sends one extra byte before the first marker."
+      - "Check that bytes 9f, cb and b3 are 15, 10 and 5 bytes from the end. Drop the packet if not."
+      - "The meter sends no flow rate. Work it out from the change in total over about 15 seconds; shorter is too coarse at 0.1 L a step."
+    example: "81 4e 00 50 15 b2 56 04 00 9f 6c 20 00 00 cb 6c 20 00 00 b3 6e 6b 00 00"
+
+protocol_details:
+  worked_example:
+    source: "The packet in the rp_flow_meter README."
+    last_session_l: 830.0
+    today_l: 830.0
+    total_l: 2750.2
+    battery_low: false
+
+remaining_unknowns:
+  - "The rest of the status byte. Its low half was seen to change from 7 to 5 after the app first connects."
+  - "The four bytes after it."
+  - "What the app does over a connection, including how it resets a total."
+  - "When the meter's midnight is, and how it is set."
+
+helpful_urls:
+  - title: "rp_flow_meter"
+    url: "https://github.com/agspoon/rp_flow_meter"
+    description: "ESPHome reader and the layout this spec follows."
+  - title: "RainPoint HCS048B: overview and getting started"
+    url: "https://service.rainpointonline.com/hc/en-us/articles/17339659067023-RAINPOINT-HCS048B-Overview-Getting-Started"
+    kind: "vendor_support"
+    description: "Batteries, flow direction and connecting the app."
+  - title: "RainPoint HCS048B: specifications"
+    url: "https://service.rainpointonline.com/hc/en-us/articles/17339806137615-RAINPOINT-HCS048B-Specifications-Compatibility"
+    kind: "vendor_support"
+    description: "Flow range and accuracy."
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      url: "https://github.com/agspoon/rp_flow_meter/tree/7991b4030ba40464cb6694542db3881d30233dee"
+      description: "README and ESPHome configuration. The author compared the 0.1 L step with the app over several runs."

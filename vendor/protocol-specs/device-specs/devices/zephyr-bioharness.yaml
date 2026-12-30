@@ -1,0 +1,339 @@
+# Zephyr BioHarness 3 and HxM BT — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Zephyr HxM Bluetooth API guide, 2010-07-22: frame, check byte and HxM
+#     data.
+#   - jpaalasm/zephyr-bt at c7cae8a20523b1fc6dbf157be9bd012f401f5759
+#     (pyzephyr): BioHarness messages, and recordings from both products.
+#   - HabitatMap/AirCastingAndroidClient at
+#     71d97ea42a1c8e1c8dcb1216929d5d5c4fc6442a: BioHarness name.
+
+device:
+  name: "Zephyr BioHarness 3 and HxM BT"
+  manufacturer: "Zephyr Technology (Medtronic)"
+  manufacturer_status: "unsupported"
+  aliases: ["BioHarness 3", "BioHarness BT", "HxM BT", "Zephyr HxM"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's HxM guide and pyzephyr. The frame and check byte were run over pyzephyr's published recordings with no errors. Not tried on a Zephyr by this project."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  type: "heart-rate-chest-strap"
+  category: "health"
+  safety_advisory:
+    severity: "caution"
+    summary: "For training and research. Not for diagnosis, patient monitoring or alarms."
+    detail: "A loose or dry strap gives wrong values that look normal."
+  notes: >
+    Chest straps that send data over a Bluetooth Classic serial link. The HxM
+    sends heart rate, speed and distance once a second and takes no commands.
+    The BioHarness sends nothing until asked, then a summary and raw ECG,
+    breathing and motion signals.
+
+    The HxM Smart and other Bluetooth LE models are not covered.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    source_code: "https://github.com/jpaalasm/zephyr-bt"
+    notes: "The vendor published the HxM guide. Its BioHarness guide was not found, so that part follows pyzephyr."
+
+  identification:
+    notes: "Bluetooth Classic only, so there is nothing to find in a BLE scan."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "HXM"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+        notes: "HXM and six digits. Not visible while something is connected."
+        verification: "reported"
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "BH BHT"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+        notes: "BioHarness. The digits after it are the serial number."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once, then open the serial port."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair"
+        verified: false
+        basis: "Zephyr HxM Bluetooth API guide, and pyzephyr for the BioHarness."
+        description: "Wear it, pair, and open the serial port."
+        steps:
+          - action: "Wet the pads and put the strap on. The HxM switches on when it touches skin."
+            actor: "user"
+          - action: "Pair in the phone's or computer's Bluetooth settings. The HxM's PIN is 1234."
+            actor: "user"
+          - action: "Open the Serial Port service."
+            actor: "client"
+            expect: "From an HxM, one message a second."
+          - action: "BioHarness: send start_summary, and keep_alive about every 2 seconds."
+            actor: "client"
+            expect: "One summary a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Open the serial port again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth pairing"]
+      issued_to_client: []
+      notes: "The HxM's PIN is the same on every unit."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "1234"
+      length: 4
+      notes: "From the HxM guide. Not confirmed for the BioHarness."
+    exclusivity:
+      single_connection: true
+      recovery: "Disconnect the other phone or computer."
+      notes: "HxM guide."
+    enter_pairing_mode:
+      required: false
+      notes: "It can be found whenever it is on and not connected."
+
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "The vendor's guide is written for phones with Bluetooth serial, and AirCasting for Android reads both products."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "The data is only on the serial link, which iPhone and iPad apps cannot open."
+
+  variants:
+    - {model: "HxM BT", notes: "Sends message 26. Ignores anything sent to it."}
+    - {model: "BioHarness 3 / BioHarness BT", notes: "Sends what it is asked for."}
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Find the channel through SDP."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      length_prefix: true
+      length_offset: 2
+      length_size: 1
+      length_endianness: "big"
+      length_adjust: 5
+      max_frame_bytes: 133
+      checksum: "crc8"
+      rx_start_bytes: ["02"]
+      resync: "scan_to_start_bytes"
+      notes: >
+        02, message number, payload length (0-128), payload, check byte, end
+        byte. The check byte is a CRC-8 of the payload only: polynomial 0x8C
+        with the low bit first, starting from 0. The end byte is 03, or 06 for
+        yes and 15 for no in a reply. 02 can also be data, so if the check or
+        end byte is wrong, drop one byte and look again.
+    unsolicited:
+      - name: "hxm_data"
+        prefix: "02 26"
+        length: 60
+        format:
+          - {offset: 11, length: 1, name: "battery", type: "uint8", unit: "%"}
+          - {offset: 12, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", no_reading: {values: {0: "no heart rate"}}}
+          - {offset: 13, length: 1, name: "beat_number", type: "uint8", role: "framing", notes: "Goes up by one each beat and wraps after 255."}
+          - {offset: 14, length: 2, name: "last_beat_time", type: "uint16", endianness: "little", unit: "ms", role: "timestamp", notes: "Wraps after 65535. The 14 beats before it follow, newest first, up to offset 43."}
+          - {offset: 50, length: 2, name: "distance", type: "uint16", endianness: "little", scale: 0.0625, unit: "m", notes: "A running total that wraps after 256 m."}
+          - {offset: 52, length: 2, name: "speed", type: "uint16", endianness: "little", scale: 0.00390625, unit: "m/s"}
+          - {offset: 54, length: 1, name: "strides", type: "uint8", notes: "A running total that wraps after 127."}
+        notes: "HxM, once a second. Offsets count from the 02."
+      - name: "summary"
+        prefix: "02 2b"
+        length: 76
+        format:
+          - {offset: 3, length: 1, name: "sequence", type: "uint8", role: "framing"}
+          - {offset: 4, length: 2, name: "year", type: "uint16", endianness: "little", role: "timestamp"}
+          - {offset: 6, length: 1, name: "month", type: "uint8", role: "timestamp"}
+          - {offset: 7, length: 1, name: "day", type: "uint8", role: "timestamp"}
+          - {offset: 8, length: 4, name: "milliseconds_of_day", type: "uint32", endianness: "little", unit: "ms", role: "timestamp"}
+          - {offset: 13, length: 2, name: "summary_heart_rate", type: "uint16", endianness: "little", unit: "bpm"}
+          - {offset: 15, length: 2, name: "breathing_rate", type: "uint16", endianness: "little", scale: 0.1, unit: "breaths/min"}
+          - {offset: 17, length: 2, name: "skin_temperature", type: "uint16", endianness: "little", scale: 0.1, unit: "C"}
+          - {offset: 19, length: 2, name: "posture", type: "int16", endianness: "little", unit: "°", notes: "0 is upright. pyzephyr reads it as unsigned; the manual gives angles on both sides of 0."}
+          - {offset: 21, length: 2, name: "activity", type: "uint16", endianness: "little", scale: 0.01, unit: "g"}
+          - {offset: 23, length: 2, name: "peak_acceleration", type: "uint16", endianness: "little", scale: 0.01, unit: "g"}
+          - {offset: 37, length: 1, name: "heart_rate_confidence", type: "uint8", unit: "%"}
+        notes: "BioHarness, once a second after start_summary. Offsets count from the 02."
+
+commands:
+  start_summary:
+    description: "BioHarness: send a summary every second."
+    transport: "rfcomm"
+    value: [0x02, 0xBD, 0x02, 0x01, 0x00, 0xC4, 0x03]
+    verification: "reported"
+  start_ecg:
+    description: "BioHarness: send the ECG signal."
+    transport: "rfcomm"
+    value: [0x02, 0x16, 0x01, 0x01, 0x5E, 0x03]
+    verification: "reported"
+  start_breathing:
+    description: "BioHarness: send the breathing signal."
+    transport: "rfcomm"
+    value: [0x02, 0x15, 0x01, 0x01, 0x5E, 0x03]
+    verification: "reported"
+  start_rr_intervals:
+    description: "BioHarness: send the time between beats."
+    transport: "rfcomm"
+    value: [0x02, 0x19, 0x01, 0x01, 0x5E, 0x03]
+    verification: "reported"
+  start_accelerometer:
+    description: "BioHarness: send the motion signal."
+    transport: "rfcomm"
+    value: [0x02, 0x1E, 0x01, 0x01, 0x5E, 0x03]
+    verification: "reported"
+  keep_alive:
+    description: "BioHarness: say the client is still there."
+    transport: "rfcomm"
+    value: [0x02, 0x23, 0x00, 0x00, 0x03]
+    notes: "The BioHarness sends the same message. pyzephyr recordings have one about every 2.4 seconds."
+    verification: "reported"
+
+payload_formats:
+  HxmData:
+    description: "A made-up HxM message: 88% battery, 72 bpm, 100.5 m, 2.5 m/s."
+    fields:
+      - {index: 0, length: 60, name: "frame", description: "See hxm_data."}
+    example: "02 26 37 1a 00 31 61 04 00 32 62 58 48 c8 60 ea 1f e7 de e3 9d e0 5c dd 1b da da d6 99 d3 58 d0 17 cd d6 c9 95 c6 54 c3 13 c0 d2 bc 00 00 00 00 00 00 48 06 80 02 25 00 00 00 d5 03"
+  Summary:
+    description: "A made-up BioHarness summary: 72 bpm, 15.4 breaths a minute, 33.1 °C, -5°."
+    fields:
+      - {index: 0, length: 76, name: "frame", description: "See summary."}
+    example: "02 2b 47 09 ea 07 0c 1c 00 2e 93 02 01 48 00 9a 00 4b 01 fb ff 19 00 6e 00 00 00 00 00 00 00 00 00 00 00 00 00 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 a3 03"
+  Signal:
+    description: "Payload of the BioHarness signal messages."
+    fields:
+      - {index: 0, length: 1, name: "sequence", role: "framing"}
+      - {index: 1, length: 8, name: "time", role: "timestamp", description: "Year (2), month, day, milliseconds of the day (4), low byte first."}
+      - {index: 9, name: "samples", description: "See protocol_details.signals."}
+
+protocol_details:
+  signals:
+    packing: "10-bit samples are packed low bit first: four samples in five bytes. Subtract 512."
+    breathing: {message: 0x21, bits: 10, samples_per_second: 18}
+    ecg: {message: 0x22, bits: 10, samples_per_second: 250}
+    rr_intervals: {message: 0x24, bits: 16, samples_per_second: 18, notes: "Signed milliseconds. The sign flips at each beat."}
+    accelerometer: {message: 0x25, bits: 10, samples_per_second: 50, notes: "x, y, z in turn. Divide by 20.75 for g."}
+  stopping: "Closing the serial port ends it."
+
+entities:
+  - platform: "button"
+    name: "Start Summary"
+    commands:
+      press: "start_summary"
+    variants: ["BioHarness 3 / BioHarness BT"]
+  - platform: "sensor"
+    name: "Heart Rate"
+    unit: "bpm"
+    state_field: "hxm_data.heart_rate"
+    variants: ["HxM BT"]
+  - platform: "sensor"
+    name: "Speed"
+    device_class: "speed"
+    unit: "m/s"
+    state_field: "hxm_data.speed"
+    variants: ["HxM BT"]
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_field: "hxm_data.battery"
+    variants: ["HxM BT"]
+  - platform: "sensor"
+    name: "Heart Rate"
+    unit: "bpm"
+    state_field: "summary.summary_heart_rate"
+    variants: ["BioHarness 3 / BioHarness BT"]
+  - platform: "sensor"
+    name: "Breathing Rate"
+    unit: "breaths/min"
+    state_field: "summary.breathing_rate"
+    variants: ["BioHarness 3 / BioHarness BT"]
+  - platform: "sensor"
+    name: "Skin Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_field: "summary.skin_temperature"
+    variants: ["BioHarness 3 / BioHarness BT"]
+  - platform: "sensor"
+    name: "Posture"
+    unit: "°"
+    state_field: "summary.posture"
+    variants: ["BioHarness 3 / BioHarness BT"]
+
+remaining_unknowns:
+  - "The BioHarness PIN."
+  - "How the BioHarness marks a value it does not have."
+  - "The BioHarness general data message, 20. pyzephyr does not read it."
+  - "How to turn a signal off without closing the port."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Zephyr HxM Bluetooth API guide, 2010-07-22"
+      url: "https://web.archive.org/web/20220120072528/https://www.zephyranywhere.com/media/download/hxm1-api-p-bluetooth-hxm-api-guide-20100722-v01.pdf"
+      description: "Frame, check byte, PIN and message 26."
+    - type: "public_implementation"
+      artifact: "jpaalasm/zephyr-bt at c7cae8a20523b1fc6dbf157be9bd012f401f5759"
+      url: "https://github.com/jpaalasm/zephyr-bt"
+      description: "BioHarness messages, and two recordings: 113,710 bytes from a BioHarness and 8,521 from an HxM. Every frame passed its check."
+    - type: "public_implementation"
+      artifact: "HabitatMap/AirCastingAndroidClient at 71d97ea42a1c8e1c8dcb1216929d5d5c4fc6442a"
+      url: "https://github.com/HabitatMap/AirCastingAndroidClient"
+      description: "BioHarness Bluetooth name."
+
+helpful_urls:
+  - title: "HxM Bluetooth API guide (PDF)"
+    url: "https://web.archive.org/web/20220120072528/https://www.zephyranywhere.com/media/download/hxm1-api-p-bluetooth-hxm-api-guide-20100722-v01.pdf"
+    kind: "protocol_writeup"
+    description: "The vendor's guide, archived."
+  - title: "BioHarness 3 user manual (PDF)"
+    url: "https://web.archive.org/web/20190103004717/https://www.zephyranywhere.com/media/download/bioharness3-user-manual.pdf"
+    kind: "manual"
+    description: "BioHarness 3 user manual, archived."
+  - title: "jpaalasm/zephyr-bt"
+    url: "https://github.com/jpaalasm/zephyr-bt"
+    kind: "implementation"
+    description: "Python client for both products."

@@ -1,0 +1,370 @@
+# Nordic Thingy:52 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Nordic's published firmware documentation, version 2.2.0.
+#   - Nordic's firmware source, NordicSemiconductor/Nordic-Thingy52-FW at
+#     6ada0a9aed640141ab9f9e91b5f9f5ec0ed237e7, for scales and advertising.
+
+device:
+  name: "Nordic Thingy:52"
+  manufacturer: "Nordic Semiconductor"
+  manufacturer_status: "active"
+  aliases: ["nRF6936", "PCA20020", "Thingy"]
+  companion_apps:
+    - {name: "nRF Thingy", package: "no.nordicsemi.android.nrfthingy", role: "primary", platform: "android"}
+  testing:
+    status: untested
+    notes: "Written from Nordic's documentation and firmware. Not tried on a Thingy:52 by this project."
+  protocol: "ble"
+  type: "sensor-kit"
+  category: "sensor"
+  notes: >
+    A battery sensor kit: climate, air quality, colour, motion, a button, a
+    coloured light, a speaker and a microphone. Each reading is sent once a
+    client subscribes to it. Only the stock firmware is covered.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/NordicSemiconductor/Nordic-Thingy52-FW"
+    upstream_docs:
+      - url: "https://nordicsemiconductor.github.io/Nordic-Thingy52-FW/documentation/firmware_architecture.html"
+        title: "Thingy:52 firmware architecture"
+        covers: "Every service and characteristic."
+
+  identification:
+    service_uuids:
+      - "ef680100-9b35-4933-9b10-52ffa9740042"
+    notes: "It advertises this service and its name. The name can be changed. The scan response also has Nordic's company number and four random ID bytes."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["ef680100-9b35-4933-9b10-52ffa9740042"]
+        notes: "Advertising can be set to stop after up to 180 seconds."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account and no pairing."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Nordic's documentation."
+        description: "Connect and subscribe to the readings you want."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch it on."
+            actor: "user"
+          - action: "Connect and subscribe."
+            actor: "client"
+            expect: "Readings at the set intervals."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Optional cloud token"]
+      issued_to_client: []
+      notes: "Anyone nearby can connect."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "None is needed."
+
+services:
+  - uuid: "ef680100-9b35-4933-9b10-52ffa9740042"
+    name: "Configuration"
+    characteristics:
+      - uuid: "ef680101-9b35-4933-9b10-52ffa9740042"
+        name: "Device name"
+        properties: ["read", "write"]
+        commands:
+          set_name:
+            description: "Rename it."
+            template: ["{name}"]
+            parameters:
+              name: {type: "bytes", min_length: 1, max_length: 10, description: "ASCII, up to 10 characters."}
+            verification: "reported"
+      - uuid: "ef680107-9b35-4933-9b10-52ffa9740042"
+        name: "Firmware version"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "major", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "minor", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "patch", type: "uint8", role: "framing"}
+  - uuid: "ef680200-9b35-4933-9b10-52ffa9740042"
+    name: "Environment"
+    characteristics:
+      - uuid: "ef680201-9b35-4933-9b10-52ffa9740042"
+        name: "Temperature"
+        properties: ["notify"]
+        notes: "Add the two parts. Below 0 °C the firmware spoils the hundredths, so use only the whole degrees."
+        format:
+          - {offset: 0, length: 1, name: "temperature", type: "int8", unit: "C", notes: "Whole degrees."}
+          - {offset: 1, length: 1, name: "temperature_hundredths", type: "uint8", scale: 0.01, unit: "C"}
+      - uuid: "ef680202-9b35-4933-9b10-52ffa9740042"
+        name: "Pressure"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "pressure", type: "int32", endianness: "little", unit: "hPa", notes: "Whole hPa."}
+          - {offset: 4, length: 1, name: "pressure_hundredths", type: "uint8", scale: 0.01, unit: "hPa"}
+      - uuid: "ef680203-9b35-4933-9b10-52ffa9740042"
+        name: "Humidity"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "humidity", type: "uint8", unit: "%"}
+      - uuid: "ef680204-9b35-4933-9b10-52ffa9740042"
+        name: "Air quality"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 2, name: "eco2", type: "uint16", endianness: "little", unit: "ppm", notes: "An estimate from the gas sensor, not measured CO2."}
+          - {offset: 2, length: 2, name: "tvoc", type: "uint16", endianness: "little", unit: "ppb"}
+      - uuid: "ef680205-9b35-4933-9b10-52ffa9740042"
+        name: "Colour"
+        properties: ["notify"]
+        notes: "Raw counts."
+        format:
+          - {offset: 0, length: 2, name: "red", type: "uint16", endianness: "little"}
+          - {offset: 2, length: 2, name: "green", type: "uint16", endianness: "little"}
+          - {offset: 4, length: 2, name: "blue", type: "uint16", endianness: "little"}
+          - {offset: 6, length: 2, name: "clear", type: "uint16", endianness: "little"}
+      - uuid: "ef680206-9b35-4933-9b10-52ffa9740042"
+        name: "Environment settings"
+        properties: ["read", "write"]
+        notes: "Saved to flash. Read it and change only what you need: temperature, pressure, humidity and colour intervals in ms (two bytes each, low byte first), gas mode (1 every second, 2 every 10 s, 3 every 60 s), then three bytes for the colour sensor's own light."
+  - uuid: "ef680300-9b35-4933-9b10-52ffa9740042"
+    name: "User interface"
+    characteristics:
+      - uuid: "ef680301-9b35-4933-9b10-52ffa9740042"
+        name: "Light"
+        properties: ["read", "write"]
+        commands:
+          light_off:
+            description: "Light off."
+            value: [0x00]
+            verification: "reported"
+          set_color:
+            description: "A steady colour."
+            template: [0x01, "{r}", "{g}", "{b}"]
+            parameters:
+              r: {type: "uint8", min: 0, max: 255}
+              g: {type: "uint8", min: 0, max: 255}
+              b: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          light_on:
+            description: "Steady white."
+            value: [0x01, 0xff, 0xff, 0xff]
+            verification: "reported"
+          breathe:
+            description: "Fade in and out."
+            template: [0x02, "{color}", "{intensity}", "{delay}"]
+            parameters:
+              color: {type: "uint8", min: 1, max: 7, labels: ["red", "green", "yellow", "blue", "purple", "cyan", "white"]}
+              intensity: {type: "uint8", min: 1, max: 100, unit: "%"}
+              delay: {type: "uint16", endianness: "little", min: 50, max: 10000, unit: "ms", description: "Pause between breaths."}
+            verification: "reported"
+          flash_once:
+            description: "One flash."
+            template: [0x03, "{color}", "{intensity}"]
+            parameters:
+              color: {type: "uint8", min: 1, max: 7, labels: ["red", "green", "yellow", "blue", "purple", "cyan", "white"]}
+              intensity: {type: "uint8", min: 1, max: 100, unit: "%"}
+            verification: "reported"
+      - uuid: "ef680302-9b35-4933-9b10-52ffa9740042"
+        name: "Button"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "button", type: "uint8", values: {0: "released", 1: "pressed"}}
+      - uuid: "ef680303-9b35-4933-9b10-52ffa9740042"
+        name: "External pins"
+        properties: ["read", "write"]
+        notes: "Four outputs, a byte each, 0 or 255. No command is given, as it depends on what is wired up."
+  - uuid: "ef680400-9b35-4933-9b10-52ffa9740042"
+    name: "Motion"
+    characteristics:
+      - uuid: "ef680402-9b35-4933-9b10-52ffa9740042"
+        name: "Tap"
+        properties: ["notify"]
+        notes: "Direction, then count."
+      - uuid: "ef680403-9b35-4933-9b10-52ffa9740042"
+        name: "Orientation"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 1, name: "orientation", type: "uint8", values: {0: "portrait", 1: "landscape", 2: "reverse portrait", 3: "reverse landscape"}}
+      - uuid: "ef680404-9b35-4933-9b10-52ffa9740042"
+        name: "Quaternion"
+        properties: ["notify"]
+        notes: "Each number is raw / 2^30."
+        format:
+          - {offset: 0, length: 4, name: "w", type: "int32", endianness: "little", scale: 9.313225746154785e-10}
+          - {offset: 4, length: 4, name: "x", type: "int32", endianness: "little", scale: 9.313225746154785e-10}
+          - {offset: 8, length: 4, name: "y", type: "int32", endianness: "little", scale: 9.313225746154785e-10}
+          - {offset: 12, length: 4, name: "z", type: "int32", endianness: "little", scale: 9.313225746154785e-10}
+      - uuid: "ef680405-9b35-4933-9b10-52ffa9740042"
+        name: "Step counter"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "steps", type: "uint32", endianness: "little"}
+          - {offset: 4, length: 4, name: "step_time", type: "uint32", endianness: "little", unit: "ms"}
+      - uuid: "ef680406-9b35-4933-9b10-52ffa9740042"
+        name: "Raw motion"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 2, name: "accel_x", type: "int16", endianness: "little", scale: 0.0009765625, unit: "g"}
+          - {offset: 2, length: 2, name: "accel_y", type: "int16", endianness: "little", scale: 0.0009765625, unit: "g"}
+          - {offset: 4, length: 2, name: "accel_z", type: "int16", endianness: "little", scale: 0.0009765625, unit: "g"}
+          - {offset: 6, length: 2, name: "gyro_x", type: "int16", endianness: "little", scale: 0.03125, unit: "°/s"}
+          - {offset: 8, length: 2, name: "gyro_y", type: "int16", endianness: "little", scale: 0.03125, unit: "°/s"}
+          - {offset: 10, length: 2, name: "gyro_z", type: "int16", endianness: "little", scale: 0.03125, unit: "°/s"}
+          - {offset: 12, length: 2, name: "compass_x", type: "int16", endianness: "little", scale: 0.0625, unit: "µT"}
+          - {offset: 14, length: 2, name: "compass_y", type: "int16", endianness: "little", scale: 0.0625, unit: "µT"}
+          - {offset: 16, length: 2, name: "compass_z", type: "int16", endianness: "little", scale: 0.0625, unit: "µT"}
+      - uuid: "ef680407-9b35-4933-9b10-52ffa9740042"
+        name: "Euler angles"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "roll", type: "int32", endianness: "little", scale: 0.0000152587890625, unit: "°"}
+          - {offset: 4, length: 4, name: "pitch", type: "int32", endianness: "little", scale: 0.0000152587890625, unit: "°"}
+          - {offset: 8, length: 4, name: "yaw", type: "int32", endianness: "little", scale: 0.0000152587890625, unit: "°"}
+      - uuid: "ef680409-9b35-4933-9b10-52ffa9740042"
+        name: "Heading"
+        properties: ["notify"]
+        format:
+          - {offset: 0, length: 4, name: "heading", type: "int32", endianness: "little", scale: 0.0000152587890625, unit: "°"}
+  - uuid: "ef680500-9b35-4933-9b10-52ffa9740042"
+    name: "Sound"
+    characteristics:
+      - uuid: "ef680501-9b35-4933-9b10-52ffa9740042"
+        name: "Sound settings"
+        properties: ["read", "write"]
+        notes: "Speaker mode (1 tone, 2 audio, 3 built-in sounds), then microphone mode (1 audio, 2 loudness)."
+        commands:
+          use_builtin_sounds:
+            description: "Speaker plays built-in sounds."
+            value: [0x03, 0x01]
+            verification: "reported"
+          use_tones:
+            description: "Speaker plays tones."
+            value: [0x01, 0x01]
+            verification: "reported"
+      - uuid: "ef680502-9b35-4933-9b10-52ffa9740042"
+        name: "Speaker"
+        properties: ["write_without_response"]
+        notes: "In tone mode: frequency in Hz and duration in ms (two bytes each, low byte first), then volume in percent."
+        commands:
+          play_sound:
+            description: "Play a built-in sound. Send use_builtin_sounds first."
+            template: ["{sound}"]
+            parameters:
+              sound: {type: "uint8", min: 0, max: 8}
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+
+protocol_details:
+  other_characteristics:
+    notes: "In Nordic's documentation, not described here."
+    configuration: "0102 advertising, 0104 connection, 0105 web beacon, 0106 cloud token, 0108 packet size, 0109 NFC."
+    motion: "0401 settings, 0408 rotation matrix, 040a gravity."
+    sound: "0503 speaker status, 0504 microphone."
+  firmware_update: "Nordic's secure update, service 0000fe59-0000-1000-8000-00805f9b34fb. Left out."
+
+entities:
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "ef680201-9b35-4933-9b10-52ffa9740042"
+    state_mapping: {value: "temperature"}
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "ef680203-9b35-4933-9b10-52ffa9740042"
+    state_mapping: {value: "humidity"}
+  - platform: "sensor"
+    name: "Pressure"
+    device_class: "pressure"
+    unit: "hPa"
+    state_characteristic: "ef680202-9b35-4933-9b10-52ffa9740042"
+    state_mapping: {value: "pressure"}
+  - platform: "sensor"
+    name: "Estimated CO2"
+    unit: "ppm"
+    icon: "mdi:molecule-co2"
+    state_characteristic: "ef680204-9b35-4933-9b10-52ffa9740042"
+    state_mapping: {value: "eco2"}
+  - platform: "sensor"
+    name: "Volatile Compounds"
+    unit: "ppb"
+    icon: "mdi:air-filter"
+    state_characteristic: "ef680204-9b35-4933-9b10-52ffa9740042"
+    state_mapping: {value: "tvoc"}
+  - platform: "sensor"
+    name: "Steps"
+    icon: "mdi:walk"
+    state_characteristic: "ef680405-9b35-4933-9b10-52ffa9740042"
+    state_mapping: {value: "steps"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+  - platform: "light"
+    name: "Light"
+    features: ["rgb"]
+    command_characteristic: "ef680301-9b35-4933-9b10-52ffa9740042"
+    commands: {turn_on: "light_on", turn_off: "light_off", set_color: "set_color"}
+
+remaining_unknowns:
+  - "Whether there is a reset."
+  - "The default name."
+
+helpful_urls:
+  - title: "Thingy:52 firmware architecture"
+    url: "https://nordicsemiconductor.github.io/Nordic-Thingy52-FW/documentation/firmware_architecture.html"
+    kind: "protocol_writeup"
+    description: "Nordic's list of services and formats."
+  - title: "Nordic-Thingy52-FW"
+    url: "https://github.com/NordicSemiconductor/Nordic-Thingy52-FW"
+    kind: "implementation"
+    description: "The stock firmware."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Thingy:52 firmware architecture, firmware 2.2.0"
+      url: "https://nordicsemiconductor.github.io/Nordic-Thingy52-FW/documentation/firmware_architecture.html"
+      description: "Services, characteristics and formats."
+    - type: "vendor_source"
+      artifact: "NordicSemiconductor/Nordic-Thingy52-FW at 6ada0a9aed640141ab9f9e91b5f9f5ec0ed237e7"
+      url: "https://github.com/NordicSemiconductor/Nordic-Thingy52-FW"
+      description: "Advertising, fixed-point scales and the temperature split."

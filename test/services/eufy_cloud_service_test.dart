@@ -5,8 +5,11 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
+
+import '../helpers/captured_log.dart';
 
 const _account = 'someone@example.com';
 const _accountPassword = 'hunter2-the-account-one';
@@ -267,32 +270,222 @@ void main() {
       );
     });
 
-    test('explains a two-factor account instead of hanging', () async {
+    test(
+      'says which client it is when signing in, and then the token does',
+      () async {
+        final seen = <http.Request>[];
+        await EufyCloudService(
+          client: _eufy(seen: seen),
+          seal: _fakeSeal,
+        ).fetchAccount(email: _account, password: _accountPassword);
+        expect(seen, hasLength(3));
+        expect(seen.first.headers['App_name'], 'anker_make');
+        expect(seen.first.headers['Model_type'], 'PC');
+        for (final request in seen.skip(1)) {
+          expect(request.headers, contains('X-Auth-Token'));
+          expect(request.headers, isNot(contains('App_name')));
+        }
+      },
+    );
+
+    test('a refused client is not blamed on the password', () async {
       final service = EufyCloudService(
         client: _eufy(
-          loginOverride: {
-            'code': 0,
-            'data': {
-              'fa_info': {'step': 2},
-            },
-          },
+          loginOverride: {'code': 10000, 'msg': 'Failed to request.'},
         ),
         seal: _fakeSeal,
       );
       await expectLater(
-        service.fetchAccount(
-          email: _account,
-          password: _accountPassword,
-          region: 'US',
-        ),
+        service.fetchAccount(email: _account, password: _accountPassword),
         throwsA(
           isA<EufyCloudException>().having(
             (e) => e.message,
             'message',
-            contains('two-factor'),
+            allOf(
+              contains('not about your password'),
+              endsWith(': Failed to request.'),
+            ),
           ),
         ),
       );
+    });
+
+    group('the log', () {
+      late List<LogRecord> logged;
+      setUp(() => logged = captureLog());
+      String text() => logged.text;
+
+      test('describes a failed sign-in, without who it was', () async {
+        final service = EufyCloudService(
+          client: _eufy(
+            loginOverride: {
+              'code': 10000,
+              'msg': 'Failed to request for $_account.',
+              'data': {'captcha_id': 'cap-1'},
+            },
+          ),
+          seal: _fakeSeal,
+        );
+        await expectLater(
+          service.fetchAccount(email: _account, password: _accountPassword),
+          throwsA(isA<EufyCloudException>()),
+        );
+        expect(logged.single.level, LogLevel.warning);
+        expect(
+          text(),
+          allOf(
+            contains('$_apiHost/v2/passport/login'),
+            contains('http=200 code=10000'),
+            contains('Failed to request for <redacted>'),
+            contains('data={captcha_id}'),
+          ),
+        );
+        for (final secret in [_account, _accountPassword, _sealed, 'cap-1']) {
+          expect(text(), isNot(contains(secret)));
+        }
+      });
+
+      test('has each step of a good one, and none of the keys', () async {
+        await EufyCloudService(
+          client: _eufy(),
+          seal: _fakeSeal,
+        ).fetchAccount(email: _account, password: _accountPassword);
+        for (final step in ['sign-in', 'printer list', 'printer keys']) {
+          expect(text(), contains('eufyMake $step: POST'));
+        }
+        expect(logged.where((r) => r.level == LogLevel.warning), isEmpty);
+        for (final secret in [
+          _account,
+          _accountPassword,
+          _sealed,
+          'auth-tok-123',
+          'aabbccddeeff00112233445566778899',
+          'DSK-ABC',
+          'P2P-XYZ',
+          'ST-001',
+          'LICENSE',
+        ]) {
+          expect(text(), isNot(contains(secret)));
+        }
+      });
+
+      test('says what an answer that is not JSON was', () async {
+        final service = EufyCloudService(
+          client: MockClient(
+            (_) async => http.Response(
+              '<html>blocked</html>',
+              403,
+              headers: {'content-type': 'text/html'},
+            ),
+          ),
+          seal: _fakeSeal,
+        );
+        await expectLater(
+          service.fetchAccount(email: _account, password: _accountPassword),
+          throwsA(isA<EufyCloudException>()),
+        );
+        expect(text(), contains('http=403'));
+        expect(text(), contains('type=text/html'));
+      });
+    });
+
+    group('the emailed code', () {
+      const asked = {
+        'code': 0,
+        'data': {
+          'auth_token': 'temporary',
+          'user_id': '42',
+          'fa_info': {'step': 26052, 'info': ''},
+        },
+      };
+
+      Future<EufyAccount> signIn(
+        MockClient client, {
+        String? code,
+        String? token,
+      }) => EufyCloudService(client: client, seal: _fakeSeal).fetchAccount(
+        email: _account,
+        password: _accountPassword,
+        region: 'de',
+        emailedCode: code,
+        codeToken: token,
+      );
+
+      test('is asked for, and the temporary token used for no more', () async {
+        for (final reply in [
+          asked,
+          {...asked, 'code': 26052},
+        ]) {
+          final seen = <http.Request>[];
+          await expectLater(
+            signIn(_eufy(seen: seen, loginOverride: reply)),
+            throwsA(
+              isA<EufyCodeNeeded>()
+                  .having((e) => e.token, 'token', 'temporary')
+                  .having((e) => e.message, 'message', contains('emailed')),
+            ),
+          );
+          expect(seen, hasLength(1), reason: 'no printers are listed with it');
+          expect(seen.single.headers, isNot(contains('X-Auth-Token')));
+        }
+      });
+
+      test('goes back with the token it was asked with', () async {
+        final seen = <http.Request>[];
+        final account = await signIn(
+          _eufy(seen: seen),
+          code: '123456',
+          token: 'temporary',
+        );
+        expect(account.devices, hasLength(1));
+        final login = seen.first;
+        expect(jsonDecode(login.body)['verify_code'], '123456');
+        expect(login.headers['X-Auth-Token'], 'temporary');
+        expect(login.headers['Country'], 'DE');
+        for (final later in seen.skip(1)) {
+          expect(later.headers['X-Auth-Token'], 'auth-tok-123');
+          // md5 of the user id, 42.
+          expect(later.headers['Gtoken'], 'a1d0c6e83f027327d8461063f4ac58a6');
+        }
+      });
+
+      test('can be wrong, or too old', () async {
+        for (final (code, token, says) in [
+          (26050, 'temporary', 'not the code'),
+          (26123, 'temporary', 'not the code'),
+          (26051, null, 'expired'),
+        ]) {
+          await expectLater(
+            signIn(
+              _eufy(loginOverride: {'code': code, 'msg': 'no'}),
+              code: '123456',
+              token: 'temporary',
+            ),
+            throwsA(
+              isA<EufyCodeNeeded>()
+                  .having((e) => e.token, '$code token', token)
+                  .having((e) => e.message, '$code', contains(says)),
+            ),
+          );
+        }
+      });
+
+      test('is in no log, nor is its token', () async {
+        final logged = captureLog();
+        await expectLater(
+          signIn(
+            _eufy(
+              loginOverride: {'code': 26050, 'msg': '123456 for temporary'},
+            ),
+            code: '123456',
+            token: 'temporary',
+          ),
+          throwsA(isA<EufyCodeNeeded>()),
+        );
+        expect(logged.text, contains('26050'));
+        expect(logged.text, isNot(contains('123456')));
+        expect(logged.text, isNot(contains('temporary')));
+      });
     });
 
     test(

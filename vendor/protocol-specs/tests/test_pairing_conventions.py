@@ -18,10 +18,8 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEVICES_DIR = REPO_ROOT / "device-specs" / "devices"
 DOCS_DIR = REPO_ROOT / "docs" / "devices"
 SCHEMA = json.loads((REPO_ROOT / "device-specs" / "schema.json").read_text(encoding="utf-8"))
 
@@ -39,20 +37,6 @@ LINK_LAYER_MODES = {
     "out_of_band",
     "legacy_pin",
 }
-
-
-def _load_specs() -> dict[str, dict]:
-    return {
-        path.stem: yaml.safe_load(path.read_text(encoding="utf-8"))
-        for path in sorted(DEVICES_DIR.glob("*.yaml"))
-    }
-
-
-@pytest.fixture(scope="module")
-def specs() -> dict[str, dict]:
-    loaded = _load_specs()
-    assert loaded, "no device specs found"
-    return loaded
 
 
 def pairings(specs: dict[str, dict]):

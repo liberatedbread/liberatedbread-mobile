@@ -1,0 +1,225 @@
+# XYAO LED matrix device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "XYAO LED Matrix"
+  manufacturer: "Unknown (sold for use with the XYAO LED app by Smadom)"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "XYAO LED"
+      package: "com.smadom.xyaoled"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.smadom.xyaoled"
+  testing:
+    status: untested
+    notes: >
+      This project has not driven one. The wire format is from
+      samcgn/xyaoled-control (MIT licence), whose author worked it out from
+      captures and uses it on one 64x16 panel. Our own check of the vendor app
+      only confirms that it carries the same three UUIDs.
+  protocol: "ble"
+  category: "display"
+  category_hierarchy: ["display", "led_matrix"]
+  type: "led-matrix-panel"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  notes: >
+    A 64x16 RGB LED panel controlled by the XYAO LED app. It shows text, images
+    and animations from a playlist that it loops.
+
+    A SESSION NEEDS A HANDSHAKE THAT CANNOT BE WORKED OUT YET. The first frame
+    after connecting carries a time and a 6-byte token tied to that time. The
+    panel ignores every command until it accepts one. How the token is made is
+    not known. The panel does accept an old handshake again, so a client can
+    replay one recorded from the owner's own app. Until then the commands below
+    do nothing.
+
+    NOT THE SAME AS other panels that use AE00: that is a stock JieLi service
+    found on many products, where it often carries firmware updates (it does on
+    iLEDColor and iDotMatrix panels). Recognise this one by its name.
+  identification:
+    local_name_prefix: "XyaoLED"
+    notes: >
+      AE00 is a shared JieLi service, so it is not listed here. Whether the
+      panel advertises it is not recorded.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "XyaoLED"
+        notes: "After connecting, check for service AE00 with AE01 and AE02."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision and no account. The handshake has to be sent on every connection."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, subscribe to AE02, then send a recorded handshake to AE01."
+        ble:
+          advertised_name: "XyaoLED"
+          pairing_required: false
+        steps:
+          - action: "Close the phone app; the panel takes one connection at a time."
+            actor: "user"
+          - action: "Scan for the XyaoLED name, connect and subscribe to AE02."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+          - action: "Write a handshake recorded from the owner's own app to AE01."
+            actor: "client"
+            expect: "A status message on AE02 starting 88 ff 00 05. If none comes, the panel did not accept the handshake."
+            request:
+              protocol: "ble_gatt"
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "No factory reset is known. The clear command empties the screen and the playlist only."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Disconnect the old client and connect the new one."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The handshake token is the only gate, and an old one is accepted again."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the phone app or any other client that is connected."
+    notes: "xyaoled-control connects without pairing."
+
+services:
+  - uuid: "0000ae00-0000-1000-8000-00805f9b34fb"
+    name: "XYAO LED Control Service"
+    verification: "reported"
+    notes: "A stock JieLi service number used by many products. Do not identify a panel by it."
+    characteristics:
+      - uuid: "0000ae01-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write_without_response"]
+        notes: >
+          Values below are complete frames with sequence number 1; the layout is
+          in protocol_details.frame. Send none before the handshake has been
+          accepted. Split a long frame into writes of at most 512 bytes and no
+          more than MTU - 3, about 20 ms apart; the panel joins them using the
+          length in the header.
+        commands:
+          power_on:
+            description: "Turn the panel on"
+            value: [0x99, 0xAA, 0x00, 0x2E, 0xFF, 0x88, 0x0E, 0x00, 0x11, 0x00, 0x01, 0x01, 0x01, 0x01]
+            verification: "reported"
+          power_off:
+            description: "Turn the panel off"
+            value: [0x99, 0xAA, 0x00, 0x2E, 0xFF, 0x88, 0x0E, 0x00, 0x11, 0x00, 0x01, 0x02, 0x01, 0x01]
+            verification: "reported"
+          set_brightness:
+            description: "Set brightness, 0-100"
+            template: [0x99, 0xAA, 0x00, 0x2E, 0xFF, 0x88, 0x0D, 0x00, 0x12, 0x00, 0x01, 0x01, "{level}"]
+            parameters:
+              level: { type: "uint8", min: 0, max: 100, unit: "%" }
+            verification: "reported"
+          clear:
+            description: "Clear the screen and the stored playlist. Without this, each new picture is added to the loop."
+            value: [0x99, 0xAA, 0x00, 0x2E, 0xFF, 0x88, 0x11, 0x00, 0x05, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+      - uuid: "0000ae02-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["notify"]
+        notes: "Status and acknowledgements; see protocol_details.notifications. Each message ends in a checksum byte."
+
+protocol_details:
+  frame:
+    verification: "reported"
+    layout: "99 aa 00 2e ff 88 | total length u16 LE | command type u16 LE | sequence u8 | parameters"
+    notes: "The length counts the whole frame. It may not pass 10000. Commands carry no checksum."
+    max_bytes: 10000
+    header_bytes: 11
+  command_types:
+    handshake: 0x0000
+    clear: 0x0005
+    power: 0x0011
+    brightness: 0x0012
+    prepare_image: 0x0204
+    image: 0x0207
+    image_continued: 0x0209
+  handshake:
+    verification: "reported"
+    frame_bytes: 31
+    layout: "Frame header with type 0 and sequence 1, then 00, year - 2000, month, day, hour, minute, second, ISO weekday, 01 00, a 6-byte token and four zero bytes"
+    notes: >
+      The token depends on the time in the same frame, so changing the time
+      breaks it. No working frame is given here. Record one from your own app;
+      xyaoled-control has a capture parser that finds it.
+  notifications:
+    verification: "reported"
+    checksum: "The last byte is the sum of all the bytes before it, modulo 256."
+    status:
+      prefix_hex: "88ff0005"
+      fields:
+        width: { offset: 6, length: 2, endianness: "little", unit: "pixels" }
+        height: { offset: 8, length: 2, endianness: "little", unit: "pixels" }
+        power: { offset: 11, length: 1, values: { 1: "on", 2: "off" } }
+      notes: "Sent when a handshake is accepted. Brightness is in the later bytes, but its place was not the same in every capture."
+      example_hex: "88ff00050102400010000401016406010050180201010000bc"
+      example_notes: "Built for this spec from the documented fields, for a 64x16 panel that is on."
+    image_done:
+      prefix_hex: "88ff0501"
+      notes: "Sent when an image or animation has fully arrived."
+  image_upload:
+    verification: "reported"
+    order: "Send prepare_image with parameters ff 00, then image, then any image_continued frames. Wait for image_done."
+    one_colour:
+      layout: "25 header bytes, then 128 bytes for each 64x16 frame"
+      header:
+        length: { offset: 0, length: 2, endianness: "little", note: "12 + 128 x frames" }
+        constant: { offset: 2, hex: "00020002010000" }
+        frame_count: { offset: 9, length: 1 }
+        mode: { offset: 11, length: 1, values: { 0: "scroll", 3: "still or pages" } }
+        colour: { offset: 16, length: 3, note: "Red, green, blue" }
+        constant_ff: { offset: 21, hex: "ff" }
+        scroll: { offset: 22, length: 1, values: { 0: "off", 1: "on" } }
+        speed: { offset: 23, length: 1, note: "Scroll speed, or time per page" }
+      header_notes: "Bytes not listed are zero."
+      bitmap: "Rows from the top, eight bytes per row. The least significant bit is the leftmost pixel."
+    full_colour:
+      still: "GIF length u16 LE, then 00 02 00 01 01 00 00 01 00 08 00, then a 64x16 GIF89a file"
+      animation: "GIF length u16 LE, then 00 03 00, four bytes that do not matter, the frame count, 00 03 00, then the first part of the GIF"
+      continued: "In image_continued frames: length of this part u16 LE, then 00 02 00, then the part"
+      notes: "An animation needs at least one image_continued frame even when it is small. The length limits a GIF to 65535 bytes."
+
+remaining_unknowns:
+  - "How the handshake token is worked out, and whether a handshake recorded from one panel works on another."
+  - "Panels other than 64x16. The status message has a size field, but only one size is on record."
+  - "The rest of the status message, including where brightness is."
+  - "Firmware updates. None are recorded for this panel."
+  - "Who makes the panel. No FCC ID or manual was found."
+
+helpful_urls:
+  - title: "samcgn/xyaoled-control"
+    url: "https://github.com/samcgn/xyaoled-control"
+    kind: "implementation"
+    description: "Python client, command line tool and Home Assistant integration (MIT). The source of this spec's wire format, including the tool that finds your handshake in a capture."
+  - title: "XYAO LED app on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.smadom.xyaoled"
+    kind: "vendor_support"
+    description: "The vendor's Android app."

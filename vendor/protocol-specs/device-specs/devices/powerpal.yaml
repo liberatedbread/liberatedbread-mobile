@@ -1,0 +1,249 @@
+# Powerpal electricity meter reader — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: WeekendWarrior1/powerpal_ble, its Arduino sketch and its ESPHome
+# component.
+
+device:
+  name: "Powerpal Energy Monitor"
+  manufacturer: "Powerpal (Amber Electric)"
+  manufacturer_status: "active"
+  aliases: ["Powerpal"]
+  testing:
+    status: untested
+    notes: "Written from open-source clients. Not tried on a Powerpal by this project."
+  protocol: "ble"
+  type: "energy-monitor"
+  category: "energy"
+  notes: >
+    A battery reader that sticks over the blinking light of an electricity
+    meter and counts the blinks. It stores the counts and hands them to a phone
+    over Bluetooth, so it can be read without the vendor's app or cloud once
+    it has been set up.
+
+    It counts pulses, not energy. Energy is pulses divided by the number of
+    pulses per kWh printed on the electricity meter, often 1000.
+
+  companion_apps:
+    - name: "Powerpal"
+      platform: "android"
+      package: "net.powerpal.PowerPal"
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Powerpal publishes no Bluetooth protocol. Owners worked it out."
+
+  identification:
+    notes: "Nothing in its broadcast is known. Once connected, look for service 59daabcd-12f4-25a6-7d4f-55961dce4205."
+
+  discovery:
+    none: >
+      What it broadcasts was never recorded: neither its name nor whether its
+      service UUID is there. The known clients connect by address, which is
+      printed on the sticker. Choose it by hand until someone records its
+      broadcast.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Set it up once in the vendor's app, which places the sensor and sets its clock and sensitivity. Reading it after that needs only the six-digit code."
+    methods:
+      - type: "ble_provisioning"
+        name: "Set it up in the app, then read it directly"
+        verified: false
+        basis: "The powerpal_ble project's sketch and ESPHome component."
+        description: "Set up once with the app. After that, pair, unlock with the code, and subscribe to the counts."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Set the Powerpal up in the vendor's app, if that has not been done."
+            actor: "user"
+            expect: "The app shows readings."
+          - action: "Find the six-digit pairing code in the info pack or the Powerpal app."
+            actor: "user"
+          - action: "Disconnect the phone that uses the Powerpal app."
+            actor: "user"
+          - action: "Connect and pair, giving the code if asked for a passkey."
+            actor: "client"
+          - action: "Write the code to 59da0011."
+            actor: "client"
+            expect: "The other characteristics can now be read."
+          - action: "Subscribe to 59da0001."
+            actor: "client"
+            expect: "A time and a pulse count at every interval."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["six-digit pairing code", "Powerpal cloud key", "device ID"]
+      issued_to_client: []
+      notes: "Anyone who has the code can read the cloud key and device ID from the sensor, and with them the usage history in the cloud. Do not log or share them."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    pin:
+      source: "printed_label"
+      length: 6
+      notes: "In the info pack and in the app. It is different for each Powerpal."
+    enter_pairing_mode:
+      required: false
+      notes: "The clients pair with encryption first and then write the code to 59da0011 on every connection. The sketch offers the same code if the link asks for a passkey; whether it does is not recorded."
+
+initialization:
+  - characteristic: "59da0011-12f4-25a6-7d4f-55961dce4205"
+    when: "connect"
+    description: >
+      Send the unlock command on this characteristic with
+      credential:pairing_code: the six-digit code as a uint32, low byte
+      first. Do it on every connection, after pairing and before any other
+      read, write or subscribe.
+    notes: >
+      No fixed bytes can be given here because the code is different for each
+      Powerpal, so this step is stated in words and a client runs
+      commands.unlock itself. Until it is written, only this characteristic
+      answers.
+
+services:
+  - uuid: "59daabcd-12f4-25a6-7d4f-55961dce4205"
+    name: "Powerpal"
+    notes: "Only the pairing code works until it has been written."
+    characteristics:
+      - uuid: "59da0011-12f4-25a6-7d4f-55961dce4205"
+        name: "Pairing code"
+        properties: ["read", "write", "notify", "indicate"]
+        commands:
+          unlock:
+            description: "Send the six-digit code as a number, low byte first. 123123 is f3 e0 01 00, and 024024 is sent as 24024."
+            template: ["{code}"]
+            parameters:
+              code: {type: "uint32", endianness: "little", source: "credential:pairing_code", description: "The Powerpal's own code."}
+            verification: "reported"
+      - uuid: "59da0001-12f4-25a6-7d4f-55961dce4205"
+        name: "Measurement"
+        properties: ["read", "write", "notify"]
+        notes: "Sent once per interval. More bytes follow in the captured example; their meaning is not known."
+        format:
+          - {offset: 0, length: 4, name: "time", type: "uint32", endianness: "little", unit: "s", role: "timestamp", notes: "Unix time."}
+          - {offset: 4, length: 2, name: "pulses", type: "uint16", endianness: "little", notes: "Blinks counted in this interval."}
+      - uuid: "59da0013-12f4-25a6-7d4f-55961dce4205"
+        name: "Interval"
+        properties: ["read", "write", "notify", "indicate"]
+        format:
+          - {offset: 0, length: 4, name: "interval", type: "uint32", endianness: "little", unit: "min"}
+        commands:
+          set_interval:
+            description: "Minutes covered by each measurement."
+            template: ["{minutes}"]
+            parameters:
+              minutes: {type: "uint32", endianness: "little", min: 1, max: 15, unit: "min"}
+            advanced: true
+            advanced_reason: "A shorter interval uses more battery, and makes the Powerpal resend stored counts, which can be added twice."
+            verification: "reported"
+      - uuid: "59da0002-12f4-25a6-7d4f-55961dce4205"
+        name: "History request"
+        properties: ["write", "indicate"]
+        notes: "Asks for stored measurements between two times. The request layout was not recorded."
+      - uuid: "59da0003-12f4-25a6-7d4f-55961dce4205"
+        name: "Pulse"
+        properties: ["read", "notify"]
+        notes: "One notification with a time for every blink. Probably hard on the battery."
+      - uuid: "59da0004-12f4-25a6-7d4f-55961dce4205"
+        name: "Clock"
+        properties: ["read", "write", "notify", "indicate"]
+        notes: "Set by the app at setup. Leave it alone: stored counts are filed by this clock."
+      - uuid: "59da0005-12f4-25a6-7d4f-55961dce4205"
+        name: "Stored range"
+        properties: ["read", "write"]
+        notes: "Seems to hold the times of the first and last stored measurement."
+      - uuid: "59da0008-12f4-25a6-7d4f-55961dce4205"
+        name: "Light sensitivity"
+        properties: ["read", "write", "notify", "indicate"]
+        notes: "Set in the app at setup. A wrong value makes it miss blinks."
+      - uuid: "59da0009-12f4-25a6-7d4f-55961dce4205"
+        name: "Cloud key"
+        properties: ["read", "write", "notify", "indicate"]
+        notes: "Secret: it opens the owner's data in the Powerpal cloud. Do not read it unless you need it, and do not overwrite it."
+      - uuid: "59da0010-12f4-25a6-7d4f-55961dce4205"
+        name: "Device ID"
+        properties: ["read", "write", "notify", "indicate"]
+        notes: "The serial number, also used by the cloud. Do not log or overwrite it."
+      - uuid: "59da0012-12f4-25a6-7d4f-55961dce4205"
+        name: "Time since last pulse"
+        properties: ["read"]
+        notes: "In milliseconds. The app seems to use it for the live power figure. Its layout was not recorded."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%"}
+
+protocol_details:
+  energy:
+    energy_kwh: "pulses / pulses_per_kwh"
+    average_power_w: "pulses x 60000 / (interval_minutes x pulses_per_kwh)"
+    pulses_per_kwh: "Printed on the electricity meter. Ask the owner; the Powerpal does not say."
+  repeated_measurements: >
+    After a reconnect or a shorter interval the Powerpal sends counts it has
+    stored. Remember the last time you counted and skip anything at or before
+    it, so energy is not added twice.
+  worked_example:
+    source: "The notification in the powerpal_ble README."
+    data: "70 07 62 62 04 00 d0 65 c4 bd d1 01 07 3f 7b 9e 6c 3e a0 73"
+    time: 1650591600
+    pulses: 4
+    average_power_w: "240 at a 1 minute interval and 1000 pulses per kWh"
+
+entities:
+  - platform: "sensor"
+    name: "Pulses"
+    state_characteristic: "59da0001-12f4-25a6-7d4f-55961dce4205"
+    state_mapping:
+      value: "pulses"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_level"
+
+remaining_unknowns:
+  - "What it broadcasts: its name, and whether the service UUID is there."
+  - "Whether the Bluetooth link itself asks for a passkey, and whether it remembers phones."
+  - "The rest of the measurement, the history request, and the layouts of the clock and sensitivity."
+  - "Whether a new Powerpal can be set up without the app."
+
+helpful_urls:
+  - title: "powerpal_ble"
+    url: "https://github.com/WeekendWarrior1/powerpal_ble"
+    description: "Arduino sketch, ESPHome component and the notes this spec follows."
+  - title: "Powerpal"
+    url: "https://www.powerpal.net/"
+    description: "Vendor's site."
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      url: "https://github.com/WeekendWarrior1/powerpal_ble/tree/84c460de9b8ea2407cd480e6c43bb83bde49fd64"
+      description: "README and sketch: characteristics, pairing code, interval and measurement."
+    - type: "open_source"
+      url: "https://github.com/WeekendWarrior1/esphome/tree/powerpal_ble/esphome/components/powerpal_ble"
+      description: "ESPHome component: order of steps, energy and power, battery level."

@@ -1,0 +1,302 @@
+# Adafruit Bluefruit LE modules and boards — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Adafruit's Bluefruit LE Connect and UART Friend guides.
+#   - Adafruit's app, Bluefruit_LE_Connect_Android_V4 at
+#     1ad31a97f90315da7403585d9ad64f6e9c1ca3fa, and Arduino library,
+#     Adafruit_BluefruitLE_nRF51 at 16412c28c5d25eb2577c0d5bbac85f3c7dc7baae.
+
+device:
+  name: "Adafruit Bluefruit LE"
+  manufacturer: "Adafruit"
+  manufacturer_status: "active"
+  aliases: ["Bluefruit LE UART Friend", "Bluefruit LE SPI Friend", "Bluefruit LE Shield", "Bluefruit LE Micro", "Feather 32u4 Bluefruit LE", "Feather M0 Bluefruit LE"]
+  companion_apps:
+    - {name: "Bluefruit Connect", package: "com.adafruit.bluefruit.le.connect.v4", role: "primary", platform: "android"}
+  testing:
+    status: untested
+    notes: "Written from Adafruit's guides and source. Not tried on a Bluefruit by this project."
+  protocol: "ble"
+  type: "development-board"
+  category: "other"
+  notes: >
+    Bluetooth modules and boards for hobby projects. They pass bytes between
+    a phone and the project over a UART service. Adafruit's app also has a
+    controller that sends small packets for buttons, colours and the phone's
+    sensors.
+
+    What a packet does depends on the sketch on the board. The packets below
+    work with Adafruit's controller example and sketches built like it.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/adafruit/Adafruit_BluefruitLE_nRF51"
+    upstream_docs:
+      - url: "https://learn.adafruit.com/bluefruit-le-connect/controller"
+        title: "Bluefruit LE Connect: Controller"
+        covers: "Controller packets."
+
+  identification:
+    local_name_prefix: "Adafruit Bluefruit LE"
+    notes: "The default name. A sketch can change it. The UART service is Nordic's and many other products use it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Adafruit Bluefruit LE"
+        notes: "For a renamed board, let the user pick it and check that it has the UART service."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The board needs a sketch that uses the UART service. No account is needed."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Adafruit's guides."
+        description: "Load a sketch, connect, and send packets."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Load a sketch such as the library's controller example."
+            actor: "user"
+          - action: "Connect, subscribe to 6e400003 and write to 6e400002."
+            actor: "client"
+            expect: "The example prints each packet on its serial port."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the module's name and settings back."
+      procedures:
+        - name: "Hold the DFU pin or button"
+          verified: false
+          basis: "Adafruit's UART Friend guide, Factory Reset."
+          hold_seconds: 5
+          steps:
+            - action: "Connect the DFU pin to ground, or hold the DFU button, for more than 5 seconds."
+              actor: "user"
+              expect: "The red and blue lights blink."
+            - action: "Let go."
+              actor: "user"
+              expect: "The module resets."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The UART is open to anyone nearby unless the sketch adds a check."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "None is needed for the UART."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "UART"
+    notes: "Nordic's UART service. Shared, so do not identify the board by it."
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "To the board"
+        properties: ["write", "write_without_response"]
+        notes: "Controller packets start with '!' and a letter. The last byte makes the whole packet add up to 0xff."
+        commands:
+          send_text:
+            description: "Send bytes as they are."
+            template: ["{data}"]
+            parameters:
+              data: {type: "bytes", min_length: 1, max_length: 20}
+            verification: "reported"
+          button_1_press:
+            description: "Button 1 pressed."
+            value: [0x21, 0x42, 0x31, 0x31, 0x3a]
+            verification: "reported"
+          button_1_release:
+            description: "Button 1 let go."
+            value: [0x21, 0x42, 0x31, 0x30, 0x3b]
+            verification: "reported"
+          button_2_press:
+            description: "Button 2 pressed."
+            value: [0x21, 0x42, 0x32, 0x31, 0x39]
+            verification: "reported"
+          button_2_release:
+            description: "Button 2 let go."
+            value: [0x21, 0x42, 0x32, 0x30, 0x3a]
+            verification: "reported"
+          button_3_press:
+            description: "Button 3 pressed."
+            value: [0x21, 0x42, 0x33, 0x31, 0x38]
+            verification: "reported"
+          button_3_release:
+            description: "Button 3 let go."
+            value: [0x21, 0x42, 0x33, 0x30, 0x39]
+            verification: "reported"
+          button_4_press:
+            description: "Button 4 pressed."
+            value: [0x21, 0x42, 0x34, 0x31, 0x37]
+            verification: "reported"
+          button_4_release:
+            description: "Button 4 let go."
+            value: [0x21, 0x42, 0x34, 0x30, 0x38]
+            verification: "reported"
+          up_press:
+            description: "Up pressed."
+            value: [0x21, 0x42, 0x35, 0x31, 0x36]
+            verification: "reported"
+          up_release:
+            description: "Up let go."
+            value: [0x21, 0x42, 0x35, 0x30, 0x37]
+            verification: "reported"
+          down_press:
+            description: "Down pressed."
+            value: [0x21, 0x42, 0x36, 0x31, 0x35]
+            verification: "reported"
+          down_release:
+            description: "Down let go."
+            value: [0x21, 0x42, 0x36, 0x30, 0x36]
+            verification: "reported"
+          left_press:
+            description: "Left pressed."
+            value: [0x21, 0x42, 0x37, 0x31, 0x34]
+            verification: "reported"
+          left_release:
+            description: "Left let go."
+            value: [0x21, 0x42, 0x37, 0x30, 0x35]
+            verification: "reported"
+          right_press:
+            description: "Right pressed."
+            value: [0x21, 0x42, 0x38, 0x31, 0x33]
+            verification: "reported"
+          right_release:
+            description: "Right let go."
+            value: [0x21, 0x42, 0x38, 0x30, 0x34]
+            verification: "reported"
+          color_red:
+            description: "Colour red."
+            value: [0x21, 0x43, 0xff, 0x00, 0x00, 0x9c]
+            verification: "reported"
+          color_green:
+            description: "Colour green."
+            value: [0x21, 0x43, 0x00, 0xff, 0x00, 0x9c]
+            verification: "reported"
+          color_blue:
+            description: "Colour blue."
+            value: [0x21, 0x43, 0x00, 0x00, 0xff, 0x9c]
+            verification: "reported"
+          color_off:
+            description: "Colour off (black)."
+            value: [0x21, 0x43, 0x00, 0x00, 0x00, 0x9b]
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "From the board"
+        properties: ["notify"]
+        notes: "Whatever the sketch sends."
+
+payload_formats:
+  ButtonPacket:
+    description: "Five bytes, sent when a button is pressed and again when it is let go."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "21 42, '!B'."}
+      - {index: 2, length: 1, name: "button", type: "string", description: "'1'-'4', or '5' up, '6' down, '7' left, '8' right."}
+      - {index: 3, length: 1, name: "state", type: "string", description: "'1' pressed, '0' let go."}
+      - {index: 4, length: 1, name: "checksum", role: "framing", description: "0xff minus the low byte of the sum of the others."}
+    example: "21 42 31 31 3a"
+  ColorPacket:
+    description: "Six bytes."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "21 43, '!C'."}
+      - {index: 2, length: 1, name: "red"}
+      - {index: 3, length: 1, name: "green"}
+      - {index: 4, length: 1, name: "blue"}
+      - {index: 5, length: 1, name: "checksum", role: "framing", description: "As in ButtonPacket."}
+    example: "21 43 ff 00 00 9c"
+  SensorPacket:
+    description: "'!' and a letter, 32-bit floats with the low byte first, then the checksum."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "'!A' acceleration, '!G' gyroscope, '!M' compass, '!Q' quaternion, '!L' location."}
+      - {index: 2, length: 0, name: "values", description: "x, y, z. For Q: x, y, z, w. For L: latitude, longitude, altitude."}
+
+entities:
+  - platform: "button"
+    name: "Button 1"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "button_1_press"}
+  - platform: "button"
+    name: "Button 2"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "button_2_press"}
+  - platform: "button"
+    name: "Button 3"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "button_3_press"}
+  - platform: "button"
+    name: "Button 4"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "button_4_press"}
+  - platform: "button"
+    name: "Up"
+    key: "up"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "up_press"}
+  - platform: "button"
+    name: "Down"
+    key: "down"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "down_press"}
+  - platform: "button"
+    name: "Left"
+    key: "left"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "left_press"}
+  - platform: "button"
+    name: "Right"
+    key: "right"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "right_press"}
+
+remaining_unknowns:
+  - "Default names of the newer nRF52 boards, which are programmed directly."
+
+helpful_urls:
+  - title: "Bluefruit LE Connect: Controller"
+    url: "https://learn.adafruit.com/bluefruit-le-connect/controller"
+    kind: "protocol_writeup"
+    description: "Controller packets."
+  - title: "Bluefruit LE UART Friend: Factory Reset"
+    url: "https://learn.adafruit.com/introducing-the-adafruit-bluefruit-le-uart-friend/factory-reset"
+    kind: "manual"
+    description: "Adafruit's guide for the UART Friend; the reset is the same on the SPI version."
+  - title: "Adafruit_BluefruitLE_nRF51"
+    url: "https://github.com/adafruit/Adafruit_BluefruitLE_nRF51"
+    kind: "implementation"
+    description: "Arduino library with the controller example."
+
+evidence:
+  artifacts:
+    - type: "vendor_source"
+      artifact: "adafruit/Bluefruit_LE_Connect_Android_V4 at 1ad31a97f90315da7403585d9ad64f6e9c1ca3fa"
+      url: "https://github.com/adafruit/Bluefruit_LE_Connect_Android_V4"
+      description: "UART direction, controller packets and checksum."
+    - type: "vendor_source"
+      artifact: "adafruit/Adafruit_BluefruitLE_nRF51 at 16412c28c5d25eb2577c0d5bbac85f3c7dc7baae"
+      url: "https://github.com/adafruit/Adafruit_BluefruitLE_nRF51"
+      description: "The receiving side, and the default name."

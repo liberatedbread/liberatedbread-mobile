@@ -983,7 +983,7 @@ entities:
     commands:
       turn_on: "safe_mode_on"
       turn_off: "safe_mode_off"
-    notes: "Advanced. Current state is parameter byte 0x94 (read_parameter_page_09, reply byte 7); the gear cap is 0x95 (reply byte 8), set with safe_mode_max_gear_*. Send save_parameters after changing it."
+    notes: "Current state is parameter byte 0x94 (read_parameter_page_09, reply byte 7); the gear cap is 0x95 (reply byte 8), set with safe_mode_max_gear_*. Send save_parameters after changing it."
   - platform: "switch"
     name: "Cruise Control"
     variants: ["X1 Pro", "X1 Max", "X1 Skate", "Flex SE", "Flex (2022)", "Flex", "Atlas"]
@@ -991,7 +991,7 @@ entities:
     commands:
       turn_on: "cruise_control_on"
       turn_off: "cruise_control_off"
-    notes: "Advanced. Current state is parameter byte 0x98 (read_parameter_page_09, reply byte 11). The app hides this for the Wave."
+    notes: "Current state is parameter byte 0x98 (read_parameter_page_09, reply byte 11). The app hides this for the Wave."
   - platform: "switch"
     name: "Free Mode"
     command_characteristic: "0000f1f1-0000-1000-8000-00805f9b34fb"

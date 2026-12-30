@@ -29,14 +29,14 @@ wire.
 
 from __future__ import annotations
 
+import json
 import re
-from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 import pytest
-import yaml
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEVICES = REPO_ROOT / "device-specs" / "devices"
+from catalogue import catalogue, load_spec
+
 
 _PLACEHOLDER = re.compile(r"\{([a-zA-Z0-9_]+)\}")
 _SOURCE_KINDS = ("input", "capture", "literal", "handshake", "credential")
@@ -47,12 +47,11 @@ _SOURCE_KINDS = ("input", "capture", "literal", "handshake", "credential")
 # --------------------------------------------------------------------------- #
 def _methods_with_flows():
     found = []
-    for path in sorted(DEVICES.glob("*.yaml")):
-        spec = yaml.safe_load(path.read_text())
+    for stem, spec in catalogue().items():
         methods = spec.get("device", {}).get("setup", {}).get("methods", []) or []
         for method in methods:
             if "token_flow" in method:
-                found.append((path.name, method))
+                found.append((f"{stem}.yaml", method))
     return found
 
 
@@ -60,12 +59,11 @@ FLOWS = _methods_with_flows()
 FLOW_IDS = [name for name, _ in FLOWS]
 
 
-def _load(device):
-    spec = yaml.safe_load((DEVICES / device).read_text())
-    for method in spec["device"]["setup"]["methods"]:
+def _load(stem):
+    for method in load_spec(stem)["device"]["setup"]["methods"]:
         if "token_flow" in method:
             return method
-    raise AssertionError(f"no token_flow in {device}")
+    raise AssertionError(f"no token_flow in {stem}")
 
 
 # --------------------------------------------------------------------------- #
@@ -146,6 +144,71 @@ def _resolve_source(expr, inputs, captures, seal):
     raise FlowError(f"unknown source kind in {expr!r}")
 
 
+_HOSTNAME = re.compile(
+    r"(?=.{1,253}\Z)(?:(?!-)[A-Za-z0-9-]{1,63}(?<!-)\.)+[A-Za-z][A-Za-z0-9-]{0,62}(?<!-)\Z"
+)
+
+
+def _safe_base(value):
+    """A captured base URL, as a client must accept it: https, a plain host."""
+    url = str(value) if "://" in str(value) else f"https://{value}"
+    _check_url(url)
+    return url.rstrip("/")
+
+
+def _check_url(url):
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        raise FlowError(f"refusing a non-https URL {url!r}")
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        raise FlowError(f"refusing user-info in {url!r}")
+    if not _HOSTNAME.match(parts.hostname or ""):
+        raise FlowError(f"refusing host {parts.hostname!r} in {url!r}")
+
+
+def _url(req, inputs, captures):
+    """Build a request's URL the way docs/api/spec-format.md tells a client to.
+
+    A value in the host part is validated as a hostname, a captured base must be
+    https, and a value in the path or query is percent-encoded.
+    """
+    scope = {**inputs, **captures}
+    path = req["path"]
+    host = req.get("host")
+    base = ""
+    if host:
+        if host["source"] == "literal":
+            base = host["value"]
+        elif host["source"] == "region_table":
+            table = host["table"]
+            region = inputs.get("region")
+            picked = [g["host"] for g in table.get("groups", []) if region in g["regions"]]
+            base = picked[0] if picked else table["default"]
+        else:
+            base = captures[host["capture"]]
+        base = _safe_base(base)
+    elif path.startswith("{"):
+        name, _, path = path[1:].partition("}")
+        base = _safe_base(scope[name])
+    else:
+        scheme, sep, rest = path.partition("://")
+        authority, slash, tail = rest.partition("/")
+        authority = _subst(authority, scope)
+        if not _HOSTNAME.match(authority):  # the whole host, before it is joined to anything
+            raise FlowError(f"refusing host {authority!r} built from {req['path']!r}")
+        base, path = f"{scheme}{sep}{authority}", f"{slash}{tail}"
+
+    def encoded(match):
+        key = match.group(1)
+        if key not in scope:
+            raise FlowError(f"unresolved placeholder {{{key}}} in {req['path']!r}")
+        return quote(str(scope[key]), safe="")
+
+    url = base + _PLACEHOLDER.sub(encoded, path)
+    _check_url(url)
+    return url
+
+
 def run_flow(method, inputs, replies, seal=None):
     """Execute a token_flow against canned replies keyed by request id.
 
@@ -159,6 +222,7 @@ def run_flow(method, inputs, replies, seal=None):
     def scope():
         return {**inputs, **captures}
 
+    urls = {}
     for req in flow["requests"]:
         rid = req["id"]
         # Resolving these is the point even though the reply is canned:
@@ -167,7 +231,10 @@ def run_flow(method, inputs, replies, seal=None):
         host = req.get("host")
         if host and host.get("source") == "capture":
             captures[host["capture"]]  # must already exist
+        urls[rid] = _url(req, inputs, captures)
         for header in req.get("headers", []):
+            if header.get("optional") and not _available(header["source"], inputs, captures):
+                continue
             _resolve_source(header["source"], inputs, captures, seal)
         for field in req.get("body", []):
             if field.get("optional") and not _available(field["source"], inputs, captures):
@@ -183,6 +250,7 @@ def run_flow(method, inputs, replies, seal=None):
                 pass
 
     devices = _extract_devices(method, replies)
+    run_flow.urls = urls  # the last run's URLs, for the tests that look at them
     return captures, devices
 
 
@@ -267,7 +335,8 @@ def test_every_source_and_placeholder_resolves_in_order(method):
         if host and host.get("source") == "capture":
             assert host["capture"] in produced, f"{rid}: host capture used too early"
         for header in req.get("headers", []):
-            check_source(header["source"], f"{rid} header {header['name']}")
+            if not header.get("optional"):
+                check_source(header["source"], f"{rid} header {header['name']}")
         for field in req.get("body", []):
             if not field.get("optional"):
                 check_source(field["source"], f"{rid} body {field['field']}")
@@ -287,6 +356,20 @@ def test_every_source_and_placeholder_resolves_in_order(method):
         req_ids.append(rid)
 
     assert len(req_ids) == len(set(req_ids)), f"duplicate request id in {req_ids}"
+    # Optional values and prompt pictures may come from a retry, but some request
+    # still has to produce them.
+    retry_sources = [i["image"] for i in flow.get("inputs", []) if "image" in i]
+    for req in flow["requests"]:
+        fields = [*req.get("headers", []), *req.get("body", [])]
+        retry_sources += [f["source"] for f in fields if f.get("optional")]
+    for expr in retry_sources:
+        kind, _, rest = expr.partition(":")
+        known = {"capture": produced, "input": inputs}.get(kind)
+        assert known is None or rest in known, f"nothing supplies {expr!r}"
+    for req in flow["requests"]:
+        for outcome in req.get("outcomes", []):
+            unknown = set(outcome.get("clears", [])) - inputs - produced
+            assert not unknown, f"{req['id']}: clears unknown {unknown}"
 
     result = flow.get("result")
     if result:
@@ -307,7 +390,7 @@ ROOMBA_PASSWORD = ":1:1486937829:gktkDoYpWaDxCfGh"
 
 
 def test_roomba_flow_yields_the_blid_and_password():
-    method = _load("irobot-roomba.yaml")
+    method = _load("irobot-roomba")
     inputs = {"country_code": "US", "email": "nobody@example.com", "password": "pw"}
     replies = {
         "discover": {
@@ -346,7 +429,7 @@ def test_roomba_flow_yields_the_blid_and_password():
 
 def test_roomba_flow_needs_the_login_base_before_it_can_log_in():
     """Drop the deployment the discovery named and the flow fails at resolve."""
-    method = _load("irobot-roomba.yaml")
+    method = _load("irobot-roomba")
     inputs = {"country_code": "US", "email": "n@e.com", "password": "pw"}
     replies = {
         "discover": {
@@ -368,7 +451,7 @@ E1_SN = "Z1AB2300000000A1"
 
 
 def test_eufymake_e1_flow_yields_the_three_per_device_keys():
-    method = _load("eufymake-e1.yaml")
+    method = _load("eufymake-e1")
     inputs = {"email": "nobody@example.com", "password": "pw", "region": "US"}
 
     sealed = {}
@@ -421,11 +504,223 @@ def test_eufymake_e1_flow_yields_the_three_per_device_keys():
     assert dev["dsk_key"] == "DSK-RAW-abc"  # P2P key, joined from the DSK fetch
 
 
+def _classify(req, reply):
+    """The outcome a client acts on: outcomes first, in order, then success."""
+
+    def value(path):
+        try:
+            return _dig(reply, path, {})
+        except (KeyError, IndexError, TypeError):
+            return None  # absent, so it matches nothing
+
+    for outcome in req["outcomes"]:
+        if "reply_path" in outcome:
+            wanted = outcome.get("in", [outcome.get("equals")])
+            if value(outcome["reply_path"]) in wanted:
+                return outcome["meaning"], outcome.get("clears", [])
+    success = req["success"]
+    done = value(success["reply_path"]) == success["equals"]
+    return "success" if done else "other", []
+
+
+def _attempt(req, inputs, captures, reply):
+    """One try at a request: what it sends, what the reply means, what is kept."""
+
+    def filled(items, key):
+        return {
+            item[key]: _resolve_source(item["source"], inputs, captures, lambda n, p: f"{n}/{p}")
+            for item in items
+            if not item.get("optional") or _available(item["source"], inputs, captures)
+        }
+
+    headers, body = filled(req["headers"], "name"), filled(req["body"], "field")
+    meaning, spent = _classify(req, reply)
+    for name in spent:  # before the captures, which may bring a fresh one
+        inputs.pop(name, None)
+        captures.pop(name, None)
+    for cap in req["captures"]:
+        try:
+            captures[cap["name"]] = _collect(reply, cap["reply_path"], {})
+        except (KeyError, IndexError, TypeError):
+            pass
+    return headers, body, meaning
+
+
+def test_eufymake_e1_login_survives_a_captcha_and_a_second_factor():
+    flow = _load("eufymake-e1")["token_flow"]
+    details = load_spec("eufymake-e1")["protocol_details"]["account_login"]
+    login = flow["requests"][0]
+    image = {i["name"]: i.get("image") for i in flow["inputs"]}["captcha_answer"]
+    inputs = {"email": "nobody@example.com", "password": "pw", "region": "US"}
+    captures = {}
+
+    captcha = json.loads(details["captcha"]["synthetic_reply_json"])
+    headers, body, meaning = _attempt(login, inputs, captures, captcha)
+    assert meaning == "captcha_required"
+    assert "X-Auth-Token" not in headers
+    assert not {"captcha_id", "answer", "verify_code"} & set(body)
+    assert captures[image.removeprefix("capture:")].startswith("data:image/png;base64,")
+
+    # A wrong answer brings a new id, and the next attempt has to use that one.
+    inputs["captcha_answer"] = "wrong"
+    refused = {"code": 100033, "data": {**captcha["data"], "captcha_id": "second"}}
+    _, body, meaning = _attempt(login, inputs, captures, refused)
+    assert (body["captcha_id"], body["answer"]) == (captcha["data"]["captcha_id"], "wrong")
+    assert meaning == "captcha_invalid"
+    assert "captcha_answer" not in inputs
+
+    # Code 0, but not signed in.
+    inputs["captcha_answer"] = "right"
+    second = json.loads(details["second_factor"]["synthetic_reply_json"])
+    assert second["code"] == login["success"]["equals"]
+    _, body, meaning = _attempt(login, inputs, captures, second)
+    assert (body["captcha_id"], body["answer"]) == ("second", "right")
+    assert meaning == "second_factor_required"
+
+    # A wrong code: the temporary token is still good, the code is not.
+    inputs["verification_code"] = "000000"
+    expired = {"code": 26051, "data": None}
+    _, body, meaning = _attempt(login, inputs, captures, expired)
+    assert not {"captcha_id", "answer"} & set(body)  # the accepted captcha is spent
+    assert meaning == "second_factor_invalid"
+    assert "verification_code" not in inputs
+
+    inputs["verification_code"] = "123456"
+    done = {"code": 0, "data": {"auth_token": "real", "user_id": "42", "fa_info": {"step": 0}}}
+    headers, body, meaning = _attempt(login, inputs, captures, done)
+    assert (headers["X-Auth-Token"], headers["Country"]) == ("temporary", "US")
+    assert body["verify_code"] == "123456"
+    assert meaning == "success"
+    assert captures["auth_token"] == "real"
+
+    # A refusal has `data: null`.
+    assert _classify(login, {"code": 26006, "data": None})[0] == "bad_credentials"
+
+
 def test_eufymake_e1_mqtt_and_dsk_keys_are_distinct_credentials():
     """The whole point of the correction: two different per-device keys."""
-    method = _load("eufymake-e1.yaml")
+    method = _load("eufymake-e1")
     issues = method["issues_credentials"]
     assert issues["secret_key"]["request"] == "list_printers"
     assert issues["dsk_key"]["request"] == "fetch_dsk"
     assert "3DPrintAnkerMake" in issues["secret_key"]["notes"]  # the fixed MQTT IV
     assert "P2P" in issues["dsk_key"]["notes"]
+
+
+# --------------------------------------------------------------------------- #
+# Captured values are untrusted: URLs stay https, hosts stay hostnames, and a
+# secret input never comes back out as a stored credential.
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("method", [m for _, m in FLOWS], ids=FLOW_IDS)
+def test_every_flow_url_is_https_or_comes_from_a_checked_capture(method):
+    for req in method["token_flow"]["requests"]:
+        host = req.get("host")
+        if host and host["source"] == "literal":
+            assert host["value"].startswith("https://"), req["id"]
+        elif host and host["source"] == "region_table":
+            table = host["table"]
+            for value in [table["default"], *(g["host"] for g in table.get("groups", []))]:
+                assert value.startswith("https://"), req["id"]
+        elif not host and not req["path"].startswith("{"):
+            # A placeholder may sit in the host, as in accounts.{datacenter};
+            # the scheme itself is never one.
+            assert req["path"].startswith("https://"), req["id"]
+        # Otherwise the base is a capture, which _url checks at run time.
+
+
+ROOMBA_REPLIES = {
+    "discover": {
+        "gigya": {"api_key": "k", "datacenter_domain": "us1.gigya.com"},
+        "current_deployment": "v011",
+        "deployments": {"v011": {"httpBase": "https://unauth2.prod.iot.irobotapi.com"}},
+    },
+    "gigya_login": {"errorCode": 0, "UID": "u", "UIDSignature": "s", "signatureTimestamp": "1"},
+    "irobot_login": {"robots": {ROOMBA_BLID: {"password": ROOMBA_PASSWORD}}},
+}
+
+
+def _roomba(**discover):
+    replies = {**ROOMBA_REPLIES, "discover": {**ROOMBA_REPLIES["discover"], **discover}}
+    inputs = {"country_code": "US", "email": "n@example.com", "password": "pw"}
+    return run_flow(_load("irobot-roomba"), inputs, replies)
+
+
+def test_the_roomba_urls_are_https_and_a_query_value_is_encoded():
+    method = _load("irobot-roomba")
+    inputs = {"country_code": "US&evil=1", "email": "n@example.com", "password": "pw"}
+    run_flow(method, inputs, ROOMBA_REPLIES)
+    urls = run_flow.urls
+    assert all(url.startswith("https://") for url in urls.values())
+    assert urls["discover"].endswith("country_code=US%26evil%3D1")
+    assert urls["gigya_login"] == "https://accounts.us1.gigya.com/accounts.login"
+    assert urls["irobot_login"] == "https://unauth2.prod.iot.irobotapi.com/v2/login"
+
+
+@pytest.mark.parametrize("gigya", [
+    {"api_key": "k", "datacenter_domain": "evil.example/x?"},
+    {"api_key": "k", "datacenter_domain": "us1.gigya.com@evil.example"},
+    {"api_key": "k", "datacenter_domain": "evil.example:8443#"},
+    {"api_key": "k", "datacenter_domain": "us1 gigya.com"},
+])
+def test_a_captured_host_that_is_not_a_hostname_is_refused(gigya):
+    with pytest.raises(FlowError):
+        _roomba(gigya=gigya)
+
+
+@pytest.mark.parametrize("base", [
+    "http://unauth2.prod.iot.irobotapi.com",
+    "https://user@evil.example",
+    "ftp://evil.example",
+    "https://evil.example\\@good.example",
+])
+def test_a_captured_base_url_must_stay_https_with_a_plain_host(base):
+    with pytest.raises(FlowError):
+        _roomba(deployments={"v011": {"httpBase": base}})
+
+
+def test_the_eufymake_api_host_capture_must_stay_https():
+    method = _load("eufymake-e1")
+    inputs = {"email": "n@example.com", "password": "pw", "region": "US"}
+    replies = {
+        "login": {"code": 0, "data": {"auth_token": "t", "user_id": "1", "domain": "http://evil.example"}},
+        "list_printers": {"code": 0, "data": []},
+        "fetch_dsk": {"code": 0, "data": {"dsk_keys": []}},
+    }
+    with pytest.raises(FlowError):
+        run_flow(method, inputs, replies)
+    replies["login"]["data"]["domain"] = "make-app.ankermake.com"  # no scheme: https is assumed
+    run_flow(method, inputs, replies)
+    assert run_flow.urls["list_printers"] == "https://make-app.ankermake.com/v1/app/query_fdm_list"
+
+
+@pytest.mark.parametrize("method", [m for _, m in FLOWS], ids=FLOW_IDS)
+def test_no_secret_input_is_an_issued_credential(method):
+    """A secret input (a password, a one-time code) is used and never stored."""
+    secrets = {i["name"] for i in method["token_flow"].get("inputs", []) if i.get("secret")}
+    for name, issued in (method.get("issues_credentials") or {}).items():
+        for key in ("source", "reply_path"):
+            value = str(issued.get(key) or "")
+            assert not any(value == f"input:{s}" for s in secrets), f"{name}.{key}"
+
+
+def test_a_secret_input_never_comes_back_as_a_stored_value():
+    """Run both real flows with distinctive secrets and look for them in the output."""
+    secret = "S3cret-Never-Stored"
+    _, roomba = run_flow(
+        _load("irobot-roomba"),
+        {"country_code": "US", "email": "n@example.com", "password": secret},
+        ROOMBA_REPLIES,
+    )
+    _, e1 = run_flow(
+        _load("eufymake-e1"),
+        {"email": "n@example.com", "password": secret, "region": "US", "verification_code": secret},
+        {
+            "login": {"code": 0, "data": {"auth_token": "t", "user_id": "1",
+                                          "domain": "https://make-app.ankermake.com"}},
+            "list_printers": {"code": 0, "data": [{"station_sn": E1_SN, "secret_key": "k", "p2p_did": "d"}]},
+            "fetch_dsk": {"code": 0, "data": {"dsk_keys": [{"station_sn": E1_SN, "dsk_key": "x"}]}},
+        },
+    )
+    assert roomba and e1
+    for device in [*roomba, *e1]:
+        assert secret not in repr({k: v for k, v in device.items() if k != "_obj"})

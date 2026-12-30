@@ -26,19 +26,19 @@ verified items and most of the later asks were delivered upstream, through
   `_hap._tcp`, without a pure Matter node losing its name, and the app-side
   filter can go.
 
+## Found 2026-12-28, refreshing the E1
+
+- `docs/devices/eufymake-e1.md`, "Finding it on the LAN": the last paragraph
+  still says a search sent from another port was not checked. The first step
+  now says any port works.
+
 ## Found 2026-12-28, building LED panel uploads
 
 The app already follows the public clients on each of these.
 
-- iledcolor-led-panel, `StartStream`: the worked example announces 18508 bytes,
-  the stream body (18484) plus the StartStream and EndStream packets. Both
-  sources the spec cites (`led_bt_jl_ota`, `iledcolor-rs`) announce the body
-  alone. The spec calls its value computed, not captured.
 - iledcolor-led-panel, still pictures: the static example has a 20-byte item
-  header, and is marked confirmed on a panel. Both sources use 22 bytes, as for
-  an animation. Needed: the bytes that were sent.
-- iledcolor-led-panel, `end_stream` is declared under A951. Both sources write
-  it to A952, after the data.
+  header, and is marked confirmed on a panel. Both sources the spec cites
+  (`led_bt_jl_ota`, `iledcolor-rs`) use 22 bytes, as for an animation. Needed: the bytes that were sent.
 - coolledx-led-sign gives the chunks of `set_image` and `set_animation` but not
   the pixel layout inside them, and declares no `image_upload` feature. The
   layouts are in `rust/src/protocol/coolledx.rs`. It also says the app sends

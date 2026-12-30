@@ -118,13 +118,14 @@ services:
         name: "Pan temperature"
         properties: ["notify"]
         notes: >
-          32767 (ff 7f) means the sensor is disconnected. 32768 (00 80) probably
-          means it is shorted: the app has a check for that, but reads the
-          number as unsigned and compares it with -32768, so it never matches.
-          Reading it as unsigned also means that a pan below 0 °C, if it
-          reports one, shows as about 2000 °C.
+          A signed number. 32767 (ff 7f) means the sensor is disconnected and
+          -32768 (00 80) probably means it is shorted; both fault values only
+          make sense as the ends of a signed range. The vendor's app reads the
+          number as unsigned, so its check for -32768 never matches and a pan
+          below 0 °C, if it reports one, would show there as about 2000 °C.
+          That is a bug in the app, not the pan's format.
         format:
-          - {offset: 0, length: 2, name: "temperature", type: "uint16", endianness: "little", scale: 0.03125, unit: "C", no_reading: {values: {32767: "sensor disconnected", 32768: "sensor shorted"}}}
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.03125, unit: "C", no_reading: {values: {32767: "sensor disconnected", -32768: "sensor shorted"}}}
       - uuid: "66f90003-b79e-455a-a26b-37e484d3203b"
         name: "Battery voltage"
         properties: ["read"]

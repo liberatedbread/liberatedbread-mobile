@@ -203,7 +203,7 @@ The app is not on Play, so the standard path does not work:
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- `docs/specs/gerbing-thermogauge.md` — message formats, UUIDs, heat-setting table, examples, tests
+- `device-specs/devices/gerbing-thermogauge.yaml` — message formats, UUIDs, heat-setting table, examples, tests
 - `device-specs/devices/gerbing-thermogauge.yaml` once UUIDs are confirmed (schema-validated; ship
   UUIDs only if command bytes are still unrecovered — do not invent opcodes)
 - Record the measured link-loss/fail-safe behaviour in the spec itself; for a heat device that is

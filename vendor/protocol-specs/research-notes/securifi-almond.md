@@ -20,11 +20,21 @@ Almond 3 2016; Almond/Almond 2015 are radio-less but share the UI). Sold as
 - Cloud ("Almond account") was only ever for remote access — optional at setup
   ([SmallNetBuilder Almond+ review](https://www.smallnetbuilder.com/wireless/wireless-reviews/securifi-almondplus-reviewed/)).
 
-## Programmatic API — hypothesis
-No vendor or community-documented programmatic local API found. The web UI is
-form/AJAX-driven, so endpoints are recoverable from the UI's own JS or by
-proxying a browser session — straightforward but not yet done. The Android
-app also talked to the hub on the LAN; its protocol is undocumented.
+## Programmatic API — reported (websocket)
+- [nathanielc/marzipan](https://github.com/nathanielc/marzipan) (Go, MIT, last change
+  2018-09-04, found 2026-12-27) is a client for a **websocket API on the router**, port
+  7681. The login is the path: `ws://<router-ip>:7681/<user>/<password>`. Messages are
+  JSON objects with `CommandType` and `MobileInternalIndex` fields, for example
+  `DeviceList`. It also sends `Origin: local.host`; whether the router checks that is
+  unknown. Its author calls it alpha, and it covers part of the API. Not tested here.
+- The password travels in the clear, so keep the port off the internet.
+- The web UI is form/AJAX-driven, so its endpoints could also be read from its own JS.
+
+## Replacement firmware
+[fildunsky/openwrt-almond3s](https://github.com/fildunsky/openwrt-almond3s) (GPL-2.0, last
+change 2026-10-19, found 2026-12-27) adds the touchscreen to OpenWrt on the Almond 3 and
+3S, plus the LED, buzzer and battery gauge. Whether the Zigbee and Z-Wave radios work
+under OpenWrt has not been checked.
 
 ## APK — fetch attempt failed
 - `com.securifi.almond`: apkeep google-play and apk-pure both fail
@@ -36,4 +46,4 @@ None. Setup and control are local by design.
 
 ## Rating
 **Confirmed** for web-UI local control (vendor feature, reviews verified);
-**hypothesis** for scriptable endpoints.
+**reported** for the websocket API.

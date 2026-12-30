@@ -1,0 +1,279 @@
+# Flexwarm / 8K heated coat — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Powered by Flexwarm app for Android 2.1, static analysis: service, values, zones and
+#     presets.
+
+device:
+  name: "Flexwarm 8K Heated Coat"
+  manufacturer: "Flexwarm (8K)"
+  manufacturer_status: "unsupported"
+  aliases: ["8K Flexwarm", "Powered by Flexwarm"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a Flexwarm garment by this project."
+  protocol: "ble"
+  type: "heated-garment"
+  category: "wearable"
+  notes: >
+    A coat with heated zones for the back, gloves and chest. Each zone has its own target
+    temperature in whole degrees Celsius.
+
+    The same maker sold a waist belt, a bag, scarves and knee pads that use the same service
+    with one zone and, on some, massage. 8K's shop and Android app are gone. The app version
+    studied only drives the coat, so those are not covered.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. Read the coat's own presets first and never go above its high preset.
+      What the heater does when the connection is lost is not known, so send power_off
+      before disconnecting, and never re-apply a level after reconnecting without asking.
+      Keep Off within one tap. Try a new client on an unworn garment first. This spec is not
+      affiliated with Flexwarm or 8K, whose instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Flexwarm publishes an app but no protocol."
+
+  identification:
+    local_names: ["COAT-A3T1-01", "COAT-A2T1-05", "A3T1-COAT-01", "A2T1-COAT-05"]
+    notes: "The service is a 16-bit number that is not registered to Flexwarm, so match on the name."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "contains"
+            values: ["COAT-A3T1-01", "COAT-A2T1-05", "A3T1-COAT-01", "A2T1-COAT-05"]
+        notes: "The names that start with COAT are normal use. The two that end in COAT-01 or COAT-05 are pairing mode, and the app only adds a new coat when it sees one of those."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing is stored on the coat. Its pairing mode only changes the name it advertises."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, subscribe, read the presets and leave pairing mode."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect the battery and switch the coat on, in pairing mode if it is new to you."
+            actor: "user"
+          - action: "Connect, and subscribe to 4501, 4502 and 4503."
+            actor: "client"
+          - action: "Read 4504 for the coat's low, middle and high temperatures."
+            actor: "client"
+            expect: "Nine bytes, three for each zone."
+          - action: "If the coat was in pairing mode, write 01 to 450e to leave it."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key or password was found, so anyone nearby may be able to change the heat."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The app wants pairing mode for a new coat. The button press for it is not in the app."
+    notes: "The app's list of paired coats is only a list of addresses on the phone."
+
+  variants:
+    - {model: "COAT-A3T1-01", notes: "Shows as A3T1-COAT-01 in pairing mode."}
+    - {model: "COAT-A2T1-05", notes: "Shows as A2T1-COAT-05 in pairing mode."}
+
+services:
+  - uuid: "00004500-0000-1000-8000-00805f9b34fb"
+    name: "Flexwarm"
+    characteristics:
+      - uuid: "00004501-0000-1000-8000-00805f9b34fb"
+        name: "Current temperature"
+        properties: ["read", "notify"]
+        notes: "Three-zone garments may send one byte per zone. The app only uses the first, for every garment."
+        format:
+          - {offset: 0, length: 1, name: "current_temperature", type: "int8", unit: "C", notes: "First zone."}
+      - uuid: "00004502-0000-1000-8000-00805f9b34fb"
+        name: "Target temperature"
+        properties: ["read", "write", "notify"]
+        notes: "Three bytes on a coat. Garments with one zone use one byte."
+        format:
+          - {offset: 0, length: 1, name: "back_target", type: "int8", unit: "C", notes: "0 is off."}
+          - {offset: 1, length: 1, name: "gloves_target", type: "int8", unit: "C", notes: "0 is off."}
+          - {offset: 2, length: 1, name: "chest_target", type: "int8", unit: "C", notes: "0 is off."}
+        commands:
+          set_target:
+            description: "Heat the back and chest to the same temperature. The glove zone is switched off."
+            template: ["{celsius}", 0x00, "{celsius}"]
+            parameters:
+              celsius: {type: "int8", min: 37, max: 45, default: 37, unit: "C", description: "Whole degrees. Do not go above the coat's high preset."}
+            notes: "Turns on a heater worn against the body. Ask the wearer first. The app only ever sends the presets it read from the coat, and shows 37, 45 and 65 °C until it has read them. The limit of 45 here is this spec's choice."
+            verification: "reported"
+          set_zone_targets:
+            description: "Set each zone, 0 for off."
+            template: ["{back}", "{gloves}", "{chest}"]
+            parameters:
+              back: {type: "int8", min: 0, max: 45, default: 0, unit: "C", description: "0, or 37 and up."}
+              gloves: {type: "int8", min: 0, max: 45, default: 0, unit: "C", description: "0, or 37 and up."}
+              chest: {type: "int8", min: 0, max: 45, default: 0, unit: "C", description: "0, or 37 and up."}
+            notes: "Turns on heaters worn against the body. Limits as in set_target."
+            verification: "reported"
+          stop_heating:
+            description: "Set every zone to 0. The coat stays on and connected."
+            value: [0x00, 0x00, 0x00]
+            notes: "The app has a routine that stops this way but does not use it for the coat. power_off is the app's own Off."
+            verification: "hypothesis"
+      - uuid: "00004503-0000-1000-8000-00805f9b34fb"
+        name: "Battery"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+      - uuid: "00004504-0000-1000-8000-00805f9b34fb"
+        name: "Presets"
+        properties: ["read", "write"]
+        notes: "Low, middle and high for the back, then the gloves, then the chest. The app can also write new presets here. That is left out, because it changes what the coat's own button does."
+        format:
+          - {offset: 0, length: 1, name: "back_low", type: "int8", unit: "C"}
+          - {offset: 1, length: 1, name: "back_middle", type: "int8", unit: "C"}
+          - {offset: 2, length: 1, name: "back_high", type: "int8", unit: "C"}
+          - {offset: 3, length: 1, name: "gloves_low", type: "int8", unit: "C"}
+          - {offset: 4, length: 1, name: "gloves_middle", type: "int8", unit: "C"}
+          - {offset: 5, length: 1, name: "gloves_high", type: "int8", unit: "C"}
+          - {offset: 6, length: 1, name: "chest_low", type: "int8", unit: "C"}
+          - {offset: 7, length: 1, name: "chest_middle", type: "int8", unit: "C"}
+          - {offset: 8, length: 1, name: "chest_high", type: "int8", unit: "C"}
+      - uuid: "00004509-0000-1000-8000-00805f9b34fb"
+        name: "Outside temperature"
+        properties: ["read", "notify"]
+        notes: "The app reads it as unsigned, so how it shows a temperature below zero is not known."
+        format:
+          - {offset: 0, length: 1, name: "outside_temperature", type: "uint8", unit: "C"}
+      - uuid: "0000450a-0000-1000-8000-00805f9b34fb"
+        name: "Heated zones"
+        properties: ["read", "write", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "zones", type: "uint8", notes: "Add up: 1 back, 2 gloves, 4 chest."}
+        commands:
+          set_zones:
+            description: "Choose which zones heat."
+            template: ["{zones}"]
+            parameters:
+              zones: {type: "uint8", allowed: [1, 4, 5], labels: ["Back", "Chest", "Back and chest"], default: 5, description: "The three choices the app offers."}
+            verification: "reported"
+      - uuid: "0000450e-0000-1000-8000-00805f9b34fb"
+        name: "Leave pairing mode"
+        properties: ["write"]
+        commands:
+          leave_pairing_mode:
+            description: "Go back to the normal name."
+            value: [0x01]
+            verification: "reported"
+      - uuid: "0000450f-0000-1000-8000-00805f9b34fb"
+        name: "Power off"
+        properties: ["write"]
+        commands:
+          power_off:
+            description: "Stop the heat and switch the coat off. The app then disconnects."
+            value: [0x01]
+            verification: "reported"
+
+protocol_details:
+  not_on_the_coat:
+    note: "Declared for other garments."
+    "4505": "Write 1 to update, 2 to start massage, 3 to stop it. When read, 0x02 means massaging."
+    "4506": "Massage strength, one byte."
+    "4507": "Massage interval, one byte."
+    "4508": "Massage timer, 32 bits, low byte first. Unit not known."
+
+entities:
+  - platform: "climate"
+    name: "Heat"
+    icon: "mdi:heat-wave"
+    unit: "C"
+    min_temp: 37
+    max_temp: 45
+    temp_step: 1
+    state_characteristic: "00004502-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "back_target"
+    command_characteristic: "00004502-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_target"
+      turn_off: "stop_heating"
+  - platform: "button"
+    name: "Power Off"
+    icon: "mdi:power"
+    command_characteristic: "0000450f-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "power_off"
+  - platform: "select"
+    name: "Heated Zones"
+    state_characteristic: "0000450a-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "zones"
+    command_characteristic: "0000450a-0000-1000-8000-00805f9b34fb"
+    commands:
+      select_option: "set_zones"
+  - platform: "sensor"
+    name: "Current Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00004501-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "current_temperature"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00004503-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+  - platform: "sensor"
+    name: "Outside Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00004509-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "outside_temperature"
+
+remaining_unknowns:
+  - "What a real coat's presets are, and whether it refuses a higher target."
+  - "Whether heating goes on after the connection is lost."
+  - "How to put a coat into pairing mode."
+  - "Whether a target of 0 in all zones stops the coat."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Powered by Flexwarm for Android, com.flexwarm.a8kflexwarm 2.1 (12)"
+      sha256: "ba2f656cde5938fd2d782241b944e7885803078e196cb062f6b4998e52d42081"
+      description: "Service, value formats, zones, names and the app's Off."

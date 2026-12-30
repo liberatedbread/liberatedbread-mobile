@@ -1,0 +1,328 @@
+# Tile Bluetooth trackers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - lesleyxyz/node-tile (ISC) at 04b2bc7, 2025-03-12: the first open client, and
+#     its description of the message flow.
+#   - joostlek/python-tile-ble (MIT) at 1deb5ed, 2026-12-28: the library behind
+#     Home Assistant's own Tile BLE support, written after node-tile.
+# Nothing here was run by this project, so every fact is `reported`.
+# The test vectors are ours, with an invented key (tests/test_dead_product_specs.py).
+
+device:
+  name: "Tile Bluetooth Trackers"
+  manufacturer: "Tile (Life360)"
+  manufacturer_status: "active"
+  aliases: ["Tile Mate", "Tile Pro", "Tile Slim", "Tile Sticker"]
+  type: "item-tracker"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "tracker"
+  notes: >
+    Life360 is closing the Tile app and moving its owners to the Life360 app, which
+    may not take every older Tile. Ringing a Tile needs neither app: it is a short
+    signed exchange over Bluetooth LE.
+
+    Each Tile has a 16-byte key of its own, and only the Tile cloud hands it out.
+    Fetch it once, while the account still works, and keep it. After that nothing
+    needs the cloud.
+
+    Seeing whether a Tile is nearby needs no key. Finding one that is out of
+    Bluetooth range is a service of the Tile network and is not covered.
+
+  identification:
+    service_uuids:
+      - "0000feed-0000-1000-8000-00805f9b34fb"
+    notes: "A Tile that nobody has activated yet advertises 0000feec-0000-1000-8000-00805f9b34fb instead."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "0000feed-0000-1000-8000-00805f9b34fb"
+        verification: "reported"
+        notes: >
+          To tell one Tile from another without connecting, compare the address with
+          the first six bytes of its Tile ID. Older Tiles use those bytes as they
+          are. Newer ones set the two highest bits of the first byte, a rule
+          inferred from two Tiles: ID 5176... has the address D1:76:...
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "For a Tile that is already activated. Its key has to be fetched once."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Fetch the key once, then open a signed channel over Bluetooth. Do the first part before the service goes away."
+        ble:
+          service_uuid: "0000feed-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "9d410018-35d6-f4dd-ba60-e7bd8dc491c0"
+          read_characteristic: "9d410019-35d6-f4dd-ba60-e7bd8dc491c0"
+          pairing_required: false
+        steps:
+          - action: "Sign in to the Tile account in an open client, such as Home Assistant's Tile BLE integration, and let it list the Tiles."
+            actor: "user"
+            expect: "Each Tile has an auth_key of 24 Base64 characters. Lost and Found labels have none."
+          - action: "Store the keys, but not the account password."
+            actor: "client"
+          - action: "Connect, subscribe to 9d410019-35d6-f4dd-ba60-e7bd8dc491c0 and run the top-level initialization."
+            actor: "client"
+          - action: "Send ring, and listen."
+            actor: "client"
+            expect: "The Tile plays its find song and stops by itself."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client that has the key can connect."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "The Tile's key"
+      issued_to_client:
+        - "The Tile's key, from the Tile cloud"
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      notes: "The 16-byte key from the Tile account."
+    exclusivity:
+      single_connection: true
+      recovery: "Close the Tile or Life360 app, or turn off Bluetooth on the phone that uses it, and connect again."
+      notes: "Whether it accepts a client while the owner's phone is connected is unknown."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: "unknown"
+
+  host_compatibility:
+    - stack: "bluez"
+      status: "degraded"
+      symptom: "other"
+      workaround: "none_known"
+      variants: ["firmware 48.x"]
+      verification: "reported"
+      basis: "Known limitations in python-tile-ble's README."
+      notes: "Newer Tiles are said to refuse the subscription under BlueZ."
+
+initialization:
+  - characteristic: "9d410019-35d6-f4dd-ba60-e7bd8dc491c0"
+    subscribe: true
+  - characteristic: "9d410018-35d6-f4dd-ba60-e7bd8dc491c0"
+    description: "Pick 4 random bytes (token) and 14 random bytes (rand_a), and send authenticate."
+    expect_response: true
+    notes: "The answer 15 holds 10 bytes and a 4-byte proof that the Tile has the same key."
+  - characteristic: "9d410018-35d6-f4dd-ba60-e7bd8dc491c0"
+    description: "Send open_channel with the same rand_a. Work out the session key from the answer (protocol_details.session)."
+    expect_response: true
+    notes: "The answer 12 holds the channel number and 13 bytes."
+  - characteristic: "9d410018-35d6-f4dd-ba60-e7bd8dc491c0"
+    description: "Send ready. A wrong key shows here: the Tile closes the channel with reason 1."
+    expect_response: true
+
+protocol_handler: "tile_toa"
+
+services:
+  - uuid: "0000feed-0000-1000-8000-00805f9b34fb"
+    name: "Tile"
+    characteristics:
+      - uuid: "9d410018-35d6-f4dd-ba60-e7bd8dc491c0"
+        name: "Requests"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: >
+          Before a channel is open: 00, token, message, data. On a channel: channel
+          number, message, data, 4-byte signature (protocol_details.signature).
+        commands:
+          read_available_info:
+            description: "Which facts the Tile gives without a key: bit 0 Tile ID, 1 firmware, 2 model, 3 hardware."
+            template: [0x00, "{token}", 0x13, 0x01]
+            parameters:
+              token:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+                description: "Random, chosen by the client for this connection."
+            verification: "reported"
+          read_tile_id:
+            description: "The 8-byte Tile ID, without a key. 03, 04 and 05 in place of 02 ask for firmware, model and hardware."
+            template: [0x00, "{token}", 0x13, 0x02]
+            parameters:
+              token:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+            verification: "reported"
+          authenticate:
+            description: "Start a sign-in."
+            template: [0x00, "{token}", 0x14, "{rand_a}"]
+            parameters:
+              token:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+              rand_a:
+                type: "bytes"
+                min_length: 14
+                max_length: 14
+                description: "Random."
+            verification: "reported"
+          open_channel:
+            description: "Open a signed channel."
+            template: [0x00, "{token}", 0x10, "{rand_a}"]
+            parameters:
+              token:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+              rand_a:
+                type: "bytes"
+                min_length: 14
+                max_length: 14
+                description: "The same bytes as in authenticate."
+            verification: "reported"
+          ready:
+            description: "First message on a channel. The answer lists what the Tile supports."
+            template: ["{channel}", 0x12, 0x13, "{signature}"]
+            parameters:
+              channel:
+                type: "uint8"
+                description: "Channel number from the Tile."
+              signature:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+            verification: "reported"
+          ring:
+            description: "Play the find song. It stops by itself; no stop message is known."
+            locate: "sound"
+            template: ["{channel}", 0x05, 0x02, 0x01, "{volume}", "{signature}"]
+            parameters:
+              channel:
+                type: "uint8"
+                description: "Channel number from the Tile."
+              volume:
+                type: "uint8"
+                min: 1
+                max: 3
+                labels: ["low", "medium", "high"]
+                default: 3
+              signature:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+            verification: "reported"
+          close_channel:
+            description: "Close the channel before disconnecting."
+            template: ["{channel}", 0x11, 0x00, "{signature}"]
+            parameters:
+              channel:
+                type: "uint8"
+                description: "Channel number from the Tile."
+              signature:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+            verification: "reported"
+      - uuid: "9d410019-35d6-f4dd-ba60-e7bd8dc491c0"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Same two layouts as the requests. Ignore a frame with another token or channel number."
+      - uuid: "9d410007-35d6-f4dd-ba60-e7bd8dc491c0"
+        name: "Tile ID"
+        properties: ["read"]
+        notes: "Only on newer Tiles. 8 bytes, without a key."
+
+entities:
+  - platform: "button"
+    name: "Ring"
+    command_characteristic: "9d410018-35d6-f4dd-ba60-e7bd8dc491c0"
+    commands:
+      press: "ring"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Presence and ringing work over Bluetooth. The key has to be fetched from the Tile cloud once."
+  covers: ["nearby or not", "ring", "Tile ID and firmware"]
+  not_covered: ["finding a Tile out of Bluetooth range", "activating a new Tile"]
+
+protocol_details:
+  session:
+    key: "The auth_key from the Tile cloud, Base64-decoded: 16 bytes"
+    proof: "bytes 4 to 7 of HMAC-SHA256(key, rand_a padded with 00 to 16 || the Tile's 10 bytes padded with 00 to 16)"
+    session_key: "first 16 bytes of HMAC-SHA256(key, rand_a || the Tile's 13 bytes || channel number || token)"
+  signature: >
+    First 4 bytes of HMAC-SHA256(session key, data), where data is the message
+    counter (8 bytes, little-endian, first message 1) || 01 || length of the message
+    || message, cut or padded with 00 to 32 bytes. Message means everything between
+    the channel number and the signature. How the Tile signs its own answers is not
+    known; the clients drop the last 4 bytes.
+  answers:
+    "0x01": "ready"
+    "0x05": "error"
+    "0x07": "song: 02 playing, 20 error"
+    "0x12": "channel open"
+    "0x13": "channel closed: 0 normal, 1 wrong signature"
+    "0x14": "information"
+    "0x15": "sign-in"
+  buttons: "node-tile also turns on reports of single and double presses of the Tile's button. Those messages are not described here."
+  test_vectors:
+    origin: "Computed here from an invented key; not captured from a Tile."
+    auth_key: "AAECAwQFBgcICQoLDA0ODw=="
+    token: "11223344"
+    rand_a: "a0a1a2a3a4a5a6a7a8a9aaabacad"
+    authenticate: "001122334414a0a1a2a3a4a5a6a7a8a9aaabacad"
+    authenticate_answer: "001122334415b0b1b2b3b4b5b6b7b8b9b4e10014"
+    open_channel: "001122334410a0a1a2a3a4a5a6a7a8a9aaabacad"
+    open_channel_answer: "00112233441203c0c1c2c3c4c5c6c7c8c9cacbcc"
+    session_key: "a94dbc8bd8d5b6ea909aa2fa68426696"
+    ready: "031213b5490f0d"
+    ring_high: "0305020103114a4334"
+
+evidence:
+  code_review: >
+    Two independent-looking clients agree on every byte here, but the second one
+    says that it follows the first. python-tile-ble's own known answers were
+    reproduced with the formulas above.
+
+remaining_unknowns:
+  - "Which Tiles fail under BlueZ, and why. Try the subscription on a Tile with firmware 48."
+  - "Whether a Tile answers while the owner's phone is connected."
+  - "How a new Tile is activated, and whether that will still work after the Tile app is gone."
+  - "Whether moving a Tile to the Life360 app changes its key."
+  - "How the Tile signs its answers."
+
+helpful_urls:
+  - title: "Tile BLE in Home Assistant"
+    url: "https://www.home-assistant.io/integrations/tile_ble/"
+    kind: "implementation"
+    description: "Fetches the key once, then rings and tracks presence locally."
+  - title: "python-tile-ble"
+    url: "https://github.com/joostlek/python-tile-ble"
+    kind: "implementation"
+    description: "The library behind it, with known answers in its tests."
+  - title: "node-tile protocol notes"
+    url: "https://github.com/lesleyxyz/node-tile/blob/master/Tile_Protocol.md"
+    kind: "protocol_writeup"
+    description: "The message flow, step by step."

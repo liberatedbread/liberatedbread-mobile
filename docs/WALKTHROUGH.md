@@ -649,13 +649,13 @@ eufyMake sign-in that is each E1 on the account (`E1Printer`). Mock mode has two
 simulated ones, one with everything and one with little.
 
 `E1Printer` keeps the latest of each message its printer sends and works its
-status out from those. It hears them over an `E1Link`, which today is
-`E1CloudLink`: the maker's MQTT broker, connected only while a screen shows the
-printer. Meanwhile `PpppLink.find` looks for the printer on the local network
-by its P2P id, so that the status can say whether it is the cloud or the
-printer that is away. That takes the stored sign-in alone, and where the
-printer was found is stored with it, for networks that pass no broadcast on. It
-takes no jobs yet, so the studio saves files for it.
+status out from those. It hears them over an `E1Link`, held only while a screen
+shows the printer. `openE1Link` picks which: `E1LocalLink`, a P2P session on
+the printer's own network, and when the printer is not there `E1CloudLink`, the
+maker's MQTT broker. The status card says which way it is
+(`UvPrinterStatus.route`). The local way takes the stored sign-in alone, and
+where the printer was found is stored with it, for networks that pass no
+broadcast on. It takes no jobs yet, so the studio saves files for it.
 
 ### UvPrinterScreen — `lib/screens/uv_printer_screen.dart`
 

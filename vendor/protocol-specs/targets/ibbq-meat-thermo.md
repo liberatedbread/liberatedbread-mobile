@@ -63,7 +63,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/ibbq-meat-thermo.md
+- device-specs/devices/ibbq-meat-thermo.yaml
 
 ## References (URLs only)
 - https://github.com/gleeds/cloudbbq

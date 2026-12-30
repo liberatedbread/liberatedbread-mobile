@@ -23,12 +23,12 @@ every make of printer extends `UvPrinterController`
 (`lib/services/uv/uv_printer_controller.dart`) behind one studio and one
 controls screen. All of it is hidden until there is a printer: a eufyMake E1
 of the account signed in to, or the simulated ones of mock mode
-(`LIBERATED_BREAD_MOCK`). The E1 is **the one device here that is driven
-through a vendor's cloud**, and only for want of the bytes of its P2P
-handshake: `lib/services/uv/e1_link.dart` says what is missing, and
-`PpppLink` (`lib/services/pppp_link.dart`, over `rust/src/protocol/pppp.rs`)
-is as far as the local route goes. `rust/examples/pppp_capture.rs` reads the
-rest out of a packet capture (see `docs/BACKLOG.md`).
+(`LIBERATED_BREAD_MOCK`). The E1 is **the one device here that can be driven
+through a vendor's cloud**, and only as a fallback: `openE1Link`
+(`lib/services/uv/e1_link.dart`) tries the printer's own network first
+(`E1LocalLink`, over `PpppLink` and `rust/src/protocol/pppp.rs`), and the
+screen says which way it went. `docs/BACKLOG.md` has what the local way does
+not do yet.
 
 Flutter owns the UI, transports, and permissions; the Rust core
 (`rust/src/`, wired via `flutter_rust_bridge`) owns all protocol logic — spec

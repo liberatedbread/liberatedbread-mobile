@@ -46,17 +46,10 @@ import json
 import re
 import sys
 
-import yaml
-from jsonschema import Draft202012Validator
-
 # When run as ``python scripts/generate_index.py`` the script's own directory is
-# on sys.path[0], so the sibling module imports cleanly.
-from validate_specs import (  # noqa: E402
-    REPO_ROOT,
-    discover_specs,
-    load_schema,
-    validate_spec,
-)
+# on sys.path[0], so the sibling modules import cleanly.
+from _specs import REPO_ROOT, discover_specs, load_schema
+from validate_specs import load_valid_specs, make_validator
 
 INDEX_PATH = REPO_ROOT / "device-specs" / "index.json"
 
@@ -123,24 +116,9 @@ def collect_entries() -> tuple[list[dict], int]:
     the index is not, a test asking "does the generator see every spec?" is).
     """
     schema = load_schema()
-    Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema)
     version = schema_version(schema)
-
-    entries = []
-    invalid = 0
-    for path in discover_specs():
-        errors = validate_spec(path, validator)
-        rel = path.relative_to(REPO_ROOT)
-        if errors:
-            invalid += 1
-            print(f"SKIP (invalid) {rel}", file=sys.stderr)
-            for err in errors:
-                print(f"    {err}", file=sys.stderr)
-            continue
-        with path.open(encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
-        entries.append(build_entry(path, doc, version))
+    specs, invalid = load_valid_specs(discover_specs(), make_validator(schema))
+    entries = [build_entry(path, doc, version) for path, doc in specs]
 
     # Sort by path for deterministic, idempotent output.
     entries.sort(key=lambda e: e["path"])

@@ -30,6 +30,9 @@ device:              # identity, discovery, and one-time setup
   companion_apps: ...        # apps that identify a model/board generation
   identification: ...        # how to recognise it while scanning
   discovery: ...             # how to FIND one that is already on the network
+  testing: ...               # what has been tried on real hardware
+  safety_advisory: ...       # hazards and recalls an owner must see
+  pairing: ...               # link-layer pairing: PIN, SSP, bonding
   managed_by: ...            # driven through a controller — which spec, how to spot it
   setup: ...                 # how to GET one onto the network
   variants: ...              # models that share a protocol but differ in detail
@@ -298,7 +301,7 @@ evidence and the payload-level matching rules. The duplication is deliberate:
 `identification` is the part a consumer can act on cheaply, and it is what the
 mobile app's spec matcher reads.
 
-The block is **closed**: a key not listed above fails validation. It has to be,
+The block is **closed**: a key `schema.json` does not declare fails validation. It has to be,
 because a scanner reads it by key and a signal filed under a key nothing reads
 never fires — three specs kept their advertised names under
 `advertisement_names`, `local_name` and `local_name_contains` and validated
@@ -631,11 +634,12 @@ value outside the list is rejected:
 
 | | | | | |
 |---|---|---|---|---|
-| `appliance` | `camera` | `climate` | `display` | `energy` |
-| `fitness` | `health` | `hub` | `irrigation` | `light` |
-| `lock` | `motor` | `personal_care` | `printer` | `reference` |
-| `robot` | `scale` | `sensor` | `speaker` | `switch` |
-| `tool` | `tracker` | `tv` | `vehicle` | `wearable` |
+| `appliance` | `camera` | `climate` | `display` | `earbuds` |
+| `energy` | `fitness` | `health` | `hub` | `irrigation` |
+| `light` | `lock` | `motor` | `mouse` | `network` |
+| `personal_care` | `printer` | `reference` | `robot` | `scale` |
+| `sensor` | `speaker` | `switch` | `tool` | `tracker` |
+| `treadmill` | `tv` | `vehicle` | `warning` | `wearable` |
 | `other` | | | | |
 
 The closed list is what makes the field useful downstream. The mobile app
@@ -746,7 +750,7 @@ Each method has a `type` from a fixed set:
 |---|---|
 | `none`, `ble_direct` | Nothing to provision — power on, scan, connect |
 | `bt_classic_pairing` | Paired from the host's own Bluetooth settings (a fixed or printed PIN, or an SSP prompt) before the RFCOMM, L2CAP or HID surface answers; the link-layer facts are in `device.pairing` |
-| `softap_http`, `softap_soap` | Device hosts a temporary AP; credentials go over HTTP or SOAP |
+| `softap_http`, `softap_soap`, `softap_udp`, `softap_mqtt` | Device hosts a temporary AP; credentials go over HTTP, SOAP, UDP or MQTT |
 | `ble_provisioning` | Credentials pushed over GATT |
 | `wps`, `smartconfig` | Credentials delivered at the WiFi layer |
 | `wired` | Ethernet only; no wireless credentials exist |
@@ -852,7 +856,7 @@ looks like:
 - action: "Ask the device to scan for nearby access points."
   actor: "client"           # user | client | device
   request:
-    protocol: "soap"        # soap | http | ble_gatt | udp | mqtt | mdns | ssdp
+    protocol: "soap"        # soap | http | ble_gatt | rfcomm | l2cap | udp | mqtt | mdns | ssdp
     service: "urn:Belkin:service:WiFiSetup:1"
     action: "GetApList"
     arguments: [...]        # name, type, required, description
@@ -921,14 +925,14 @@ flow yields in `issues_credentials` as always.
           - { field: "email",    source: "input:email" }
           - { field: "password", source: "handshake:password_seal", seal_input: "input:password" }
           - { field: "client_secret_info.public_key", source: "handshake:password_seal.public_key" }
-          - { field: "verify_code", source: "input:mfa_code", optional: true }   # retry-only
+          - { field: "verify_code", source: "input:mfa_code", optional: true }   # retry-only; headers may be too
         captures:                  # read out of this reply for later requests
           - { name: "auth_token", reply_path: "data.auth_token" }
           - { name: "api_host",   reply_path: "data.domain" }
         success: { reply_path: "code", equals: 0 }      # 200 can still be a business error
         outcomes:                  # the non-success replies a client must recognise
           - { reply_path: "code", in: [26006, 26108], meaning: "bad_credentials" }
-          - { reply_path: "code", equals: 26050, meaning: "second_factor_required",
+          - { reply_path: "data.fa_info.step", equals: 26052, meaning: "second_factor_required",
               remedy: "a code is emailed; resubmit with the verify_code input" }
           - { http_status: 401, meaning: "reauthenticate" }
       - id: "list_devices"
@@ -965,10 +969,34 @@ The pieces:
 - **`path`** may carry `{name}` placeholders filled from inputs and captures,
   and may be absolute (`https://accounts.{datacenter}/accounts.login`) or a bare
   path with a `host` selector.
+- **Captured values are untrusted.** They come out of a server reply, and the
+  account password is about to be sent wherever they point. A client must:
+    - validate a value substituted into the host part of a URL (`{datacenter}`
+      above) as a plain DNS hostname — letters, digits, `-` and `.` only, no
+      `@`, `/`, `:`, `?`, `#` or whitespace — and refuse the flow otherwise;
+    - treat a captured base URL (`host: {source: capture}`, or a path that
+      starts with `{http_base}`) the same way: its scheme must be `https`
+      (prefix `https://` when the value carries no scheme; refuse `http` or
+      anything else), with no user-info, and its host must pass the same check;
+    - percent-encode every value substituted into a path segment or the query
+      string, so a value can never add a segment, a parameter or a fragment.
+
+  Every URL a flow builds, literal, region-table or captured, is `https`.
+  `tests/test_token_flow.py` holds the catalogue to this: its executor builds
+  each URL the way a client must and refuses one that breaks these rules.
+- **A captcha** is an ordinary input with `image: "capture:<name>"`, the picture
+  to show beside the prompt. Capture the picture and its id from the reply that
+  asked for it, and mark the id and the answer `optional` in the body.
+- **`clears`** on an outcome names the inputs and captures that the reply uses up,
+  such as an accepted captcha or a wrong one-time code. Forget them before you read
+  the reply's captures, so that the retry does not send them again.
+- **Check `outcomes` before `success`**, in order. A reply can carry the success
+  code and still ask for a second factor.
 - **`success`** states how a client knows a call worked where a `200` can still
   carry a business error (`reply_path: code, equals: 0`), and **`outcomes`** name
   the failures to recognise — from a fixed `meaning` vocabulary
-  (`bad_credentials`, `captcha_required`, `second_factor_required`,
+  (`bad_credentials`, `captcha_required`, `captcha_invalid`,
+  `second_factor_required`, `second_factor_invalid`,
   `redo_handshake`, `reauthenticate`, …) so a client can react without parsing
   prose.
 - **`optional: true`** marks a body field sent only sometimes: a retry value
@@ -981,7 +1009,7 @@ The pieces:
   `result.from` (a separate per-device key fetch) names that request in its
   `issues_credentials.request`.
 
-Two specs carry one: `irobot-roomba.yaml` (a Gigya assertion chained into the
+Worked examples: `irobot-roomba.yaml` (a Gigya assertion chained into the
 iRobot API) and `eufymake-e1.yaml` (an ECDH-sealed password, then a device list
 and a per-device key fetch). `token_flow` is additive — a consumer with no flow
 renderer still has `steps`.
@@ -1684,7 +1712,7 @@ features:
 - **`raster_print`** is a marker declared *beside* `image_upload`, never
   instead of it: it says the device's control surface is the byte stream and
   resolves no entities, so a consumer keeps the printer rather than dropping
-  it as empty. The five raster printers in the catalogue declare both.
+  it as empty. The raster printers in the catalogue declare both.
 - **`last_page_value`** and **`margin_origin`** in `print_geometry` are for the
   printers where the ordinary answer is wrong or unknown: the value the page
   field takes on a job's last page, and which end of the raster line the

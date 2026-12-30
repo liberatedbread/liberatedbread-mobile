@@ -48,7 +48,11 @@ class SimulatedUvPrinter extends UvPrinterController {
     this._supplies = const [],
     this._faults = const [],
     Set<String> due = const {},
+    this._light,
   }) : _due = {...due};
+
+  /// Whether its light is on, for one that has a light.
+  bool? _light;
 
   /// Everything the screens know how to draw.
   factory SimulatedUvPrinter.workshop() {
@@ -56,6 +60,7 @@ class SimulatedUvPrinter extends UvPrinterController {
     return SimulatedUvPrinter(
       id: 'demo-workshop',
       name: 'Demo workshop printer',
+      light: false,
       profile: const UvPrinterProfile(
         beds: [
           UvBed(id: 'full', name: 'Full bed', widthMm: 330, heightMm: 420),
@@ -219,6 +224,7 @@ class SimulatedUvPrinter extends UvPrinterController {
         supplies: _supplies,
         faults: _faults,
         bedId: _bed.id,
+        lightOn: _light,
         due: {..._due},
         calibrated: {..._calibrated},
       ),
@@ -347,6 +353,9 @@ class SimulatedUvPrinter extends UvPrinterController {
         );
       case UvResume():
         _goOn?.call(((_doing.progress ?? 0) * steps).round());
+      case UvLight(:final on):
+        _light = on;
+        _report();
       case UvStop():
         _work?.cancel();
         _report(const UvPrinterStatus(phase: UvPhase.idle));

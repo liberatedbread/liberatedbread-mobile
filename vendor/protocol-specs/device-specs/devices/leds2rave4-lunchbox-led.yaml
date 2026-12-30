@@ -67,11 +67,13 @@ device:
   notes: >
     SPI LED pixel controllers and matrix panels used in LEDs2RAVE4 / Lunchbox
     Dream LED products. The generations do not share one protocol:
-      * SP107E ("LED Chord") — Nordic UART service 0xFFE0, single characteristic
+      * SP107E ("LED Chord") — serial-style service 0xFFE0, single characteristic
         0xFFE1 (write + notify). Fixed 4-byte command frame [d0, d1, d2, cmd_byte];
         no length prefix or checksum. check_device (cmd 0x01) returns 15 bytes.
       * SP110E ("LED Hue") — the same 0xFFE0/0xFFE1 channel but a different
-        4-byte opcode set (the sp110e_* commands below).
+        4-byte opcode set (the sp110e_* commands below). Send its check
+        command (0xD5) right after connecting; a public write-up reports that
+        the controller drops the link otherwise.
       * SPOTLED matrix panels (com.led.spotled) — service 0xFF20, FF21 command
         and FF22 data. Data payloads use a 15-byte header (uint32 header length
         15, uint16 command type 0x8004, uint32 serial, uint32 content length,
@@ -99,7 +101,7 @@ device:
     is not proof of an MTU problem. GetDisplayInfo returns real width, height,
     colour depth, advertised frame limit, brightness and font info — query it
     instead of hardcoding a panel size. See the canonical SPOTLED spec for the
-    additional RGB332/RGB565 colour types and response layouts.
+    additional RGB323/RGB565 colour types and response layouts.
 
     CONFIDENCE: SPOTLED UUIDs, queries, RGB uploads and three-frame animation
     are hardware/capture-confirmed. Earlier custom-client three/eight-frame
@@ -107,7 +109,8 @@ device:
     difference and the advertised 20-frame limit remain open. FF10 is now the
     source-derived OTA service; AE30 and SP107E/SP110E live tables remain open.
     SP107E static colour is 0x0C, not 0x04 (RGB order); SP110E speed is
-    0x00-0xFF. The full SP107E opcode map and 26-byte status layout are in UniLED.
+    0x00-0xFF. Status layouts and the check reply are in
+    protocol_details.spled_controllers.
     SPOTLED is deprecated on recent Android; LEDs2RAVE4 recommends a sideload
     or PIXELY GLOW. The LED Chord / LED Hue seller is Shenzhen Sperll
     Optoelectronic Technology Co., Ltd.
@@ -224,9 +227,9 @@ device:
           - "0000ff20-0000-1000-8000-00805f9b34fb"
 
 services:
-  # SP107E / SP110E — Nordic UART, 4-byte fixed command frame
+  # SP107E / SP110E — 4-byte fixed command frame
   - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
-    name: "SP107E/SP110E LED Control Service (Nordic UART)"
+    name: "SP107E/SP110E LED Control Service"
     characteristics:
       - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
         name: "Control"
@@ -238,11 +241,14 @@ services:
           SP110E hardware uses this same service/characteristic with its own
           4-byte opcode set (mbullington sp110e.md gist: "My device's service id
           is 0xFFE0 and has one characteristic 0xFFE1") — the sp110e_* commands
-          below. The full SP107E opcode map and 26-byte status layout are
-          decoded in monty68/uniled led_chord.py.
+          below. The SP107E map also agrees with monty68/uniled
+          led_chord.py. Bytes a command does not use can hold anything: the
+          vendor apps fill them with random values, and a comment on that gist
+          says the same for the SP110E. Zeros, as used here, were not tried on
+          hardware by this project.
         commands:
           sp107e_check_device:
-            description: "SP107E: probe/handshake (cmd 0x01); response is 15 bytes"
+            description: "SP107E: probe/handshake (cmd 0x01). The 15-byte reply starts with a key byte worked out from d0-d2; see protocol_details.spled_controllers."
             value: [0x00, 0x00, 0x00, 0x01]
           sp107e_power_on:
             description: "SP107E: Turn on (cmd 0xAA)"
@@ -285,6 +291,19 @@ services:
           sp107e_status_query:
             description: "SP107E: Query status, returns 26 bytes in 2 packets (secondary source, verify)"
             value: [0x00, 0x00, 0x00, 0x02]
+          sp107e_set_speed:
+            description: "SP107E: Set effect speed, 1-186"
+            template: ["{speed}", 0x00, 0x00, 0x09]
+            verification: "reported"
+            parameters:
+              speed:
+                type: "uint8"
+                min: 1
+                max: 186
+          sp110e_check_device:
+            description: "SP110E: probe/handshake (cmd 0xD5), to be sent straight after connecting. The reply is a key byte (f7 for these bytes) and the 12-byte status."
+            value: [0x01, 0xB7, 0xE3, 0xD5]
+            verification: "reported"
           sp110e_power_on:
             description: "SP110E: Turn on (secondary source, verify)"
             value: [0x00, 0x00, 0x00, 0xAA]
@@ -423,7 +442,7 @@ services:
     characteristics:
       - uuid: "0000ff11-0000-1000-8000-00805f9b34fb"
         name: "OTA Instruction"
-        properties: ["write", "notify"]
+        properties: ["write_without_response", "notify"]
         verification: "reported"
         commands:
           spotled_ota_query_ready:
@@ -440,7 +459,7 @@ services:
               len_b0: { type: "uint8" }
       - uuid: "0000ff12-0000-1000-8000-00805f9b34fb"
         name: "OTA Data"
-        properties: ["write", "notify"]
+        properties: ["write_without_response"]
         verification: "reported"
         notes: "Command-82 image blocks with device-window ACKs; no live OTA capture."
 
@@ -507,11 +526,76 @@ entities:
       characteristic but not the opcode set, hence the per-variant entities.
       All sp110e_* opcodes are secondary-source; verify on hardware.
 
+protocol_details:
+  spled_controllers:
+    verification: "reported"
+    basis: "Both vendor apps, UniLED (SP107E) and the SP110E gist with its comments. Nothing here was run on hardware by this project."
+    connect_order: "Enable FFE1 notifications, then send the check command for the controller type."
+    sp107e_check:
+      opcode: 0x01
+      reply_bytes: 15
+      key_offset: 0
+      key_formula: "(d0 | ((d1 << 1) & 0x82) | ((d2 >> 2) & 0x3f)) & 0xff"
+      example: { request_hex: "01020301", key_hex: "01" }
+    sp110e_check:
+      opcode: 0xD5
+      reply_bytes: 13
+      key_offset: 0
+      status_offset: 1
+      key_formula: "(d2 | ((d0 << 1) & 0x68) | d1) & 0xff"
+      example: { request_hex: "01b7e3d5", key_hex: "f7" }
+    sp107e_status:
+      opcode: 0x02
+      reply: "Two 15-byte notifications. Byte 1 is the packet number, 1 or 2. Drop the first two bytes of each and join the rest into 26 bytes."
+      fields:
+        power: { offset: 0, length: 1 }
+        rgb_order: { offset: 1, length: 1 }
+        ic_model: { offset: 2, length: 1 }
+        segments: { offset: 3, length: 1 }
+        pixels_per_segment: { offset: 4, length: 1 }
+        effect: { offset: 5, length: 1 }
+        auto_no_music: { offset: 6, length: 1 }
+        auto_strip: { offset: 7, length: 1 }
+        auto_matrix: { offset: 8, length: 1 }
+        speed: { offset: 9, length: 1 }
+        brightness: { offset: 10, length: 1 }
+        white_brightness: { offset: 11, length: 1 }
+        firmware: { offset: 12, length: 1 }
+        static_rgb: { offset: 13, length: 3 }
+        strip_music_rgb: { offset: 16, length: 3 }
+        matrix_column_rgb: { offset: 19, length: 3 }
+        matrix_dot_rgb: { offset: 22, length: 3 }
+        music_gain: { offset: 25, length: 1 }
+      example:
+        packets_hex: ["55010102182c0bb50001005a504607", "55020a141e28323c46505a646e7882"]
+        expected: { power: 1, rgb_order: 2, ic_model: 24, segments: 44, pixels_per_segment: 11, effect: 181, speed: 90, brightness: 80, white_brightness: 70, firmware: 7, music_gain: 130 }
+    sp110e_status:
+      opcode: 0x10
+      reply: "12 bytes. The check reply carries the same 12 after its key byte."
+      fields:
+        power: { offset: 0, length: 1, note: "0 off, anything else on" }
+        mode: { offset: 1, length: 1 }
+        speed: { offset: 2, length: 1 }
+        brightness: { offset: 3, length: 1 }
+        ic_model: { offset: 4, length: 1 }
+        rgb_order: { offset: 5, length: 1 }
+        led_count: { offset: 6, length: 2, endianness: "big" }
+        static_rgb: { offset: 8, length: 3 }
+        white_brightness: { offset: 11, length: 1 }
+      example:
+        packet_hex: "05795064170101e00a141e28"
+        expected: { power: 5, mode: 121, speed: 80, brightness: 100, ic_model: 23, rgb_order: 1, led_count: 480, white_brightness: 40 }
+    setup_opcodes:
+      notes: "These change how the controller drives the LEDs. A wrong value scrambles the picture until it is set back, so they are listed here and not as commands."
+      sp107e: { rgb_order: 0x04 }
+      sp110e: { rgb_order: 0x3C, ic_model: 0x1C, led_count: 0x2D }
+    other_sp110e_opcodes: { white_brightness: 0x69, auto_cycle: 0x06 }
+
 remaining_unknowns:
-  - "SP107E and SP110E commands remain source-derived; no live capture verifies their characteristic properties or per-variant tables."
+  - "SP107E and SP110E commands remain source-derived; no live capture verifies their characteristic properties, check replies or status layouts."
   - "Official three-frame SPOTLED uploads now succeed, but earlier custom-client three/eight-frame attempts failed. Their serialization difference and the advertised 20-frame guarantee remain unresolved."
   - "FF10 is the source-derived OTA service with FF11 instructions and FF12 data; its wire flow, image compatibility and recovery are not capture-verified. AE30 remains unknown."
-  - "RGB static, native scrolling and three-frame animation are confirmed only on the tested 96x16 unit. Other geometries, text/font records, brightness/screen-mode writes and factory reset remain unverified."
+  - "RGB static, native scrolling and three-frame animation are confirmed only on the tested 96x16 unit. Other geometries, how device-laid-out text looks, brightness/screen-mode writes and factory reset remain unverified."
   - "iLEDColor settings beyond the separate spec's confirmed Connect/TestPass and upload flows remain open."
 
 helpful_urls:

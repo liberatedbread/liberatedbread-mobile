@@ -60,7 +60,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/fichero-d11-printer.md
+- device-specs/devices/fichero-d11-printer.yaml
 
 ## References (URLs only)
 - https://github.com/0xMH/fichero-printer

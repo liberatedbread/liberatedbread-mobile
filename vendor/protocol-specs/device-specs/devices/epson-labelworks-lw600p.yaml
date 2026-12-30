@@ -1,0 +1,271 @@
+# Epson LabelWorks LW-600P — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only, no code used):
+#   - xdn27/lw600p-cups at aa410c7dde992dadeb0f1c8cdce86109e3409c77 (MIT),
+#     tested by its author on a real printer.
+#   - oxplot/nospero at a7b2f55d18aa16388217a0d743cf3964f66f0632,
+#     cat-people-82/Epson_LW-600P at 9de4f6d74f9b46f33d3c3ee742655fdea1fa2e93 (MIT),
+#     brannonvann/labellink at 67da64ed5c8b169f8ef266e113e56b7f7a32ed73.
+
+device:
+  name: "Epson LabelWorks LW-600P"
+  manufacturer: "Epson"
+  manufacturer_status: "unsupported"
+  aliases: ["LW-600P", "C51CD69010"]
+  model: "LW-600P"
+  companion_apps:
+    - {name: "Epson iLabel", package: "com.epson.ilabel", role: "historical", platform: "android", notes: "Its Play Store page was gone when last checked."}
+  testing:
+    status: untested
+    notes: "Written from open-source drivers. Not tried on an LW-600P by this project."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  type: "label-printer"
+  category: "printer"
+  safety_advisory:
+    severity: "caution"
+    summary: "Printing and cutting move a blade. Keep fingers out of the tape slot."
+  notes: >
+    A label printer for tapes from 4 to 24 mm, with USB and Classic
+    Bluetooth. Both carry the same commands. Labels are sent as a picture,
+    one column of dots at a time.
+
+    Other LabelWorks printers may differ and are not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Epson publishes no protocol. Four independent clients agree on it."
+
+  identification:
+    local_names: ["LW-600P"]
+    notes: "The Classic Bluetooth name."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            value: "LW-600P"
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair it once. No app or account is needed."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair and open the serial port"
+        verified: false
+        basis: "Epson's manual and the open-source drivers."
+        description: "Pair in the host's Bluetooth settings, then open the serial port."
+        steps:
+          - action: "Put a tape in, switch the printer on, and make it discoverable as the manual shows."
+            actor: "user"
+          - action: "Pair with LW-600P."
+            actor: "user"
+          - action: "Open serial port 00001101-0000-1000-8000-00805f9b34fb and send request_status."
+            actor: "client"
+            expect: "64 bytes starting @BDC ST."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair with the new host the same way."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No login."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the other app. The printer talks to one client at a time."
+    enter_pairing_mode:
+      required: true
+      notes: "See the manual. The drivers report no PIN."
+
+  host_compatibility:
+    - stack: "bluez"
+      status: "compatible"
+      verification: "reported"
+      basis: "The CUPS driver's author prints from Linux."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "The printer uses RFCOMM, which CoreBluetooth does not offer. Epson's own iPhone app used Apple's accessory programme."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      channel: 1
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "The Linux drivers pair first. An unpaired connection is not recorded."
+    - {profile: "iap2", channel: 2, role: "undocumented", notes: "For Apple devices. Listed as Wireless iAP."}
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    profile_channel: 1
+    encoding: "binary"
+    correlation: "none"
+    notes: "Commands are framed as in payload_formats.Command. Picture columns are not framed. Only the status command gets a reply."
+
+commands:
+  request_status:
+    description: "Ask for status. The reply is 64 bytes."
+    transport: "rfcomm"
+    value: [0x1b, 0x7b, 0x05, 0x51, 0x05, 0x00, 0x56, 0x7d]
+    response:
+      prefix: "40 42 44 43"
+      format:
+        - {offset: 12, length: 2, name: "state", type: "string", values: {"00": "idle", "01": "feeding", "02": "printing", "03": "receiving", "04": "feed finished", "05": "print finished"}}
+        - {offset: 18, length: 2, name: "error", type: "string", notes: "Hex, 00 when all is well. See protocol_details.errors."}
+        - {offset: 36, length: 2, name: "tape", type: "string", values: {"00": "none", "01": "6 mm", "02": "9 mm", "03": "12 mm", "04": "18 mm", "05": "24 mm", "0B": "4 mm"}}
+    verification: "reported"
+  cancel:
+    description: "End the job, or drop one that was not finished."
+    transport: "rfcomm"
+    value: [0x1b, 0x7b, 0x03, 0x40, 0x40, 0x7d]
+    verification: "reported"
+  feed:
+    description: "Feed tape without cutting."
+    transport: "rfcomm"
+    value: [0x1b, 0x7b, 0x04, 0x2b, 0x00, 0x2b, 0x7d]
+    verification: "reported"
+  feed_and_cut:
+    description: "Feed tape and cut it."
+    transport: "rfcomm"
+    value: [0x1b, 0x7b, 0x04, 0x2b, 0x01, 0x2c, 0x7d]
+    verification: "reported"
+
+payload_formats:
+  Command:
+    description: "Every command except picture columns and the end of a label."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "1b 7b."}
+      - {index: 2, length: 1, name: "length", role: "framing", description: "Parameter bytes plus 3."}
+      - {index: 3, length: 1, name: "command", role: "framing", description: "A letter; see protocol_details.job."}
+      - {index: 4, length: 0, name: "parameters", description: "Numbers are low byte first."}
+    parse_rules:
+      - "Then one byte, the low byte of the sum of the command and its parameters, and 7d."
+    example: "1b 7b 07 43 01 00 01 01 46 7d"
+  Column:
+    description: "One column of dots, across the tape. The right-hand column of the label goes first."
+    fields:
+      - {index: 0, length: 6, name: "start", role: "framing", description: "1b 2e 00 00 00 01."}
+      - {index: 6, length: 2, name: "dots", role: "framing", description: "Dots in the column, low byte first."}
+      - {index: 8, length: 0, name: "data", description: "One bit a dot, highest bit first, padded to a whole byte. 1 is black."}
+
+protocol_details:
+  verification: "reported"
+  job:
+    order:
+      - "40, no parameters: start clean."
+      - "7b, 00 00 53 54: start of the job. Send these bytes as they are."
+      - "43, four bytes: when to cut. 01 01 01 01 after each label, 01 00 01 01 after the last, 00 00 00 00 never."
+      - "44, one byte: darkness, 0-10. 5 is normal."
+      - "47, no parameters: go."
+      - "For each label: 4c with the length in dots (four bytes), 54 with the margin in dots (two bytes), the columns, then the single byte 0c."
+      - "40, no parameters: end."
+    start_sample: "1b 7b 03 40 40 7d 1b 7b 07 7b 00 00 53 54 22 7d 1b 7b 07 43 01 00 01 01 46 7d 1b 7b 04 44 05 49 7d 1b 7b 03 47 47 7d"
+    numbers_sample: "Length 0x12345678 is 1b 7b 07 4c 78 56 34 12 60 7d. Margin 0x1234 is 1b 7b 05 54 34 12 9a 7d."
+  resolution: "180 dots per inch both ways."
+  printable_dots: {6 mm: 36, 9 mm: 54, 12 mm: 72, 18 mm: 108, 24 mm: 128}
+  errors:
+    "01": "cutter"
+    "06": "no tape"
+    "15": "print head too hot"
+    "20": "cancelled"
+    "21": "cover open"
+    "22": "low battery or supply"
+    "30": "feeding"
+    "42": "end of tape"
+    "44": "temperature"
+  status_text: "@BDC ST, a new line (0d 0a), then ST: ER: WR: RV: TW: TR: CT: OP: EI:, each with two hex digits and a semicolon. ff fills the rest."
+
+entities:
+  - platform: "sensor"
+    name: "State"
+    icon: "mdi:printer"
+    state_command: "request_status"
+    state_field: "request_status.state"
+  - platform: "sensor"
+    name: "Error"
+    icon: "mdi:printer-alert"
+    state_command: "request_status"
+    state_field: "request_status.error"
+  - platform: "sensor"
+    name: "Tape Width"
+    icon: "mdi:arrow-expand-vertical"
+    state_command: "request_status"
+    state_field: "request_status.tape"
+  - platform: "button"
+    name: "Feed"
+    icon: "mdi:paper-roll"
+    commands: {press: "feed"}
+  - platform: "button"
+    name: "Feed and Cut"
+    icon: "mdi:content-cut"
+    commands: {press: "feed_and_cut"}
+  - platform: "button"
+    name: "Cancel"
+    icon: "mdi:cancel"
+    commands: {press: "cancel"}
+
+remaining_unknowns:
+  - "The other status values: WR, RV, TR, CT, OP and EI."
+  - "Whether other LabelWorks printers take the same commands."
+  - "Printable dots on 4 mm tape."
+
+helpful_urls:
+  - title: "lw600p-cups"
+    url: "https://github.com/xdn27/lw600p-cups"
+    kind: "implementation"
+    description: "Linux printer driver for USB and Bluetooth."
+  - title: "nospero"
+    url: "https://github.com/oxplot/nospero"
+    kind: "implementation"
+  - title: "LW-600P user guide"
+    url: "https://files.support.epson.com/docid/cpd4/cpd40145.pdf"
+    kind: "manual"
+    description: "Epson's guide for the LW-600P."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "xdn27/lw600p-cups at aa410c7dde992dadeb0f1c8cdce86109e3409c77"
+      url: "https://github.com/xdn27/lw600p-cups"
+      description: "Job order, status, tape sizes. Printing and status tested on a printer by its author; errors only simulated."
+    - type: "public_implementation"
+      artifact: "oxplot/nospero at a7b2f55d18aa16388217a0d743cf3964f66f0632"
+      url: "https://github.com/oxplot/nospero"
+      description: "The same framing and commands."
+    - type: "public_implementation"
+      artifact: "cat-people-82/Epson_LW-600P at 9de4f6d74f9b46f33d3c3ee742655fdea1fa2e93"
+      url: "https://github.com/cat-people-82/Epson_LW-600P"
+      description: "Framing and geometry."

@@ -144,6 +144,20 @@ class UvFault {
   const UvFault(this.title, {this.detail, this.blocksPrinting = false});
 }
 
+/// The way a printer is being reached. Its owner is told, since one of them
+/// passes everything by somebody else.
+enum UvRoute {
+  local('On this network', 'Nothing leaves your own network.'),
+  cloud(
+    "Through its maker's cloud",
+    'What you send and what it says go by way of its maker.',
+  );
+
+  final String label;
+  final String detail;
+  const UvRoute(this.label, this.detail);
+}
+
 /// The facts as the printer last gave them. What follows from them is worked
 /// out here, once, for every make.
 class UvPrinterStatus {
@@ -170,6 +184,13 @@ class UvPrinterStatus {
   /// The tasks it says want doing, as [UvPrinterTask.id]s.
   final Set<String> due;
 
+  /// How it is reached, for a printer with more than one way to it.
+  final UvRoute? route;
+
+  /// Whether the light inside it is on. Null for a printer that has none to
+  /// switch, or has not said.
+  final bool? lightOn;
+
   /// The numbers it now holds for each [UvCalibration], by task id.
   final Map<String, List<double>> calibrated;
 
@@ -187,6 +208,8 @@ class UvPrinterStatus {
     this.bedId,
     this.due = const {},
     this.calibrated = const {},
+    this.route,
+    this.lightOn,
   }) : canResume = canResume && phase == UvPhase.paused;
 
   /// Whether it is in the middle of something.

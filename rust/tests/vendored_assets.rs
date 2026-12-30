@@ -4996,8 +4996,7 @@ fn hue_username_is_issued_by_the_link_button_stage() {
 
 /// Every regex matcher the catalogue writes must COMPILE in this build.
 /// Upstream validates patterns with Python `re`, which accepts `\d`, `\w`,
-/// `\b` and `(?i)`; the regex crate only compiles those with its
-/// `unicode-perl`/`unicode-case` features on. A pattern that fails to
+/// `\b`, `(?i)` and `(?!...)`; the app's own compiler has to as well. A pattern that fails to
 /// compile is cached as a permanent non-match — a matcher that silently
 /// claims nothing, which for a warning-category spec is fail-open. This
 /// gate turns that silence into a red test the moment a refreshed catalogue
@@ -5047,15 +5046,8 @@ fn every_vendored_regex_matcher_compiles_in_this_build() {
         patterns.len()
     );
     for pattern in patterns {
-        // The same builder settings `regex_for` compiles with (size limits
-        // bounded so a hostile pattern cannot balloon); a pattern that fails
-        // HERE would match nothing THERE.
         assert!(
-            regex::RegexBuilder::new(&pattern)
-                .size_limit(1 << 20)
-                .dfa_size_limit(1 << 20)
-                .build()
-                .is_ok(),
+            liberated_bread_core::spec::matcher_regex::compile(&pattern).is_some(),
             "vendored matcher pattern {pattern:?} does not compile in this build's \
              regex feature set (see the regex entry in Cargo.toml)"
         );

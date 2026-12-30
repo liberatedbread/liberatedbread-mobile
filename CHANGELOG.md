@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Devices from 95 more specs are recognised.** What the app can do with each
+  one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,
   can have emoji in it, and scrolls on panels that play animations. Photos and
   GIFs are fitted to the panel. Also new in the editor: any colour, fill, undo
@@ -198,6 +200,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A eufyMake E1 on your own network is controlled there, not through
+  eufyMake's cloud.** Its status, its cleanings and care go straight to the
+  printer when your phone is on the same network, and the printer page says
+  "On this network". Away from home the app falls back to eufyMake's cloud and
+  says "Through its maker's cloud" instead. You can also home its head. Tried
+  on one E1. Printing from the app, scanning the bed and its light are still
+  not possible.
+- **A eufyMake printer found by the Wi-Fi scan opens when tapped**: its own
+  page if you have signed in to eufyMake, and the sign-in if you have not.
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
@@ -242,6 +253,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a panel with no stated limit reports that size.
 - **Keep-alive writes stay at least 250 ms apart**, whatever a spec says.
 - **A garbled Tuya reply cannot crash the app on 32-bit phones.**
+- **Signing in to eufyMake works again up to the password check.** eufyMake now
+  turns away any app that does not say which one it is, with "code 10000:
+  Failed to request", whatever the email and password. The app now says, and no
+  longer blames the password when that happens. When eufyMake emails you a code,
+  there is a field for it. A failed sign-in no longer empties the form. Each
+  step is in the log too, without the email, password, code or keys. Not yet
+  tried with a real account.
+- **A eufyMake E1 on your own network is searched for the way its own software
+  does it**: from the same port, and on every network the device is on. A scan
+  can now list one by its ID, without signing in. Not yet tried from the app
+  with a real printer.
+- **The diagnostics log says how far a eufyMake printer got**: which printers
+  and keys the account gave, where the app looked on your network and who
+  answered, and what it and the printer said. It leaves out your email, keys,
+  serial numbers and file names.
 - **myGMRS repeaters are back.** The site no longer sends frequencies, so the
   app works them out from the channel name. It also reads every page of a long
   list, and says when some could not be read.

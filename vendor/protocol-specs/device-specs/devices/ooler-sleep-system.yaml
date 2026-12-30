@@ -1,0 +1,329 @@
+# OOLER Sleep System — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - PostLogical/ooler_ble_client: characteristics, values and the weekly schedule,
+#     checked by its author on their own units.
+#   - PostLogical/ooler: the Home Assistant integration, for the advertised name.
+
+device:
+  name: "OOLER Sleep System"
+  manufacturer: "Kryo (ChiliSleep, now Sleepme)"
+  manufacturer_status: "active"
+  aliases: ["ChiliSleep OOLER", "Chili OOLER", "Sleepme OOLER"]
+  testing:
+    status: untested
+    notes: "Read from an open-source client whose author tested it on an OOLER. Not tried on one by this project."
+  protocol: "ble"
+  type: "bed-climate-system"
+  category: "climate"
+  notes: >
+    A bedside unit that heats or cools water and pumps it through a mattress
+    pad. Bluetooth sets power, pump mode and temperature, starts a cleaning
+    run, and holds a weekly schedule in the unit itself.
+
+    Writes are ignored without an error while the unit is off. Turn it on
+    first, then send the pump mode and temperature.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "One client, by one author, with tests against recorded data."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "This heats a bed while someone sleeps in it. Warm water against skin for hours can burn, above all with infants, or anyone who cannot feel heat or move away."
+    detail: >
+      Keep to the unit's own 55 to 115 F range. What the unit does when the
+      Bluetooth link drops is not known: it most likely keeps its last
+      setting, so send OFF, and read it back, before disconnecting from a
+      session meant to end. HI runs the heater at full with no set
+      temperature.
+    acknowledge_required: true
+
+  identification:
+    local_name_prefix: "OOLER-"
+    notes: "The main control service must be present after connecting."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "OOLER-"
+        notes: "Used by the Home Assistant integration."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed over Bluetooth."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The open-source client and the vendor's connection guide."
+        description: "Connect, read the state and subscribe to it."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+          service_uuid: "5c293993-d039-4225-92f6-31fa62101e96"
+        steps:
+          - action: "Fill the unit with water, plug it in, and close the vendor's app."
+            actor: "user"
+          - action: "Connect, read power, mode and temperatures, and subscribe to them."
+            actor: "client"
+            expect: "Power is 0 or 1 and the mode is 0 to 2."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The client neither pairs nor mentions pairing. The vendor's guide may ask for a pairing step on the unit."
+
+services:
+  - uuid: "5c293993-d039-4225-92f6-31fa62101e96"
+    name: "Main control"
+    characteristics:
+      - uuid: "7a2623ff-bd92-4c13-be9f-7023aa4ecb85"
+        name: "Power"
+        properties: ["read", "write", "notify"]
+        commands:
+          turn_off:
+            description: "Stop heating, cooling and pumping."
+            value: [0x00]
+            verification: "reported"
+          turn_on:
+            description: "Turn on. Send the pump mode and temperature again afterwards."
+            value: [0x01]
+            verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "power", type: "uint8", values: {0: "off", 1: "on"}}
+      - uuid: "cafe2421-d04c-458f-b1c0-253c6c97e8e8"
+        name: "Pump mode"
+        properties: ["read", "write", "notify"]
+        commands:
+          set_mode:
+            description: "Set how hard the pump and fan work."
+            template: ["{mode}"]
+            parameters:
+              mode: {type: "uint8", min: 0, max: 2, labels: ["Silent", "Regular", "Boost"]}
+            notes: "Ignored while the unit is off."
+            verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "mode", type: "uint8", values: {0: "Silent", 1: "Regular", 2: "Boost"}}
+      - uuid: "6aa46711-a29d-4f8a-88e2-044ca1fd03ff"
+        name: "Set temperature"
+        properties: ["read", "write", "notify"]
+        notes: >
+          Always whole degrees F, whatever the display shows. The unit turns
+          46 to 54 into 45 (LO) and 116 to 119 into 120 (HI).
+        commands:
+          set_temperature:
+            description: "Set the water temperature."
+            template: ["{temperature}"]
+            parameters:
+              temperature: {type: "uint8", unit: "F", min: 55, max: 115}
+            notes: "Ignored while the unit is off."
+            verification: "reported"
+          set_low:
+            description: "LO: cool as far as the unit can."
+            value: [45]
+            verification: "reported"
+          set_high:
+            description: "HI: heat at full."
+            value: [120]
+            advanced: true
+            advanced_reason: "Heats without a set temperature. Use it to warm an empty bed, not under someone asleep, and set a normal temperature or turn the unit off afterwards."
+            verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "set_temperature", type: "uint8", unit: "F", device_class: "temperature", notes: "45 is LO and 120 is HI."}
+      - uuid: "e8ebded3-9dca-45c2-a2d8-ceffb901474d"
+        name: "Water temperature"
+        properties: ["read", "notify"]
+        notes: "Whole degrees in the display's unit: read the display unit characteristic first. 0 is F, 1 is C."
+        format:
+          - {offset: 0, length: 1, name: "water_temperature", type: "uint8", notes: "F or C, following display_unit."}
+      - uuid: "2c988613-fe15-4067-85bc-8e59d5e0b1e3"
+        name: "Display unit"
+        properties: ["read", "write", "notify"]
+        commands:
+          set_display_unit:
+            description: "Choose the unit on the display. It also changes the unit of the water temperature reading."
+            template: ["{unit}"]
+            parameters:
+              unit: {type: "uint8", min: 0, max: 1, labels: ["Fahrenheit", "Celsius"]}
+            verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "display_unit", type: "uint8", values: {0: "Fahrenheit", 1: "Celsius"}}
+      - uuid: "8db5b9db-dbf6-47e6-a9dd-0612a1349a5b"
+        name: "Water level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "water_level", type: "uint8", unit: "%", notes: "Only 1, 50 and 100 are sent."}
+      - uuid: "e9bf509a-b1c5-4243-9514-352ad2d851f6"
+        name: "Cleaning"
+        properties: ["read", "write", "notify"]
+        commands:
+          start_clean:
+            description: "Start a cleaning run. The set temperature becomes 75 F while it lasts."
+            value: [0x01]
+            notes: "Turn the unit on first. It turns itself off at the end."
+            verification: "reported"
+          stop_clean:
+            description: "Stop the cleaning run."
+            value: [0x00]
+            verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "cleaning", type: "uint8", values: {0: "off", 1: "on"}}
+      - uuid: "654b8162-7090-4084-8d94-4eb33e917e9c"
+        name: "Room humidity"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "humidity", type: "uint8", unit: "%", device_class: "humidity"}
+      - uuid: "7c0ea228-2616-4765-a726-beb5f4a0fa71"
+        name: "Room temperature"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "room_temperature", type: "uint8", unit: "F", device_class: "temperature", notes: "Always F."}
+  - uuid: "b430cd72-3a7f-4720-86fd-66ae8f6f3493"
+    name: "Weekly schedule"
+    notes: "Read it as described in protocol_details.schedule. Writing is described there but not offered as a command."
+    characteristics:
+      - uuid: "8cb4ec90-cd94-4f69-b963-5473fbd94ec8"
+        name: "Schedule counter"
+        properties: ["read", "write"]
+        notes: "Goes up by one with every schedule written."
+        format:
+          - {offset: 0, length: 2, name: "schedule_counter", type: "uint16", endianness: "little", role: "framing"}
+      - uuid: "8cb4ec90-cd94-4f69-b963-5473fbd94ea9"
+        name: "Schedule times"
+        properties: ["read", "write"]
+        notes: "70 numbers of two bytes, low byte first: minutes since Monday 00:00."
+      - uuid: "fa242bc0-bf85-41f7-8dbb-53ba2e8b0895"
+        name: "Schedule temperatures"
+        properties: ["read", "write"]
+        notes: "70 bytes, one for each time."
+
+entities:
+  - platform: "climate"
+    name: "Bed"
+    device_class: "temperature"
+    unit: "F"
+    min_temp: 55
+    max_temp: 115
+    temp_step: 1
+    state_characteristic: "6aa46711-a29d-4f8a-88e2-044ca1fd03ff"
+    command_characteristic: "6aa46711-a29d-4f8a-88e2-044ca1fd03ff"
+    state_mapping:
+      target_temperature: "set_temperature"
+    commands:
+      set_temperature: "set_temperature"
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    state_characteristic: "7a2623ff-bd92-4c13-be9f-7023aa4ecb85"
+    command_characteristic: "7a2623ff-bd92-4c13-be9f-7023aa4ecb85"
+    state_mapping: {is_on: "power"}
+    commands: {turn_on: "turn_on", turn_off: "turn_off"}
+  - platform: "select"
+    name: "Pump Mode"
+    state_characteristic: "cafe2421-d04c-458f-b1c0-253c6c97e8e8"
+    command_characteristic: "cafe2421-d04c-458f-b1c0-253c6c97e8e8"
+    state_mapping: {value: "mode"}
+    commands: {select_option: "set_mode"}
+  - platform: "sensor"
+    name: "Water Temperature"
+    state_characteristic: "e8ebded3-9dca-45c2-a2d8-ceffb901474d"
+    state_mapping: {value: "water_temperature"}
+    notes: "In the display's unit."
+  - platform: "select"
+    name: "Display Unit"
+    state_characteristic: "2c988613-fe15-4067-85bc-8e59d5e0b1e3"
+    command_characteristic: "2c988613-fe15-4067-85bc-8e59d5e0b1e3"
+    state_mapping: {value: "display_unit"}
+    commands: {select_option: "set_display_unit"}
+  - platform: "sensor"
+    name: "Water Level"
+    unit: "%"
+    state_characteristic: "8db5b9db-dbf6-47e6-a9dd-0612a1349a5b"
+    state_mapping: {value: "water_level"}
+  - platform: "switch"
+    name: "Cleaning"
+    state_characteristic: "e9bf509a-b1c5-4243-9514-352ad2d851f6"
+    command_characteristic: "e9bf509a-b1c5-4243-9514-352ad2d851f6"
+    state_mapping: {is_on: "cleaning"}
+    commands: {turn_on: "start_clean", turn_off: "stop_clean"}
+  - platform: "sensor"
+    name: "Room Temperature"
+    device_class: "temperature"
+    unit: "F"
+    state_characteristic: "7c0ea228-2616-4765-a726-beb5f4a0fa71"
+    state_mapping: {value: "room_temperature"}
+  - platform: "sensor"
+    name: "Room Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "654b8162-7090-4084-8d94-4eb33e917e9c"
+    state_mapping: {value: "humidity"}
+
+protocol_details:
+  verification: "reported"
+  schedule: >
+    Each time has a temperature at the same position. From that minute the
+    unit holds it until the next: 0 is off, 1 to 120 is degrees F, fe marks a
+    warm wake, ff is an unused place. A warm wake is three entries: the
+    temperature, fe one minute later, and off at the end. Events are sorted
+    by time, so a night that runs past Sunday starts the list.
+  schedule_example: "Times 68 01 28 05 with temperatures 00 44: off at Monday 06:00, 68 F at Monday 22:00."
+  schedule_writing: >
+    The unit swaps the two bytes of every time and of the counter when they
+    are written, so a client sends them high byte first and reads them back
+    low byte first. Read back and compare before trusting a schedule: a wrong
+    one heats the bed at the wrong hour.
+
+remaining_unknowns:
+  - "What the unit does when Bluetooth drops while it is heating."
+  - "Whether a first connection needs a pairing step."
+  - "The scale of the heater effort and pump speed readings."
+  - "Four characteristics that never changed in the author's tests."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "PostLogical/ooler_ble_client, commit 5f2d7f6c6b1663f387ed2c5514f8ada064edc4f3"
+      url: "https://github.com/PostLogical/ooler_ble_client/tree/5f2d7f6c6b1663f387ed2c5514f8ada064edc4f3"
+      description: "Characteristics, limits, schedule layout and recorded schedules."
+    - type: "public_implementation"
+      artifact: "PostLogical/ooler, commit 515a356a3c912dc527b1785f3c291d0067bb041d"
+      url: "https://github.com/PostLogical/ooler/tree/515a356a3c912dc527b1785f3c291d0067bb041d"
+      description: "The advertised name."
+
+helpful_urls:
+  - title: "Connecting your OOLER to your smartphone"
+    url: "https://help.sleep.me/ooler-app/connecting-your-ooler-to-your-smartphone"
+    kind: "vendor_support"
+    description: "The vendor's connection steps."

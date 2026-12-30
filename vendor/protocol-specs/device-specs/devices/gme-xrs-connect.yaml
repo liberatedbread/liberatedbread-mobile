@@ -1,0 +1,253 @@
+# GME XRS Connect UHF CB radios — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - GME "XRS Connect AT Command Reference Manual", part 311102, drawing
+#     50216-2: the commands, replies and notifications.
+#   - GME XRS instruction manuals, first and second generation: pairing and
+#     resets.
+
+device:
+  name: "GME XRS Connect UHF CB Radio"
+  manufacturer: "GME"
+  manufacturer_status: "active"
+  aliases: ["GME XRS-330C", "GME XRS-370C", "GME XRS-390C", "GME XRS-335C", "GME XRS-375C", "GME XRS-660"]
+  testing:
+    status: untested
+    notes: "Written from the manufacturer's published command manual. Not tried on a radio by this project."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  type: "uhf-cb-radio"
+  category: "vehicle"
+  notes: >
+    Vehicle UHF CB radios that a phone can control. The maker publishes the
+    commands: plain text lines starting with AT. They change the channel,
+    volume, squelch and scanning, and the radio reports each change made on
+    its own controls.
+
+    The manual says the same commands run over Bluetooth Classic or Bluetooth
+    Low Energy, but not which serial channel or GATT service carries them.
+
+    This spec leaves out the commands that make the radio transmit or that
+    change what it transmits: selective calls and the location message. The
+    published set has no command to key the microphone or change a frequency.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://www.gme.net.au/app/uploads/XRS-Connect-AT-Command-Reference.pdf"
+        title: "XRS Connect AT Command Reference Manual"
+        covers: "Every command, reply and notification. Not the Bluetooth service or channel."
+
+  identification:
+    local_name_prefix: "XRS-"
+    notes: "The radio always puts XRS- in front of the name the owner chooses. Confirm with AT+GMI, which answers GME."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "XRS-"
+          requires_discoverable_mode: "unknown"
+        notes: "Look for a serial service on the radio after pairing."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once. No account is needed for the commands."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair and open the serial link"
+        verified: false
+        basis: "The radios' instruction manuals and the command manual."
+        description: "Pair with the phone, open the serial link, ask who is there."
+        steps:
+          - action: "First generation: if Secure Pairing is on, choose Pair in the radio's Bluetooth menu. Second generation: check that Bluetooth is on in the menu."
+            actor: "user"
+          - action: "Pick the XRS- entry on the phone and confirm the same number on both."
+            actor: "user"
+          - action: "Open the serial link and send AT+GMI and a carriage return."
+            actor: "client"
+            expect: "GME, then OK."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Factory Reset erases the owner's channels and SelCall contacts. Reset Radio only puts the settings back."
+      procedures:
+        - name: "Reset Settings menu"
+          verified: false
+          basis: "The radios' instruction manuals."
+          power_state: "on"
+          steps:
+            - action: "Open Reset Settings in the radio's menu and choose Reset Radio or Factory Reset."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth pairing"]
+      issued_to_client: ["The Bluetooth pairing"]
+      notes: "First-generation radios can be set to accept any phone without a passkey."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "numeric_comparison"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "Only first-generation radios with Secure Pairing on need the Pair menu item."
+    notes: "First-generation radios can also use open pairing."
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no serial port access. The manual also offers Bluetooth Low Energy, which an iPhone could use, but its service is not published."
+
+  variants:
+    - {model: "XRS-330C / XRS-370C / XRS-390C", notes: "First generation. Can choose open or passkey pairing."}
+    - {model: "XRS-335C / XRS-375C / XRS-660", notes: "Second generation. Adds the global subtone command."}
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: "unknown"
+      verification: "hypothesis"
+      notes: "The manual says Bluetooth Classic and nothing more. The standard serial service is the likely one; check the radio's service list."
+  serial:
+    encoding: "at_commands"
+    line_terminator: "0d 0a"
+    command_terminator: "0d"
+    correlation: "in_order"
+    max_in_flight: 1
+    framing:
+      length_prefix: false
+      checksum: "none"
+      notes: "Text lines. A reply is any lines of data and then OK or ERROR. Lines starting with + can arrive at any time."
+    verification: "reported"
+  verification: "reported"
+
+payload_formats:
+  ChannelInfo:
+    description: "Reply to AT+WGCHR and each line of AT+WGCHL, for a standard CB channel. Text, separated by commas; the name is in double quotes."
+    delimiter: ","
+    fields:
+      - {index: 0, name: "channel", description: "1-130."}
+      - {index: 1, name: "type", role: "framing", description: "0 standard CB, 1 custom. A custom channel has different fields after quiet_memory."}
+      - {index: 2, name: "name", description: "In double quotes."}
+      - {index: 3, name: "scan_memory_a", description: "1 if the channel is in it. The next two are the same."}
+      - {index: 4, name: "scan_memory_b"}
+      - {index: 5, name: "scan_memory_c"}
+      - {index: 6, name: "receive_only", description: "1 if the channel cannot transmit."}
+      - {index: 7, name: "silent_memory"}
+      - {index: 8, name: "quiet_memory"}
+      - {index: 9, name: "duplex"}
+  ZoneInfo:
+    description: "Reply to AT+WGZR and each line of AT+WGZL."
+    delimiter: ","
+    fields:
+      - {index: 0, name: "zone", description: "1-8."}
+      - {index: 1, name: "name"}
+      - {index: 2, name: "version", role: "framing", description: "Not used."}
+      - {index: 3, name: "enabled", role: "framing", description: "Not used."}
+      - {index: 4, name: "custom_channels", description: "How many custom channels the zone has."}
+
+protocol_details:
+  syntax:
+    send: "The command and a carriage return. A line feed after it is allowed."
+    query: "Put ? after a command to read the current value. AT=? lists the commands."
+    echo: "The radio repeats what you type until you send ATE0."
+    verbose: "ATV0, the default, replies with the value and CR LF. ATV1 replies CR LF, the name, the value and CR LF."
+    results: ["OK", "ERROR"]
+  read_commands:
+    AT+GMI: "Maker: GME"
+    AT+GMM: "Model and ID, such as XRS-370C,1"
+    AT+GMR: "Firmware version and package, such as v1.41,34"
+    AT+GSN: "Serial number. Do not log it."
+    AT+GOI: "Bluetooth address. Do not log it."
+    ATI5: "Hardware revision"
+    ATI8: "Bluetooth module firmware"
+    "AT+WGCHR={zone},{channel}": "One channel; see ChannelInfo"
+    "AT+WGCHL={zone}": "Every channel in a zone. Leave out =zone for the current one."
+    "AT+WGZR={zone}": "One zone; see ZoneInfo. Leave out =zone for the current one."
+    AT+WGZL: "Every zone"
+  control_commands:
+    AT+WGCHU: "Channel up"
+    AT+WGCHD: "Channel down"
+    "AT+WGCHS={zone},{channel}": "Go to a channel, 1-130. Zone 1-8, or 0 to stay in this one."
+    "AT+WGZS={zone}": "Go to a zone, 1-8"
+    "AT+WGAV={volume}": "Volume, 1-31"
+    "AT+WGASQ={on}": "Squelch: 1 on, 0 off"
+    "AT+WGSCAN={on}": "Scanning: 1 start, 0 stop"
+    "AT+WGSCM={on}": "Put this channel in the scan memory, or take it out"
+    "AT+WGCSM={on}": "Put this channel in the silent memory, or take it out"
+    "AT+WGSQM={on}": "Put this channel in the quiet memory, or take it out"
+    "AT+WGSSQ={on},{force}": "Quiet mode. Force 1 applies it even if the channel is not in the quiet memory."
+    "AT+WGDUP={on}": "Duplex, on channels 1-8 and 41-48 only"
+  advanced_commands:
+    reason: "These erase settings, drop the link or change who can pair."
+    ATZ: "Settings back to default. Keeps channels and contacts."
+    "AT&F": "Factory reset. Erases the owner's channels and contacts."
+    AT+WGRST: "Restart the radio"
+    "AT+WGBTNM={name}": "Bluetooth name, up to 12 characters after XRS-. Drops the link."
+    "AT+WGBPS={type}": "0 open pairing, 1 passkey, from the next power-on. First generation only."
+  notifications:
+    "+WGCHS": "zone,channel"
+    "+WGAV": "volume, 1-31"
+    "+WGASQ": "squelch, 0 or 1"
+    "+WGSCAN": "scanning, 0 or 1"
+    "+WGPTT": "0 not transmitting, 1 voice, 2 voice and data. After 2, seconds until data may be sent again."
+    "+WGPOW": "First generation: 0 starting, 1 running, 2 resetting, 3 powering down, 4 off, 5 low battery. Second generation: 0 off, 1 on."
+    "+WGSR": "A selective call came in: 0, the caller's number, its place in the contact list or -1"
+    "+WGRMLOC": "A location from another radio. Personal data."
+    "+WHZS": "Zone changed. Printed this way in the manual, where +WGZS might be expected; accept both."
+  examples:
+    model_reply: "XRS-370C,1\r\n"
+    maker_reply_verbose: "\r\n+GMI: GME\r\n"
+  left_out: "AT+WGSD places a selective call, so it transmits. AT+WGTLOC and AT+WGTMSG set what the location service transmits. AT+WGSCID and AT+WGSUBT change how the radio is called."
+
+remaining_unknowns:
+  - "The Bluetooth Low Energy service and characteristics."
+  - "The Bluetooth Classic service and channel."
+  - "Whether the US GMRS version, XRS-370C-U, uses the same commands."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "XRS Connect AT Command Reference Manual, part 311102, drawing 50216-2"
+      sha256: "8ec1dd9b0429570d2a66d92f2c54f16bbea1a614062de1a66968c329192036bf"
+      url: "https://www.gme.net.au/app/uploads/XRS-Connect-AT-Command-Reference.pdf"
+
+helpful_urls:
+  - title: "XRS Connect AT Command Reference"
+    url: "https://www.gme.net.au/app/uploads/XRS-Connect-AT-Command-Reference.pdf"
+    kind: "protocol_writeup"
+  - title: "XRS instruction manual"
+    url: "https://www.gme.net.au/app/uploads/XRS-IM.pdf"
+    kind: "manual"
+    description: "First generation: XRS-330C, XRS-370C and XRS-390C."
+  - title: "XRS second-generation instruction manual"
+    url: "https://www.gme.net.au/app/uploads/XRS-GEN2-IM.pdf"
+    kind: "manual"
+    description: "Second generation: XRS-335C, XRS-375C and XRS-660."

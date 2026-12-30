@@ -268,7 +268,7 @@ def run_vote_only(paths: ResolvedPaths, models: ModelConfig, target_id: str,
     return asdict(decision)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="APK Monitoring Agent: discover, scan, reverse-engineer, vote, merge.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -306,7 +306,8 @@ def main():
     log_path = _save_run_log(paths.workspace_dir, result)
     log.info("Run log saved to: %s", log_path)
     print(json.dumps(result, indent=2, default=str))
+    return 1 if "error" in result else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

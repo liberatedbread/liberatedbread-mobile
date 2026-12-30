@@ -1,0 +1,371 @@
+# Samsung Gear VR Controller (SM-R324) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: dennisonbertram/gearvr-controller (MIT) at dbcbf0a, 2026-11-22:
+# PROTOCOL.md. Its author checked it on one ET-YO324 with firmware
+# YO324XXU0AQC1 from macOS, and corrects three earlier projects.
+# Nothing here was run by this project, so every fact is `reported`.
+# The test packet is ours, with invented readings (tests/test_dead_product_specs.py).
+
+device:
+  name: "Samsung Gear VR Controller (SM-R324)"
+  manufacturer: "Samsung"
+  manufacturer_status: "abandoned"
+  model: "SM-R324"
+  aliases: ["ET-YO324", "Gear VR remote"]
+  type: "motion-controller"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  notes: >
+    The one-handed motion controller that came with the Gear VR headset: a round
+    touchpad that clicks, a trigger, Home, Back and volume buttons, and motion
+    sensors. It runs on two AAA cells. Samsung and Oculus ended the Gear VR
+    service in 2020, but the controller talks to any computer or phone over
+    plain Bluetooth LE.
+
+    Start it with two commands, and it sends 68 packets a second with three
+    motion samples each. It has no speaker, microphone or vibration motor.
+
+  identification:
+    local_name_prefixes: ["Gear VR Controller("]
+    manufacturer_data:
+      company_id: 117
+      company_id_hex: "0x0075"
+    notes: >
+      The four characters in brackets are the first two bytes of the Bluetooth
+      address, swapped. The Samsung data is 01 00 02 00 fb 01 02 0e 03, then
+      "vrsetupwizard", then 10.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Gear VR Controller("
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        The standard serial-number characteristic always says "123456". The real
+        serial is in the device record (command read_device_record).
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Hold Home if the controller does not show up."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, subscribe, then start the fast stream."
+        ble:
+          advertised_name: "Gear VR Controller("
+          advertised_name_match: "prefix"
+          service_uuid: "4f63756c-7573-2054-6872-65656d6f7465"
+          write_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d282"
+          read_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+          pairing_required: false
+        steps:
+          - action: "Hold Home for a few seconds until the light blinks."
+            actor: "user"
+          - action: "Connect and subscribe to c8c51726-81bc-483b-a052-f7a14ea3d281."
+            actor: "client"
+          - action: "Write vr_mode (08 00) and wait for the notification 08 00."
+            actor: "client"
+            expect: "It takes about 1.5 seconds."
+          - action: "Write start_sensors (01 00)."
+            actor: "client"
+            expect: "60-byte packets, about 68 a second."
+        troubleshooting:
+          - symptom: "The stream stops after a second or two."
+            causes:
+              - "start_sensors was sent before the 08 00 answer arrived."
+          - symptom: "macOS says the peer removed its pairing information."
+            causes:
+              - "Holding Home erased the controller's side of the bond. Forget the controller in the system's Bluetooth settings."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the stored bond. Nothing else is stored."
+      procedures:
+        - name: "Hold Home"
+          glyph: "generic/hold-button.svg"
+          verified: false
+          basis: "gearvr-controller PROTOCOL.md, 'Pairing gotchas'."
+          power_state: "on"
+          indicator: "The light blinks and the controller can be paired again."
+          steps:
+            - action: "Hold Home for a few seconds until the light blinks."
+              actor: "user"
+            - action: "Forget the controller in the computer's or phone's Bluetooth settings."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again. The Oculus service needs no bond."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "A bond, only if a host touched the keyboard-style service"
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "optional"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the other app or the headset, then connect again."
+    enter_pairing_mode:
+      required: "unknown"
+      advertised_name: "Gear VR Controller("
+      advertised_name_match: "prefix"
+      procedures:
+        - name: "Hold Home for a few seconds"
+          verified: false
+          basis: "gearvr-controller PROTOCOL.md."
+          power_state: "on"
+    unpair:
+      supported: true
+      clears: "The bond on the controller. Remove it on the host too."
+      procedures:
+        - name: "Hold Home for a few seconds"
+          verified: false
+          basis: "gearvr-controller PROTOCOL.md."
+    notes: "Reading or subscribing to the keyboard-style service (00001879) makes the host bond. The Oculus service does not need it."
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      status: "compatible"
+      verification: "reported"
+      basis: "Upstream author, macOS with bleak and with a native app."
+
+initialization:
+  - characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    subscribe: true
+  - characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d282"
+    write: [0x08, 0x00]
+    expect_response: true
+    notes: "Wait for the two-byte notification 08 00, about 1.5 s, before the next write."
+  - characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d282"
+    write: [0x01, 0x00]
+
+services:
+  - uuid: "4f63756c-7573-2054-6872-65656d6f7465"
+    name: "Oculus Threemote"
+    notes: "The UUID is ASCII for \"Oculus Threemote\"."
+    characteristics:
+      - uuid: "c8c51726-81bc-483b-a052-f7a14ea3d282"
+        name: "Command"
+        properties: ["read", "write"]
+        role: "command"
+        notes: >
+          Two bytes. The controller answers an applied command by notifying the
+          same two bytes. Do not send 02 00: an earlier project suspects that it
+          starts a firmware update. Other values just stop the stream.
+        commands:
+          vr_mode:
+            description: "Fast connection. Send first, and wait for the answer."
+            value: [0x08, 0x00]
+            verification: "reported"
+          start_sensors:
+            description: "Start the stream: 68 packets a second after vr_mode, about 30 without it."
+            value: [0x01, 0x00]
+            verification: "reported"
+          stop_sensors:
+            description: "Stop the stream."
+            value: [0x00, 0x00]
+            verification: "reported"
+          keep_alive:
+            description: "Keeps the link awake without disturbing the stream. Not answered."
+            value: [0x04, 0x00]
+            verification: "reported"
+          low_power_on:
+            description: "Sensors off, link kept."
+            value: [0x06, 0x00]
+            verification: "reported"
+          low_power_off:
+            description: "Sensors on again, at the slow rate."
+            value: [0x07, 0x00]
+            verification: "reported"
+          read_device_record:
+            description: >
+              Stops the stream and answers with 68 bytes: ten little-endian
+              uint32 values, then the model and serial number as text.
+            value: [0x05, 0x00]
+            verification: "reported"
+      - uuid: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+        name: "Data"
+        properties: ["read", "notify"]
+        role: "stream"
+        notes: >
+          60-byte packets while streaming. A two-byte notification is an answer to
+          a command and 66 or 68 bytes are a stored record, so check the length
+          first. Samples 2 and 3 repeat the layout of sample 1 at offsets 16 and
+          32. Scales: accelerometer 2048 per g; gyroscope 14.285 per degree per
+          second. Axes: x right, y away from the hand, z out of the touchpad.
+        format:
+          - {offset: 0, length: 4, name: "timestamp_us", type: "uint32", endianness: "little", role: "timestamp", notes: "Microseconds. Sample 1."}
+          - {offset: 4, length: 2, name: "accel_x_raw", type: "int16", endianness: "little", notes: "Divide by 2048 for g."}
+          - {offset: 6, length: 2, name: "accel_y_raw", type: "int16", endianness: "little", notes: "Divide by 2048 for g."}
+          - {offset: 8, length: 2, name: "accel_z_raw", type: "int16", endianness: "little", notes: "Divide by 2048 for g."}
+          - {offset: 10, length: 2, name: "gyro_x_raw", type: "int16", endianness: "little", notes: "Divide by 14.285 for degrees per second."}
+          - {offset: 12, length: 2, name: "gyro_y_raw", type: "int16", endianness: "little", notes: "Divide by 14.285 for degrees per second."}
+          - {offset: 14, length: 2, name: "gyro_z_raw", type: "int16", endianness: "little", notes: "Divide by 14.285 for degrees per second."}
+          - {offset: 16, length: 16, name: "sample_2", type: "bytes", notes: "Same layout as bytes 0 to 15."}
+          - {offset: 32, length: 16, name: "sample_3", type: "bytes", notes: "Same layout as bytes 0 to 15."}
+          - {offset: 48, length: 2, name: "magnetometer_x_raw", type: "int16", endianness: "little", notes: "Scale unknown. All three are 0 for the first second."}
+          - {offset: 50, length: 2, name: "magnetometer_y_raw", type: "int16", endianness: "little", notes: "Scale unknown."}
+          - {offset: 52, length: 2, name: "magnetometer_z_raw", type: "int16", endianness: "little", notes: "Scale unknown."}
+          - {offset: 54, length: 3, name: "touchpad", type: "bytes", notes: "See protocol_details.touchpad."}
+          - {offset: 57, length: 1, name: "temperature_c", type: "uint8", device_class: "temperature", notes: "Whole degrees Celsius. The sign was not tested."}
+          - {offset: 58, length: 1, name: "trigger", type: "bool", mask: 0x01}
+          - {offset: 58, length: 1, name: "home", type: "bool", mask: 0x02}
+          - {offset: 58, length: 1, name: "back", type: "bool", mask: 0x04}
+          - {offset: 58, length: 1, name: "touchpad_click", type: "bool", mask: 0x08}
+          - {offset: 58, length: 1, name: "volume_up", type: "bool", mask: 0x10}
+          - {offset: 58, length: 1, name: "volume_down", type: "bool", mask: 0x20}
+          - {offset: 58, length: 1, name: "no_button", type: "bool", mask: 0x40, notes: "Set about 20 ms after the last button is released."}
+          - {offset: 59, length: 1, name: "battery_percent", type: "uint8", device_class: "battery"}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", device_class: "battery"}
+  - uuid: "0000fef5-0000-1000-8000-00805f9b34fb"
+    name: "Dialog SUOTA"
+    notes: "The firmware-update path. Leave it alone; see features[type: firmware_update]."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["dialog_suota"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "stack_characteristic"
+      services: ["0000fef5-0000-1000-8000-00805f9b34fb"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "Nobody has tried it, and no firmware file or recovery route is known. Leave it alone."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+  - platform: "binary_sensor"
+    name: "Trigger"
+    state_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    state_mapping:
+      value: "trigger"
+  - platform: "binary_sensor"
+    name: "Home"
+    state_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    state_mapping:
+      value: "home"
+  - platform: "binary_sensor"
+    name: "Back"
+    state_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    state_mapping:
+      value: "back"
+  - platform: "binary_sensor"
+    name: "Touchpad Click"
+    state_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    state_mapping:
+      value: "touchpad_click"
+  - platform: "binary_sensor"
+    name: "Volume Up"
+    state_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    state_mapping:
+      value: "volume_up"
+  - platform: "binary_sensor"
+    name: "Volume Down"
+    state_characteristic: "c8c51726-81bc-483b-a052-f7a14ea3d281"
+    state_mapping:
+      value: "volume_down"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only."
+
+protocol_details:
+  touchpad:
+    layout: "b0 = byte 54, b1 = byte 55, b2 = byte 56"
+    state: "(b0 >> 4) & 3: 1 touching, 2 not touching, 0 just lifted (one packet)"
+    x: "((b0 & 0x0f) << 6) | (b1 >> 2), 0 left to about 315 right"
+    y: "((b1 & 0x03) << 8) | b2, 0 far edge to about 315 near edge"
+    shape: "Round, so the corners are never reached. Idle is 20 00 00."
+  motion:
+    sample_rate_hz: 206
+    samples_per_packet: 3
+    accelerometer_lsb_per_g: 2048
+    gyroscope_lsb_per_degree_per_second: 14.285
+    gyroscope_bias: "Around -1.1, -4.5 and +1.8 degrees per second on the author's unit. Measure it at rest."
+  keyboard_service:
+    uuid: "00001879-0000-1000-8000-00805f9b34fb"
+    notes: >
+      Laid out like HID over GATT under a different UUID. When the stream is off
+      it can send EA 00 for volume down and 00 00 on release. Touching it makes
+      the host bond.
+  test_vectors:
+    origin: "Built here from invented readings; not captured from a controller."
+    packet: "40420f00000800000008e9ff0000110032550f00000800000008e9ff0000110024680f00000800000008e9ff000011000000000000001280a01b0957"
+    decoded:
+      timestamp_us: 1000000
+      accel_g: [1.0, 0.0, 1.0]
+      gyro_x_dps: -1.61
+      gyro_z_dps: 1.19
+      touching: true
+      touchpad_x: 160
+      touchpad_y: 160
+      temperature_c: 27
+      buttons: ["trigger", "touchpad_click"]
+      battery_percent: 87
+
+evidence:
+  documentation_review: >
+    Read from gearvr-controller's PROTOCOL.md. Its author compared the axes with
+    gravity in known poses, tried every command except 02 00, and corrects
+    earlier projects on the magnetometer bytes, the volume bits and the order of
+    the two start commands.
+
+remaining_unknowns:
+  - "Scale and axes of the magnetometer. Turn the controller through a full circle away from metal."
+  - "What command 02 00 does. Do not try it on a controller you want to keep."
+  - "What the 66-byte record from command 03 00 holds, probably factory calibration."
+  - "Whether other firmware versions behave the same."
+
+helpful_urls:
+  - title: "gearvr-controller"
+    url: "https://github.com/dennisonbertram/gearvr-controller"
+    kind: "implementation"
+    description: "Mac menu-bar app, Python scripts and a web viewer for this controller."
+  - title: "gearvr-controller protocol notes"
+    url: "https://github.com/dennisonbertram/gearvr-controller/blob/main/PROTOCOL.md"
+    kind: "protocol_writeup"
+    description: "The write-up this spec is built from."
+  - title: "gearvr-controller-webbluetooth"
+    url: "https://github.com/jsyang/gearvr-controller-webbluetooth"
+    kind: "implementation"
+    description: "The earlier Web Bluetooth demo. It reads only the first of the three samples."

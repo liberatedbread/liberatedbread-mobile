@@ -1,0 +1,261 @@
+# clim8 second-generation heated clothing (Power8, core8+) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - clim8 app for Android 6.1.3, static analysis: service, readings, heat modes and
+#     controls.
+
+device:
+  name: "clim8 Power8 Heated Clothing"
+  manufacturer: "clim8"
+  manufacturer_status: "active"
+  aliases: ["clim8 Power8", "clim8 core8+"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on clim8 clothing by this project."
+  protocol: "ble"
+  type: "heated-garment"
+  category: "wearable"
+  notes: >
+    The second generation of clim8 heating, with one or two heated zones. It is sold inside
+    other brands' clothing. It regulates the heat by itself; the wearer picks eco, comfort,
+    boost or standby, in the app or with a double tap on the module.
+
+    First-generation clothing shows up as Clim8 or Glove8 and is in clim8-core8-glove8.yaml.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. What the heater does when the connection is lost is not known, so send
+      sleep before disconnecting, and never re-apply a level after reconnecting without
+      asking. Keep Off within one tap. Try a new client on an unworn garment first. This
+      spec is not affiliated with clim8 or the clothing's brand, whose instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "clim8 publishes an app but no protocol."
+
+  identification:
+    local_names: ["Power8", "core8+"]
+    service_uuids: ["835e1400-a4ac-4365-b673-7df67396e9d8"]
+    notes: "The app only scans for devices that advertise this service. It also knows Thermoskin, ArcticWeave, Qlot, A'clim8 and ARMETISS as names, but not which generation they are."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["Power8", "core8+"]
+          service_uuids: ["835e1400-a4ac-4365-b673-7df67396e9d8"]
+        notes: "Status and battery are in the manufacturer data; see payload_formats."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Reading it and changing the mode need no setup. Calibration is done in the vendor's app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, listen and send commands."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect the battery to the clothing. Gloves need one battery each."
+            actor: "user"
+          - action: "Scan for the name and connect. Gloves are two separate devices."
+            actor: "client"
+          - action: "Subscribe to 835e1401 and 835e1402, and read 835e140c."
+            actor: "client"
+            expect: "Temperature, power and the heat modes."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The app's factory reset clears the calibration, owner number and stored logs. It is left out of this spec."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Owner number"]
+      issued_to_client: []
+      notes: "No password was found. The owner number is made from the owner's clim8 account: do not log it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+    notes: "The clothing stores an owner number, and the app hides clothing that belongs to someone else. Whether the clothing itself checks it is not known."
+
+  variants:
+    - {model: "Power8", notes: "One or two heated zones."}
+    - {model: "core8+", notes: "The app treats it as Power8."}
+
+services:
+  - uuid: "835e1400-a4ac-4365-b673-7df67396e9d8"
+    name: "clim8"
+    characteristics:
+      - uuid: "835e1401-a4ac-4365-b673-7df67396e9d8"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        notes: "Two bytes per sensor. Later sensors follow the first."
+        format:
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.0625, unit: "C", notes: "No reading at or below -480 raw (-30 °C) and at or above 1440 raw (90 °C)."}
+      - uuid: "835e1402-a4ac-4365-b673-7df67396e9d8"
+        name: "Power"
+        properties: ["read", "notify"]
+        notes: "Six bytes, or seven with two zones. The app works out the battery percentage from the voltage, with numbers it gets for each product. Its simple estimate is (volts - 6.2) / 2.2, kept between 0 and 100 percent."
+        format:
+          - {offset: 0, length: 2, name: "voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", notes: "The app takes off 0.05 V while the clothing is off."}
+          - {offset: 2, length: 2, name: "current", type: "uint16", endianness: "little", unit: "mA"}
+          - {offset: 4, length: 1, name: "powered_off", type: "uint8", mask: 0x01, values: {0: "On", 1: "Off"}}
+          - {offset: 4, length: 1, name: "battery_low", type: "uint8", mask: 0x02, values: {0: "No", 1: "Yes"}}
+          - {offset: 5, length: 1, name: "heating", type: "uint8", mask: 0x01, values: {0: "No", 1: "Yes"}, notes: "First zone. Bits 1-3 are the zone's state, 4 for a hardware fault. Byte 6 is the second zone."}
+      - uuid: "835e1405-a4ac-4365-b673-7df67396e9d8"
+        name: "Control"
+        properties: ["write"]
+        notes: "One byte. Other values start heater tests, calibration, firmware update and factory reset, or change the safety temperature. They are left out: some heat without regulation."
+        commands:
+          sleep:
+            description: "Stop heating and go to standby."
+            value: [0xF2]
+            verification: "reported"
+          wake:
+            description: "Leave standby. Heats in whichever mode was selected."
+            value: [0xF3]
+            notes: "Heats clothing worn against the body. Ask the wearer first, and read the mode from 835e140c."
+            verification: "reported"
+      - uuid: "835e140a-a4ac-4365-b673-7df67396e9d8"
+        name: "Clock"
+        properties: ["write"]
+        commands:
+          set_time:
+            description: "Set the clock. The app does this after connecting."
+            template: ["{unix_time}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "little", min: 0, max: 4294967295, unit: "s", description: "Seconds since 1970, UTC."}
+            verification: "reported"
+      - uuid: "835e140c-a4ac-4365-b673-7df67396e9d8"
+        name: "Heat modes"
+        properties: ["read", "write"]
+        notes: "The selected mode and the settings of each mode. See payload_formats.HeatModes and protocol_details.change_mode."
+        format:
+          - {offset: 0, length: 1, name: "selected_mode", type: "uint8", mask: 0x07, notes: "3 is standby. 0, 1 and 2 are eco, comfort and boost, or boost, comfort and eco, depending on the product. 1 is always comfort."}
+          - {offset: 0, length: 1, name: "led_brightness", type: "uint8", mask: 0xE0}
+      - uuid: "835e140e-a4ac-4365-b673-7df67396e9d8"
+        name: "Heat timer"
+        properties: ["read", "write"]
+        notes: "Start time (seconds since 1970, four bytes), duration (seconds, two bytes), then a byte that adds up 1 enabled, 2 repeat and 4 use the light, then 00. Low byte first. It starts heating by itself later, so no command is given for it."
+        format:
+          - {offset: 0, length: 4, name: "start_time", type: "uint32", endianness: "little", role: "timestamp"}
+          - {offset: 4, length: 2, name: "duration", type: "uint16", endianness: "little", unit: "s"}
+          - {offset: 6, length: 1, name: "timer_enabled", type: "uint8", mask: 0x01, values: {0: "Off", 1: "On"}}
+      - uuid: "835e1410-a4ac-4365-b673-7df67396e9d8"
+        name: "Humidity"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "humidity", type: "uint8", unit: "%"}
+
+payload_formats:
+  Advertisement:
+    description: "Manufacturer data, including the two company bytes. The app does not check the company."
+    fields:
+      - {index: 0, length: 2, name: "company", role: "framing", description: "Value not known."}
+      - {index: 2, length: 1, name: "status", description: "Add up: 1 on, 2 charging, 4 snapped on, 8 heating, 64 two zones, 128 the number below is the garment's and not the owner's."}
+      - {index: 3, length: 1, name: "battery", unit: "%", description: "Battery."}
+      - {index: 4, length: 16, name: "owner_or_garment", role: "identity", description: "Do not log it."}
+  HeatModes:
+    description: "835e140c: one byte, then eight bytes for each mode. Numbers are low byte first."
+    fields:
+      - {index: 0, length: 1, name: "selection", description: "Bits 0-2 selected mode, bit 3 modes enabled, bit 4 double tap enabled, bits 5-7 light brightness."}
+      - {index: 1, length: 1, name: "color", description: "First mode: number of the light's color."}
+      - {index: 2, length: 2, name: "temperature_override", description: "Signed, 1/16 °C."}
+      - {index: 4, length: 1, name: "temperature_offset", description: "Signed, 1/16 °C."}
+      - {index: 5, length: 2, name: "timeout", description: "Unit not known."}
+      - {index: 7, length: 1, name: "flags", description: "Bit 0 mode enabled. The rest are the light's delays and a priority flag."}
+      - {index: 8, length: 1, name: "unused", role: "framing", description: "The app writes ff. The next mode starts at 9."}
+
+protocol_details:
+  change_mode:
+    step_1: "Read 835e140c and keep every byte."
+    step_2: "Write f3 to 835e1405 if the clothing is off."
+    step_3: "Change only bits 0-2 of the first byte to the mode, and write everything back."
+    step_4: "For standby, write mode 3 and then f2 to 835e1405."
+    note: "Never build the record from scratch: the temperature settings of every mode are in it."
+
+entities:
+  - platform: "button"
+    name: "Sleep"
+    icon: "mdi:power-sleep"
+    command_characteristic: "835e1405-a4ac-4365-b673-7df67396e9d8"
+    commands:
+      press: "sleep"
+  - platform: "button"
+    name: "Wake"
+    icon: "mdi:heat-wave"
+    command_characteristic: "835e1405-a4ac-4365-b673-7df67396e9d8"
+    commands:
+      press: "wake"
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "835e1401-a4ac-4365-b673-7df67396e9d8"
+    state_mapping:
+      value: "temperature"
+  - platform: "sensor"
+    name: "Heating"
+    state_characteristic: "835e1402-a4ac-4365-b673-7df67396e9d8"
+    state_mapping:
+      value: "heating"
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_characteristic: "835e1402-a4ac-4365-b673-7df67396e9d8"
+    state_mapping:
+      value: "voltage"
+  - platform: "sensor"
+    name: "Selected Mode"
+    state_characteristic: "835e140c-a4ac-4365-b673-7df67396e9d8"
+    state_mapping:
+      value: "selected_mode"
+
+helpful_urls:
+  - title: "clim8"
+    url: "https://play.google.com/store/apps/details?id=com.myclim8.clim8"
+    kind: "vendor_support"
+    description: "The app for Android."
+
+remaining_unknowns:
+  - "Which products count their modes from eco and which from boost. The app learns it from clim8's server."
+  - "Whether heating goes on after the connection is lost. A double tap on the module can also change the mode."
+  - "The unit of the mode timeout."
+  - "Which brands and models use this generation."
+  - "The company number in the manufacturer data."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "clim8 for Android, com.myclim8.clim8 6.1.3 (61300)"
+      sha256: "481971fcf91889a15a5dd6121e807005a10d150f99bf1315add47bf4dcf6ebfd"
+      description: "Hash of the XAPK. The second-generation service, readings, modes and controls."

@@ -15,6 +15,7 @@ pub fn fields(datagram: &[u8]) -> Option<BTreeMap<String, String>> {
     super::gmg::discovery_fields(datagram)
         .or_else(|| slingbox(datagram))
         .or_else(|| super::bgh::discovery_fields(datagram))
+        .or_else(|| super::pppp::discovery_fields(datagram))
 }
 
 const SLINGBOX_LENGTH: usize = 124;

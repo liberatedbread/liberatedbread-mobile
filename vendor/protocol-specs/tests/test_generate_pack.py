@@ -12,13 +12,20 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import generate_pack
 from validate_specs import REPO_ROOT
 
 DEVICES_DIR = REPO_ROOT / "device-specs" / "devices"
 
 
-def test_pack_lists_every_device_spec_exactly_once():
+@pytest.fixture(scope="module")
+def collected() -> tuple[list[str], int]:
+    return generate_pack.collect_spec_paths()
+
+
+def test_pack_lists_every_device_spec_exactly_once(collected):
     """The generator must see every device spec on disk, and no more.
 
     Deliberately checks the generator's output, not a committed pack.json:
@@ -26,7 +33,7 @@ def test_pack_lists_every_device_spec_exactly_once():
     branch it is expected to be absent or a commit behind. What must hold is
     that the generator names exactly the device specs that exist.
     """
-    specs, invalid = generate_pack.collect_spec_paths()
+    specs, invalid = collected
     assert invalid == 0, "invalid specs are already reported by validate_specs.py"
 
     on_disk = sorted(
@@ -37,14 +44,14 @@ def test_pack_lists_every_device_spec_exactly_once():
     assert len(specs) == len(set(specs)), "duplicate pack entries"
 
 
-def test_pack_paths_resolve_same_origin():
+def test_pack_paths_resolve_same_origin(collected):
     """Every spec path is relative, so manifestUri.resolve() reaches it.
 
     A leading slash would resolve against the host root and an absolute URL
     against nothing — either way the app would fetch from the wrong place.
     Each path must also point into device-specs/devices/ and name a real file.
     """
-    specs, _ = generate_pack.collect_spec_paths()
+    specs, _ = collected
     assert specs, "the pack is empty"
     for path in specs:
         assert not path.startswith("/"), f"{path!r} is host-absolute"
@@ -54,9 +61,9 @@ def test_pack_paths_resolve_same_origin():
         assert (REPO_ROOT / path).is_file(), f"{path} names no file on disk"
 
 
-def test_manifest_has_the_shape_the_app_expects():
+def test_manifest_has_the_shape_the_app_expects(collected):
     """{"name": str, "version": str, "specs": [str, ...]} — nothing else needed."""
-    specs, _ = generate_pack.collect_spec_paths()
+    specs, _ = collected
     version = generate_pack.resolve_version(specs, None)
     manifest = generate_pack.build_manifest(specs, version)
 
@@ -71,14 +78,14 @@ def test_manifest_has_the_shape_the_app_expects():
     assert round_trip == manifest
 
 
-def test_version_is_stable_not_a_timestamp():
+def test_version_is_stable_not_a_timestamp(collected):
     """Two builds of an unchanged spec set produce byte-identical output.
 
     The CI publish step commits pack.json only when it changes; a wall-clock
     version would make every push a commit. The default version is the spec
     count, and an env/arg override is honoured.
     """
-    specs, _ = generate_pack.collect_spec_paths()
+    specs, _ = collected
     first = generate_pack.render(
         generate_pack.build_manifest(specs, generate_pack.resolve_version(specs, None))
     )

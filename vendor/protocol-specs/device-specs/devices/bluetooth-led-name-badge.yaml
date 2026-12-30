@@ -6,6 +6,7 @@ device:
   name: "Bluetooth LED Name Badge"
   manufacturer: "Generic (multiple OEMs)"
   manufacturer_status: "active"
+  aliases: ["B1144", "B1248"]
   testing:
     status: untested
   protocol: "ble"

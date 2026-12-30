@@ -399,7 +399,7 @@ def parse_range(text: str) -> tuple[int, int]:
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Read-only OBD-II/UDS reconnaissance over an ELM327-class adapter.",
-        epilog="Stationary, owned vehicle only. This tool never writes.",
+        epilog="Stationary, owned vehicle only. Only --triumph-reset writes, and only with --yes-write.",
     )
     parser.add_argument("--port", required=True, help="Serial port, e.g. /dev/rfcomm0")
     parser.add_argument("--baud", type=int, default=115200, help="Serial baud rate")
@@ -413,7 +413,7 @@ def main() -> None:
         "--ecu",
         action="append",
         default=None,
-        help="Request CAN ID to probe, repeatable (default: 0x7E0, 0x7E8)",
+        help="Request CAN ID to probe, repeatable (default: 0x7E0, 0x7E1)",
     )
     parser.add_argument(
         "--extended",

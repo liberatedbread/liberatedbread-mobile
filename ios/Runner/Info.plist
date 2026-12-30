@@ -85,11 +85,13 @@
 		<string>_aqara._tcp</string>
 		<string>_arsdk._udp</string>
 		<string>_coap._udp</string>
+		<string>_dkapi._tcp</string>
 		<string>_dyson_mqtt._tcp</string>
 		<string>_elg._tcp</string>
 		<string>_enphase-envoy._tcp</string>
 		<string>_esphomelib._tcp</string>
 		<string>_ewelink._tcp</string>
+		<string>_flameboss._tcp</string>
 		<string>_googlecast._tcp</string>
 		<string>_hap._tcp</string>
 		<string>_home-assistant._tcp</string>
@@ -107,7 +109,6 @@
 		<string>_matterc._udp</string>
 		<string>_miio._udp</string>
 		<string>_moonraker._tcp</string>
-		<string>_osc._udp</string>
 		<string>_pdl-datastream._tcp</string>
 		<string>_philipstv_rpc._tcp</string>
 		<string>_philipstv_s_rpc._tcp</string>
@@ -117,6 +118,7 @@
 		<string>_remootio._tcp</string>
 		<string>_services._dns-sd._udp</string>
 		<string>_slimprotocol._tcp</string>
+		<string>_smart_remote._tcp</string>
 		<string>_smartthings-hedge._tcp</string>
 		<string>_smartthings._tcp</string>
 		<string>_snapmaker._tcp</string>

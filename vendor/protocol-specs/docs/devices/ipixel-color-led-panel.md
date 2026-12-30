@@ -23,7 +23,7 @@ The panel is built on a **JieLi BLE SoC** and is controlled entirely over local 
 | Display | RGB LED matrix, 32×16 … 448×32 pixels (query the device — listings are unreliable; one HCZ-001 listing claims an impossible "32×23") |
 | Chipset | JieLi BLE SoC (firmware in JieLi OTA format, chip-key scrambled) |
 | Radio | BLE; some variants add Wi-Fi (undocumented path) and an IR remote |
-| FCC ID | Unknown (marketplace listings carry no FCC ID) |
+| FCC ID | `2BC4C-HCZ002`, `2BC4C-HRP-32448`, `2BC4C-HRP-64256`, `2BC4C-HRP-64640` (Shenzhen Shangu Innovation); most listings give none |
 | Firmware obtained | 8 OTA images captured from the vendor cloud 2026-08-19 (sha256s in the spec's `sources`) |
 
 ## Initial Setup
@@ -33,12 +33,14 @@ The panel is built on a **JieLi BLE SoC** and is controlled entirely over local 
 | Setup required | No |
 | Method | `ble_direct` |
 | Setup AP / advertised name | BLE name prefix `LED_BLE` |
-| Passphrase protection | not_applicable (a password mechanism exists in the protocol; flag 255 = no password is the norm) |
+| Passphrase protection | not_applicable (an owner can set a password on some firmware) |
 | Confidence | high (multiple FOSS clients do this on real hardware) |
 
 Power the panel on, scan for the `LED_BLE` prefix, connect, locate FA02 (write) and the notify characteristic (FA03, or vendor UUID `d44bc439-…` on some firmware), enable notifications, then send the time-sync command — the panel replies with a device-info record whose byte 4 maps to the panel geometry.
 
-**Factory reset**: no physical procedure is documented. The `clear` command (`04 00 03 80` to FA02) is documented by community clients as wiping all stored content and settings — a software factory reset (confidence: low; inferred, not observed).
+**Factory reset**: the [HRP-32448 manual](https://fccid.co/api/files/s2/fccids/2BC4C-HRP-32448/files/625d86e2_13_32448_Users_Manual.pdf) (page 19) has a reset for a panel you cannot connect to after a password was set. Switch it on and, as soon as the white light shows, switch it off. Do that five times in a row, then switch it on and leave it on. Not tried here, and other models may differ.
+
+The `clear` command (`04 00 03 80` to FA02) is documented by community clients as wiping all stored content and settings — a software factory reset (confidence: low; inferred, not observed).
 
 **Rebinding**: there is no network to rebind. If a client cannot connect, the usual cause is the vendor app still holding the single BLE connection.
 
@@ -78,14 +80,20 @@ All commands are raw byte arrays written to FA02:
 | `0x8006` | `05 00 06 80 v` | Orientation, index 0–3 |
 | `0x0106` | `0B 00 06 01 style fmt24 showdate yr mo day dow` | Clock mode (style 0–8) |
 | `0x8001` | `08 00 01 80 h m s lang` | Sync time; panel replies with device info (byte 4 = device-type → geometry map, byte 10 = password flag) |
+| `0x8005` | `04 00 05 80` | Firmware versions: the reply `08 00 05 80 0e 02 07 04` means main chip 14.02, radio 7.04 |
 | `0x0201` | `10 00 01 02 style l1..l11` | Music-rhythm mode, 11 level bands (0–15) |
 | `0x0200` | `06 00 00 02 t style` | Alternate rhythm mode |
-| `0x8008` | `07 00 08 80 01 00 slot` | Show stored slot 1–9 (community docs also record a 5-byte `0x8007` variant — likely firmware-revision dependent) |
+| `0x8008` | `07 00 08 80 01 00 slot` | Play a list of stored slots, here a list of one |
+| `0x8007` | `05 00 07 80 slot` | Switch straight to one stored slot |
 | `0x0102` | `07 00 02 01 01 00 slot` | Delete a stored slot |
 | `0x8003` | `04 00 03 80` | Clear all stored content + settings |
 | `0x0002` / `0x0003` | windowed | PNG / GIF upload — see below |
 
-**Image/animation upload** (`0x0002` PNG, `0x0003` GIF): the image is resized client-side to the panel geometry and sent in ~12 KB windows. Every window is a complete frame: u16-LE length, opcode bytes, option byte (`0x00` first window, `0x02` continuation), u32-LE total payload size, u32-LE CRC32 of the payload, tail byte (`0x00` PNG / `0x02` GIF), save slot (0 = show only, 1–9 = store), then the chunk. Each window is ACKed on the notify characteristic before the next is sent. Text is rendered client-side to an image — there is no separate text wire format.
+**Image/animation upload** (`0x0002` PNG, `0x0003` GIF): the image is resized client-side to the panel geometry and sent in ~12 KB windows. Every window is a complete frame: u16-LE length, opcode bytes, option byte (`0x00` first window, `0x02` continuation), u32-LE total payload size, u32-LE CRC32 of the payload, tail byte (`0x00` PNG / `0x02` GIF), save slot (0 = show only, 1–9 = store), then the chunk. Each window is ACKed on the notify characteristic before the next is sent.
+
+The acknowledgement's last byte is 1 for "send the next window" and 3 for "whole file received". Clients disagree about 0.
+
+**Text** can be drawn by the client and sent as an image. pypixelcolor instead sends text frames (opcode `0x0100`) with a bitmap for each character; their layout is not mapped here.
 
 ## Cloud Dependency
 

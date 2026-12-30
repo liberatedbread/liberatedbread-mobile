@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/eufy_cloud_service.dart';
@@ -37,6 +39,9 @@ final eufyAccountProvider = FutureProvider<EufyAccount?>(
 /// How an E1 is looked for on this network.
 final ppppFindProvider = Provider<PpppFind>((ref) => PpppLink.find);
 
+/// How a P2P session with an E1 on this network is opened.
+final ppppOpenProvider = Provider<PpppOpen>((ref) => PpppLink.open);
+
 /// The E1s of the stored sign-in. New ones after a new sign-in, and no sooner:
 /// they may be on screen.
 final e1PrintersProvider = Provider<List<E1Printer>>((ref) {
@@ -49,12 +54,26 @@ final e1PrintersProvider = Provider<List<E1Printer>>((ref) {
       E1Printer(
         id: printer.stationSn,
         name: printer.name ?? 'eufyMake E1',
-        connect: (hear) => E1CloudLink.open(
-          hear,
-          codec: ref.read(specCodecProvider),
-          connect: E1CloudLink.pinned(ref.read(tlsTrustProvider), account),
-          account: account,
-          printer: printer,
+        // On its own network first. The cloud is for when it is not there.
+        connect: (hear) => openE1Link(
+          local: printer.p2pDid == null || printer.secretKey == null
+              ? null
+              : () async => E1LocalLink.open(
+                  hear,
+                  // Where it was found last, which the sign-in did not know.
+                  printer:
+                      await store.credentials(printer.stationSn) ?? printer,
+                  open: ref.read(ppppOpenProvider),
+                  foundAt: (address) =>
+                      unawaited(store.foundAt(printer.stationSn, address)),
+                ),
+          cloud: () => E1CloudLink.open(
+            hear,
+            codec: ref.read(specCodecProvider),
+            connect: E1CloudLink.pinned(ref.read(tlsTrustProvider), account),
+            account: account,
+            printer: printer,
+          ),
         ),
         isNearby: () => isE1Nearby(printer.stationSn, store: store, find: find),
       ),
