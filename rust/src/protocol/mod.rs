@@ -511,6 +511,20 @@ pub struct CompletionPoll {
 pub type FrameEncoder =
     fn(&DeviceSpec, &[u8], u32, u32, u32, usize) -> Result<EncodedFrame, ProtocolError>;
 
+/// [`FrameEncoder`] for a printer that takes the user's darkness and stock:
+/// `(spec, rgb, width, height, max_payload_per_write, options)`.
+pub type PrintEncoder = fn(
+    &DeviceSpec,
+    &[u8],
+    u32,
+    u32,
+    usize,
+    raster_print::PrintOptions,
+) -> Result<EncodedFrame, ProtocolError>;
+
+/// The darkness steps a printer offers where its spec declares none.
+pub type DensitySteps = fn(&DeviceSpec) -> Option<crate::spec::types::PrintChoice>;
+
 /// Encodes a looping animation the DEVICE then plays by itself:
 /// `(spec, frames, width, height, delay_ms, max_payload_per_write)`.
 pub type AnimationEncoder =
@@ -566,6 +580,10 @@ pub struct ImageUploadHandler {
     /// Set where a setting travels as a transfer of its own (see
     /// `codec::types::exchange_framing_scheme`).
     pub exchange: Option<ExchangeEncoder>,
+    /// Set where the device is a printer.
+    pub print: Option<PrintEncoder>,
+    /// Set where the spec leaves the darkness steps to the handler.
+    pub density: Option<DensitySteps>,
 }
 
 impl ImageUploadHandler {
@@ -578,7 +596,16 @@ impl ImageUploadHandler {
             panel: None,
             advertised: None,
             exchange: None,
+            print: None,
+            density: None,
         }
+    }
+
+    /// A printer.
+    const fn printer(name: &'static str, encode: FrameEncoder, print: PrintEncoder) -> Self {
+        let mut handler = Self::still(name, encode);
+        handler.print = Some(print);
+        handler
     }
 }
 
@@ -606,13 +633,32 @@ const IMAGE_UPLOAD_HANDLERS: &[ImageUploadHandler] = &[
         ledbadge_bitmap::HANDLER_NAME,
         ledbadge_bitmap::encode_badge_bitmap,
     ),
-    ImageUploadHandler::still(cat_printer::HANDLER_NAME, cat_printer::encode_print_job),
-    ImageUploadHandler::still(
-        cat_printer_mxw01::HANDLER_NAME,
-        cat_printer_mxw01::encode_print_job,
+    ImageUploadHandler {
+        density: Some(cat_printer::density_choice),
+        ..ImageUploadHandler::printer(
+            cat_printer::HANDLER_NAME,
+            cat_printer::encode_print_job,
+            cat_printer::encode_with_options,
+        )
+    },
+    ImageUploadHandler {
+        density: Some(cat_printer_mxw01::density_choice),
+        ..ImageUploadHandler::printer(
+            cat_printer_mxw01::HANDLER_NAME,
+            cat_printer_mxw01::encode_print_job,
+            cat_printer_mxw01::encode_with_options,
+        )
+    },
+    ImageUploadHandler::printer(
+        fichero_d11::HANDLER_NAME,
+        fichero_d11::encode_print_job,
+        fichero_d11::encode_with_options,
     ),
-    ImageUploadHandler::still(fichero_d11::HANDLER_NAME, fichero_d11::encode_print_job),
-    ImageUploadHandler::still(niimbot::HANDLER_NAME, niimbot::encode_print_job),
+    ImageUploadHandler::printer(
+        niimbot::HANDLER_NAME,
+        niimbot::encode_print_job,
+        niimbot::encode_with_options,
+    ),
     ImageUploadHandler::still(
         cdbwsoft_ecb::HANDLER_NAME,
         cdbwsoft_ecb::encode_bitmap_transfer,

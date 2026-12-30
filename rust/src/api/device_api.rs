@@ -6834,18 +6834,7 @@ pub fn encode_image_frame(
     // through the same bounded cache encode_command/decode_value use — a
     // cache hit instead of a full re-parse per frame.
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let Some(handler_name) = spec.protocol_handler.as_deref() else {
-        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: "the device spec declares no protocol_handler".to_string(),
-        }
-        .into());
-    };
-    let Some(handler) = crate::protocol::image_upload_handler(handler_name) else {
-        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: format!("protocol handler '{handler_name}' has no encoder in this build"),
-        }
-        .into());
-    };
+    let handler = image_handler_of(&spec)?;
     let frame = (handler.encode)(
         &spec,
         &rgb,
@@ -6855,6 +6844,22 @@ pub fn encode_image_frame(
         max_payload_per_write as usize,
     )?;
     image_plan_dto(&spec, frame, frame_index)
+}
+
+/// The image encoder `spec` names, or why there is none.
+pub(crate) fn image_handler_of(
+    spec: &DeviceSpec,
+) -> Result<&'static crate::protocol::ImageUploadHandler, crate::error::ProtocolError> {
+    let Some(name) = spec.protocol_handler.as_deref() else {
+        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
+            reason: "the device spec declares no protocol_handler".to_string(),
+        });
+    };
+    crate::protocol::image_upload_handler(name).ok_or_else(|| {
+        crate::error::ProtocolError::ImageUploadUnsupported {
+            reason: format!("protocol handler '{name}' has no encoder in this build"),
+        }
+    })
 }
 
 /// Encode a looping animation as ONE upload the device then plays by itself,
@@ -7025,7 +7030,7 @@ pub fn encode_command_exchange(
     Ok(Some(image_plan_dto(&spec, plan, 0)?))
 }
 
-fn image_plan_dto(
+pub(crate) fn image_plan_dto(
     spec: &DeviceSpec,
     frame: crate::protocol::EncodedFrame,
     frame_index: u32,

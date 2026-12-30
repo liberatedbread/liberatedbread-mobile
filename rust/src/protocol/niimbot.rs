@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use super::generic::GenericProtocol;
 use super::image_upload::{brightness_mask, pack_row, validate_rgb_canvas};
+use super::raster_print::PrintOptions;
 use super::traits::DeviceProtocol;
 use super::{chunked_writes, CompletionPoll, EncodedFrame, EncodedWrite, ReplyWait};
 use crate::error::ProtocolError;
@@ -201,6 +202,25 @@ pub fn encode_print_job(
     _frame_index: u32,
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
+    encode_with_options(
+        spec,
+        rgb,
+        width,
+        height,
+        max_payload_per_write,
+        PrintOptions::default(),
+    )
+}
+
+/// [`encode_print_job`] with the darkness and label stock the user picked.
+pub fn encode_with_options(
+    spec: &DeviceSpec,
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    max_payload_per_write: usize,
+    options: PrintOptions,
+) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
     if height > u16::MAX as u32 {
         return Err(ProtocolError::ImageDimensionsInvalid {
@@ -265,8 +285,15 @@ pub fn encode_print_job(
         protocol.encode_command(&char_uuid, name, &params)
     };
 
+    // Left out, a parameter takes the default the spec declares for it.
+    let picked = |name: &str, param: &str, value: Option<i64>| match value {
+        Some(value) => command(name, &[(param, value as f64)]),
+        None => command(name, &[]),
+    };
     for (name, reply) in BEFORE_ROWS {
         let bytes = match *name {
+            "set_density" => picked(name, "density", options.density)?,
+            "set_label_type" => picked(name, "label_type", options.paper_type)?,
             "set_page_size" => command(
                 name,
                 &[("rows", height as f64), ("cols", (row_bytes * 8) as f64)],
