@@ -55,6 +55,26 @@ the exact sites.
   deliberately inert to the app (no `commands:`, role-less entity) and must
   stay that way until this entry is done properly.
 
+## Devices and controls left out of the December 2026 UI pass
+
+Every device type was checked for things its owner would want and the app did
+not offer. These wait; gaps in the specs are in
+[SPECS_TO_FIX.md](../SPECS_TO_FIX.md).
+
+- **Harmony Hub.** The spec describes activities, power off and device keys
+  over a local WebSocket. It needs a client and a screen of its own.
+- **KING JIM TEPRA Lite.** Catalogued as a label printer, with no encoder.
+- **LIVISI SmartHome.** Shows four version strings. Its devices need a reader
+  that joins three lists, behind a sign-in step.
+- **Tile and Eaton HALO Home.** Ringing a Tile and driving a HALO light need a
+  session handler each, and a key the owner has to get from somewhere.
+- **Alerts on a reading.** Only useful if they arrive while the app is in the
+  background, so background notifications come first.
+- **Wi-Fi and Classic readings in Home Assistant.** Planned as Phase 1 of the
+  forwarding work.
+- **Temperature units on set-points.** The display setting does not change what
+  a set-point is typed in.
+
 ## Devices the Wi-Fi scan cannot find yet
 
 `scripts/spec_coverage.sh` lists every UDP discovery probe the specs declare

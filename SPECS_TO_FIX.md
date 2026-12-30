@@ -12,6 +12,113 @@ plus the finders' incidental spec notes). Verified items were put to an adversar
 verified items and most of the later asks were delivered upstream, through
 #129 on 2026-12-01; what remains below is still open.
 
+## Found 2026-12-30, checking what the app offers for every device
+
+From reading the specs beside the app; single-reader leads, except where the
+coverage report (`./scripts/spec_coverage.sh`) shows the same. The app draws
+whatever an entity binds, so most of these need no app change.
+
+**Most worth doing**
+
+- hue-bridge: rooms and scenes have only bare GET endpoints, and there is no
+  command for colour or white temperature though Set Light State documents
+  `xy`, `ct`, `hue` and `sat`. `state.reachable` is not mapped, so a bulb
+  switched off at the wall is drawn with a live switch. (The app's hub cards
+  then need the new roles too: `hub_device_screen.dart`.)
+- homewizard-energy-socket: no command switches the relay. homewizard-p1-meter
+  declares reads and no entities.
+- fronius-solar-api, grizzl-e-ev-charger, openevse, prusalink-local-api,
+  kamado-joe-ikamand, flame-boss-controllers, actronconnect-module: readings
+  name an endpoint and no `state_command` or `state_mapping`, so they show
+  nothing. The fields are in the notes. openevse also binds no entity to
+  `pause` and `resume`.
+- valetudo: no pause, locate or fan speed, and no fields for the state reply.
+- frigidaire-portable-ac, frigidaire-window-ac: every `state_topic` is
+  `appliance/{device_id}/state`, which names no request.
+- daikin-wifi-adapters is `identify_only`, but its commands are plain HTTP GETs
+  the app can send. Worth lifting for the classic adapters.
+- radiothermostat-ct50: the thermostat binds none of the set-point and off
+  commands it declares, and `temp` has no bounds.
+- Broadcast-only sensors (ruuvitag, b-parasite, mopeka, thermopro-tp357,
+  inkbird-ibs-th, aranet4, victron and others): the offsets are given, but
+  sign, byte order and "no reading" values are prose, and an entity cannot
+  name a field of an advertisement. A schema for that would unlock them all
+  with one decoder.
+- Connected devices with the same missing entity-to-field link: jbd-xiaoxiang,
+  renogy, vesc, ant-smart-bms, bluetti, dji-power, combustion, omron,
+  openscale, nautilus-schwinn, euc-wheellog, ninebot, xiaomi-m365, sportstech,
+  grundfos-alpha3, iopool-eco.
+
+**TVs and audio**
+
+- sony-bravia: the Application select binds no command, and Set Active App and
+  Set Text Form are endpoint prose. No absolute volume.
+- vizio-smartcast: digits, captions, previous channel, picture mode and
+  `launch_app` have no entity; the Input select has no options.
+- samsung-tizen-tv, android-tv-remote: `launch_app` (and Android's `send_text`)
+  have no entity, and nothing lists the apps.
+- lg-webos: `insert_text` and `send_enter_key` have no `text` entity.
+- bose-soundtouch: Volume binds no command; presets and next track no entity.
+- denon-avr-s720w: `set_sleep_timer` takes a free string; it needs its values.
+- frontier-silicon-fsapi: source and preset commands are unbound, and a preset
+  needs `enable_navigation` first, which the schema cannot say.
+- squeezebox-slimproto, airzone-local-api: commands and no entities.
+
+**Lights**
+
+- wled-controller: no commands for effect speed, intensity, palette, preset or
+  nightlight, and `set_effect` names no source for `/json/eff`.
+- twinkly-lights: commands do not say they need the login token, `verify` is
+  not a command, and the effect list is prose.
+- wiz-wifi-light: no white temperature command and no scene names.
+- limitlessled-milight-bridge: no command returns a bulb to white.
+- philips-hue-bluetooth: `set_effect` has no labels, and allows 4 to 8, which
+  `protocol_details.effects` skips.
+- magic-home-zengge-wifi: the white channel cannot be driven.
+- osram-lightify-gateway: on and off both bind `set_power` with no value.
+- plum-lightpad, xyao-led-matrix: commands and no light entity. flowtoys-props:
+  a light that binds none of its group commands.
+- banlanx-sp6xxe: the mode names are prose. qh-happylighting: no mode table.
+- sugarfur-lightdj: `set_music` has no default mode, so Music Mode has only Off.
+- astral-hoops: string parameters with no bounds. admore-light-bar: nothing
+  says how `cmd_id` and the message are framed.
+
+**Printers**
+
+- niimbot-d110, cat-printer-mxw01, fichero-d11-printer: battery and lid name no
+  `state_command`, and these printers speak only when asked. Fichero's status
+  bits have no format.
+- cat-printer, cat-printer-mxw01: no `print_density`, so nothing records the
+  safe ceiling (above 150 the MXW01 risks scorching).
+- Those four: Print Feed is a cover that binds nothing; it wants a button.
+- niimbot-d110, fichero-d11-printer: no label sizes.
+- brother-ptouch-cube: the cut, mirror and chain bits are prose.
+- epson-labelworks-lw600p: the job is described with no print feature or
+  handler to name it.
+
+**Others**
+
+- ember-mug: Temperature Unit and Volume have one command per option, which a
+  select cannot bind. One command with an `allowed` list would do.
+- xiaomi-mi-scale: the unit command is only in the notes.
+- am43-blind-motor, soma-smart-shades: nothing asks for the position. Soma's
+  V2 has no entities.
+- No clock command declares `source: phone_clock`, which the app honours.
+- weber-igrill: clearing a probe's alarm has no entity. ibbq-meat-thermo: the
+  target is split into two byte parameters.
+- ecosense-radoneye-rd200: `set_display_unit` has no select.
+- chef-iq-sense: `factory_reset` and `app_reboot` are not marked `advanced`.
+- rabbit-air-purifier, getting a key by setting the purifier up:
+  - Setup mode is "hold Speed/Wireless" in one place and "the wireless button"
+    in others, with no hold time, and the reset is `verified: false`.
+  - Whether a purifier set up by the vendor app keeps its Thing ID through that
+    reset is not said. It decides whether a saved device survives.
+  - That there is only one key slot is inferred. The app's warning that a new
+    key locks the vendor app out rests on it.
+  - The key write needs firmware 2.2 on Inventek units, and nothing
+    machine-readable tells the two kinds of version apart, so the app checks
+    only the ESP32 rule (`rabbit_air_provision_service.dart`).
+
 ## Found 2026-12-21, QA of the Wi-Fi scan labels
 
 - matter-device claims `_matter._tcp` (and `_matterc._udp`) unnarrowed and
