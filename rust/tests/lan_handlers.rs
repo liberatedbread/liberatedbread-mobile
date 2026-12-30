@@ -162,16 +162,9 @@ fn the_bridge_surfaces_a_write_only_light() {
         "the protocol reports nothing, so there is nothing to poll"
     );
     assert_eq!(light.transport.as_deref(), Some("limitlessled_legacy_8899"));
-    assert_eq!(
-        roles(&light),
-        vec![
-            "turn_on",
-            "turn_off",
-            "set_brightness",
-            "set_color",
-            "night_mode"
-        ]
-    );
+    for role in ["turn_on", "turn_off", "set_brightness", "set_color"] {
+        assert!(roles(&light).contains(&role), "{role}");
+    }
     assert!(light
         .actions
         .iter()

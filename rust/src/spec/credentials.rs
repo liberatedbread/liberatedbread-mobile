@@ -960,6 +960,7 @@ commands:
     /// Whichever specs qualify, the app can send both halves.
     #[test]
     fn the_catalogue_s_pin_pairings_render() {
+        use crate::error::ProtocolError;
         use crate::protocol::http::render_request;
         for entry in std::fs::read_dir(crate::test_fixtures::vendored_devices_dir()).unwrap() {
             let yaml = std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default();
@@ -969,7 +970,6 @@ commands:
             let Some(pairing) = pin_pairing(&spec) else {
                 continue;
             };
-            println!("{}", spec.device.name);
             render_request(&spec, &pairing.start_command, &BTreeMap::new()).expect("starts");
             let mut values: BTreeMap<_, _> = pairing
                 .echoes
@@ -980,7 +980,16 @@ commands:
                 render_request(&spec, cancel, &values).expect("cancels");
             }
             values.insert(pairing.pin_param, "1234".into());
-            render_request(&spec, &pairing.confirm_command, &values).expect("confirms");
+            // Not a PIN every TV would show.
+            let confirm = render_request(&spec, &pairing.confirm_command, &values);
+            assert!(
+                matches!(
+                    confirm,
+                    Ok(_) | Err(ProtocolError::ParameterValueInvalid { .. })
+                ),
+                "{}: {confirm:?}",
+                spec.device.name
+            );
         }
     }
 

@@ -1346,23 +1346,19 @@ fn image_upload_dto(spec: &DeviceSpec) -> Option<ImageUploadDto> {
         .features
         .iter()
         .find(|f| f.feature_type == "image_upload")?;
-    let handler = spec.protocol_handler.clone();
     // Same registry encode_image_frame dispatches on, so a handler can never
     // be advertised as encodable without an encoder (or vice versa).
-    let encodable = handler
-        .as_deref()
-        .is_some_and(|name| crate::protocol::image_upload_handler(name).is_some());
-    let options = crate::protocol::image_upload_handler_of(spec).and_then(|h| h.options);
+    let handler = crate::protocol::image_upload_handler_of(spec);
+    let options = handler.and_then(|h| h.options);
     Some(ImageUploadDto {
-        handler,
-        encodable,
+        handler: spec.protocol_handler.clone(),
+        encodable: handler.is_some(),
         format: feature.format.clone(),
         max_width: feature.max_width,
         max_height: feature.max_height,
         resolution_device_reported: feature.resolution_source.as_deref() == Some("device_reported"),
         animation: feature.animation.unwrap_or(false),
-        animated_upload: crate::protocol::image_upload_handler_of(spec)
-            .is_some_and(|h| h.animate.is_some()),
+        animated_upload: handler.is_some_and(|h| h.animate.is_some()),
         max_frames: feature.max_frames,
         min_frame_interval_ms: feature.min_frame_interval_ms,
         default_frame_interval_ms: feature.default_frame_interval_ms,
@@ -6967,7 +6963,7 @@ pub fn encode_image_frame(
     // through the same bounded cache encode_command/decode_value use — a
     // cache hit instead of a full re-parse per frame.
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let handler = image_handler_of(&spec)?;
+    let handler = crate::protocol::require_image_upload_handler(&spec)?;
     let frame = (handler.encode)(
         &spec,
         &rgb,
@@ -7025,22 +7021,6 @@ pub fn encode_image_frame_with_options(
         &chosen,
     )?;
     image_plan_dto(&spec, frame, 0)
-}
-
-/// The image encoder `spec` names, or why there is none.
-pub(crate) fn image_handler_of(
-    spec: &DeviceSpec,
-) -> Result<&'static crate::protocol::ImageUploadHandler, crate::error::ProtocolError> {
-    let Some(name) = spec.protocol_handler.as_deref() else {
-        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: "the device spec declares no protocol_handler".to_string(),
-        });
-    };
-    crate::protocol::image_upload_handler(name).ok_or_else(|| {
-        crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: format!("protocol handler '{name}' has no encoder in this build"),
-        }
-    })
 }
 
 /// Encode a looping animation as ONE upload the device then plays by itself,
