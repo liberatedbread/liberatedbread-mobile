@@ -30,6 +30,7 @@ import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../providers/temperature_unit_provider.dart';
 import '../services/android_tv_control_service.dart';
+import '../services/device_credential_store.dart';
 import '../services/http_control_service.dart';
 import '../services/mqtt_session.dart' show MqttMessage;
 import '../services/json_fields.dart';
@@ -379,9 +380,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     super.dispose();
   }
 
+  /// Where a pairing is kept. Read up front, because the device can answer
+  /// after the screen has closed, and a key it issued then is still the key.
+  late final DeviceCredentialStore _pairedInto;
+
   @override
   void initState() {
     super.initState();
+    _pairedInto = ref.read(deviceCredentialStoreProvider);
     _sender = ref.read(networkCommandSenderFactoryProvider)(
       device: widget.device,
       specYaml: widget.controls.specYaml,
@@ -1161,7 +1167,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   }
 
   Future<void> _savePairing(Map<String, String> credentials) async {
-    final store = ref.read(deviceCredentialStoreProvider);
+    final store = _pairedInto;
     for (final MapEntry(key: name, :value) in credentials.entries) {
       await store.save(_credentialIdentity, name, value);
     }

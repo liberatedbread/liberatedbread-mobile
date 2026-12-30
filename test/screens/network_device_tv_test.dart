@@ -326,6 +326,32 @@ void main() {
       expect(sent.last.values, {'req': '42'});
     });
 
+    testWidgets('a key the TV issues after the screen closed is kept', (
+      tester,
+    ) async {
+      final slow = Completer<Object?>();
+      await open(
+        tester,
+        codec: codec(),
+        controls: controls,
+        answer: (command, _) => command == 'start' ? started() : slow.future,
+      );
+      await tester.tap(find.text('Show PIN on the TV'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '1234');
+      await tester.tap(find.text('Finish pairing'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+
+      slow.complete({
+        'STATUS': {'RESULT': 'SUCCESS'},
+        'ITEM': {'TOKEN': 'abc'},
+      });
+      await tester.pumpAndSettle();
+      expect(await held(), 'abc');
+      expect(sent.map((s) => s.command), isNot(contains('cancel')));
+    });
+
     testWidgets('a refusal that carries a key is still a refusal', (
       tester,
     ) async {

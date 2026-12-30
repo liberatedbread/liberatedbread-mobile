@@ -837,6 +837,9 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                       },
               ),
             ],
+            if (_effectValue != null &&
+                effect.modes.any((m) => _effectExtras[m.param] == null))
+              const Text('Pick a mode too, to start the effect.'),
             for (final p in effect.extras)
               Row(
                 children: [

@@ -1249,6 +1249,8 @@ void main() {
         // Which mode is the light's to know or the user's to say: a first one
         // made up here was "static colour" on a BanlanX.
         expect(codec.encodeCalls, isEmpty);
+        final hint = find.textContaining('Pick a mode too');
+        expect(hint, findsOneWidget);
         for (final mode in ['Mode 5', 'Mode 4']) {
           await tester.tap(
             find.byKey(const ValueKey('light-effect-param:mode')),
@@ -1257,6 +1259,7 @@ void main() {
           await tester.tap(find.text(mode).last);
           await tester.pumpAndSettle();
         }
+        expect(hint, findsNothing);
         expect(codec.encodeCalls.map((c) => c.params), [
           {'mode': 5.0, 'effect': 3.0},
           {'mode': 4.0, 'effect': 3.0},
