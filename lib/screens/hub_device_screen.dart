@@ -18,6 +18,7 @@ import '../services/hub_credential_store.dart';
 import '../services/hub_http_client.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/hub_pairing_sheet.dart';
@@ -415,28 +416,16 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
   Future<void> _forget() async {
     final bridgeId = _forgetTarget;
     if (bridgeId == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget this bridge?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget this bridge?',
+      message:
           'Removes the stored pairing, certificate pin and settings from '
           'this app. The bridge itself keeps its whitelist entry; pairing '
           'again mints a new one.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Forget',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await ref.read(hubCredentialStoreProvider).forget(bridgeId);
     } catch (e) {

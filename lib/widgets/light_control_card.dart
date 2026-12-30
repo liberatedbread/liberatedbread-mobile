@@ -3,7 +3,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/light_color_params.dart';
@@ -14,7 +13,9 @@ import '../core/unit_display.dart';
 import '../core/value_format.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'decoded_value_widget.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
 import 'light_swatches.dart';
 import 'unclaimed_actions.dart';
@@ -434,20 +435,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         // A power command that failed leaves the position unknown again.
         if (assumeOn != null) _assumedOn = null;
       });
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(text)));
-      // Said aloud as well: the status line swaps silently and a snackbar
-      // is a live region only on Android, so with VoiceOver a refused
-      // command sounded exactly like one that worked.
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-          assertiveness: Assertiveness.assertive,
-        ),
-      );
+      sayFailure(context, text);
     }
   }
 
@@ -547,32 +535,22 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: shownOn == true && _color != null
-                      ? _color!.withValues(alpha: 0.25)
-                      : scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  shownOn == true ? Icons.lightbulb : Icons.lightbulb_outline,
-                  color: shownOn == true
-                      ? scheme.primary
-                      : scheme.onSecondaryContainer,
-                  size: 22,
-                ),
+              EntityIconTile(
+                icon: shownOn == true
+                    ? Icons.lightbulb
+                    : Icons.lightbulb_outline,
+                background: shownOn == true && _color != null
+                    ? _color!.withValues(alpha: 0.25)
+                    : scheme.secondaryContainer,
+                foreground: shownOn == true
+                    ? scheme.primary
+                    : scheme.onSecondaryContainer,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -585,18 +563,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                     // became a single "Bulb, switch" with every swatch as a
                     // child. NetworkLightCard and HubChildLightCard do the
                     // same.
-                    Semantics(
-                      container: true,
-                      header: true,
-                      child: Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    EntityCardTitle(widget.entity.name, container: true),
                     const SizedBox(height: 2),
                     _statusLine(value, shownOn, scheme, text),
                   ],
@@ -652,45 +619,30 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             ),
           if (_hasBrightnessControl) ...[
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  // A sun, which is what brightness looks like everywhere
-                  // else on the phone; the half-shaded disc read as
-                  // "contrast" or "dark mode".
-                  Icons.wb_sunny_outlined,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
-                Expanded(
-                  child: Slider(
-                    // Without this a screen reader announces the bare number
-                    // — "40" — and which of a light card's several numbers it
-                    // is has to be guessed from focus order.
-                    semanticFormatterCallback: (v) =>
-                        'Brightness ${_brightnessLabel(v)}',
-                    min: _brightnessMin,
-                    max: _brightnessMax,
-                    value: _effectiveBrightness,
-                    label: _brightnessLabel(_effectiveBrightness),
-                    onChanged: _sending
-                        ? null
-                        : (v) => setState(() {
-                            _touchedBrightness = true;
-                            _brightness = v;
-                          }),
-                    onChangeEnd: _sending
-                        ? null
-                        : (_) => _onBrightnessCommitted(),
-                  ),
-                ),
-                Text(
-                  _brightnessLabel(_effectiveBrightness),
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            LightSliderRow(
+              // A sun, which is what brightness looks like everywhere else
+              // on the phone; the half-shaded disc read as "contrast" or
+              // "dark mode".
+              icon: Icons.wb_sunny_outlined,
+              valueLabel: _brightnessLabel(_effectiveBrightness),
+              slider: Slider(
+                // Without this a screen reader announces the bare number
+                // — "40" — and which of a light card's several numbers it
+                // is has to be guessed from focus order.
+                semanticFormatterCallback: (v) =>
+                    'Brightness ${_brightnessLabel(v)}',
+                min: _brightnessMin,
+                max: _brightnessMax,
+                value: _effectiveBrightness,
+                label: _brightnessLabel(_effectiveBrightness),
+                onChanged: _sending
+                    ? null
+                    : (v) => setState(() {
+                        _touchedBrightness = true;
+                        _brightness = v;
+                      }),
+                onChangeEnd: _sending ? null : (_) => _onBrightnessCommitted(),
+              ),
             ),
           ],
           if (_setColor != null) ...[

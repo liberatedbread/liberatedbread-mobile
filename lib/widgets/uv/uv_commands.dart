@@ -66,7 +66,7 @@ String? uvTaskCost(UvPrinterTask task) {
     if (task.takes case final takes?) 'takes about ${sayDuration(takes)}',
     if (task.uses case final uses?) 'uses $uses',
   ].join(' and ');
-  return cost.isEmpty ? null : '${cost[0].toUpperCase()}${cost.substring(1)}.';
+  return cost.isEmpty ? null : '${capitalizeFirst(cost)}.';
 }
 
 /// Says what a task involves and asks which channels it is for, all of them

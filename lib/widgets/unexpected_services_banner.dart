@@ -14,6 +14,8 @@ import '../providers/ble_provider.dart' show isMockMode;
 import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/svc_report_provider.dart';
 import '../services/svc_report_service.dart';
+import 'confirm_dialog.dart';
+import 'small_spinner.dart';
 
 /// "Oh hey — unexpected services" (or "unexpected response"): a device
 /// exposed services its matched spec does not describe, or answered with
@@ -190,29 +192,16 @@ class _UnexpectedServicesBannerState
 
   /// Says the server did not get the report and why, and asks whether to
   /// email it instead.
-  Future<bool> _offerEmail(String reason) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text("Our server didn't get your report"),
-          content: Text(
-            'Sending it failed ($reason). You can email us the same report '
-            'instead: your mail app opens with it filled in, and you hit '
-            'send there.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Not now'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Email it instead'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> _offerEmail(String reason) => confirmAction(
+    context,
+    title: "Our server didn't get your report",
+    message:
+        'Sending it failed ($reason). You can email us the same report '
+        'instead: your mail app opens with it filled in, and you hit '
+        'send there.',
+    confirmLabel: 'Email it instead',
+    cancelLabel: 'Not now',
+  );
 
   Future<void> _showDetails(SvcReport report) => showDialog<void>(
     context: context,
@@ -356,10 +345,7 @@ class _UnexpectedServicesBannerState
                   FilledButton.icon(
                     onPressed: _busy ? null : () => unawaited(_sendToServer()),
                     icon: _busy
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SmallSpinner(size: 16)
                         : const Icon(Icons.send),
                     label: Text(_busy ? 'Sending…' : 'Send report'),
                   ),

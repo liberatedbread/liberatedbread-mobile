@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/color_names.dart';
 import '../core/error_text.dart';
+import '../core/hex.dart';
 import '../core/led_pixels.dart';
 import '../core/log.dart';
 import '../providers/ble_provider.dart';
@@ -26,8 +27,10 @@ import '../services/saved_designs_store.dart';
 import '../services/spec_codec.dart';
 import '../services/stored_upload_event_reader.dart';
 import 'color_picker_dialog.dart';
+import 'confirm_dialog.dart';
 import 'led_content_dialogs.dart';
 import 'led_designs.dart';
+import 'small_spinner.dart';
 
 // Sized here for years before printing needed it too; re-exported so callers
 // that learned it from this file keep finding it.
@@ -1195,13 +1198,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   Future<int> _resolvePayloadPerWrite() async {
     // Not a BLE write at all: the link sizes its own.
     if (widget.link != null) return 512;
-    var mtu = 23;
-    try {
-      mtu = await ref.read(bleServiceProvider).mtu(widget.deviceId);
-    } catch (_) {
-      // Sizing for the floor is always safe, just slower.
-    }
-    return writePayloadForMtu(mtu);
+    return writePayloadFor(ref.read(bleServiceProvider), widget.deviceId);
   }
 
   /// Tail of the frame-send queue. Every send chains onto it, so two sends
@@ -1684,7 +1681,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
         );
     Log.ble.info(
       '${widget.deviceId} → $commandName '
-      '${_hexPreview(bytes.toList())}',
+      '${bytesToHex(bytes)}',
     );
     await ref
         .read(bleServiceProvider)
@@ -1703,7 +1700,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     String serviceUuid,
     ImageWriteDto write,
   ) async {
-    Log.ble.info('${widget.deviceId} → $label ${_hexPreview(write.bytes)}');
+    Log.ble.info('${widget.deviceId} → $label ${bytesToHex(write.bytes)}');
     await ref
         .read(bleServiceProvider)
         .writeCharacteristic(
@@ -1713,10 +1710,6 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
           write.bytes,
         );
   }
-
-  /// Space-separated hex of [bytes], for command-trace logs.
-  static String _hexPreview(List<int> bytes) =>
-      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ');
 
   /// Request the device's stored-effect list and LOG what came back — each
   /// entry's cid, the `type` the firmware filed it under, its DIY flag, and
@@ -2922,11 +2915,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   icon: _saving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const SmallSpinner(size: 16)
                       : const Icon(Icons.save_alt),
                   label: Text(_saving ? 'Saving…' : 'Save to device'),
                   // Streaming does NOT disable the save: _saveToDevice stops
@@ -3043,28 +3032,15 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     required Future<void> Function(SavedDesign) run,
   }) async {
     if (design.frameCids.isNotEmpty) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(title),
-          content: const Text(
-            'This is an animation. $_animationWipesOthersNote',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(action),
-            ),
-          ],
-        ),
+      final ok = await confirmAction(
+        context,
+        title: title,
+        message: 'This is an animation. $_animationWipesOthersNote',
+        confirmLabel: action,
       );
       // `_saving` is re-checked: another operation may have started while
       // the dialog was up, and these all share the same characteristics.
-      if (ok != true || !mounted || _saving) return;
+      if (!ok || !mounted || _saving) return;
     }
     await run(design);
   }
@@ -3074,27 +3050,15 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   /// only thing the device can show after disconnect (with nothing else to
   /// autorun/randomly pick).
   Future<void> _confirmClearDeviceDesigns() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Clear designs from device?'),
-        content: const Text(
+    final ok = await confirmAction(
+      context,
+      title: 'Clear designs from device?',
+      message:
           'Removes the designs this app stored on the device. Built-in '
           'effects are left alone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _clearDeviceDesigns();
   }
 

@@ -12,6 +12,7 @@ import '../core/error_text.dart';
 import '../core/mono_text.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
+import 'small_spinner.dart';
 
 /// GATT services whose whole job is replacing the device's firmware, keyed by
 /// [normalizeUuid] spelling, with the name shown beside the lock.
@@ -551,11 +552,7 @@ class _RawCharacteristicWidgetState
               // now that the row is top-aligned.
               ? const Padding(
                   padding: EdgeInsets.all(15),
-                  child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  child: SmallSpinner(size: 18),
                 )
               : IconButton(
                   icon: const Icon(Icons.send, size: 20),

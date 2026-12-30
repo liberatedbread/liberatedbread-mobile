@@ -3,13 +3,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/error_text.dart';
 import '../core/log.dart';
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
 import '../services/roomba_credential_store.dart';
 import '../services/tradfri_control_service.dart';
+import '../widgets/snack.dart';
 import 'acp_status_screen.dart';
 import 'bisecur_status_screen.dart';
 import 'ht_w01_screen.dart';
@@ -55,84 +55,54 @@ Future<void> openNetworkControls({
   if (!context.mounted) return;
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
-      // A raster label printer resolves no entities — its surface is a byte
-      // stream — so it gets its own screen (status + print) rather than the
-      // entity panel. A hub (instanced children, link-button pairing) gets the
-      // paired screen; everything else — SOAP devices and Roku's plain-HTTP
-      // remote alike — keeps the ordinary control screen, whose load path a Hue
-      // bridge would not survive.
-      builder: (_) => controls.rasterPrintHandler != null
-          ? LabelPrinterScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.ippStatus
-          ? IppPrinterScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.sunSpecStatus
-          ? SunSpecStatusScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.biSecurStatus
-          ? BiSecurStatusScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.acpStatus
-          ? AcpStatusScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.juiceNetStatus
-          ? JuiceNetStatusScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.htW01Settings
-          ? HtW01Screen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.capabilities?.protocolHandler == kTradfriTransport
-          ? TradfriGatewayScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : controls.isHub
-          ? HubDeviceScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            )
-          : NetworkDeviceScreen(
-              device: device,
-              controls: controls,
-              category: category,
-              specKey: specKey,
-            ),
+      builder: (_) => _screenFor(controls)(
+        device: device,
+        controls: controls,
+        category: category,
+        specKey: specKey,
+      ),
     ),
   );
 }
+
+/// Every controls screen takes the same four arguments; only which screen it
+/// is depends on the device.
+typedef _ControlsScreen =
+    Widget Function({
+      required NetworkDevice device,
+      required NetworkControls controls,
+      String? category,
+      String? specKey,
+    });
+
+/// The screen that drives [c]. The order is the rule: the first surface that
+/// matches wins.
+///
+/// A raster label printer resolves no entities — its surface is a byte
+/// stream — so it gets its own screen (status + print) rather than the
+/// entity panel. A hub (instanced children, link-button pairing) gets the
+/// paired screen; everything else — SOAP devices and Roku's plain-HTTP
+/// remote alike — keeps the ordinary control screen, whose load path a Hue
+/// bridge would not survive.
+_ControlsScreen _screenFor(NetworkControls c) => c.rasterPrintHandler != null
+    ? LabelPrinterScreen.new
+    : c.ippStatus
+    ? IppPrinterScreen.new
+    : c.sunSpecStatus
+    ? SunSpecStatusScreen.new
+    : c.biSecurStatus
+    ? BiSecurStatusScreen.new
+    : c.acpStatus
+    ? AcpStatusScreen.new
+    : c.juiceNetStatus
+    ? JuiceNetStatusScreen.new
+    : c.htW01Settings
+    ? HtW01Screen.new
+    : c.capabilities?.protocolHandler == kTradfriTransport
+    ? TradfriGatewayScreen.new
+    : c.isHub
+    ? HubDeviceScreen.new
+    : NetworkDeviceScreen.new;
 
 /// Whether [device] can be driven at all, running the adoption wizard first
 /// when it cannot.
@@ -169,18 +139,12 @@ Future<bool> _adopted({
       stackTrace: st,
     );
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'keychain',
-              fallback:
-                  "Could not read this robot's saved password from the "
-                  'device keychain.',
-            ),
-          ),
-        ),
+      ScaffoldMessenger.maybeOf(context)?.sayError(
+        e,
+        context: 'keychain',
+        fallback:
+            "Could not read this robot's saved password from the "
+            'device keychain.',
       );
     }
     return false;

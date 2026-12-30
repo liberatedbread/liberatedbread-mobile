@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decimal_input.dart';
-import '../core/error_text.dart';
 import '../core/frequency.dart';
 import '../models/channel_plan.dart';
 import '../models/radio_channel.dart';
@@ -20,6 +19,7 @@ import '../providers/saved_radio_provider.dart';
 import '../services/plan_export_service.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/snack.dart';
 import 'radio_device_screen.dart';
 
 // Lived here before the radio backup share needed it too.
@@ -353,11 +353,7 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
     RadioProfile profile,
     int capacity,
   ) {
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('Did not fit — ${profile.displayName} holds $capacity.'),
-      ),
-    );
+    messenger.say('Did not fit — ${profile.displayName} holds $capacity.');
   }
 
   /// Pick the radio that takes [plan], and open it ready to write.
@@ -432,21 +428,13 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
       }
       await Clipboard.setData(ClipboardData(text: exported.file.path));
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('Saved to ${exported.file.path} (path copied)')),
-      );
+      messenger.say('Saved to ${exported.file.path} (path copied)');
     } catch (error) {
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              error,
-              fallback: 'Could not export this plan.',
-              context: 'chirp csv export',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        error,
+        fallback: 'Could not export this plan.',
+        context: 'chirp csv export',
       );
     }
   }

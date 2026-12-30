@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/error_text.dart';
-import '../core/ha_url.dart' show isPrivateIpv4;
+import '../core/ha_url.dart' show isPrivateIpv4, isPrivateIpv6;
 import '../core/log.dart';
 import 'mqtt_session.dart' show effectiveMqttTransportSecurity;
 import 'network_command_sender.dart' show NetworkCommandSender;
@@ -640,16 +640,10 @@ class SpecPackService {
   @visibleForTesting
   static bool isLocalNetworkHost(String host) {
     final lower = host.toLowerCase();
-    if (lower == 'localhost' || lower.endsWith('.localhost')) return true;
-    if (isPrivateIpv4(lower)) return true;
-    // An IPv6 literal, with any zone id (`fe80::1%en0`) set aside.
-    final address = InternetAddress.tryParse(lower.split('%').first);
-    if (address == null || address.type != InternetAddressType.IPv6) {
-      return false;
-    }
-    if (address.isLoopback || address.isLinkLocal) return true;
-    // fc00::/7 — unique local.
-    return (address.rawAddress[0] & 0xfe) == 0xfc;
+    return lower == 'localhost' ||
+        lower.endsWith('.localhost') ||
+        isPrivateIpv4(lower) ||
+        isPrivateIpv6(lower);
   }
 
   /// Fetch [manifestUrl], download the specs it lists, and cache the lot. Any

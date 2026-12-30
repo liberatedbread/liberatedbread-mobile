@@ -11,8 +11,9 @@ import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/sunspec_client.dart';
 import '../services/spec_codec.dart';
-import '../widgets/ad_banner_bar.dart';
-import '../widgets/read_only_commands_card.dart';
+import '../widgets/read_only_status_scaffold.dart';
+import '../widgets/reading_rows_card.dart';
+import '../widgets/small_spinner.dart';
 
 /// Builds the client this screen reads through. A provider so a test can hand
 /// it a fake instead of a socket.
@@ -76,17 +77,14 @@ class _SunSpecStatusScreenState extends ConsumerState<SunSpecStatusScreen> {
   }
 
   Future<void> _start() async {
-    try {
-      final surface = await ref
-          .read(specCodecProvider)
-          .readOnlySurface(specYaml: widget.controls.specYaml);
-      if (!mounted) return;
-      setState(() => _surface = surface);
-    } on Object catch (_) {
-      // The list of refused commands is a courtesy, and the readings do not
-      // depend on it. Nothing the app can send changes if it is missing.
-    }
+    // Awaited before the client is built, so the spec's default port is
+    // known by the time a connection is opened.
+    final surface = await loadReadOnlySurface(
+      ref.read(specCodecProvider),
+      widget.controls.specYaml,
+    );
     if (!mounted) return;
+    if (surface != null) setState(() => _surface = surface);
     final device = widget.device;
     _client = ref.read(sunSpecClientFactoryProvider)(
       device.host,
@@ -132,81 +130,63 @@ class _SunSpecStatusScreenState extends ConsumerState<SunSpecStatusScreen> {
   Widget build(BuildContext context) {
     final reading = _reading;
     final surface = _surface;
-    return Scaffold(
-      bottomNavigationBar: DeviceAdBannerBar(
-        category: widget.category,
-        specKey: widget.specKey,
-      ),
-      appBar: AppBar(
-        title: Text(widget.device.displayName),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : () => unawaited(_read()),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            ReadOnlyNotice(advisory: surface?.safetyAdvisory),
-            const SizedBox(height: 12),
-            if (_error != null) ...[
-              Text(
-                reading == null
-                    ? _error!
-                    : '$_error These are the last readings.',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (reading == null && _error == null)
-              const Row(
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 14),
-                  Expanded(child: Text('Reading the inverter…')),
-                ],
-              ),
-            if (reading != null) ...[
-              _Section(title: 'Inverter', rows: _inverterRows(reading)),
-              const SizedBox(height: 12),
-              _meter(reading),
-              const SizedBox(height: 12),
-              _Section(
-                title: 'Identity',
-                rows: [
-                  ('Manufacturer', reading.common.manufacturer),
-                  ('Model', reading.common.model),
-                  ('Firmware', reading.common.version),
-                  ('Serial', reading.common.serial),
-                ],
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (surface != null)
-              ReadOnlyCommandsCard(commands: surface.commands),
-          ],
+    return ReadOnlyStatusScaffold(
+      device: widget.device,
+      category: widget.category,
+      specKey: widget.specKey,
+      surface: surface,
+      actions: [
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: _loading ? null : () => unawaited(_read()),
+          icon: const Icon(Icons.refresh),
         ),
-      ),
+      ],
+      children: [
+        if (_error != null) ...[
+          Text(
+            reading == null ? _error! : '$_error These are the last readings.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (reading == null && _error == null)
+          const Row(
+            children: [
+              SmallSpinner(),
+              SizedBox(width: 14),
+              Expanded(child: Text('Reading the inverter…')),
+            ],
+          ),
+        if (reading != null) ...[
+          ReadingRowsCard(title: 'Inverter', rows: _inverterRows(reading)),
+          const SizedBox(height: 12),
+          _meter(reading),
+          const SizedBox(height: 12),
+          ReadingRowsCard(
+            title: 'Identity',
+            rows: [
+              ('Manufacturer', reading.common.manufacturer),
+              ('Model', reading.common.model),
+              ('Firmware', reading.common.version),
+              ('Serial', reading.common.serial),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
     );
   }
 
   Widget _meter(SunSpecReading reading) {
     final power = reading.meterPower;
     if (power == null) {
-      return const _Section(
+      return const ReadingRowsCard(
         title: 'Meter',
         rows: [('Meter 1', 'None answered at its address')],
       );
     }
-    return _Section(
+    return ReadingRowsCard(
       title: 'Meter',
       rows: [
         if ((reading.meter?.role ?? '').isNotEmpty)
@@ -236,53 +216,4 @@ class _SunSpecStatusScreenState extends ConsumerState<SunSpecStatusScreen> {
 
   String _value(double? value, String unit, int digits) =>
       value == null ? 'Not reported' : '${value.toStringAsFixed(digits)} $unit';
-}
-
-class _Section extends StatelessWidget {
-  final String title;
-  final List<(String, String)> rows;
-  final String? footnote;
-
-  const _Section({required this.title, required this.rows, this.footnote});
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // A heading for VoiceOver's rotor, not only a larger font. Its
-            // own node: without `container` the flag merged into the card,
-            // and the whole card — every row of it — read as one heading.
-            Semantics(
-              header: true,
-              container: true,
-              child: Text(title, style: text.titleMedium),
-            ),
-            const SizedBox(height: 8),
-            for (final (label, value) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: Text(label)),
-                    const SizedBox(width: 12),
-                    Flexible(child: Text(value, textAlign: TextAlign.end)),
-                  ],
-                ),
-              ),
-            if (footnote != null) ...[
-              const SizedBox(height: 8),
-              Text(footnote!, style: text.bodySmall),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }

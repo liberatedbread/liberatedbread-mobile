@@ -5,6 +5,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/value_format.dart' show capitalizeFirst;
+
 /// Which transport saw the unexpected services. The wire values are the
 /// backend's (`ble` / `wifi` / `radio`); renaming one is a schema change.
 enum SvcReportTransport {
@@ -470,10 +472,7 @@ class SvcReport {
   /// [toJson], indented: what the details dialog shows and the email carries.
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
-  String get emailSubject {
-    final h = headline;
-    return '${h[0].toUpperCase()}${h.substring(1)}: $subjectName';
-  }
+  String get emailSubject => '${capitalizeFirst(headline)}: $subjectName';
 
   /// A human-readable summary followed by the exact JSON, so a person can
   /// read it and a script can parse it.

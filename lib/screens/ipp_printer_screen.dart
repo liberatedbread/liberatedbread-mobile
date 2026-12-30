@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
+import '../core/value_format.dart';
 import '../core/web_link.dart';
 import '../models/network_device.dart';
 import '../providers/ha_provider.dart' show urlOpenerProvider;
@@ -18,6 +19,7 @@ import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
 import '../widgets/print/brother_debug_sheet.dart';
+import '../widgets/small_spinner.dart';
 import 'print_shared_file_screen.dart';
 
 /// An office or home printer's status, read over IPP: whether it is ready,
@@ -205,11 +207,7 @@ class _IppPrinterScreenState extends ConsumerState<IppPrinterScreen> {
               const _Card(
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                    SmallSpinner(),
                     SizedBox(width: 14),
                     Expanded(child: Text('Reading printer status…')),
                   ],
@@ -292,9 +290,7 @@ String mediaLabel(String pwg) {
   final size = parts.sublist(2).join('_');
   final pretty = parts[0] == 'iso' || parts[0] == 'jis'
       ? name.toUpperCase()
-      : name.isEmpty
-      ? name
-      : name[0].toUpperCase() + name.substring(1);
+      : capitalizeFirst(name);
   final dims = RegExp(r'^([\d.]+x[\d.]+)(mm|in)$').firstMatch(size);
   return dims == null ? pretty : '$pretty (${dims[1]} ${dims[2]})';
 }
@@ -304,7 +300,7 @@ String mediaLabel(String pwg) {
 String reasonLabel(String keyword) {
   final bare = keyword.replaceAll(RegExp(r'-(report|warning|error)$'), '');
   final words = bare.replaceAll('-', ' ');
-  return words.isEmpty ? keyword : words[0].toUpperCase() + words.substring(1);
+  return words.isEmpty ? keyword : capitalizeFirst(words);
 }
 
 class _Card extends StatelessWidget {

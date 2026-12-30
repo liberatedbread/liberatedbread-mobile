@@ -14,6 +14,7 @@ import '../providers/saved_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
+import 'small_spinner.dart';
 
 /// A Classic printer: asks for its status as it opens when the system already
 /// has it paired, and pairs with it and asks only on request.
@@ -266,11 +267,7 @@ class _ClassicPrinterSetupPanelState
           FilledButton.icon(
             onPressed: _busy ? null : () => unawaited(_pairAndVerify()),
             icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const SmallSpinner(size: 18)
                 : const Icon(Icons.bluetooth_connected),
             label: Text(
               _busy

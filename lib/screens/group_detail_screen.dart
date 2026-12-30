@@ -16,6 +16,7 @@ import '../services/group_runner.dart';
 
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/empty_state.dart';
 import 'group_edit_screen.dart';
 import 'groups_screen.dart' show GroupTile;
 
@@ -611,34 +612,14 @@ class _ResolveError extends StatelessWidget {
   const _ResolveError({required this.onRetry});
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Could not work out the members of this group.',
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => EmptyState(
+    body: 'Could not work out the members of this group.',
+    action: OutlinedButton.icon(
+      onPressed: onRetry,
+      icon: const Icon(Icons.refresh),
+      label: const Text('Try again'),
+    ),
+  );
 }
 
 class _EmptyMembers extends StatelessWidget {
@@ -649,21 +630,10 @@ class _EmptyMembers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (waiting) return const Center(child: CircularProgressIndicator());
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Text(
+    return const EmptyState(
+      body:
           'No devices in this group. Its members may have been forgotten '
           'from the Saved tab.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
-        ),
-      ),
     );
   }
 }

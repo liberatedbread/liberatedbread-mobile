@@ -157,19 +157,3 @@ String? systemDeviceSpecName(IoTDevice device, Iterable<CatalogueSpec> specs) {
 /// advertisement: it is present, and its signal strength is unknown.
 bool isSystemConnectedSighting(IoTDevice device) =>
     device.rssi == rssiUnavailable;
-
-/// [scanned] with the system-connected devices a scan did not hear added
-/// at the end. A device the scan DID hear keeps its scanned row — that one
-/// has a real RSSI and a real advertisement to match on.
-List<IoTDevice> mergeSystemDevices(
-  List<IoTDevice> scanned,
-  List<IoTDevice> systemConnected,
-) {
-  if (systemConnected.isEmpty) return scanned;
-  final heard = {for (final d in scanned) d.id};
-  return [
-    ...scanned,
-    for (final d in systemConnected)
-      if (heard.add(d.id)) d,
-  ];
-}

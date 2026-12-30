@@ -50,14 +50,8 @@ class ClassicEndpoint {
   const ClassicEndpoint({this.serviceUuid, this.channel, this.secure = false});
 }
 
-class ClassicLinkException implements UserFacingException {
-  @override
-  final String message;
-
-  const ClassicLinkException(this.message);
-
-  @override
-  String toString() => message;
+class ClassicLinkException extends MessageException {
+  const ClassicLinkException(super.message);
 }
 
 /// The app may not use Bluetooth until the user says so.

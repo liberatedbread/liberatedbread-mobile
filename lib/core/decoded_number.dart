@@ -27,6 +27,7 @@
 // not known at decode time. It is marked where it happens.
 
 import '../services/spec_codec.dart';
+import 'value_format.dart' show decimalsForStep, maxDecimalPlaces;
 
 /// The raw integer a decoded field carries, or null when it is not numeric.
 ///
@@ -74,8 +75,8 @@ double? decodedNumberOf(DecodedValueDto value, {double? scaleOverride}) {
 /// exists for the transforms Rust never saw (an entity's `state_mapping.scale`
 /// in [decodedTextOf]) and for a DTO that arrived without decimals.
 int decimalsForTransform({double? scale, double? valueOffset}) {
-  final byScale = _decimalPlaces(scale ?? 1.0);
-  final byOffset = _decimalPlaces(valueOffset ?? 0.0);
+  final byScale = decimalsForStep(scale ?? 1.0);
+  final byOffset = decimalsForStep(valueOffset ?? 0.0);
   return byScale > byOffset ? byScale : byOffset;
 }
 
@@ -93,31 +94,7 @@ int decimalsForTransform({double? scale, double? valueOffset}) {
 /// on the entity cards: the few ambient quantities everyone reads at a known
 /// resolution (room temperature, humidity, barometric pressure) get it as a
 /// default there, coarsen-only (see [ambientDisplayPrecision]).
-int decimalsForPrecision(double precision) => _decimalPlaces(precision);
-
-/// Decimal places needed to write [v] exactly, capped at [_maxDecimals].
-///
-/// The mirror of `decimal_places` in `rust/src/codec/number.rs`, kept in step
-/// with it by the golden cases in `decoded_number_test.dart`.
-int _decimalPlaces(double v) {
-  final abs = v.abs();
-  if (!abs.isFinite || abs == 0) return 0;
-  var scaled = abs;
-  var places = 0;
-  while (places < _maxDecimals &&
-      (scaled - scaled.roundToDouble()).abs() > _integralEpsilon) {
-    scaled *= 10;
-    places++;
-  }
-  return places;
-}
-
-/// Beyond this a reading is showing float noise, not resolution.
-const int _maxDecimals = 6;
-
-/// How close to whole counts as whole. Loose enough to absorb the float error
-/// in a scale like 0.1, tight enough that a genuine fraction still counts.
-const double _integralEpsilon = 1e-9;
+int decimalsForPrecision(double precision) => decimalsForStep(precision);
 
 /// The decoded reading as text: the transformed number at the precision its
 /// transform implies, or the codec's own rendering for a non-numeric field
@@ -160,7 +137,7 @@ String decodedTextOf(
   // the reading's: an integral `scale: 64` printed 9.257 as "9". Every place
   // worth showing, as `NumberSemantics::float_decimals` does in Rust.
   final decimals = value.valueType == 'float'
-      ? _maxDecimals
+      ? maxDecimalPlaces
       : decimalsForTransform(scale: scaleOverride);
   return decoded.toStringAsFixed(decimals);
 }
@@ -255,7 +232,7 @@ int? _renderedDecimals(DecodedValueDto value, {double? scaleOverride}) {
   }
   if (scaleOverride == null) return value.decimals;
   return value.valueType == 'float'
-      ? _maxDecimals
+      ? maxDecimalPlaces
       : decimalsForTransform(scale: scaleOverride);
 }
 

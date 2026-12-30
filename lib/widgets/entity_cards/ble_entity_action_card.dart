@@ -3,19 +3,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
 import '../../services/spec_codec.dart';
+import '../announce.dart';
 import '../ask_first.dart';
 import '../confirm_dialog.dart';
 import '../decoded_value_widget.dart';
 import '../entity_value.dart';
 import '../unclaimed_actions.dart';
 import '../../core/entity_action_params.dart';
+import 'entity_card_chrome.dart';
 
 /// The BLE control card for the platforms the unified role table added:
 /// `button`, `select`, `fan` and `cover`.
@@ -236,20 +237,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       _status = text;
       _failed = true;
     });
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(text)));
-    // Said aloud as well: the status line swaps silently and a snackbar
-    // is a live region only on Android, so with VoiceOver a refused
-    // command sounded exactly like one that worked.
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        text,
-        Directionality.of(context),
-        assertiveness: Assertiveness.assertive,
-      ),
-    );
+    sayFailure(context, text);
   }
 
   /// A fan speed or cover position as the user reads it: "40%" on the usual
@@ -302,45 +290,19 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  entityIcon(widget.entity),
-                  color: scheme.onSecondaryContainer,
-                  size: 22,
-                ),
-              ),
+              EntityIconTile(icon: entityIcon(widget.entity)),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    EntityCardTitle(widget.entity.name),
                     const SizedBox(height: 2),
                     _stateLine(value, scheme, text),
                   ],

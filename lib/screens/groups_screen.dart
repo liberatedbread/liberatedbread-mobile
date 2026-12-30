@@ -12,6 +12,7 @@ import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/empty_state.dart';
 import 'group_detail_screen.dart';
 import 'group_edit_screen.dart';
 
@@ -53,7 +54,15 @@ class GroupsScreen extends ConsumerWidget {
             ),
       body: SafeArea(
         child: saved.isEmpty && savedNetwork.isEmpty
-            ? const _EmptyState()
+            ? const EmptyState(
+                icon: Icons.workspaces_outlined,
+                title: 'No groups yet',
+                body:
+                    'Groups are built from your saved devices. Connect to a '
+                    'device from the Nearby tab first — every kind of device '
+                    'you save gets a group here automatically, and you can '
+                    'make your own.',
+              )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
                 children: [
@@ -256,48 +265,6 @@ class GroupTile extends StatelessWidget {
                 Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.workspaces_outlined,
-              size: 48,
-              color: scheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No groups yet',
-              textAlign: TextAlign.center,
-              style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Groups are built from your saved devices. Connect to a device '
-              'from the Nearby tab first — every kind of device you save '
-              'gets a group here automatically, and you can make your own.',
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ],
         ),
       ),
     );

@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,9 +12,11 @@ import '../core/value_format.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import 'announce.dart';
 import 'ask_first.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
+import 'snack.dart';
 
 /// The [ParameterDto.source] of a value read off the phone's own clock.
 @visibleForTesting
@@ -357,8 +358,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _status = text;
         _failed = true;
       });
-      _showSnack(text);
-      _announce(text);
+      showSnack(context, text);
+      announce(context, text);
       return;
     }
     // Advanced commands ask once before their first send, showing the spec's
@@ -412,8 +413,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         _status = text;
         _failed = true;
       });
-      _showSnack(text);
-      _announce(text);
+      showSnack(context, text);
+      announce(context, text);
       return;
     }
     setState(() {
@@ -456,8 +457,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _placeholder.clear();
         });
         final sent = 'Sent ${humanizeName(widget.command.name)}';
-        _showSnack(sent);
-        _announce(sent);
+        showSnack(context, sent);
+        announce(context, sent);
       }
     } catch (e) {
       if (mounted) {
@@ -471,29 +472,10 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _status = text;
           _failed = true;
         });
-        _showSnack(text);
-        _announce(text, assertive: true);
+        showSnack(context, text);
+        announce(context, text, assertive: true);
       }
     }
-  }
-
-  /// Say a send's outcome to a screen reader. The status line beside the
-  /// button changes silently, and focus is on the button that was pressed,
-  /// so without this a failed command sounded exactly like a sent one.
-  void _announce(String message, {bool assertive = false}) {
-    if (!mounted) return;
-    final view = View.maybeOf(context);
-    if (view == null) return;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        view,
-        message,
-        Directionality.of(context),
-        assertiveness: assertive
-            ? Assertiveness.assertive
-            : Assertiveness.polite,
-      ),
-    );
   }
 
   /// Parameters the user has to set before this command can be sent: ones
@@ -504,12 +486,6 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     for (final p in widget.command.parameters)
       if (_placeholder.contains(p.name) && _isSendable(p.name)) p,
   ];
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(msg)));
-  }
 
   @override
   Widget build(BuildContext context) {

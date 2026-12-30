@@ -7,14 +7,8 @@ import 'package:record/record.dart';
 
 import '../core/error_text.dart';
 
-class MicrophoneException implements UserFacingException {
-  const MicrophoneException(this.message);
-
-  @override
-  final String message;
-
-  @override
-  String toString() => message;
+class MicrophoneException extends MessageException {
+  const MicrophoneException(super.message);
 }
 
 /// The phone's microphone as 16-bit mono sound. Tests override the provider.

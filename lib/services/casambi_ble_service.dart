@@ -121,14 +121,8 @@ class RustCasambiCodec implements CasambiCodec {
 }
 
 /// A Casambi network could not be talked to.
-class CasambiSessionException implements UserFacingException {
-  @override
-  final String message;
-
-  const CasambiSessionException(this.message);
-
-  @override
-  String toString() => message;
+class CasambiSessionException extends MessageException {
+  const CasambiSessionException(super.message);
 }
 
 /// The [BleService] the app uses, with the Casambi session underneath the
@@ -193,27 +187,12 @@ class CasambiBleService extends BleServiceLayer {
       : super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
 
   @override
-  Future<void> writeCharacteristicPackets(
+  bool handlesWrite(
     String deviceId,
     String serviceUuid,
     String charUuid,
-    List<List<int>> packets, {
-    void Function()? onPacketWritten,
-  }) async {
-    if (!_isSession(serviceUuid, charUuid)) {
-      return super.writeCharacteristicPackets(
-        deviceId,
-        serviceUuid,
-        charUuid,
-        packets,
-        onPacketWritten: onPacketWritten,
-      );
-    }
-    for (final packet in packets) {
-      await _link(deviceId).send(packet, targetOf(deviceId));
-      onPacketWritten?.call();
-    }
-  }
+    List<List<int>> packets,
+  ) => _isSession(serviceUuid, charUuid);
 
   /// Silent on the session characteristic. Subscribing is a step of the
   /// handshake (an Evolution node offers its key when it happens, and ends

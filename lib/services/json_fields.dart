@@ -23,15 +23,25 @@ import 'package:xml/xml.dart';
 /// An unparseable or non-object reply yields an empty map, which reads as
 /// "no state here" — the same answer the SOAP path gives a reply that did
 /// not carry the entity's field, never a fabricated zero.
-Map<String, String> jsonStateFields(String replyJson) {
+Map<String, String> jsonStateFields(String replyJson) =>
+    flattenJsonObject(tryJsonObject(replyJson) ?? const {});
+
+/// [text] decoded as a JSON object, or null when it is not JSON or is JSON
+/// of another shape (an array, a bare string). Replies come from devices, and
+/// almost every reader wants the same answer to both: "nothing here".
+Map<String, dynamic>? tryJsonObject(String text) {
   final Object? decoded;
   try {
-    decoded = jsonDecode(replyJson);
+    decoded = jsonDecode(text);
   } on FormatException {
-    return const {};
+    return null;
   }
-  if (decoded is! Map) return const {};
+  return decoded is Map<String, dynamic> ? decoded : null;
+}
 
+/// The walk behind [jsonStateFields], for a caller that has already decoded
+/// the document and lifted the object its paths are rooted at.
+Map<String, String> flattenJsonObject(Map<dynamic, dynamic> map) {
   final out = <String, String>{};
   // Depth-capped: the document is device-supplied, and recursion the sender
   // sizes is a stack overflow that takes the whole poll down. Thirty-two
@@ -56,7 +66,7 @@ Map<String, String> jsonStateFields(String replyJson) {
     });
   }
 
-  walk('', decoded, 0);
+  walk('', map, 0);
   return out;
 }
 

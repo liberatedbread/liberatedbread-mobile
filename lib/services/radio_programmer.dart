@@ -52,7 +52,9 @@ typedef RadioDiagnostic = SvcReportResponse;
 /// Builders for [RadioDiagnostic]s, one per thing a radio can get wrong, so
 /// every throw site describes the same failure the same way.
 abstract final class RadioDiagnostics {
-  static String _hex(int addr) => '0x${addr.toRadixString(16).padLeft(4, '0')}';
+  /// A block address as the messages and reports spell it: `0x0040`.
+  static String hexAddr(int addr) =>
+      '0x${addr.toRadixString(16).padLeft(4, '0')}';
 
   /// The radio answered the ident request with something no profile knows.
   static RadioDiagnostic unrecognizedIdent(List<int> reply) =>
@@ -80,7 +82,7 @@ abstract final class RadioDiagnostics {
     Object error,
   ) => SvcReportResponse(
     problem: 'bad_read_reply',
-    where: 'radio:read@${_hex(addr)}',
+    where: 'radio:read@${hexAddr(addr)}',
     detail: 'asked for $len bytes, got ${reply.length}; $error',
     sample: SvcReportResponse.hexSample(reply.take(4).toList()),
   );
@@ -89,7 +91,7 @@ abstract final class RadioDiagnostics {
   static RadioDiagnostic writeRefused(int addr, List<int> ack) =>
       SvcReportResponse(
         problem: 'write_refused',
-        where: 'radio:write@${_hex(addr)}',
+        where: 'radio:write@${hexAddr(addr)}',
         detail: 'answered a write with ${ack.length} byte(s), not an ack',
         sample: SvcReportResponse.hexSample(ack.take(4).toList()),
       );
@@ -98,7 +100,7 @@ abstract final class RadioDiagnostics {
   /// the phone; the address is enough to find the region.
   static RadioDiagnostic verifyMismatch(int addr) => SvcReportResponse(
     problem: 'verify_mismatch',
-    where: 'radio:verify@${_hex(addr)}',
+    where: 'radio:verify@${hexAddr(addr)}',
     detail: 'read-back differs from what was written',
   );
 
@@ -155,7 +157,7 @@ class RadioMismatchException extends RadioProtocolException {
     : super.diagnosed(
         RadioDiagnostics.verifyMismatch(addr),
         'The radio does not hold what was written at '
-        '0x${addr.toRadixString(16).padLeft(4, '0')}. '
+        '${RadioDiagnostics.hexAddr(addr)}. '
         'Restore your backup before using it.',
       );
 }
@@ -219,7 +221,7 @@ class RadioTimeoutException implements UserFacingException {
     : partlyWritten = true,
       message =
           'The radio stopped responding while writing '
-          '0x${addr.toRadixString(16).padLeft(4, '0')}. It may now hold a '
+          '${RadioDiagnostics.hexAddr(addr)}. It may now hold a '
           'partly written codeplug — restore your backup before using it.';
 
   @override

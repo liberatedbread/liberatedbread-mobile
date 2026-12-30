@@ -20,6 +20,7 @@ import '../services/camera_video_player.dart';
 import '../services/mjpeg_feed.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart' show identityFor;
+import 'small_spinner.dart';
 
 /// Live camera view for a device whose spec declares a `camera:` block.
 /// Renders nothing when the spec has no camera, so it can sit unconditionally
@@ -865,11 +866,7 @@ class _CameraViewCardState extends ConsumerState<CameraViewCard>
                       color: Colors.white54,
                     ),
                   )
-                : const SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                : const SmallSpinner(size: 28),
           );
         },
       ),

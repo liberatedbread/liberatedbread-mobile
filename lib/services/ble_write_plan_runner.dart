@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 
+import '../core/hex.dart';
 import '../core/stop_signal.dart';
 import 'ble_service.dart';
 import 'spec_codec.dart';
@@ -26,6 +27,24 @@ import 'spec_codec.dart';
 /// Pure so the sizing is unit-testable.
 int writePayloadForMtu(int mtu) => (mtu - 3).clamp(20, 512);
 
+/// Usable bytes per write on [deviceId]'s link. An MTU that cannot be read
+/// (or is not read within [timeout], when one is given) sizes for the
+/// 23-byte floor, which is always safe, just slower.
+Future<int> writePayloadFor(
+  BleService ble,
+  String deviceId, {
+  Duration? timeout,
+}) async {
+  var mtu = 23;
+  try {
+    final asked = ble.mtu(deviceId);
+    mtu = await (timeout == null ? asked : asked.timeout(timeout));
+  } on Object {
+    // The floor it is.
+  }
+  return writePayloadForMtu(mtu);
+}
+
 /// The device answered a write with a reply the plan names as a refusal
 /// (NIIMBOT's print-error or "not supported"). Its bytes are kept for the log.
 class DeviceRefusedException implements Exception {
@@ -33,8 +52,7 @@ class DeviceRefusedException implements Exception {
   const DeviceRefusedException(this.reply);
 
   @override
-  String toString() =>
-      'DeviceRefusedException(${reply.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')})';
+  String toString() => 'DeviceRefusedException(${bytesToHex(reply)})';
 }
 
 /// The completion poll's deadline passed with the device answering every ask

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
-import '../core/error_text.dart';
 import '../core/value_format.dart' show relativeTime;
 import '../core/vendor_names.dart';
 import '../models/iot_device.dart';
@@ -33,8 +32,11 @@ import '../services/roomba_credential_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/app_settings_menu.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/print/printer_picker_sheet.dart';
+import '../widgets/snack.dart';
 import 'device_screen.dart';
 import 'network_controls_launcher.dart';
 import 'radio_device_screen.dart';
@@ -98,26 +100,12 @@ class SavedDevicesScreen extends ConsumerWidget {
     BuildContext context,
     String name,
     String consequence,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Forget $name?'),
-        content: Text(consequence),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
-    );
-    return confirmed == true;
-  }
+  ) => confirmAction(
+    context,
+    title: 'Forget $name?',
+    message: consequence,
+    confirmLabel: 'Forget',
+  );
 
   Future<void> _forget(
     BuildContext context,
@@ -449,7 +437,14 @@ class SavedDevicesScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: saved.isEmpty && savedNetwork.isEmpty && savedRadios.isEmpty
-            ? const _EmptyState()
+            ? const EmptyState(
+                icon: Icons.memory,
+                title: 'No saved devices yet',
+                body:
+                    'Connect to a device or a radio from the Nearby tab and '
+                    'it will show up here, ready to reconnect without '
+                    'scanning again.',
+              )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
@@ -645,9 +640,7 @@ class _NetworkSavedTile extends ConsumerWidget {
       onTap: controls != null
           ? () => onOpen(controls)
           : (unavailable
-                ? () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text(noControlsReason)),
-                  )
+                ? () => ScaffoldMessenger.of(context).say(noControlsReason)
                 : null),
       onPrintLabel: onPrintLabel,
       onConfigure: blid != null
@@ -676,16 +669,10 @@ class _NetworkSavedTile extends ConsumerWidget {
       stored = await ref.read(roombaCredentialStoreProvider).credentials(blid);
     } catch (error) {
       if (!context.mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              error,
-              fallback: "Could not read this robot's stored password.",
-              context: 'roomba transport chooser',
-            ),
-          ),
-        ),
+      messenger.sayError(
+        error,
+        fallback: "Could not read this robot's stored password.",
+        context: 'roomba transport chooser',
       );
       return;
     }
@@ -697,56 +684,15 @@ class _NetworkSavedTile extends ConsumerWidget {
       // to say this robot "can only be reached through Home Assistant" —
       // the one path it does not have. Tapping the row is what reaches the
       // adoption wizard (openNetworkControls), so say that.
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'This robot is not set up on this phone yet: no password and no '
-            'Home Assistant link. Tap it to set it up.',
-          ),
-        ),
+      messenger.say(
+        'This robot is not set up on this phone yet: no password and no '
+        'Home Assistant link. Tap it to set it up.',
       );
       return;
     }
     await navigator.push<void>(
       MaterialPageRoute(
         builder: (_) => RoombaTransportScreen(credentials: stored),
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.memory, size: 48, color: scheme.onSurfaceVariant),
-            const SizedBox(height: 16),
-            Text(
-              'No saved devices yet',
-              textAlign: TextAlign.center,
-              style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Connect to a device or a radio from the Nearby tab and it '
-              'will show up here, ready to reconnect without scanning again.',
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

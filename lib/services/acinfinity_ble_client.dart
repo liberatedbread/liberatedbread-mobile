@@ -48,9 +48,8 @@ abstract interface class AcInfinityClient {
 /// controller layout, for the stored levels; [acinfinityEncodeGetModelData]
 /// builds opcode 0x01 and nothing else. A power strip's relays and a legacy
 /// controller are read from the stream alone.
-class AcInfinityBleClient implements AcInfinityClient {
-  final ReadOnlyBleSession _session;
-
+class AcInfinityBleClient extends ReadOnlyBleClient<AcInfinityReading>
+    implements AcInfinityClient {
   /// The unit's manufacturer payload for company 0x0902, after the company
   /// id. Its device type and protocol revision pick the status layout; without
   /// it only the multi-port controller layout is read.
@@ -67,18 +66,15 @@ class AcInfinityBleClient implements AcInfinityClient {
   /// How long without a status frame before the reading is marked stale.
   final Duration staleAfter;
 
-  final _output = StreamController<AcInfinityReading>.broadcast();
   final _stored = <int, AcInfinityStoredDto>{};
   Uint8List _frameBuffer = Uint8List(0);
   Uint8List _statusBuffer = Uint8List(0);
-  Future<void> _queue = Future<void>.value();
   AcInfinityStatusDto? _status;
   Timer? _answerTimer;
   Timer? _staleTimer;
   Completer<Uint8List>? _replyWaiter;
   String? _refusedLayout;
   var _sequence = 0;
-  bool _started = false;
   bool _readingStored = false;
 
   AcInfinityBleClient({
@@ -91,35 +87,30 @@ class AcInfinityBleClient implements AcInfinityClient {
   }) : _advertisement = advertisement == null
            ? null
            : Uint8List.fromList(advertisement),
-       _session = ReadOnlyBleSession(
-         ble: ble,
-         deviceId: deviceId,
-         serviceUuid: _service,
-         writeUuid: _command,
-         notifyUuid: _notify,
+       super(
+         ReadOnlyBleSession(
+           ble: ble,
+           deviceId: deviceId,
+           serviceUuid: _service,
+           writeUuid: _command,
+           notifyUuid: _notify,
+         ),
+         'AC Infinity',
        );
 
   @override
-  Stream<AcInfinityReading> watch() {
-    if (!_started) {
-      _started = true;
-      unawaited(_run());
-    }
-    return _output.stream;
-  }
-
-  Future<void> _run() async {
+  Future<void> run() async {
     try {
-      await _session.open(
+      await session.open(
         onBytes: _onBytes,
-        onError: _fail,
+        onError: fail,
         missingService:
             'This device does not carry the AC Infinity control service. Its '
             'Bluetooth may need the five-second port button hold first.',
       );
-      if (_session.isClosed) return;
+      if (session.isClosed) return;
       _answerTimer = Timer(answerWait, () {
-        _fail(
+        fail(
           ReadOnlyBleException(
             _refusedLayout != null
                 ? 'This controller reports status in a layout this app does '
@@ -131,17 +122,17 @@ class AcInfinityBleClient implements AcInfinityClient {
         );
       });
     } on Object catch (e) {
-      _fail(e);
+      fail(e);
     }
   }
 
   void _onBytes(List<int> bytes) {
     final copy = List<int>.of(bytes);
-    _queue = _queue.then((_) => _assemble(copy)).catchError(_fail);
+    enqueue(() => _assemble(copy));
   }
 
   Future<void> _assemble(List<int> chunk) async {
-    if (_session.isClosed) return;
+    if (session.isClosed) return;
     final fed = await acinfinityFeed(
       frameBuffer: _frameBuffer,
       statusBuffer: _statusBuffer,
@@ -172,7 +163,7 @@ class AcInfinityBleClient implements AcInfinityClient {
       _refusedLayout = e.toString();
       return;
     }
-    if (_session.isClosed) return;
+    if (session.isClosed) return;
     _answerTimer?.cancel();
     _status = status;
     _stale = false;
@@ -194,8 +185,8 @@ class AcInfinityBleClient implements AcInfinityClient {
 
   void _publish() {
     final status = _status;
-    if (status == null || _output.isClosed) return;
-    _output.add(
+    if (status == null) return;
+    emit(
       AcInfinityReading(
         status: status,
         stored: Map.unmodifiable(_stored),
@@ -210,13 +201,13 @@ class AcInfinityBleClient implements AcInfinityClient {
   Future<void> _readStored(AcInfinityStatusDto status) async {
     if (status.layout != AcInfinityLayout.controller) return;
     for (final port in status.ports.where((p) => p.occupied == true)) {
-      if (_session.isClosed) return;
+      if (session.isClosed) return;
       final sequence = _sequence = (_sequence % 0xffff) + 1;
       try {
         final waiter = _replyWaiter = Completer<Uint8List>();
         // close() may fail this before the timeout below is listening.
         waiter.future.ignore();
-        await _session.write(
+        await session.write(
           await acinfinityEncodeGetModelData(
             port: port.port,
             sequence: sequence,
@@ -228,7 +219,7 @@ class AcInfinityBleClient implements AcInfinityClient {
           sequence: sequence,
           port: port.port,
         );
-        if (_session.isClosed) return;
+        if (session.isClosed) return;
         _publish();
       } on Object catch (e) {
         _replyWaiter = null;
@@ -240,15 +231,8 @@ class AcInfinityBleClient implements AcInfinityClient {
     }
   }
 
-  void _fail(Object error) {
-    if (_session.isClosed) return;
-    Log.ble.warning('AC Infinity session failed', error: error);
-    if (!_output.isClosed) _output.addError(error);
-    unawaited(close());
-  }
-
   @override
-  Future<void> close() async {
+  void cancelPending() {
     _answerTimer?.cancel();
     _staleTimer?.cancel();
     final waiter = _replyWaiter;
@@ -256,7 +240,5 @@ class AcInfinityBleClient implements AcInfinityClient {
     if (waiter != null && !waiter.isCompleted) {
       waiter.completeError(const ReadOnlyBleException('The session closed.'));
     }
-    await _session.close();
-    if (!_output.isClosed) await _output.close();
   }
 }

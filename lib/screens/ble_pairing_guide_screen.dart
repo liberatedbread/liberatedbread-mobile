@@ -8,6 +8,7 @@ import '../providers/ble_pairing_guide_provider.dart';
 import '../widgets/catalogue_search.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/numbered_step.dart';
+import '../widgets/setup_wizard_parts.dart';
 import 'adopt_device_screen.dart' show adoptDrivesBleProvisioning;
 import 'radio_screen.dart';
 import 'setup_instructions_screen.dart';
@@ -51,7 +52,6 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     final guide = ref.watch(blePairingGuideProvider);
 
     return Scaffold(
@@ -69,23 +69,12 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            Text(
-              'Pairing a new device',
-              textAlign: TextAlign.center,
-              style: text.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Bluetooth devices connect from inside this app — there is no '
-              'Wi-Fi to set up. Three steps:',
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
+            const StageHeading(
+              title: 'Pairing a new device',
+              body:
+                  'Bluetooth devices connect from inside this app — there is '
+                  'no Wi-Fi to set up. Three steps:',
+              centered: true,
             ),
             const SizedBox(height: 20),
             const NumberedStep(

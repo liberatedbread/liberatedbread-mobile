@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'package:flutter/foundation.dart' show protected;
+
 import '../core/constants.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/iot_device.dart';
@@ -90,6 +92,22 @@ abstract class BleServiceLayer
     List<int> value,
   ) => inner.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
 
+  /// Whether this layer answers a write of [packets] to the characteristic
+  /// itself, rather than passing it to [inner].
+  ///
+  /// A layer that owns a characteristic says so here and
+  /// [writeCharacteristicPackets] then sends each packet through the layer's
+  /// own [writeCharacteristic], one at a time. Handing the batch to [inner]
+  /// instead would put the bytes on the air without what the layer does to
+  /// them. [packets] is here because one layer decides by what is being sent.
+  @protected
+  bool handlesWrite(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    List<List<int>> packets,
+  ) => false;
+
   @override
   Future<void> writeCharacteristicPackets(
     String deviceId,
@@ -98,6 +116,13 @@ abstract class BleServiceLayer
     List<List<int>> packets, {
     void Function()? onPacketWritten,
   }) async {
+    if (handlesWrite(deviceId, serviceUuid, charUuid, packets)) {
+      for (final packet in packets) {
+        await writeCharacteristic(deviceId, serviceUuid, charUuid, packet);
+        onPacketWritten?.call();
+      }
+      return;
+    }
     final writer = inner;
     if (writer is BlePacketWriter) {
       return writer.writeCharacteristicPackets(

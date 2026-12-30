@@ -11,12 +11,15 @@ import 'package:multicast_dns/multicast_dns.dart';
 import 'package:xml/xml.dart';
 
 import '../core/error_text.dart';
+import '../core/hex.dart';
 import '../core/local_network.dart';
 import '../core/ha_url.dart' show isPrivateIpv4;
 import '../core/log.dart';
 import '../core/stop_signal.dart';
 import '../models/network_device.dart';
 import 'datagram_bind.dart';
+import 'json_fields.dart';
+import 'kasa_control_service.dart' show kasaSysinfo;
 import 'multicast_lock.dart';
 import 'network_interfaces.dart';
 import 'network_name_cache.dart';
@@ -114,10 +117,7 @@ String? lifxStateServiceMac(List<int> data) {
   if (data.length < 36) return null;
   final type = data[32] | (data[33] << 8);
   if (type != 3) return null;
-  return data
-      .sublist(8, 14)
-      .map((b) => b.toRadixString(16).padLeft(2, '0'))
-      .join(':');
+  return bytesToHex(data.sublist(8, 14), separator: ':');
 }
 
 /// TP-Link Kasa discovery: a limited broadcast of the XOR-encoded get_sysinfo
@@ -733,7 +733,7 @@ Map<String, String> readUdpIdentityFields(
     switch (type) {
       case 0x01:
         if (len == 6) {
-          mac = value.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
+          mac = bytesToHex(value, separator: ':');
         }
       case 0x0b:
         final h = String.fromCharCodes(value).trim();
@@ -794,7 +794,7 @@ String? ubiquitiPictogram(String? platform) {
     switch (type) {
       case 0x0001:
         if (len == 6) {
-          mac = value.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
+          mac = bytesToHex(value, separator: ':');
         }
       case 0x0005:
         final s = String.fromCharCodes(value).trim();
@@ -825,6 +825,16 @@ String mikrotikPictogram({String? board, String? identity}) {
   return 'router';
 }
 
+/// A datagram's JSON object, or null when it is not one. Strict UTF-8: a
+/// datagram with bad bytes in it is not a reply from any of these devices.
+Map<String, dynamic>? _jsonObjectFrom(List<int> data) {
+  try {
+    return tryJsonObject(utf8.decode(data));
+  } on FormatException {
+    return null;
+  }
+}
+
 /// Parse a Wiz reply (UDP 38899). A Wiz bulb answers a JSON `getSystemConfig`
 /// with `{"method":"getSystemConfig","result":{"mac":...,"moduleName":...,
 /// "fwVersion":...}}`; a `getPilot` reply carries state but no mac. Returns the
@@ -833,13 +843,8 @@ String mikrotikPictogram({String? board, String? identity}) {
 ({String? mac, String? moduleName, String? fwVersion})? parseWizReply(
   List<int> data,
 ) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(utf8.decode(data));
-  } catch (_) {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = _jsonObjectFrom(data);
+  if (decoded == null) return null;
   final method = decoded['method'];
   if (method != 'getSystemConfig' && method != 'getPilot') return null;
   final result = decoded['result'];
@@ -882,13 +887,8 @@ parseYeelight(String payload) {
 /// `{"msg":{"cmd":"scan","data":{"ip":...,"device":<mac>,"sku":<model>}}}`.
 /// Null for anything that is not that shape.
 ({String? device, String? sku, String? ip})? parseGoveeReply(List<int> data) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(utf8.decode(data));
-  } catch (_) {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = _jsonObjectFrom(data);
+  if (decoded == null) return null;
   final msg = decoded['msg'];
   if (msg is! Map || msg['cmd'] != 'scan') return null;
   final d = msg['data'];
@@ -909,13 +909,8 @@ parseYeelight(String payload) {
 /// the guard that keeps the two protocols sharing :5678 apart.
 ({String? hostname, String? robotname, String? blid, String? sku, String? mac})?
 parseIrobotReply(List<int> data) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(utf8.decode(data));
-  } catch (_) {
-    return null;
-  }
-  if (decoded is! Map) return null;
+  final decoded = _jsonObjectFrom(data);
+  if (decoded == null) return null;
   final hostname = decoded['hostname'];
   if (hostname is! String ||
       !(hostname.startsWith('Roomba-') || hostname.startsWith('iRobot-'))) {
@@ -948,10 +943,8 @@ parseKnxSearchResponse(List<int> d) {
   // Individual address: area(4b).line(4b).device(8b).
   final ia = d[dib + 4];
   final individual = '${ia >> 4}.${ia & 0x0f}.${d[dib + 5]}';
-  String hexJoin(Iterable<int> bytes, String sep) =>
-      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(sep);
-  final serial = hexJoin(d.sublist(dib + 8, dib + 14), '');
-  final mac = hexJoin(d.sublist(dib + 18, dib + 24), ':');
+  final serial = bytesToHex(d.sublist(dib + 8, dib + 14), separator: '');
+  final mac = bytesToHex(d.sublist(dib + 18, dib + 24), separator: ':');
   final nameBytes = d.sublist(dib + 24, dib + 54);
   final nul = nameBytes.indexOf(0);
   final name = String.fromCharCodes(
@@ -3453,16 +3446,8 @@ class RealNetworkScanService implements NetworkScanService {
     } catch (_) {
       return null;
     }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(json);
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map) return null;
-    final system = decoded['system'];
-    final sysinfo = system is Map ? system['get_sysinfo'] : null;
-    if (sysinfo is! Map) return null;
+    final sysinfo = kasaSysinfo(json);
+    if (sysinfo == null) return null;
 
     String? str(String key) {
       final value = sysinfo[key];

@@ -9,6 +9,7 @@ import '../core/constants.dart';
 import '../core/error_text.dart';
 import '../core/local_network.dart';
 import '../core/log.dart';
+import 'json_fields.dart';
 import 'spec_codec.dart';
 import 'ws_connect_deadline.dart';
 
@@ -74,12 +75,8 @@ String redactUrl(String url) {
 /// could move `&token={token}` onto a plain-ws fallback unnoticed.
 const String wsCredentialAliasPlaceholder = 'token';
 
-class WsConnectionException implements UserFacingException {
-  @override
-  final String message;
-  const WsConnectionException(this.message);
-  @override
-  String toString() => message;
+class WsConnectionException extends MessageException {
+  const WsConnectionException(super.message);
 }
 
 /// The socket never opened, perhaps because of iOS: see [LocalNetworkDenial].
@@ -656,13 +653,8 @@ class WsSession {
     final watching = _frames.stream.listen(
       (text) {
         if (reply.isCompleted) return;
-        final Object? decoded;
-        try {
-          decoded = jsonDecode(text);
-        } on FormatException {
-          return;
-        }
-        if (decoded is! Map || '${decoded['id']}' != '$id') return;
+        final decoded = tryJsonObject(text);
+        if (decoded == null || '${decoded['id']}' != '$id') return;
         final payload = decoded['payload'];
         final failed =
             decoded['type'] == 'error' ||

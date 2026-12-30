@@ -6,10 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants.dart';
+import '../core/value_format.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_pack_provider.dart';
 import '../services/spec_pack_service.dart';
 import '../core/error_text.dart';
+import '../widgets/confirm_dialog.dart';
+import '../widgets/small_spinner.dart';
 
 /// Install and manage downloadable packs of device definitions.
 ///
@@ -113,11 +116,7 @@ class _SpecPackSettingsScreenState
                 final install = FilledButton.icon(
                   onPressed: _busy ? null : _install,
                   icon: _busy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const SmallSpinner(size: 16)
                       : const Icon(Icons.download),
                   label: Text(_busy ? 'Installing...' : 'Install / Refresh'),
                 );
@@ -378,37 +377,22 @@ class _SpecPackSettingsScreenState
   }
 
   Future<void> _confirmClearAll() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear all packs?'),
-        // "This phone": everywhere else on this screen a device is the
-        // gadget a definition describes.
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Clear all packs?',
+      // "This phone": everywhere else on this screen a device is the
+      // gadget a definition describes.
+      message:
           'This removes every downloaded device definition pack from this '
           'phone. The device definitions built into the app are unaffected. '
           'You can reinstall from the URL later.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          // Error colours mark the destructive choice apart from a primary
-          // action.
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear all'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear all',
+      // Error colours mark the destructive choice apart from a primary
+      // action.
+      dangerous: true,
     );
     // mounted before touching context: the screen may be gone.
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final container = ProviderScope.containerOf(context, listen: false);
     final service = container.read(specPackServiceProvider);
     setState(() {
@@ -602,11 +586,7 @@ class _SpecPackSettingsScreenState
     };
   }
 
-  static String _formatDate(DateTime dt) {
-    final local = dt.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${local.year}-${two(local.month)}-${two(local.day)}';
-  }
+  static String _formatDate(DateTime dt) => isoDate(dt.toLocal());
 }
 
 /// What the last action did, for the card under the buttons.

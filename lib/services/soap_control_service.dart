@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:io' show SocketException;
-import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import '../core/local_network.dart';
+import 'bounded_http.dart';
 import 'http_control_service.dart' show decodeDeviceBody;
 import 'spec_codec.dart' show SoapRequestDto;
 
@@ -40,14 +40,11 @@ class SoapControlClient {
   SoapControlClient({http.Client? httpClient})
     : _http = httpClient ?? http.Client();
 
-  /// Send [request] and buffer its body, refusing past [maxResponseBytes].
-  ///
-  /// The size cap has to sit on the stream read: the convenience helpers
-  /// buffer the whole body before handing it over, so by the time a caller
-  /// could measure it the allocation has happened. The deadline is one
-  /// `Future.timeout` around the whole exchange, exactly the shape the old
-  /// `get(...).timeout(...)` had — deliberately not `Stream.timeout` on the
-  /// body, which never delivers events under flutter_test's fake async.
+  /// Send [request] and buffer its body, refusing past [maxResponseBytes]
+  /// and aborting it at [timeout]; [sendBounded] says why both. The abort
+  /// matters most here: a Wemo — a handful of worker threads, known to crash
+  /// when hammered — would otherwise collect one more pending connection per
+  /// timed-out screen poll, group read-back and adoption port probe.
   ///
   /// [what] names the exchange for the timeout message. A bare
   /// `TimeoutException` says only "after 0:00:10" — not which action, not which
@@ -55,62 +52,41 @@ class SoapControlClient {
   /// eventually) then prints a line no one can act on. During adoption a dozen
   /// different exchanges can time out identically, so the deadline names
   /// itself.
-  ///
-  /// The deadline ABORTS the request through its trigger, as
-  /// HttpControlClient's does. A bare `Future.timeout` only abandons the
-  /// future: the request stayed in flight holding a socket until the device
-  /// or the OS gave up, and a Wemo — a handful of worker threads, known to
-  /// crash when hammered — collected one more pending connection per timed-
-  /// out screen poll, group read-back and adoption port probe.
   Future<http.Response> _bounded(
     http.AbortableRequest request,
     Completer<void> abort,
     String what,
-  ) {
-    return () async {
-      try {
-        final streamed = await _http.send(request);
-        final bytes = BytesBuilder(copy: false);
-        await for (final chunk in streamed.stream) {
-          bytes.add(chunk);
-          if (bytes.length > maxResponseBytes) {
-            throw SoapTransportException(
-              '${request.url} sent more than $maxResponseBytes bytes; '
-              'refusing to buffer further',
-            );
-          }
-        }
-        return http.Response.bytes(
-          bytes.takeBytes(),
-          streamed.statusCode,
-          request: request,
-          headers: streamed.headers,
-          reasonPhrase: streamed.reasonPhrase,
-        );
-      } on SocketException catch (e) {
-        // package:http's own exception for a failed connect is one of these
-        // too, so this has to come before the catch below.
-        if (localNetworkDeniedText(e, host: request.url.host) != null) {
-          throw const SoapLocalNetworkDeniedException();
-        }
-        final detail = '$what: ${connectionFailureDetail(e)} (${request.url})';
-        if (isConnectionDropped(e)) throw SoapTransportException(detail);
-        throw SoapUnreachableException(detail);
-      } on http.ClientException catch (e) {
-        // Anything else package:http wraps is a server that did answer, and
-        // hung up or spoke nonsense.
-        throw SoapTransportException('$what: $e');
-      }
-    }().timeout(
-      timeout,
-      onTimeout: () {
-        if (!abort.isCompleted) abort.complete();
-        throw SoapUnreachableException(
+  ) async {
+    try {
+      return await sendBounded(
+        _http,
+        request,
+        abort,
+        timeout: timeout,
+        maxBytes: maxResponseBytes,
+        tooLarge: () => SoapTransportException(
+          '${request.url} sent more than $maxResponseBytes bytes; '
+          'refusing to buffer further',
+        ),
+        timedOut: () => SoapUnreachableException(
           '$what timed out after ${timeout.inSeconds}s '
           '(${request.url})',
-        );
-      },
-    );
+        ),
+      );
+    } on SocketException catch (e) {
+      // package:http's own exception for a failed connect is one of these
+      // too, so this has to come before the catch below.
+      if (localNetworkDeniedText(e, host: request.url.host) != null) {
+        throw const SoapLocalNetworkDeniedException();
+      }
+      final detail = '$what: ${connectionFailureDetail(e)} (${request.url})';
+      if (isConnectionDropped(e)) throw SoapTransportException(detail);
+      throw SoapUnreachableException(detail);
+    } on http.ClientException catch (e) {
+      // Anything else package:http wraps is a server that did answer, and
+      // hung up or spoke nonsense.
+      throw SoapTransportException('$what: $e');
+    }
   }
 
   /// Fetch and parse the device's UPnP description.

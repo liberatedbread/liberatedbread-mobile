@@ -297,22 +297,12 @@ Future<MqttSocket> _translated(
 
 /// The plain-TCP connector, for a broker that offers no TLS at all — a Dyson
 /// purifier's is on port 1883 in the clear.
-Future<MqttSocket> plainConnect(String host, int port, Duration timeout) async {
-  try {
-    // ignore: close_sinks
-    final socket = await Socket.connect(host, port, timeout: timeout);
-    return SocketAdapter(socket);
-  } on SocketException catch (e) {
-    if (localNetworkDeniedText(e, host: host) != null) {
-      throw const MqttLocalNetworkDeniedException();
-    }
-    throw MqttConnectionException('Could not reach $host:$port — ${e.message}');
-  } on TimeoutException {
-    throw MqttConnectionException(
-      '$host:$port did not answer within ${timeout.inSeconds}s.',
-    );
-  }
-}
+Future<MqttSocket> plainConnect(String host, int port, Duration timeout) =>
+    _translated(host, port, timeout, () async {
+      // ignore: close_sinks
+      final socket = await Socket.connect(host, port, timeout: timeout);
+      return SocketAdapter(socket);
+    });
 
 /// Which connector a broker on [port] needs, when the caller injects none.
 ///

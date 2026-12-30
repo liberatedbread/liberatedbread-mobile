@@ -70,14 +70,8 @@ class SerialAvailability {
 }
 
 /// A port could not be opened or used.
-class SerialPortException implements UserFacingException {
-  @override
-  final String message;
-
-  const SerialPortException(this.message);
-
-  @override
-  String toString() => message;
+class SerialPortException extends MessageException {
+  const SerialPortException(super.message);
 }
 
 /// An open port: 8N1, no flow control, which is what every radio here uses.

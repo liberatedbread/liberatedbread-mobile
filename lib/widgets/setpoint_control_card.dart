@@ -15,6 +15,7 @@ import '../services/ble_service.dart';
 import '../services/spec_codec.dart';
 import 'ask_first.dart';
 import 'decoded_value_widget.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
 import 'unclaimed_actions.dart';
 import '../core/entity_action_params.dart';
@@ -347,26 +348,14 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, color: scheme.onSecondaryContainer, size: 22),
-              ),
+              EntityIconTile(icon: icon),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -374,19 +363,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              widget.entity.name,
-                              style: text.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
+                        Expanded(child: EntityCardTitle(widget.entity.name)),
                         if (widget.entity.canNotify)
                           Tooltip(
                             message: 'Updates live',

@@ -217,19 +217,10 @@ class SavedNetworkDevice {
     final id = json['id'];
     final name = json['name'];
     final host = json['host'];
-    final lastSeen = json['lastSeen'];
     if (id is! String || id.isEmpty || name is! String) return null;
     if (host is! String || host.isEmpty) return null;
-    final parsed = lastSeen is String ? DateTime.tryParse(lastSeen) : null;
-    final category = json['category'];
-    final specKey = json['specKey'];
-    final hostname = json['hostname'];
     final port = json['port'];
     final ssdpPort = json['ssdpPort'];
-    final descriptionPath = json['ssdpDescriptionPath'];
-    final targets = json['ssdpTargets'];
-    final server = json['server'];
-    final pictogram = json['pictogram'];
     final rawTxt = json['txt'];
     final txt = rawTxt is Map
         ? {
@@ -241,49 +232,37 @@ class SavedNetworkDevice {
     return SavedNetworkDevice(
       id: id,
       name: name,
-      lastSeen: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
+      lastSeen:
+          jsonDateTime(json['lastSeen']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
       host: host,
-      hostname: hostname is String && hostname.isNotEmpty ? hostname : null,
+      hostname: jsonNonEmptyString(json['hostname']),
       port: port is int ? port : null,
       ssdpPort: ssdpPort is int ? ssdpPort : null,
-      ssdpDescriptionPath:
-          descriptionPath is String && descriptionPath.isNotEmpty
-          ? descriptionPath
-          : null,
-      ssdpTargets: _strings(targets),
-      serviceTypes: _strings(json['serviceTypes']),
-      answeredLanProtocols: _strings(json['answeredLanProtocols']),
-      server: server is String && server.isNotEmpty ? server : null,
-      pictogram: pictogram is String && pictogram.isNotEmpty ? pictogram : null,
+      ssdpDescriptionPath: jsonNonEmptyString(json['ssdpDescriptionPath']),
+      ssdpTargets: jsonStringList(json['ssdpTargets']),
+      serviceTypes: jsonStringList(json['serviceTypes']),
+      answeredLanProtocols: jsonStringList(json['answeredLanProtocols']),
+      server: jsonNonEmptyString(json['server']),
+      pictogram: jsonNonEmptyString(json['pictogram']),
       // Unknown names are dropped rather than failing the record: a build
       // that has heard of a source this one has not must not make the device
       // unreadable here.
       sources: {
-        for (final name in _strings(json['sources']))
+        for (final name in jsonStringList(json['sources']))
           for (final source in NetworkDiscoverySource.values)
             if (source.name == name) source,
       },
       txt: txt,
-      category: category is String && category.isNotEmpty ? category : null,
-      specKey: specKey is String && specKey.isNotEmpty ? specKey : null,
-      variants: _strings(json['variants']),
-      credentialIdentity:
-          json['credentialIdentity'] is String &&
-              (json['credentialIdentity'] as String).isNotEmpty
-          ? json['credentialIdentity'] as String
-          : null,
-      credentialIdentities: _strings(json['credentialIdentities']).toSet(),
+      category: jsonNonEmptyString(json['category']),
+      specKey: jsonNonEmptyString(json['specKey']),
+      variants: jsonStringList(json['variants']),
+      credentialIdentity: jsonNonEmptyString(json['credentialIdentity']),
+      credentialIdentities: jsonStringList(
+        json['credentialIdentities'],
+      ).toSet(),
     );
   }
-
-  /// The non-empty strings in a decoded JSON list, or nothing at all when the
-  /// value is not a list — the same tolerance [fromJson] applies everywhere.
-  static List<String> _strings(Object? value) => value is List
-      ? [
-          for (final entry in value)
-            if (entry is String && entry.isNotEmpty) entry,
-        ]
-      : const [];
 
   /// Identity equality, like every saved record: two snapshots of the same
   /// device are the same device.

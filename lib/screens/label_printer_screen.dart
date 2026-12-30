@@ -13,7 +13,9 @@ import '../services/brother_ql_print_service.dart';
 import '../services/print/print_target.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/print/add_system_printer_sheet.dart';
+import '../widgets/small_spinner.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'print_label_screen.dart';
 
@@ -191,24 +193,13 @@ class _LabelPrinterScreenState extends ConsumerState<LabelPrinterScreen> {
               '62 mm continuous roll.'
         : 'This uses one ${status.mediaWidthMm} mm label to check the '
               'printer end to end.';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Print a test label?'),
-        content: Text(detail),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Print'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Print a test label?',
+      message: detail,
+      confirmLabel: 'Print',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _printing = true);
     final codec = ref.read(specCodecProvider);
@@ -329,11 +320,7 @@ class _LabelPrinterScreenState extends ConsumerState<LabelPrinterScreen> {
                   ? () => unawaited(_printTestLabel())
                   : null,
               icon: _printing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const SmallSpinner(size: 18)
                   : const Icon(Icons.print_outlined),
               label: Text(_printing ? 'Sending…' : 'Print test label'),
             ),
@@ -397,11 +384,7 @@ class _StatusCard extends StatelessWidget {
       return shell(
         Row(
           children: [
-            const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            const SmallSpinner(),
             const SizedBox(width: 14),
             // Expanded so the line wraps at large text sizes instead of
             // overflowing past the spinner.

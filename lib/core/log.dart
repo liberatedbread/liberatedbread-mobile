@@ -354,10 +354,6 @@ class Log {
   /// lowering it is honoured only down to [releaseFloor] in a release build.
   static LogLevel minLevel = _defaultMinLevel;
 
-  /// [minLevel] after the release floor is applied.
-  static LogLevel get effectiveMinLevel =>
-      clampToReleaseFloor(minLevel, releaseMode: kReleaseMode);
-
   /// The floor rule as a pure function, so it can be tested for the release
   /// case — `kReleaseMode` is a compile-time constant and is always false
   /// under `flutter test`.

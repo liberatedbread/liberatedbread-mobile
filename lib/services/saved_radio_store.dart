@@ -49,20 +49,17 @@ class SavedRadio {
     final transport = RadioTransport.fromWire(json['transport']);
     final id = json['id'];
     final name = json['name'];
-    final lastSeen = json['lastSeen'];
-    final profileId = json['radioProfileId'];
     if (transport == null || id is! String || id.isEmpty || name is! String) {
       return null;
     }
-    final parsed = lastSeen is String ? DateTime.tryParse(lastSeen) : null;
     return SavedRadio(
       transport: transport,
       id: id,
       name: name,
-      lastSeen: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
-      radioProfileId: profileId is String && profileId.isNotEmpty
-          ? profileId
-          : null,
+      lastSeen:
+          jsonDateTime(json['lastSeen']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      radioProfileId: jsonNonEmptyString(json['radioProfileId']),
     );
   }
 

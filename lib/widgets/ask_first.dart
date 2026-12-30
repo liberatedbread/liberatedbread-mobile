@@ -14,14 +14,8 @@ import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
 
 /// The device is not in a state to be sent this.
-class NotSentException implements UserFacingException {
-  @override
-  final String message;
-
-  const NotSentException(this.message);
-
-  @override
-  String toString() => message;
+class NotSentException extends MessageException {
+  const NotSentException(super.message);
 }
 
 /// How long the device gets to say what it is doing before the question.

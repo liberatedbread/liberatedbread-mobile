@@ -14,7 +14,9 @@ import '../services/irobot_cloud_service.dart';
 import '../services/roomba_control_service.dart';
 import '../services/roomba_credential_store.dart';
 import '../widgets/copyable_field.dart';
+import '../widgets/error_card.dart';
 import '../widgets/irobot_sign_in_form.dart';
+import '../widgets/numbered_step.dart';
 
 /// Where dorita980 lives. Shown, and tappable, on every step — the protocol
 /// below is entirely koalazak's work and the app says so rather than
@@ -254,21 +256,27 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
       children: [
         Text('Do this in order', style: theme.textTheme.titleMedium),
         const SizedBox(height: 12),
-        const _Step(number: 1, text: 'Put the robot on its dock, powered on.'),
-        const _Step(
+        // A numbered list rather than a paragraph because the order
+        // genuinely matters — doing step 3 before step 2 is why the
+        // handshake fails.
+        const NumberedStep(
+          number: 1,
+          text: 'Put the robot on its dock, powered on.',
+        ),
+        const NumberedStep(
           number: 2,
           text:
               'Close the iRobot app on every phone in the house. The robot '
               'only talks to one thing at a time, and the app will hold the '
               'slot.',
         ),
-        const _Step(
+        const NumberedStep(
           number: 3,
           text:
               'Hold HOME for about two seconds, until the robot plays a '
               'series of tones. Release it.',
         ),
-        const _Step(
+        const NumberedStep(
           number: 4,
           text:
               'Tap below straight away — the robot only answers for a few '
@@ -568,31 +576,6 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
   Future<void> _open(Uri url) => ref.read(urlOpenerProvider)(url);
 }
 
-/// One numbered instruction. A list rather than a paragraph because the order
-/// genuinely matters — doing step 3 before step 2 is why the handshake fails.
-class _Step extends StatelessWidget {
-  final int number;
-  final String text;
-
-  const _Step({required this.number, required this.text});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CircleAvatar(
-          radius: 12,
-          child: Text('$number', style: const TextStyle(fontSize: 12)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Text(text)),
-      ],
-    ),
-  );
-}
-
 /// The end of the flow, and the reason it is a screen rather than a sheet.
 ///
 /// These two values outlive the app, the phone, and quite possibly the
@@ -702,56 +685,46 @@ class _ErrorPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      color: theme.colorScheme.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              message,
-              style: TextStyle(color: theme.colorScheme.onErrorContainer),
-            ),
-            // The cipher gap is not a retry situation, so the panel offers the
-            // things that actually work instead of implying "try again". The
-            // button comes first: it is the one route that needs nothing from
-            // this phone's TLS stack, because the robot is reached through
-            // something else entirely.
-            if (legacyTls) ...[
-              const SizedBox(height: 12),
-              Text(
-                'This robot\'s firmware only offers a cipher this phone cannot '
-                'use, so no amount of retrying will reach it directly. What '
-                'does work is letting something else hold the robot: Home '
-                'Assistant, or a rest980 server. Either one can use the old '
-                'cipher, and then this app just asks it. Failing that, run '
-                'dorita980 on a computer and paste the password in here.',
-                style: TextStyle(color: theme.colorScheme.onErrorContainer),
+    return ErrorCard(
+      message: message,
+      children: [
+        // The cipher gap is not a retry situation, so the panel offers the
+        // things that actually work instead of implying "try again". The
+        // button comes first: it is the one route that needs nothing from
+        // this phone's TLS stack, because the robot is reached through
+        // something else entirely.
+        if (legacyTls) ...[
+          const SizedBox(height: 12),
+          Text(
+            'This robot\'s firmware only offers a cipher this phone cannot '
+            'use, so no amount of retrying will reach it directly. What '
+            'does work is letting something else hold the robot: Home '
+            'Assistant, or a rest980 server. Either one can use the old '
+            'cipher, and then this app just asks it. Failing that, run '
+            'dorita980 on a computer and paste the password in here.',
+            style: TextStyle(color: theme.colorScheme.onErrorContainer),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: onChooseTransport,
+            child: const Text('Reach it another way'),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => onOpen(_dorita980),
+                child: const Text('dorita980'),
               ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: onChooseTransport,
-                child: const Text('Reach it another way'),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: () => onOpen(_dorita980),
-                    child: const Text('dorita980'),
-                  ),
-                  TextButton(
-                    onPressed: () => onOpen(_rest980),
-                    child: const Text('rest980'),
-                  ),
-                ],
+              TextButton(
+                onPressed: () => onOpen(_rest980),
+                child: const Text('rest980'),
               ),
             ],
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 }

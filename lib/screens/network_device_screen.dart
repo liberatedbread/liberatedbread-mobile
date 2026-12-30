@@ -7,7 +7,6 @@ import '../core/unit_display.dart';
 import '../core/value_format.dart' show decimalsForStep, snapToStep;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
@@ -44,6 +43,8 @@ import '../services/roomba_controller.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
 import '../services/tuya_control_service.dart';
+import '../widgets/announce.dart';
+import '../widgets/small_spinner.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/binary_sensor_card.dart' show binarySensorWording;
@@ -120,15 +121,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final before = _error;
     super.setState(fn);
     final after = _error;
-    if (after != null && after != before) {
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          after,
-          Directionality.of(context),
-        ),
-      );
-    }
+    if (after != null && after != before) announce(context, after);
   }
 
   SoapDeviceDescription? _description;
@@ -997,29 +990,17 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   Future<void> _resetCertificate() async {
     if (_resettingCertificate) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget the saved certificate?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Forget the saved certificate?',
+      message:
           'Do this only if the device was reset, replaced or had a firmware '
           'update you trust. If the change is unexpected, cancel and check '
           'what is answering at this address. Forgetting lets the app pin the '
           'certificate it sees next.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Forget & retry'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Forget & retry',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _resettingCertificate = true);
     try {
       await ref
@@ -2340,11 +2321,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                         ? null
                         : () => unawaited(_resetCertificate()),
                     icon: _resettingCertificate
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SmallSpinner(size: 18)
                         : const Icon(Icons.key_off_outlined),
                     label: Text(
                       _resettingCertificate
@@ -3101,13 +3078,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       onPressed: (busy || action == null)
           ? null
           : () => unawaited(_send(entity, action)),
-      icon: busy
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(icon),
+      icon: busy ? const SmallSpinner(size: 16) : Icon(icon),
     );
   }
 
@@ -3155,13 +3126,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     }
     return FilledButton.tonalIcon(
       onPressed: onPressed,
-      icon: busy
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(icon),
+      icon: busy ? const SmallSpinner(size: 16) : Icon(icon),
       label: label,
     );
   }
@@ -3336,11 +3301,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
               ),
               if (busy)
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner(size: 24)
               // No reading — never bound, or bound and not answered yet —
               // gets the pair of buttons either way: a Switch has to show a
               // position, and the only one it could show is Off, which a
@@ -3432,11 +3393,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             ),
           ),
           if (busy)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+            const SmallSpinner(size: 24)
           else if (isOn == null)
             ..._onOffButtons(
               child.label,
@@ -3491,12 +3448,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           Row(
             children: [
               Expanded(child: _cardTitle(entity.name)),
-              if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+              if (busy) const SmallSpinner(),
             ],
           ),
           if (reading?.kind == NetworkReadingKind.unknownOption)
@@ -3610,11 +3562,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
               ),
               if (busy)
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner(size: 24)
               else if (action != null && !hasRange)
                 IconButton(
                   tooltip: 'Set ${entity.name}',
@@ -3750,7 +3698,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     if (step == null || !step.isFinite || step <= 0) return unstepped(value);
     final snapped = snapToStep(value, min, max, step);
     final stepDecimals = decimalsForStep(step);
-    final originDecimals = decimalsForStep(min.abs());
+    final originDecimals = decimalsForStep(min);
     final decimals = stepDecimals > originDecimals
         ? stepDecimals
         : originDecimals;
@@ -3908,11 +3856,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               const SizedBox(width: 8),
               Expanded(child: _cardTitle(entity.name)),
               if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner()
               else if (status != null)
                 Text(status.label ?? status.raw, style: text.bodyMedium),
             ],
@@ -4100,11 +4044,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 ),
               ),
               if (busy)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const SmallSpinner()
               // As [_switchCard]: no reading, no Switch to misreport it.
               else if (turnOn != null &&
                   turnOff != null &&

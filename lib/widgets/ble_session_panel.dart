@@ -5,7 +5,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/error_text.dart';
 import '../core/log.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ble_session_provider.dart';
@@ -16,6 +15,7 @@ import '../services/session_ble_service.dart';
 import '../services/spec_codec.dart';
 import 'confirm_dialog.dart';
 import 'device_credentials_card.dart';
+import 'snack.dart';
 
 /// What stands between a device that only listens to its owner and the
 /// controls under this: its details, once, and then how the connection those
@@ -61,17 +61,11 @@ class BleSessionPanel extends ConsumerWidget {
           .forget(bleCredentialIdentity(deviceId));
       _changed(container);
     } catch (e) {
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorText(
-              e,
-              context: 'forget session details',
-              fallback: 'Could not forget these details. Try again.',
-              log: Log.ble,
-            ),
-          ),
-        ),
+      messenger?.sayError(
+        e,
+        context: 'forget session details',
+        fallback: 'Could not forget these details. Try again.',
+        log: Log.ble,
       );
     }
   }

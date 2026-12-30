@@ -15,6 +15,7 @@ import '../providers/channel_plan_provider.dart';
 import '../providers/radio_profile_provider.dart';
 import '../providers/serial_port_provider.dart';
 import '../widgets/app_settings_menu.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import 'channel_plan_screen.dart';
 import 'radio_source_settings_screen.dart';
@@ -338,27 +339,15 @@ class _PlanTile extends ConsumerWidget {
       if (name != null) await notifier.rename(plan.id, name);
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete "${plan.name}"?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete "${plan.name}"?',
+      message:
           'The plan is removed from this device. Nothing '
           'on a radio changes.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
     );
-    if (confirmed == true) await notifier.remove(plan.id);
+    if (confirmed) await notifier.remove(plan.id);
   }
 }
 

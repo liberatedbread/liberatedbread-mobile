@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/health_reference.dart';
+import '../../core/value_format.dart';
 import '../../core/web_link.dart';
 import '../../models/health_measurement_plan.dart';
 import '../../providers/ble_provider.dart';
@@ -14,6 +15,7 @@ import '../../providers/health_measurement_codec_provider.dart';
 import '../../services/health_measurement_codec.dart';
 import '../../services/health_measurement_session.dart';
 import '../../services/spec_codec.dart';
+import '../confirm_dialog.dart';
 import 'measurement_trend_chart.dart';
 import 'reference_guidance.dart';
 
@@ -263,7 +265,7 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
         if (state.lastSampleAt != null) ...[
           const SizedBox(height: 6),
           Text(
-            'Last sample ${_clockTime(state.lastSampleAt!)}',
+            'Last sample ${clockTime(state.lastSampleAt!)}',
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
@@ -452,28 +454,16 @@ class _HealthMeasurementPanelState extends ConsumerState<HealthMeasurementPanel>
   }
 
   Future<void> _confirmClear(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear saved readings?'),
-        content: const Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Clear saved readings?',
+      message:
           'This removes the readings this app has kept for this device. '
           'The device\'s own memory is not changed, and an oximeter does not '
           'send a session twice.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear',
     );
-    if (confirmed == true) await _session.clearSaved();
+    if (confirmed) await _session.clearSaved();
   }
 
   Widget _bloodPressure(
@@ -869,21 +859,16 @@ String _dateTime(String value) {
 
 String _dateTimeValue(DateTime value) =>
     '${_monthNames[value.month - 1]} ${value.day}, ${value.year} · '
-    '${_clockTime(value)}';
+    '${clockTime(value)}';
 
 String _clockTimeString(String value) {
   final parsed = DateTime.tryParse(value);
-  return parsed == null ? value : _clockTime(parsed);
+  return parsed == null ? value : clockTime(parsed);
 }
-
-String _clockTime(DateTime value) =>
-    '${value.hour.toString().padLeft(2, '0')}:'
-    '${value.minute.toString().padLeft(2, '0')}:'
-    '${value.second.toString().padLeft(2, '0')}';
 
 String _duration(int seconds) => seconds < 90
     ? '${seconds}s'
-    : '${seconds ~/ 60}m ${(seconds % 60).toString().padLeft(2, '0')}s';
+    : '${seconds ~/ 60}m ${twoDigits(seconds % 60)}s';
 
 const _monthNames = [
   'Jan',

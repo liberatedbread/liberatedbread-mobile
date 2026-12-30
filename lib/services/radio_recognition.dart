@@ -5,6 +5,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../core/hex.dart';
 import '../models/radio_profile.dart';
 import 'baofeng_ble_programmer.dart' show baofengUartService;
 
@@ -43,10 +44,8 @@ const String radioStockFirmwareName = 'walkie-talkie';
 
 /// Whether [uuid] is the radios' UART service, in any spelling a scan can
 /// report it in: the full 128-bit form, or the 16-bit short one.
-bool isRadioUartService(String uuid) {
-  final lower = uuid.toLowerCase();
-  return lower == baofengUartService || lower == 'ffe0' || lower == '0000ffe0';
-}
+bool isRadioUartService(String uuid) =>
+    normalizeUuid(uuid) == normalizeUuid(baofengUartService);
 
 /// What an advertisement says about a radio — which is less than it seems.
 @immutable

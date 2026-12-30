@@ -260,6 +260,18 @@ List<PdfSection> setupInstructionsSections(
   ];
 }
 
+/// RGB888 as opaque RGBA8888, for the image APIs that take nothing else.
+Uint8List rgbToRgba(Uint8List rgb, int width, int height) {
+  final rgba = Uint8List(width * height * 4);
+  for (var i = 0; i < width * height; i++) {
+    rgba[i * 4] = rgb[i * 3];
+    rgba[i * 4 + 1] = rgb[i * 3 + 1];
+    rgba[i * 4 + 2] = rgb[i * 3 + 2];
+    rgba[i * 4 + 3] = 255;
+  }
+  return rgba;
+}
+
 /// A composed label on a regular printer: one page of [format] with the
 /// label at its true physical size (its dots at [dpi]) in the top-left
 /// corner, for a sheet of sticker paper or to cut out.
@@ -270,14 +282,11 @@ Future<Uint8List> labelImagePdf({
   required int height,
   required int dpi,
 }) {
-  final rgba = Uint8List(width * height * 4);
-  for (var i = 0; i < width * height; i++) {
-    rgba[i * 4] = rgb[i * 3];
-    rgba[i * 4 + 1] = rgb[i * 3 + 1];
-    rgba[i * 4 + 2] = rgb[i * 3 + 2];
-    rgba[i * 4 + 3] = 255;
-  }
-  final image = pw.RawImage(bytes: rgba, width: width, height: height);
+  final image = pw.RawImage(
+    bytes: rgbToRgba(rgb, width, height),
+    width: width,
+    height: height,
+  );
   final doc = pw.Document(creator: 'Liberated Bread');
   doc.addPage(
     pw.Page(

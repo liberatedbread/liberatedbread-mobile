@@ -16,6 +16,7 @@ import '../services/print/pdf_documents.dart';
 import '../services/print/photo_source.dart';
 import '../services/print/print_target.dart';
 import '../services/spec_codec.dart';
+import '../widgets/small_spinner.dart';
 
 /// Compose a label — text lines, a date, a QR code, or a photo — and print it
 /// on a label printer, with a preview of exactly the dots that will burn.
@@ -588,11 +589,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
                   ? () => unawaited(_print())
                   : null,
               icon: _printing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const SmallSpinner(size: 18)
                   : const Icon(Icons.print_outlined),
               label: Text(_printing ? 'Sending…' : 'Print'),
             ),
@@ -653,16 +650,9 @@ class _PreviewCard extends StatelessWidget {
 
 /// RGB888 to a drawable image.
 Future<ui.Image> _imageFromRgb(Uint8List rgb, int width, int height) {
-  final rgba = Uint8List(width * height * 4);
-  for (var i = 0; i < width * height; i++) {
-    rgba[i * 4] = rgb[i * 3];
-    rgba[i * 4 + 1] = rgb[i * 3 + 1];
-    rgba[i * 4 + 2] = rgb[i * 3 + 2];
-    rgba[i * 4 + 3] = 255;
-  }
   final completer = Completer<ui.Image>();
   ui.decodeImageFromPixels(
-    rgba,
+    rgbToRgba(rgb, width, height),
     width,
     height,
     ui.PixelFormat.rgba8888,

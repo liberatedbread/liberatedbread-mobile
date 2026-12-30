@@ -7,6 +7,7 @@ import '../core/error_text.dart';
 import '../providers/roomba_provider.dart';
 import '../services/roomba_credential_store.dart';
 import '../widgets/copyable_field.dart';
+import '../widgets/error_card.dart';
 import '../widgets/irobot_sign_in_form.dart';
 
 /// Sign in to iRobot and keep every robot's local password.
@@ -75,7 +76,6 @@ class _IRobotAccountScreenState extends ConsumerState<IRobotAccountScreen> {
     ref.watch(iRobotCloudServiceProvider);
     final saved = _saved;
     final error = _error;
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('iRobot sign-in')),
       body: SafeArea(
@@ -83,16 +83,7 @@ class _IRobotAccountScreenState extends ConsumerState<IRobotAccountScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (error != null) ...[
-              Card(
-                color: scheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    error,
-                    style: TextStyle(color: scheme.onErrorContainer),
-                  ),
-                ),
-              ),
+              ErrorCard(message: error),
               const SizedBox(height: 16),
             ],
             if (saved == null)

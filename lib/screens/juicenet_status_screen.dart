@@ -12,8 +12,7 @@ import '../providers/spec_codec_provider.dart';
 import '../services/juicenet_listener.dart';
 import '../services/spec_codec.dart';
 import '../src/rust/protocol/juicenet.dart';
-import '../widgets/ad_banner_bar.dart';
-import '../widgets/read_only_commands_card.dart';
+import '../widgets/read_only_status_scaffold.dart';
 
 /// Builds the listener this screen reads through. A provider so a test can
 /// bind loopback.
@@ -77,14 +76,11 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
   }
 
   Future<void> _loadSurface() async {
-    try {
-      final surface = await ref
-          .read(specCodecProvider)
-          .readOnlySurface(specYaml: widget.controls.specYaml);
-      if (mounted) setState(() => _surface = surface);
-    } on Object catch (_) {
-      // A courtesy list; the readings do not depend on it.
-    }
+    final surface = await loadReadOnlySurface(
+      ref.read(specCodecProvider),
+      widget.controls.specYaml,
+    );
+    if (mounted && surface != null) setState(() => _surface = surface);
   }
 
   Future<void> _start() async {
@@ -159,79 +155,69 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
     final lost = _listener?.status.value == JuiceNetListenerStatus.lost;
     final latest = _latest;
     final refused = _lastRefused;
-    return Scaffold(
-      bottomNavigationBar: DeviceAdBannerBar(
-        category: widget.category,
-        specKey: widget.specKey,
-      ),
-      appBar: AppBar(title: Text(widget.device.displayName)),
-      body: SafeArea(
-        child: ListView(
-          // The port field's number pad has no Return key on iOS; scrolling
-          // the page puts it away (as does a tap outside the field).
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            ReadOnlyNotice(advisory: surface?.safetyAdvisory),
-            const SizedBox(height: 12),
-            Text(
-              'The charger sends its readings to one address and port. Point '
-              "it at this phone's address on your network and the port below "
-              "(this charger's setup notes describe three ways to do that), "
-              'then listen. This app '
-              'only listens: it never replies, so it cannot change the '
-              'charging current.',
-              style: text.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _port,
-              enabled: !listening,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'UDP port'),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () => unawaited(listening ? _stop() : _start()),
-              icon: Icon(listening ? Icons.stop : Icons.hearing),
-              label: Text(listening ? 'Stop listening' : 'Listen'),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(_error!, style: TextStyle(color: scheme.error)),
-            ],
-            if (lost) ...[
-              const SizedBox(height: 12),
-              Text(
-                [
-                  'Stopped listening.',
-                  ?_listener?.lostReason,
-                  'It starts again when you come back to the app; or stop '
-                      'and listen again.',
-                ].join(' '),
-                style: TextStyle(color: scheme.error),
-              ),
-            ],
-            if (listening && !lost && latest == null && refused == null) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Waiting for the charger. It reports every 9 to 30 seconds.',
-              ),
-            ],
-            if (refused != null && refused.frame.note != null) ...[
-              const SizedBox(height: 12),
-              Text(refused.frame.note!, style: TextStyle(color: scheme.error)),
-            ],
-            if (latest != null) ...[
-              const SizedBox(height: 12),
-              _ReadingCard(heard: latest),
-            ],
-            const SizedBox(height: 12),
-            if (surface != null)
-              ReadOnlyCommandsCard(commands: surface.commands),
-          ],
+    return ReadOnlyStatusScaffold(
+      device: widget.device,
+      category: widget.category,
+      specKey: widget.specKey,
+      surface: surface,
+      // The port field's number pad has no Return key on iOS; scrolling
+      // the page puts it away (as does a tap outside the field).
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      children: [
+        Text(
+          'The charger sends its readings to one address and port. Point '
+          "it at this phone's address on your network and the port below "
+          "(this charger's setup notes describe three ways to do that), "
+          'then listen. This app '
+          'only listens: it never replies, so it cannot change the '
+          'charging current.',
+          style: text.bodySmall,
         ),
-      ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _port,
+          enabled: !listening,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'UDP port'),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: () => unawaited(listening ? _stop() : _start()),
+          icon: Icon(listening ? Icons.stop : Icons.hearing),
+          label: Text(listening ? 'Stop listening' : 'Listen'),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(_error!, style: TextStyle(color: scheme.error)),
+        ],
+        if (lost) ...[
+          const SizedBox(height: 12),
+          Text(
+            [
+              'Stopped listening.',
+              ?_listener?.lostReason,
+              'It starts again when you come back to the app; or stop '
+                  'and listen again.',
+            ].join(' '),
+            style: TextStyle(color: scheme.error),
+          ),
+        ],
+        if (listening && !lost && latest == null && refused == null) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'Waiting for the charger. It reports every 9 to 30 seconds.',
+          ),
+        ],
+        if (refused != null && refused.frame.note != null) ...[
+          const SizedBox(height: 12),
+          Text(refused.frame.note!, style: TextStyle(color: scheme.error)),
+        ],
+        if (latest != null) ...[
+          const SizedBox(height: 12),
+          _ReadingCard(heard: latest),
+        ],
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

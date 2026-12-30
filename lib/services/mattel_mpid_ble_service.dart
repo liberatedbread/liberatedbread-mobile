@@ -62,14 +62,8 @@ class RustMpidCodec implements MpidCodec {
 }
 
 /// A Lumalou (or another MPID unit) could not be talked to.
-class MpidSessionException implements UserFacingException {
-  @override
-  final String message;
-
-  const MpidSessionException(this.message);
-
-  @override
-  String toString() => message;
+class MpidSessionException extends MessageException {
+  const MpidSessionException(super.message);
 }
 
 /// The [BleService] every screen, card and group run uses, with the Mattel
