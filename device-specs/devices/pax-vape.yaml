@@ -168,8 +168,8 @@ helpful_urls:
     url: "https://blraaz.me/reverse-engineering/2021/08/29/bluetooth-reverse-engineering.html"
     description: "Public PAX Bluetooth reverse-engineering write-up cited by the device page and notes."
   - title: "tristanseifert/pax-controller-test"
-    url: "https://github.com/tristanseifert/pax-controller-test"
-    description: "Open-source PAX BLE controller (Swift, ISC); source of the protocol details cited by the device page. Archived upstream."
+    url: "https://web.archive.org/web/20240218133054/https://github.com/tristanseifert/pax-controller-test"
+    description: "Open-source PAX BLE controller (Swift, ISC); source of the protocol details cited by the device page. Archived copy: the repository is no longer on GitHub."
   - title: "varenc/pax-app-bluetooth-server"
     url: "https://github.com/varenc/pax-app-bluetooth-server"
     description: "Preserves the official PAX Web Bluetooth app bundle (captured April 2026 before the May 2026 shutdown); best public source for the Era Pro enrollment path."
@@ -250,8 +250,8 @@ services:
             description: "Current temperature attribute (type 0x01). No public client polls with a bare attribute byte — the documented mechanism is request_status_update with the attribute's bit set, then a read; TristWiki marks ACTUAL_TEMP write unsupported."
             value: [0x01]
           set_heater_setpoint:
-            description: "Set target temperature (encrypted, type 0x02, uint16 LE temp*10)"
-            template: [0x02, "{temp_low}", "{temp_high}"]
+            description: "Set target temperature (encrypted, type 0x02, uint16 LE temp*10). Filled to 16 bytes, see protocol_details.write_padding."
+            template: [0x02, "{temp_low}", "{temp_high}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             parameters:
               temp_low:
                 type: "uint8"
@@ -265,8 +265,8 @@ services:
             description: "Battery attribute (type 0x03). As above: poll via request_status_update bitmask + read, not a bare [0x03] write."
             value: [0x03]
           set_lock:
-            description: "Set lock status (encrypted, type 0x06, 0=unlock, 1=lock)"
-            template: [0x06, "{lock_state}"]
+            description: "Set lock status (encrypted, type 0x06, 0=unlock, 1=lock). Filled to 16 bytes, see protocol_details.write_padding."
+            template: [0x06, "{lock_state}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             parameters:
               lock_state:
                 type: "uint8"
@@ -276,8 +276,8 @@ services:
             description: "Supported-attributes bitfield (type 0x18). As above: poll via request_status_update bitmask + read. Per-model attribute support varies, so clients should rely on this rather than a fixed model table."
             value: [0x18]
           request_status_update:
-            description: "Request status update: type 0xFE followed by an 8-byte LE bitmask of attribute IDs (a bare [0xFE] with no mask is malformed). The device stages the requested attributes for reading from the read characteristic."
-            template: [0xFE, "{mask_0}", "{mask_1}", "{mask_2}", "{mask_3}", "{mask_4}", "{mask_5}", "{mask_6}", "{mask_7}"]
+            description: "Request status update: type 0xFE followed by an 8-byte LE bitmask of attribute IDs (a bare [0xFE] with no mask is malformed), then seven filler bytes to make 16 before encryption (protocol_details.write_padding). With the IV the write is 32 bytes. The device stages the requested attributes for reading from the read characteristic."
+            template: [0xFE, "{mask_0}", "{mask_1}", "{mask_2}", "{mask_3}", "{mask_4}", "{mask_5}", "{mask_6}", "{mask_7}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             parameters:
               mask_0:
                 type: "uint8"
@@ -359,6 +359,34 @@ services:
           (INTERNAL_SERVICE_NOTIFICATION in the app). App-confirmed,
           not hardware-tested.
 
+protocol_details:
+  # Era and PAX 3 only. The Era Pro uses another cipher and handshake.
+  write_padding:
+    verification: "reported"
+    applies_to: "every write to 8e320202-64d2-11e6-bdf4-0800200c9a66"
+    plaintext_multiple_of_bytes: 16
+    filler: "any"
+    notes: >
+      Fill the message to 16 bytes, encrypt it, then append the 16-byte IV.
+      The vendor's Android app fills with random bytes; the vendor's web app
+      and pax-romana fill with zeros. So the values do not seem to matter.
+      The templates above use zeros. Whether a device also takes the shorter,
+      unfilled message is not known: no client found sends one.
+    sources:
+      - "The vendor's Android app (static analysis)"
+      - "The vendor's web app, as kept in varenc/pax-app-bluetooth-server"
+      - "evertonstz/pax-romana, its status-request message"
+      - "TristWiki protocol overview: all commands are at least 16 bytes"
+  write_example:
+    verification: "reported"
+    notes: "Computed for a made-up serial number, not captured."
+    serial: "TESTPAX1"
+    device_key_hex: "c596c10aa2cbade6f6c486e9e96035cc"
+    iv_hex: "000102030405060708090a0b0c0d0e0f"
+    request: "request_status_update for temperature (bit 1) and battery (bit 3)"
+    plaintext_hex: "fe0a0000000000000000000000000000"
+    written_hex: "d2c866bb92a9c42cf73b96b46ea8322b000102030405060708090a0b0c0d0e0f"
+
 entities:
   - platform: "sensor"
     name: "Temperature"
@@ -381,3 +409,6 @@ entities:
     notes: >
       Decrypted read packet with message_type 0x03 (BATTERY); stage it via
       request_status_update with bit (1 << 3) set, then read.
+
+remaining_unknowns:
+  - "Whether the device accepts a write shorter than 16 bytes before encryption. Every client found fills to 16."

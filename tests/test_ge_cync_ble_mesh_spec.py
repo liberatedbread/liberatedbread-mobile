@@ -62,7 +62,7 @@ SBOX = _build_sbox()
 
 
 def _key_schedule(key):
-    words = [list(key[i:i + 4]) for i in range(0, 16, 4)]
+    words = [list(key[i : i + 4]) for i in range(0, 16, 4)]
     rcon = 1
     for i in range(4, 44):
         temp = list(words[i - 1])
@@ -71,7 +71,7 @@ def _key_schedule(key):
             temp[0] ^= rcon
             rcon = _xtime(rcon)
         words.append([a ^ b for a, b in zip(words[i - 4], temp, strict=True)])
-    return [sum(words[4 * r:4 * r + 4], []) for r in range(11)]
+    return [sum(words[4 * r : 4 * r + 4], []) for r in range(11)]
 
 
 def aes128_encrypt(key, block):
@@ -85,10 +85,12 @@ def aes128_encrypt(key, block):
         if rnd != 10:
             mixed = []
             for c in range(4):
-                col = state[4 * c:4 * c + 4]
+                col = state[4 * c : 4 * c + 4]
                 mixed += [
-                    _gmul(col[r], 2) ^ _gmul(col[(r + 1) % 4], 3)
-                    ^ col[(r + 2) % 4] ^ col[(r + 3) % 4]
+                    _gmul(col[r], 2)
+                    ^ _gmul(col[(r + 1) % 4], 3)
+                    ^ col[(r + 2) % 4]
+                    ^ col[(r + 3) % 4]
                     for r in range(4)
                 ]
             state = mixed
@@ -166,7 +168,7 @@ def accept_notification(sk, mac, wire):
 def plain_command(sequence, inner):
     packet = bytearray(20)
     packet[0:3] = sequence.to_bytes(3, "little")
-    packet[5:5 + len(inner)] = inner
+    packet[5 : 5 + len(inner)] = inner
     return bytes(packet)
 
 
@@ -307,7 +309,7 @@ def parse_dc(plain):
     assert plain[7] == 0xDC
     records = []
     for offset in (10, 14):
-        node, online, level, colour = plain[offset:offset + 4]
+        node, online, level, colour = plain[offset : offset + 4]
         if online == 0:
             continue
         record = {"node": node, "online": online}
@@ -379,7 +381,7 @@ def test_opcodes():
     }
     for name, prefix in expected.items():
         template = commands()[name]["template"]
-        assert [template[1]] + template[4:4 + len(prefix) - 1] == prefix, name
+        assert [template[1]] + template[4 : 4 + len(prefix) - 1] == prefix, name
 
 
 def test_status_fields():
@@ -431,3 +433,65 @@ def test_example_values_identify_no_real_unit():
 def test_wifi_path_is_named_out_of_scope():
     assert "DNS override" in DETAILS["scope"]
     assert "out of scope" in DETAILS["scope"]
+
+
+# --- advertisement --------------------------------------------------------
+
+
+def _build_advertisement(device_type, wifi_mac=None, shifted=False):
+    """Written from the docs page, not from the YAML."""
+    payload = bytes.fromhex("112200000000") if shifted else b""
+    payload += bytes.fromhex("1102") + bytes.fromhex("aabbccdd") + bytes([device_type])
+    if wifi_mac is None:
+        return payload + bytes(2)
+    return payload + bytes(4) + bytes.fromhex(wifi_mac.replace(":", ""))
+
+
+def _read_advertisement(payload):
+    """Read a payload by the spec's own data."""
+    layout = DETAILS["advertisement"]
+    start = bytes.fromhex(layout["record_start_hex"])
+    for row in layout["record_positions"]:
+        at = row["record_at"]
+        if len(payload) >= row["payload_length_at_least"] and payload[at : at + 2] == start:
+            fields = {f["name"]: f for f in layout["record_fields"]}
+            kind = payload[at + fields["device_type"]["offset"]]
+            mac = fields["wifi_mac"]
+            raw = payload[at + mac["offset"] : at + mac["offset"] + mac["length"]]
+            return kind, ":".join(f"{b:02X}" for b in raw) if len(raw) == 6 else None
+    return None
+
+
+@pytest.mark.parametrize("shifted", [False, True])
+@pytest.mark.parametrize("wifi_mac", [None, "00:00:5E:00:53:01"])
+def test_advertisement_gives_the_device_type(shifted, wifi_mac):
+    payload = _build_advertisement(31, wifi_mac, shifted)
+    assert _read_advertisement(payload) == (31, wifi_mac)
+
+
+def test_advertisement_without_information_is_ignored():
+    blank = bytes.fromhex("112200000000")
+    form = DETAILS["advertisement"]["no_information_form"]
+    assert len(blank) == form["payload_length"]
+    assert blank.hex().startswith(form["starts_hex"])
+    assert _read_advertisement(blank) is None
+    # Too short to carry a type.
+    assert _read_advertisement(bytes.fromhex("1102aabbccdd")) is None
+
+
+def test_no_scan_matcher_claims_other_telink_lights():
+    assert set(SPEC["device"]["discovery"]) >= {"none"}
+    assert "methods" not in SPEC["device"]["discovery"]
+    assert "company_id" not in SPEC["device"]["identification"]["manufacturer_data"]
+
+
+def test_advertisement_examples():
+    examples = DETAILS["advertisement"]["examples"]
+    assert examples[0]["payload_hex"] == _build_advertisement(31).hex()
+    assert examples[1]["payload_hex"] == _build_advertisement(68, "00:00:5E:00:53:01", True).hex()
+    for row in examples:
+        kind, mac = _read_advertisement(bytes.fromhex(row["payload_hex"]))
+        assert kind == row["device_type"]
+        assert mac == row.get("wifi_mac")
+        known = DETAILS["device_types"]
+        assert any(kind in v for v in known.values() if isinstance(v, list))

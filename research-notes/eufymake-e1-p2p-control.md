@@ -54,11 +54,13 @@ Control rides the same ThroughTek P2P tunnel the cloud-login note describes
   payload length, payload and CRC16. They are not the `MA` fragment mechanism.
   Ordinary data chunks make a complete 1 MiB record after the 12-byte header
   and 2-byte CRC; final chunks vary.
-- **Crypto boundary:** ciphertext alignment and the capture events strongly
-  indicate AES-CBC, but the session key, IV, padding, authentication and
-  derivation are not established. Native ECDH events are not proven to supply
-  the MA key. Do not substitute browser shareKey, cloud-MQTT secret_key or TLS
-  material for the P2P session or per-file keys.
+- **Crypto boundary:** MA command frames are AES-256-CBC with PKCS7 padding
+  under the cloud-MQTT `secret_key` and fixed IV. An independent client
+  confirmed this on 2026-12-28 by opening the printer's pushes and having its
+  own query answered (spec: `protocol_details.local_session`). The captures
+  could not show it because they logged before encryption. Per-file keys are
+  still not established, and the native ECDH events may belong to them. Do not
+  substitute browser shareKey or TLS material for either.
 - **Push mirroring:** many asynchronous status pushes arrive over both P2P and
   cloud MQTT in the same JSON shape in these sessions. This does not establish
   equivalent delivery, ordering or availability with the cloud blocked.
@@ -300,10 +302,11 @@ different from the older cloud summary, so do not apply the cloud mapping
 blindly. The 48 post-timestamp bytes in the 64-byte form remain incompletely
 decoded.
 
-Ciphertext is AES-block aligned and AES-CBC-like. The session key, IV,
-padding/streaming and authentication rules remain unknown. Eight native ECDH
-events are 32 bytes each but are not proven to be MA keys; TLS-derived secrets
-are unrelated.
+Ciphertext is AES-block aligned. It is AES-256-CBC with PKCS7 padding under
+the cloud-MQTT `secret_key` and fixed IV, confirmed by an independent client
+on 2026-12-28; there is no session key on this path. Eight native ECDH events
+are 32 bytes each and are not MA keys; they may belong to file transfer.
+TLS-derived secrets are unrelated.
 
 ### AA BB records and checksum
 
@@ -336,9 +339,10 @@ All eight `15000` transfers have `enableEncry:1`, `encryRatio:10`,
 `frameSize:1048690`, `timeout:50` and `retryCount:1`. Mode 0 uploads a print;
 mode 1 downloads an autofill/scan TAR. File/session key relationships,
 authenticated encryption, type 03/05/06 semantics, retry timing and transfer
-boundary overhead remain open. There is still no implementation-ready P2P
-client specification: discovery/session setup, DSK login encoding, key/IV
-negotiation and an independent read-only query must come first.
+boundary overhead remain open. Discovery, session setup, command framing and
+an independent read-only query are now in the spec
+(`protocol_details.local_session`) and needed no DSK. File transfer is what
+still has no implementation-ready description.
 
 ### AP hotspot and local-content operation
 

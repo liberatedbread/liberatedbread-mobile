@@ -65,9 +65,20 @@ list.
 | Passphrase protection | `plaintext` |
 | Confidence | medium (from upstream docs; not replayed here) |
 
-The home network passphrase is submitted as a plain HTTP form field, over an
+To set it up from a program, join `WLED-AP` and send two calls (from WLED
+0.15.0's source, not run here):
+
+1. `POST /json/cfg` with `{"nw":{"ins":[{"ssid":"<name>","psk":"<passphrase>"}]}}`.
+   It answers `{"success":true}`.
+2. `POST /json/state` with `{"rb":true}` to reboot into the network.
+
+Do not post only the name and passphrase to the settings form
+(`/settings/wifi`). It clears every field it is not sent: the setup network
+loses its password, and an ESP32 drops to its lowest transmit power.
+
+The home network passphrase is submitted in plain HTTP, over an
 access point whose own passphrase is a published constant. The exposure window
-is short — the seconds of a form POST, within radio range — but it is real,
+is short — the seconds of one POST, within radio range — but it is real,
 and a client automating provisioning should say so rather than present the
 flow as secure.
 

@@ -218,7 +218,10 @@ the high byte first. Everyone sends 0.
 
 #### BMP images
 
-Send the **whole .bmp file**, header included: 1 bit per pixel, 576 wide.
+Send the **whole .bmp file**, header included: 1 bit per pixel, 576 × 136,
+rows bottom-up. White is lit, black is dark. The vendor's own files put white
+first in the palette, so a lit pixel is a 0 bit; copy that order, because
+nobody has shown that the glasses read the palette.
 Split it into 194-byte chunks, put the storage address `00 1C 00 00` in the
 first chunk only, then send `20 0D 0E` and wait for `20 C9`. Last, send
 CRC-32/XZ (the zlib CRC) computed over `00 1C 00 00` + the file,

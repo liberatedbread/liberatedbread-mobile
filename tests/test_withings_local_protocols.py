@@ -482,9 +482,9 @@ def test_ble_model_profiles_and_sync_ok_are_not_interchangeable() -> None:
     operations = BLE_WPP["read_only_session"]["ordered_operations"]
     assert any("WBS13 only" in operation for operation in operations)
     assert any("WBS12: never" in operation for operation in operations)
-    assert BLE["protocol_details"]["prohibited_writes"]["sync_ok"].startswith(
-        "Prohibited on WBS12"
-    )
+    sync_ok = BLE["protocol_details"]["writes"]["sync_ok"]
+    assert "Required on WBS13" in sync_ok["evidence"]
+    assert "WBS12" in sync_ok["notes"]
     advertising = BLE["protocol_details"]["advertising"]
     assert advertising["with_uuid"]["accepted_models"] == [16]
     assert advertising["fd77"]["accepted_models"] == [18]
@@ -546,3 +546,152 @@ def test_shared_synthetic_auth_vectors_do_not_drift_between_transports() -> None
     for spec in (BLE, CLASSIC):
         assert spec["device"]["testing"]["status"] == "untested"
         assert spec["device"]["integration"] == "identify_only"
+
+
+def test_guest_meta_has_two_count_bytes_and_a_strict_length_catches_the_misread() -> None:
+    # Invented guest record: valid=0, three junk slots, attrib=1, time=1700000000.
+    meta = struct.pack(">IBB3IBI", 7, 0, 3, 0, 0xDEAD, 0xBEEF, 1, 1_700_000_000)
+    assert len(meta) == 4 + 1 + 1 + 12 + 1 + 4 == 23
+    uid, valid, slots = struct.unpack_from(">IBB", meta)
+    ids = struct.unpack_from(f">{slots}I", meta, 6)
+    attrib, time = struct.unpack_from(">BI", meta, 6 + 4 * slots)
+    assert (uid, ids[:valid], attrib, time) == (7, (), 1, 1_700_000_000)
+    # The misread: array length taken from `valid`.
+    wrong_attrib, wrong_time = struct.unpack_from(">BI", meta, 5)
+    assert (wrong_attrib, wrong_time) == (3, 0)
+    assert len(meta) - (5 + 5) == 13
+    notes = BLE_WPP["read_only_session"]["stored_meta"]
+    assert "separate bytes" in notes["two_count_bytes"]
+    assert "13 bytes" in notes["two_count_bytes"]
+
+
+def test_identity_does_not_rest_on_a_rotating_address() -> None:
+    identity = BLE["device"]["discovery"]["identity"]
+    assert identity["stable_keys"][0] == "with_uuid_node"
+    assert "static-random" in identity["notes"]
+    advertising = BLE["protocol_details"]["advertising"]["with_uuid"]
+    assert "identity MAC" in advertising["node"]
+    # Sibling model groups are named so that they are rejected, not routed.
+    for group in ("0005", "000d", "0006", "0007"):
+        assert group in advertising["other_models"]
+    assert advertising["accepted_models"] == [16]
+
+
+def test_internal_types_are_recorded_but_never_published() -> None:
+    session = BLE_WPP["read_only_session"]
+    published = set(session["measure_types"])
+    internal = {k for k in session["internal_types"] if isinstance(k, int)}
+    assert internal == {177, 178, 189, 201, 202, 203, 207}
+    assert not internal & published
+    assert "Raw diagnostics only" in session["internal_types"]["use"]
+    # Milliradian phases: an invented raw 1234 at exponent -3 is 1.234 rad.
+    assert session["internal_types"][201]["exponent"] == -3
+    assert Decimal(1234).scaleb(-3) == Decimal("1.234")
+    # WBS06 publishes weight only, so it carries no such table.
+    assert "internal_types" not in CLASSIC_WPP["read_only_session"]
+
+
+def test_error_table_and_probe_reply_are_stated_in_both_specs() -> None:
+    for text in (BLE_WPP["probe"]["errors"], CLASSIC_WPP["read_only_session"]["errors"]):
+        for code in ("-2", "-3", "-4", "-5", "-6", "-8", "-9"):
+            assert code in text
+    assert BLE_WPP["objects"]["FACTORY_STATE"] == 300
+    reply = BLE_WPP["probe"]["probe_reply"]
+    assert "NOT kl" in reply
+    # An invented setup-mode reply in the declared layout parses with nothing left over.
+    raw = (
+        struct.pack(">HH", 1, 2)
+        + pack_value("Body Smart")
+        + pack_value(MAC)
+        + pack_value("")
+        + struct.pack(">I", 0xFFFFFF)
+        + pack_value("00000000")
+        + struct.pack(">III", 2, 1311, 0xFFFFFF)
+    )
+    assert len(raw) == 59
+    offset = 4
+    fields = []
+    for _ in range(3):
+        size = raw[offset]
+        fields.append(raw[offset + 1 : offset + 1 + size])
+        offset += 1 + size
+    offset += 4
+    size = raw[offset]
+    offset += 1 + size
+    assert fields == [b"Body Smart", MAC.encode(), b""]
+    assert struct.unpack_from(">III", raw, offset) == (2, 1311, 0xFFFFFF)
+    assert offset + 12 == len(raw)
+
+
+def test_other_public_work_is_pinned_and_out_of_scope_paths_stay_out() -> None:
+    for spec in (BLE, CLASSIC):
+        urls = [a.get("url", "") for a in spec["evidence"]["artifacts"]]
+        for url in urls:
+            if "github.com" in url:
+                # A commit, never a branch.
+                assert any(len(part) == 40 for part in url.split("/")), url
+        assert "corroboration" in spec["evidence"]
+    assert CLASSIC["bluetooth_classic"]["ble_role"] == "unknown"
+    assert "00000024-5749-5448-0007-000000000000" in CLASSIC["bluetooth_classic"]["notes"]
+    assert "clock" in BLE_WPP["read_only_session"]["stored_meta"]
+
+
+def test_writes_are_documented_and_hazards_carry_a_recovery_path() -> None:
+    hazards = {"delete_all", "wifi_off", "association_keys_set", "scale_session"}
+    for spec in (BLE, CLASSIC):
+        assert "prohibited_writes" not in spec["protocol_details"]
+        writes = spec["protocol_details"]["writes"]
+        entries = {k: v for k, v in writes.items() if isinstance(v, dict) and "command" in v}
+        assert hazards | {"sync_ok", "time_set", "setup_ok", "feature_mask_get"} == set(entries)
+        for name, entry in entries.items():
+            assert entry["evidence"], name
+            assert entry["advanced"] is (name in hazards), name
+            if entry["advanced"]:
+                # What changes, the consequence, and how to get back.
+                assert len(entry["advanced_reason"]) > 80, name
+            else:
+                assert "advanced_reason" not in entry
+        assert {entries[n]["command"] for n in entries} == {277, 1281, 271, 275, 265, 308, 269, 305}
+    # Nothing here was seen on a WBS06, and the spec has to say so.
+    assert "unverified for this scale" in CLASSIC["protocol_details"]["writes"]["scope"]
+
+
+def test_write_vectors_match_the_declared_layouts() -> None:
+    for wpp in (BLE_WPP, CLASSIC_WPP):
+        w = wpp["test_vectors"]["write_vectors"]
+        f = w["time_set_fields"]
+        time_set = encode_message(
+            1281,
+            [
+                (
+                    1281,
+                    struct.pack(
+                        ">IiIi",
+                        f["utc"],
+                        f["gmt_offset"],
+                        f["dst_change_time"],
+                        f["next_gmt_offset"],
+                    ),
+                )
+            ],
+        )
+        assert time_set == bytes.fromhex(w["time_set_hex"])
+        command, tlvs = decode_message(bytes.fromhex(w["time_set_reply_hex"]))
+        assert command == 1281 and tlvs[0][0] == 1282
+        assert struct.unpack(">i", tlvs[0][1])[0] == w["time_set_reply_fields"]["drift"]
+        assert encode_message(271, [(276, bytes((2, 0)))]) == bytes.fromhex(w["delete_all_hex"])
+        assert encode_message(265, [(270, struct.pack(">b", 0))]) == bytes.fromhex(
+            w["wifi_off_hex"]
+        )
+        assert encode_message(275) == bytes.fromhex(w["setup_ok_hex"])
+    # The key restore, built from the declared layout with the invented kl.
+    restore = encode_message(
+        308,
+        [
+            (309, struct.pack(">I", 42) + pack_value(KL)),
+            (310, pack_value("fedcba9876543210")),
+        ],
+    )
+    command, tlvs = decode_message(restore)
+    assert command == 308 and [kind for kind, _ in tlvs] == [309, 310]
+    assert tlvs[0][1][4] == 32 and tlvs[0][1][5:].decode() == KL

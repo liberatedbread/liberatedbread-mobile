@@ -42,9 +42,10 @@ Temperature-controlled vaporizer (PAX 3, Era, Era Pro). Uses AES-128 OFB encrypt
 - **Master key** (hex): `f7c866c38f78753086293bd57dd32540`
 - **Master key** (bytes): `{0xF7, 0xC8, 0x66, 0xC3, 0x8F, 0x78, 0x75, 0x30, 0x86, 0x29, 0x3B, 0xD5, 0x7D, 0xD3, 0x25, 0x40}`
 - **Key derivation**: Read 8-char serial -> duplicate to 16 bytes -> AES-128-ECB encrypt with master key -> per-device key
-- **Write flow**: Generate random 16-byte IV from UUID -> AES-OFB encrypt payload -> prepend IV -> write `[IV (16)] + [ciphertext]`
-- **Read flow**: First 16 bytes = IV, remaining = ciphertext -> AES-OFB decrypt with per-device key and extracted IV
-- **Default IV**: `deadbeefdeadbeefdeadbeefdeadbeef` (fallback, not normally used)
+- **Write flow**: Fill the message to 16 bytes -> generate a random 16-byte IV -> AES-OFB encrypt -> append the IV -> write `[ciphertext (16)] + [IV (16)]`
+- **Filler**: the vendor's Android app uses random bytes, its web app and pax-romana use zeros. No client found sends a shorter message
+- **Read flow**: Last 16 bytes = IV, everything before = ciphertext -> AES-OFB decrypt with per-device key and extracted IV
+- **Fixed IV**: `deadbeefdeadbeefdeadbeefdeadbeef`, for the AES-CTR pairing path only, not for OFB
 - **Secondary mode**: AES-128 CTR (NoPadding) for initial pairing via internal service `...0210`
 
 ### Message Types
@@ -59,7 +60,7 @@ Temperature-controlled vaporizer (PAX 3, Era, Era Pro). Uses AES-128 OFB encrypt
 | `0x0A` | DisplayName | Bidirectional | Length-prefixed UTF-8 |
 | `0x13` | DynamicMode | Bidirectional | uint8 heating profile |
 | `0x18` | SupportedAttributes | Device->Host | uint64 LE bitfield |
-| `0xFE` | StatusUpdate | Host->Device | Request full status |
+| `0xFE` | StatusUpdate | Host->Device | uint64 LE bitmask of the attributes to read, bit N = attribute N |
 
 ### Next Steps
 
@@ -69,13 +70,14 @@ Temperature-controlled vaporizer (PAX 3, Era, Era Pro). Uses AES-128 OFB encrypt
 ## Tools Used
 
 - [x] Community blog posts and source code
-- [x] APK decompilation (jadx) -- master key extracted from `com.pax.peace.encryption.b`
+- [x] APK decompilation (jadx) -- master key found in the app's encryption code
 
 ## References
 
 - [Reverse Engineering Bluetooth Vapes -- Part 1](https://blraaz.me/reverse-engineering/2021/08/29/bluetooth-reverse-engineering.html)
 - [Part 2: Electric Boogaloo](https://blraaz.me/reverse-engineering/2021/10/04/pax-protocol-electric-boogaloo.html)
-- [tristanseifert/pax-controller-test](https://github.com/tristanseifert/pax-controller-test) (ISC license)
+- [tristanseifert/pax-controller-test](https://web.archive.org/web/20240218133054/https://github.com/tristanseifert/pax-controller-test) (ISC license; archived copy, the repository is gone)
+- [evertonstz/pax-romana](https://github.com/evertonstz/pax-romana) -- web client; its status request shows the 16-byte fill
 
 ## Contributors
 

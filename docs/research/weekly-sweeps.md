@@ -311,6 +311,10 @@ two checksums (BiSecur) or raw binary over TCP (Insteon v1). And no
 |---|---|---|---|---|---|
 | **Withings Body+ scale** (and likely other Withings scales) | New paywall. Accounts created on or after 2026-10-13 need Withings+ (US$99.50/yr) for automatic sync to Apple Health, Health Connect and any third-party app, the developer API included. Older accounts are unaffected ([MacRumors, 2026-10-15](https://macrumors.com/2026/10/15/withings-plus-apple-health-syncing); Android Authority would not load). | B | Phone-direct over **Bluetooth Classic**, not BLE: the scale pushes each weigh-in with a per-user ID after an association step. One owner has it reporting to an original ESP32, with the scale's Wi-Fi removed ([didac.dev, 2026-09-03](https://didac.dev/blog/i-made-my-withings-scale-sync-to-home-assistant-without-the-cloud)). | The write-up only. Code "not uploaded yet" and no licence. Protocol details not published. | **Research target.** Classic BT is a shape the schema may not cover well. One unit, two profiles, AI-assisted reverse engineering. The survey's Withings row covers only the Steel HR watch, through Gadgetbridge. |
 
+*Follow-up, 2026-12-29:* the Body+ row above is out of date. Two later
+projects report its weight sync as BLE GATT, with code and licences; see
+[Withings scales: who has worked out what](withings-wpp-landscape.md).
+
 Nothing else qualifies. Sony's mocopi link app (leaves the stores 2026-10-28)
 and Casio's GSW SYSTEM app (support ends 2026-10-31) are under *No local
 path*.

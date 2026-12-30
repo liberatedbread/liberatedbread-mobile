@@ -1048,14 +1048,14 @@ commands:
       expected: false
     verification: "reported"
   cut_every_n_labels:
-    description: "ESC i A n: with auto cut on, cut after every n labels (1-99). PT-P910BT only; the PT-P710BT reference says it does not support it."
+    description: "ESC i A n: with auto cut on, cut after every n labels (1-255, default 1; 0 means never cut). PT-P910BT only; the PT-P710BT reference says it does not support it."
     transport: "rfcomm"
     template: [0x1B, 0x69, 0x41, "{labels}"]
     parameters:
       labels:
         type: "uint8"
-        min: 1
-        max: 99
+        min: 0
+        max: 255
         default: 1
     response:
       expected: false
@@ -1241,9 +1241,10 @@ features:
       feed_margin_dots: 14
       last_page_value: 2
       # On every size below the two margins differ by 16 dots, so counting
-      # from the wrong edge shifts the print by 16 dots, 1.1 mm. No source
-      # says which edge right_margin_dots is counted from here.
-      margin_origin: "unknown"
+      # from the wrong edge shifts the print by 16 dots, 1.1 mm. The drawing
+      # above Brother's pin table puts the right margin at the first byte of
+      # the raster line and the left margin at the last (P900 reference, 2.3.5).
+      margin_origin: "first_bit"
     media:
       - name: "3.5 mm TZe tape"
         kind: "continuous"
@@ -1287,7 +1288,7 @@ features:
         print_width_dots: 454
         right_margin_dots: 61
         media_type_code: 0
-        notes: "Like every PT-P910BT tape, offset by 16 dots: 45 unused dots on one side of the head and 61 on the other (reference pin table)."
+        notes: "Like every PT-P910BT tape, offset by 16 dots: 61 unused dots before the print area, at the first byte, and 45 after it (reference pin table)."
   - type: "raster_print"
   - type: "firmware_update"
     dfu:
@@ -1425,14 +1426,14 @@ protocol_details:
       page. All multi-byte numbers are little-endian except the status
       reply's phase number.
     steps:
-      - {hex: "00 x100", command: "invalidate", note: "64 in the P300BT clients, 200 on the PT-P910BT"}
+      - {hex: "00 x100", command: "invalidate", note: "64 in the P300BT clients; print_geometry.invalidate_bytes has the count per model"}
       - {hex: "1B 40", command: "initialize"}
       - {hex: "1B 69 53", command: "request_status", note: "read 32 bytes; refuse to continue on any error bit or phase_type != 00"}
       - {hex: "1B 69 61 01", command: "switch_to_raster_mode", per_page: true}
       - {hex: "1B 69 21 00", command: "set_auto_status_notification", per_page: true, note: "optional; Brother's sample and pt-p710bt-label-maker send it"}
       - {hex: "1B 69 7A f t w 00 <lines u32 LE> <page> 00", command: "print_information", per_page: true}
       - {hex: "1B 69 4D 40", command: "set_various_mode", per_page: true}
-      - {hex: "1B 69 41 01", command: "cut_every_n_labels", per_page: true, note: "PT-P910BT only"}
+      - {hex: "1B 69 41 01", command: "cut_every_n_labels", per_page: true, models: ["PT-P910BT"], note: "optional: 1 is already the default"}
       - {hex: "1B 69 4B 08", command: "set_advanced_mode", per_page: true}
       - {hex: "1B 69 64 <dots u16 LE>", command: "set_margin", per_page: true}
       - {hex: "4D 02", command: "set_compression", per_page: true}
@@ -1459,8 +1460,9 @@ protocol_details:
       for every tape up to 24 mm. On the 560-dot PT-P910BT no tape is
       centred: the unused margin opposite right_margin_dots is always 16
       dots smaller (560 - print_width_dots - right_margin_dots, e.g.
-      197/213 at 12 mm and 45/61 at 36 mm). Which physical edge of the tape Brother's "pin 0" is, is
-      not stated; the transposed layout is the one known to print upright.
+      197/213 at 12 mm and 45/61 at 36 mm). Brother's drawing puts the right
+      margin at the first byte of the line and the left margin, with pin 0,
+      at the last byte.
     verification: "reported"
   print_information_valid_flags:
     description: "The valid-flag byte of print_information (ESC i z n1). Single byte, OR the bits."

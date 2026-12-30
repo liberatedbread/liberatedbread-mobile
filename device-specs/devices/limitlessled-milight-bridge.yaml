@@ -304,6 +304,23 @@ protocol_details:
       session_init: "20 00 00 00 16 02 62 3A D5 ED A3 01 AE 08 2D 46 61 41 A7 F6 DC AF D3 E6 00 00 1E"
       session_init_response: "28 00 00 00 11 00 02 <mac:6> <4 bytes> 00 01 <session_id1> <session_id2> 00 — session ids at bytes 19-20"
       command_frame: "80 00 00 00 11 <wb1> <wb2> 00 <seq> 00 <cmd:9 bytes> <zone 0-4> 00 <checksum>; checksum = sum of the last 11 bytes (cmd + zone + 00) & 0xFF; ack = 88 00 00 00 03 00 <seq> 00"
+      generation_check:
+        use: >
+          Tells v6 from legacy. The discovery reply on UDP 48899 cannot: the
+          documents show the same reply from both. Send session_init to the bridge.
+          A matching reply means v6; silence means legacy or no bridge.
+        port: 5987
+        request_hex: "200000001602623AD5EDA301AE082D466141A7F6DCAFD3E600001E"
+        reply_length: 22
+        reply_prefix_hex: "28000000110002"
+        reply_fields:
+          - {name: "mac", offset: 7, length: 6, notes: "Same MAC as in the discovery reply."}
+          - {name: "session_id1", offset: 19, length: 1}
+          - {name: "session_id2", offset: 20, length: 1}
+        no_reply_means: "legacy"
+        safe: "Opens a session; it does not change a light."
+        verification: "reported"
+        basis: "v6 side: published LimitlessLED v6 documents, not seen here. Legacy side: measured, the bridge here stayed silent on 5987 and 8899."
       keepalive: "D0 00 00 00 02 <wb1> <wb2> every ~5 s; reply D8 00 00 00 07 <mac:6> 01"
       rgbw_ww_cw_command_page: "31 00 00 08 <op> <arg> 00 00 00 (op 04 arg 01=on/02=off/05=night, 05 64=white, 01 hue x4, 02 saturation 00-64, 03 brightness 00-64, 05 kelvin 00-64, 06 mode 01-09); link 3D 00 00 08 00..., unlink 3E ..."
       bridge_lamp_command_page: "31 00 00 00 ... (iBox's own built-in LED)"

@@ -584,7 +584,7 @@ protocol_details:
         units: "network.units[]: deviceID (what a command addresses), uuid, address, name, type (the fixture id for GET /fixture/<id>), firmware"
         groups: "network.grid.cells[] where type is 2: groupID, name, and cells[] where type is 1, whose `unit` is a deviceID"
         scenes: "network.scenes[]: sceneID, name"
-      login_failure: "Both clients treat any status but 200 from POST /network/<id>/session as a refused login. Which one a wrong password gets is not recorded."
+      login_failure: "Both clients treat any status but 200 from POST /network/<id>/session as a refused login. A third client, lian/esp32-casambi, labels 401 and 403 as a wrong password; no recorded reply confirms which one is sent."
     current_public_base: "https://api.casambi.com"
     app_generation_base: "https://api.casambi.com/api/"
     route_difference: "The pinned public Classic client uses the no-/api flow below; the reviewed Android generation separately uses /api/ with the same ordered methods, not a full-sync GET"

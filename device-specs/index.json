@@ -5225,6 +5225,7 @@
       "display",
       "led_matrix"
     ],
+    "protocol_handler": "coolledx",
     "testing_status": "untested",
     "helpful_urls": [
       {
@@ -5232,6 +5233,12 @@
         "url": "https://github.com/UpDryTwist/coolledx-driver",
         "kind": "implementation",
         "description": "There is no vendor and no manual: these signs are unbranded AliExpress hardware sold to work with the CoolLED1248 app. This driver is the documentation.\n"
+      },
+      {
+        "title": "schulzad/coolled-sign-controller",
+        "url": "https://github.com/schulzad/coolled-sign-controller",
+        "kind": "implementation",
+        "description": "A second client, tested by its author on a 64x16 CoolLEDX. Source of the frame time unit and the animation size limit.\n"
       }
     ],
     "schema_version": "2020-12"
@@ -7106,6 +7113,12 @@
         "url": "https://device.report/m/da4939a0d75317b6ed3f20b08aba01c291473c6b8ffa39b377cbba10029d176d",
         "kind": "manual",
         "description": "Aggregator-hosted copy of the official model-specific E1/V8260 guide covering safety, setup, printing workflows and maintenance."
+      },
+      {
+        "title": "eufyMake Studio offline-use guide",
+        "url": "https://wiki.eufymake.com/en/software/device-management/user-guide-for-offline-use",
+        "kind": "vendor_support",
+        "description": "Vendor guide for the E1's own Wi-Fi hotspot (AP Mode) and for Studio's Offline Mode: how to turn each on, the network name and password, and what stops working offline."
       },
       {
         "title": "eufy-ink cloud-MQTT protocol and client (pinned)",
@@ -11433,7 +11446,7 @@
     "schema_version": "2020-12"
   },
   {
-    "name": "iRobot Roomba V4 family (cloud and model-specific local protocols)",
+    "name": "iRobot Roomba V4 family (2025 line, cloud and model-specific local protocols)",
     "path": "device-specs/devices/irobot-roomba-v4.yaml",
     "protocol": "wifi",
     "category": "robot",
@@ -11442,12 +11455,28 @@
     "aliases": [
       "Roomba 104 Combo",
       "Roomba 105",
+      "Roomba 115",
+      "Roomba 125",
       "Roomba 205",
+      "Roomba Mini",
+      "Roomba 405",
       "Roomba Combo 405",
+      "Roomba 415",
+      "Roomba 504",
+      "Roomba 505",
+      "Roomba 515",
+      "Roomba 575",
+      "Roomba 615 Combo",
+      "Roomba 675 Combo",
+      "Roomba 705",
       "Roomba Max 705 Vac",
       "W155040",
-      "V4 protocol",
-      "Roomba Combo Essential"
+      "Roomba 715",
+      "Roomba 725",
+      "Roomba 775",
+      "Roomba 875",
+      "Roomba 925",
+      "V4 protocol"
     ],
     "protocol_handler": "roomba_v4_cloud_mqtt",
     "openness": "undocumented",
@@ -11494,6 +11523,13 @@
     "category": "robot",
     "manufacturer": "iRobot (Picea Robotics since 2026-01)",
     "manufacturer_status": "active",
+    "aliases": [
+      "Roomba 675",
+      "Roomba Combo Essential",
+      "Roomba Vac Essential",
+      "Roomba Combo 10 Max",
+      "Braava jet m6"
+    ],
     "protocol_handler": "roomba_mqtt",
     "openness": "undocumented",
     "testing_status": "untested",
@@ -13797,7 +13833,7 @@
         "title": "Meizu-Myvu-SDK: captured init burst (asset)",
         "url": "https://github.com/Panny777/Meizu-Myvu-SDK/blob/81a2d3243e2c6edfbddfd22932706ebdf2a9d02a/myvu-core/src/main/assets/myvu/captured_init.txt",
         "kind": "implementation",
-        "description": "The opening app messages the SDK replays to wake the glasses' relay dispatcher. It is not reproduced in this spec; see protocol_details.init_burst."
+        "description": "The opening app messages the SDK replays to wake the glasses' relay dispatcher. protocol_details.init_burst.messages is decoded from it."
       },
       {
         "title": "Meizu-Myvu-SDK: BLE packet codec (BlePackets.java)",
@@ -15813,8 +15849,8 @@
       },
       {
         "title": "tristanseifert/pax-controller-test",
-        "url": "https://github.com/tristanseifert/pax-controller-test",
-        "description": "Open-source PAX BLE controller (Swift, ISC); source of the protocol details cited by the device page. Archived upstream."
+        "url": "https://web.archive.org/web/20240218133054/https://github.com/tristanseifert/pax-controller-test",
+        "description": "Open-source PAX BLE controller (Swift, ISC); source of the protocol details cited by the device page. Archived copy: the repository is no longer on GitHub."
       },
       {
         "title": "varenc/pax-app-bluetooth-server",
@@ -21391,6 +21427,24 @@
         "url": "https://github.com/pierosavi/withings-local/blob/52cfaa1f9157972373d34ce3021dbcd481c2f907/docs/protocol.md",
         "kind": "protocol_writeup",
         "description": "Public WPP framing, authentication, measurement, model and non-destructive lifecycle notes."
+      },
+      {
+        "title": "esphome-withings-wpp protocol reference (pinned)",
+        "url": "https://github.com/NavistAuLabs/esphome-withings-wpp/blob/4ec21409c9e522dfb007be74f877ecf4f9ee139a/components/withings_wpp/README.md",
+        "kind": "protocol_writeup",
+        "description": "A second, independent Body Smart reader's notes: the capture window, the two count bytes in the measurement metadata, unstable identity fields, error codes and ESP32 pairing traps. Source-available, noncommercial licence."
+      },
+      {
+        "title": "YourOwnWeigh WBS13 body-composition notes (pinned)",
+        "url": "https://github.com/TomAnthony/YourOwnWeigh/blob/642296fcd59ed0270bcc24a1a249b7f7e93f17c8/firmware/wbs13/v1311/BODY_COMPOSITION.md",
+        "kind": "protocol_writeup",
+        "description": "Where the impedance and status measurement types of Body Smart firmware 1311 are identified. The same project is the replacement-firmware route for owners who want Wi-Fi sync without the vendor."
+      },
+      {
+        "title": "Withings BLE protocol study: Body Smart (pinned)",
+        "url": "https://github.com/rworne/withings-ble-protocol-study/blob/dac47c32de5de0e755eb6d90fe292c830f5444f8/docs/BODY_SMART.md",
+        "kind": "protocol_writeup",
+        "description": "Body Smart firmware 1311 provisioning, feature tags, screen lists and firmware structure, with a family-wide command reference alongside."
       },
       {
         "title": "withings-local read-only client (pinned)",

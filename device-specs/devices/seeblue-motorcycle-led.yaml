@@ -57,9 +57,10 @@ device:
           network credential exchange and no pairing PIN. One caveat: after
           every connect the vendor app runs an app-level handshake on SEEBlue
           protocol 0x00 — a 7-byte message [0x00 + the last 6 bytes of the
-          phone's ANDROID_ID]. Whether the firmware rejects writes without it
-          is unverifiable from app code, so a "just write" client may or may
-          not work; implement the handshake to be safe.
+          phone's ANDROID_ID]. The app treats the connection as refused unless
+          the controller answers with 60 60 (protocol_details.session), so
+          the handshake may be a real gate. Whether the firmware ignores
+          writes without it is not known; always send it.
         ble:
           pairing_required: false
         steps:
@@ -148,13 +149,17 @@ services:
             Every command below writes its packet inside the SEEBlue envelope:
             [0x95][message_length][message_index][protocol_id][packet][checksum].
             The envelope's three variable bytes belong to the framing layer and
-            not to any command — message_index is a per-connection sequence
+            not to any command — message_index is a sequence
             number the client owns, and both message_length and the checksum are
             derived from the finished packet — so the templates below are the
             packet alone, per the framing contract in schema.json. They used to
             spell the framed form out with `{message_length}`/`{message_index}`/
             `{checksum}` placeholders that no command declared or could fill,
             which cost the whole spec its parse.
+
+            message_length counts the packet bytes only, not the index or the
+            protocol_id: a whole message is message_length + 5 bytes. Both
+            vendor apps build and read it that way.
 
             Full protocol_id map (from the app's bundled LED-glow library
             constants): 0x00 internal
@@ -175,19 +180,24 @@ services:
             (TAB). A get-features constant 0x80 exists with no observed
             call site.
 
-            The first message_index of a connection is not known: the app
-            code read here does not show where it starts.
+            message_index: the app starts at 0, adds one for each new message
+            and wraps after 255. A message sent again keeps its index. The
+            count starts when the app's Bluetooth service does, not at each
+            connection, so the handshake is message 0 only the first time.
+            See protocol_details.session for the reply to it.
         commands:
           post_connect_handshake:
             description: >
               Protocol 0x00, sent once after every connect and before any
               other command. The six bytes identify the client: the vendor
               app sends the last six of the phone's Android id. Generate six
-              random bytes once and keep them. Whether the controller checks
-              them, or needs this at all, is not known.
+              random bytes once and keep them. The controller answers on
+              protocol 0x02; protocol_details.session has the reply. Whether it
+              checks the six bytes is not known.
             protocol_id: 0x00
             command_id: 0
             template: [0x00, "{client_id}"]
+            retry: {attempts: 2, timeout_ms: 1000}
             parameters:
               client_id:
                 type: "bytes"
@@ -696,7 +706,7 @@ services:
     name: "LEDGlow Serial Data Service"
     notes: >
       Second service ("serial data channel" in the app) hosting the RX/notify
-      channel: SEEBlueLEManager fetches characteristic 0xFFE4 from THIS
+      channel: the vendor app fetches characteristic 0xFFE4 from THIS
       service, not from 0xFFE5.
     characteristics:
       - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
@@ -733,6 +743,35 @@ features:
         analysis) but no update has been observed and no image is
         available. The data service 0xFFE5 carries every ordinary command
         too, so it is not listed under `services`.
+
+protocol_details:
+  session:
+    verification: "reported"
+    basis: "Static analysis of both vendor apps, com.seeblue.ledglow_moto 1.1 and 1.9.1 and com.seeblue.ledglowv2 1.4.1. No capture is held."
+    message_length_counts: "packet bytes only"
+    message_bytes_beyond_message_length: 5
+    message_index: { first: 0, step: 1, wraps_after: 255, resend_keeps_index: true, reset_on_reconnect: false }
+    response:
+      protocol_id: 0x02
+      packet:
+        - { offset: 0, name: "answered_message_index" }
+        - { offset: 1, name: "answered_command_id", notes: "0 for the handshake." }
+        - { offset: 2, length: 2, name: "result", notes: "Handshake only." }
+    handshake:
+      command: "post_connect_handshake"
+      accepted_result: [0x60, 0x60]
+      otherwise: "The app disconnects and reports the connection as refused, or tries the next controller it found."
+      app_gives_up_after_ms: 2000
+    example:
+      notes: "Built from the envelope rules with a made-up client id. Not captured."
+      client_id_hex: "010203040506"
+      message_index: 0
+      handshake_frame_hex: "9507000000010203040506e4"
+
+remaining_unknowns:
+  - "Whether the controller accepts any six-byte client id, remembers the first one, or needs a reset to take another."
+  - "Whether the controller checks message_index, or only copies it into its reply."
+  - "Whether commands work without the handshake. No captured frame is held."
 
 entities:
   - platform: "light"

@@ -62,7 +62,9 @@ community clients successfully use a simpler 100 ms cadence.
 | `0x07` | Picture/curtain |
 | `0x08` | Laser |
 
-#### Speed (high nibble): 1-8 (slowest to fastest)
+#### Speed (high nibble): 0-7 (slowest to fastest)
+
+The vendor app shows these as 1 to 8. Speed 8 with "scroll right" is `0x71`.
 
 #### Bitmap Data (bytes 64+)
 

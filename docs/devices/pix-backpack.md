@@ -90,8 +90,9 @@ seconds drops any stale link.
 | `00000100-9552-4325-8021-a85f8136a5c4` | Pix RPC (Mini) | Mini variant — unconfirmed |
 | `0000180a-0000-1000-8000-00805f9b34fb` | Device Information | Firmware revision `00002a26-…`, hardware revision `00002a27-…` |
 
-Both original bases expose the same characteristics; pick the legacy base only if
-the device actually advertises it, otherwise V1. Characteristics (the `xxxx` part
+Both original bases expose the same characteristics. After connecting, look at the services
+the pack lists: if the legacy `0100` service is there, use the legacy base for every
+characteristic, otherwise V1. Characteristics (the `xxxx` part
 of `0000xxxx-e984-11e7-b78e-ffd6fcc3450f` / `…34510`, same under each base):
 `0101` RPC write, `0103`/`0104`/`0105` width/height/max frames (read), `0106`
 brightness (write, one byte 0–255), `0107`/`0108`/`0109` OTA, `0110` demo.
@@ -130,6 +131,11 @@ Frames are **one byte per pixel — an index into an RGB888 palette** — row-ma
 3. Upload each frame (SET_FRAME).
 4. Set durations, direction, then the real frame count.
 5. Optionally SAVE_TO_PERSISTENT_MEMORY so it plays on boot.
+
+The app sends no render-mode change after step 1. It defines an animation mode (1) but never
+uses it, so setting the frame count seems to start playback. Nobody has checked this on a
+pack; if the picture stays dark, try SET_CONFIG mode 1. The spec has the bytes of a small
+example upload.
 
 Scrolling text works by uploading 8×20 font sprites as ordinary frames and then a
 text config naming the sprite sequence.

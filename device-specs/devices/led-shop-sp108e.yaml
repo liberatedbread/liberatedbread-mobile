@@ -157,9 +157,9 @@ device:
         verified: false
         description: >
           Client joins the device's SoftAP, hands it the home Wi-Fi credentials
-          in a framed CMD_AP_NETWORK_CONFIG over TCP 8189 (SSID/password/token
+          in a framed CMD_AP_NETWORK_CONFIG over TCP 8189 (SSID and password
           XOR-obfuscated with per-frame random key bytes — obfuscation, not
-          crypto), then confirms on the device's UDP 8188 token broadcast by
+          crypto — and a one-time token in the clear), then confirms on the device's UDP 8188 token broadcast by
           sending CMD_AP_NETWORK_CONFIG_OK. UDP 8188 is the token-reply socket
           named by the method type; the credential exchange itself is TCP 8189.
         softap:
@@ -174,9 +174,9 @@ device:
           credential_encryption:
             algorithm: "XOR obfuscation with per-frame random key bytes"
             algorithm_steps:
-              - "Build the AP_NETWORK_CONFIG frame: [0x38, len_ssid, len_token, len_ipinfo, 0x26, 0x83, k0, (ssid XOR k0)..., k1, (token XOR k1)..., ipinfo...]."
+              - "Build the AP_NETWORK_CONFIG frame: [0x38, len_ssid, len_password, len_token, 0x26, 0x83, k0, (ssid XOR k0)..., k1, (password XOR k1)..., token...]. The token is not obfuscated."
               - "k0 and k1 are fresh random bytes chosen by the client per frame; each is transmitted in the clear immediately before the run it obfuscates."
-              - "Each SSID byte is XORed with k0; each token/password byte is XORed with k1. Decoding is the identical XOR."
+              - "Each SSID byte is XORed with k0; each password byte is XORed with k1. Decoding is the identical XOR."
               - "This is wire obfuscation only — the keys travel with the ciphertext. Treat the passphrase as exposed to anyone watching the SoftAP segment."
             notes: >
               Obfuscation-grade XOR, not encryption; there is no hardcoded key
@@ -190,12 +190,29 @@ device:
             actor: "client"
           - action: "Send framed CMD_CHECK_DEVICE (0xD5); expect the keyed 6-byte reply (key at reply[5])."
             actor: "client"
-          - action: "Send the CMD_AP_NETWORK_CONFIG (0x26) frame carrying the XOR-obfuscated home SSID, password and a client-chosen token."
+          - action: "Send the CMD_AP_NETWORK_CONFIG (0x26) frame carrying the XOR-obfuscated home SSID and password, and a client-chosen token. The bytes are in protocol_details.sp108e_protocol.provisioning."
             actor: "client"
-          - action: "Wait on UDP 8188 for the controller's broadcast reply: starts with START_FLAG (0x38), bytes[2..5] = device IP, remainder = token text."
+            request:
+              action: "CMD_AP_NETWORK_CONFIG (0x26), one frame to 192.168.4.1 TCP 8189"
+              arguments:
+                - name: "ssid"
+                  role: "ssid"
+                  type: "string"
+                  description: "Home network name, UTF-8, 1-255 bytes, XORed with k0."
+                  required: true
+                - name: "password"
+                  role: "passphrase"
+                  type: "string"
+                  description: "Home network password, UTF-8, XORed with k1. Empty for an open network."
+                  required: true
+                - name: "token"
+                  type: "string"
+                  description: "Fresh random text the controller echoes back. The vendor app sends 32 lowercase hex digits. Not obfuscated."
+                  required: true
+          - action: "Wait on UDP 8188 for the controller's broadcast reply: byte 0 = START_FLAG (0x38), bytes 2-5 = the controller's IP (it must equal the packet's source address), byte 6 = token length, then the token text."
             actor: "client"
             expect: "The token in the reply matches the token sent."
-          - action: "On token match, send framed CMD_AP_NETWORK_CONFIG_OK (0x27) over TCP 8189."
+          - action: "On token match, send CMD_AP_NETWORK_CONFIG_OK (38 01 02 03 27 83) over TCP 8189 to the IP in the reply."
             actor: "client"
             expect: "The device joins the home network and is thereafter found by the /24 TCP-8189 scan."
         troubleshooting:
@@ -326,13 +343,50 @@ protocol_details:
         the three nonce bytes of CMD_CHECK_DEVICE / CMD_GET_DEVICE_NAME. Device
         echoes the key: discovery reply byte 0, AP-mode check reply byte 5.
       provisioning_frame: >
-        CMD_AP_NETWORK_CONFIG: [0x38, len_ssid, len_token, len_ipinfo, 0x26,
-        0x83, k0, ssid^k0..., k1, token^k1..., ipinfo...] — XOR obfuscation with
-        per-frame random key bytes k0/k1.
+        CMD_AP_NETWORK_CONFIG: [0x38, len_ssid, len_password, len_token, 0x26,
+        0x83, k0, ssid^k0..., k1, password^k1..., token...]. k0 and k1 are
+        random per frame. An earlier version of this file called the password
+        "token" and the token "ipinfo"; the vendor app settles it.
       provisioning_reply: >
         UDP 8188 broadcast during provisioning: byte 0 = START_FLAG (0x38),
-        bytes[2..5] = device IP, remainder = token text. On match the client
-        TCP-sends CMD_AP_NETWORK_CONFIG_OK (0x27).
+        byte 1 not explained, bytes 2-5 = device IP, byte 6 = token length,
+        then the token text. On match the client TCP-sends
+        CMD_AP_NETWORK_CONFIG_OK (0x27) to that IP.
+    provisioning:
+      verification: "reported"
+      basis: "Static reading of LED Shop 1.13.0 (com.cdc.ledshop). Not tried on hardware."
+      request_transport: "TCP 192.168.4.1:8189"
+      request_layout:
+        - {name: "start_flag", length: 1, value: 0x38}
+        - {name: "ssid_length", length: 1}
+        - {name: "password_length", length: 1}
+        - {name: "token_length", length: 1}
+        - {name: "command", length: 1, value: 0x26}
+        - {name: "end_flag", length: 1, value: 0x83}
+        - {name: "k0", length: 1, source: "random; the app avoids 0x38 and 0x83"}
+        - {name: "ssid", length_from: "ssid_length", xor_with: "k0"}
+        - {name: "k1", length: 1, source: "random; the app avoids 0x38 and 0x83"}
+        - {name: "password", length_from: "password_length", xor_with: "k1"}
+        - {name: "token", length_from: "token_length"}
+      reply_transport: "UDP, local port 8188"
+      reply_layout:
+        - {name: "start_flag", offset: 0, length: 1, value: 0x38}
+        - {name: "unexplained", offset: 1, length: 1}
+        - {name: "device_ip", offset: 2, length: 4, notes: "Must equal the packet's source address."}
+        - {name: "token_length", offset: 6, length: 1}
+        - {name: "token", offset: 7, length_from: "token_length", notes: "Must equal the token sent."}
+      confirm_hex: "380102032783"
+      confirm_transport: "TCP to device_ip:8189"
+      unknown: "Which network the client must be on to hear the reply, and how long the controller takes to send it."
+      example:
+        note: "Invented values."
+        ssid: "HomeNet"
+        password: "secret12"
+        token: "00112233445566778899aabbccddeeff"
+        k0: 0x5a
+        k1: 0xa5
+        request_hex: "3807082026835a1235373f143f2ea5d6c0c6d7c0d194973030313132323333343435353636373738383939616162626363646465656666"
+        reply_hex: "3800c000020a203030313132323333343435353636373738383939616162626363646465656666"
     sequencing: >
       Serialize commands; 200 ms inter-command delay; drop non-exempt commands
       while device reports off (exempt: toggle, get/set name, sync, record-num,
@@ -592,8 +646,7 @@ entities:
       TOGGLE on the wire: a consumer implementing turn_on/turn_off must read
       sync byte [1] first and send toggle_power only when it disagrees.
     commands:
-      turn_on: "toggle_power"
-      turn_off: "toggle_power"
+      toggle: "toggle_power"
       set_color: "set_color"
       set_brightness: "set_brightness"
       set_effect: "set_mode"

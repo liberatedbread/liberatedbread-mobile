@@ -804,31 +804,38 @@ protocol_details:
         every DK roll brother_ql lists for this model rather than the eleven
         this block used to. ESC i z takes the media width/length in mm.
 
-# The raster language's opcodes, one entry per Brother command, in the shape
-# this spec already used (`payload_hex` + description). The top-level
-# `commands` schema has no raw-byte-stream transport arm (its `transport`
-# enum stops at tcp-json), so these are documentary rather than executable
-# by a generic renderer — `payload_hex` is an undeclared key the schema
-# tolerates. Names follow Brother's Raster Command Reference; bytes are
-# transcribed from it and from brother_ql's raster.py, which builds exactly
-# these against real QL hardware. `<...>` marks a parameter, described in
-# `parameters` with its width and byte order.
+# The raster language's opcodes, one entry per Brother command. `value` is the
+# whole command; `template` has holes, filled from `parameters`. The same bytes
+# go over every connection (TCP 9100, LPR, FTP, Bluetooth SPP, USB), so no
+# `transport` is named: the schema's list has no plain TCP byte stream. Names
+# follow Brother's Raster Command Reference; the bytes come from it and from
+# brother_ql's raster.py, which sends them to real QL printers.
 commands:
   invalidate:
     description: "Invalidate — 200 bytes of 0x00 (print_geometry.invalidate_bytes) that flush any half-eaten command from the printer's buffer. First thing in a job; brother_ql sends switch_dynamic_command_mode once before it as well."
-    payload_hex: "00 (x200)"
+    value:
+      [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
     verification: "reported"
   initialize:
     description: "ESC @ — reset job state (page counter, mode flags) without touching loaded-media sensing."
-    payload_hex: "1B40"
+    value: [0x1B, 0x40]
     verification: "reported"
   status_information_request:
     description: "ESC i S — request the 32-byte status reply (header 80 20 42; layout in brother_ql_raster_protocol.status_reply). The Media Width and Printer Errors sensors read this reply."
-    payload_hex: "1B6953"
+    value: [0x1B, 0x69, 0x53]
     verification: "reported"
   switch_dynamic_command_mode:
     description: "ESC i a <mode> — select the command set: 00 ESC/P, 01 raster (everything here), 03 P-touch Template. Sent at the head of every raster job."
-    payload_hex: "1B6961 <mode>"
+    template: [0x1B, 0x69, 0x61, "{mode}"]
     verification: "reported"
     parameters:
       mode:
@@ -846,7 +853,7 @@ commands:
       first page, 1 after), trailing 0x00. A die-cut job on the DK-11241
       roll (Brother's catalogue calls it 102x152; the media table above and
       brother_ql send 153): 1B 69 7A 8E 0B 66 99 <rows u32LE> 00 00.
-    payload_hex: "1B697A <flags> <media_type> <width_mm> <length_mm> <rows u32LE> <page> 00"
+    template: [0x1B, 0x69, 0x7A, "{flags}", "{media_type}", "{width_mm}", "{length_mm}", "{rows}", "{page}", 0x00]
     verification: "reported"
     parameters:
       flags:
@@ -866,6 +873,7 @@ commands:
         description: "Label length in mm for die-cut; 0 for continuous."
       rows:
         type: "uint32"
+        endianness: "little"
         description: "Raster line count for this page, LITTLE-endian."
       page:
         type: "uint8"
@@ -873,7 +881,7 @@ commands:
         description: "0 on the first page of a job, 1 on later pages."
   auto_status_notification:
     description: "ESC i ! <mode> — 0x00 turns automatic status notifications on (the printer pushes the 32-byte reply on completion, error and phase change), 0x01 turns them off."
-    payload_hex: "1B6921 <mode>"
+    template: [0x1B, 0x69, 0x21, "{mode}"]
     verification: "reported"
     parameters:
       mode:
@@ -883,7 +891,7 @@ commands:
         description: "0x00 notify, 0x01 do not notify."
   various_mode:
     description: "ESC i M <flags> — bit 6 (0x40) auto-cut on; brother_ql sends 0x40 for auto-cut."
-    payload_hex: "1B694D <flags>"
+    template: [0x1B, 0x69, 0x4D, "{flags}"]
     verification: "reported"
     parameters:
       flags:
@@ -892,7 +900,7 @@ commands:
         description: "0x40 = auto-cut; 0x00 = off."
   cut_each:
     description: "ESC i A <n> — cut every n labels (1 = after each)."
-    payload_hex: "1B6941 <n>"
+    template: [0x1B, 0x69, 0x41, "{n}"]
     verification: "reported"
     parameters:
       n:
@@ -901,7 +909,7 @@ commands:
         description: "Pages between cuts."
   advanced_mode:
     description: "ESC i K <flags> — expanded mode: bit 3 (0x08) cut at end, bit 6 (0x40) 600-dpi length mode (not on this 300-dpi head), bit 0 (0x01) two-colour (QL-8x0 only). brother_ql sends 0x08."
-    payload_hex: "1B694B <flags>"
+    template: [0x1B, 0x69, 0x4B, "{flags}"]
     verification: "reported"
     parameters:
       flags:
@@ -910,16 +918,17 @@ commands:
         description: "0x08 = cut at end."
   margin_amount:
     description: "ESC i d <dots u16 LE> — feed/margin amount in dots; 35 (0x23 0x00) on continuous rolls (print_geometry.feed_margin_dots), 0 on die-cut."
-    payload_hex: "1B6964 <dots u16LE>"
+    template: [0x1B, 0x69, 0x64, "{dots}"]
     verification: "reported"
     parameters:
       dots:
         type: "uint16"
+        endianness: "little"
         default: 35
         description: "Margin in dots, LITTLE-endian."
   compression_mode:
     description: "M <mode> — 0x02 turns PackBits (TIFF) compression of raster rows on, 0x00 off. Rows keep their 67 00 <n> framing; <n> becomes the compressed length."
-    payload_hex: "4D <mode>"
+    template: [0x4D, "{mode}"]
     verification: "reported"
     parameters:
       mode:
@@ -929,7 +938,7 @@ commands:
         description: "0x02 compressed, 0x00 raw."
   raster_line:
     description: "g 00 <n> <n bytes> — one print line, 1 bit per dot, MSB first, 1 = black, mirrored left-to-right before packing (print_geometry.mirror_rows), padded white to 162 bytes; n = 162 uncompressed or the PackBits length when compression_mode is on."
-    payload_hex: "6700 <n> <row bytes>"
+    template: [0x67, 0x00, "{n}", "{row}"]
     verification: "reported"
     parameters:
       n:
@@ -941,19 +950,19 @@ commands:
         description: "The row: 162 raw bytes, or its PackBits encoding."
   zero_raster_line:
     description: "Z — one entirely white print line; saves sending 162 zero bytes."
-    payload_hex: "5A"
+    value: [0x5A]
     verification: "reported"
   print:
     description: "FF (0x0C) — print the page and keep the job open for another (multi-page jobs)."
-    payload_hex: "0C"
+    value: [0x0C]
     verification: "reported"
   print_with_feeding:
     description: "SUB (0x1A) — print the final page, feed and cut per the mode flags; ends the job."
-    payload_hex: "1A"
+    value: [0x1A]
     verification: "reported"
 
 remaining_unknowns:
-  - "The top-level `commands` schema has no raw-byte-stream transport, so the raster opcodes above are documentary (`payload_hex`, an undeclared key) rather than executable by a generic renderer; a `tcp-raw`/`byte-stream` transport arm with `value`/`template` is the missing piece."
+  - "The top-level `commands` schema has no raw-byte-stream transport, so the raster opcodes above give their bytes (`value`/`template`) but name no `transport`; a `tcp-raw` value there is the missing piece."
   - "Narrow-media centring (right_margin_dots on the smallest rolls) is transcribed from brother_ql and has not been driven on this unit; the mobile handler's caveat that it is a calibration question stands."
   - "No job from this document has been printed by this project (device.testing is untested); every opcode is `reported` from Brother's reference and brother_ql."
 

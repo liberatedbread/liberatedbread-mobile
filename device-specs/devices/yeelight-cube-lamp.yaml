@@ -153,11 +153,9 @@ device:
       server-driven (page-*.yeelight.com webviews) or lives in newer app
       builds / the Yeelight Station PC app. Two paths exist in principle:
       standard Matter commissioning over BLE (the dock carries a Matter QR)
-      and the vendor app + cloud account flow. Whether LAN control (TCP
-      55443) needs an explicit "LAN control" toggle on the cube — and where
-      that toggle lives given the app gap — is not settled by hardware here,
-      but a community cube driver lists LAN Control as a prerequisite (see
-      device.pairing). Verify with hardware before writing a wizard from this.
+      and the vendor app + cloud account flow. LAN Control must be switched on
+      in the vendor app before TCP 55443 answers (device.pairing). Two
+      community cube projects say so; it has not been checked on a cube here.
     methods:
       - type: "ble_provisioning"
         name: "Matter commissioning — no Yeelight account"
@@ -192,10 +190,9 @@ device:
           local_alternative: >
             Yes — and it is the preferred path. Matter commissioning over BLE
             (the ble_provisioning method above) needs no Yeelight account and
-            no Yeelight cloud, and the LAN control port (TCP 55443) is
-            reachable directly once the lamp is on the network. Unverified
-            caveat: whether some firmware gates 55443 behind a "LAN control"
-            toggle that only the vendor app can set is an open question.
+            no Yeelight cloud. TCP 55443 also works without the cloud, but
+            only after LAN Control has been switched on once in the vendor
+            app (device.pairing).
     factory_reset:
       applicable: true
       confidence: medium
@@ -250,8 +247,8 @@ device:
         commissioning session (SPAKE2+ against the setup PIN), so
         `device_encrypted` describes that path. The vendor-app path's
         credential transport was not recovered (no cube code in the acquired
-        APK). Post-setup LAN control on 55443 is unauthenticated once LAN
-        control is on: anything on the LAN can drive the lamp.
+        APK). Control on 55443 is unauthenticated once LAN Control
+        is on: anything on the LAN can drive the lamp.
 
   pairing:
     required: false
@@ -339,8 +336,8 @@ protocol_details:
     transport: "JSON over raw TCP (control and reverse-TCP music mode); SSDP-like multicast (discovery)"
     port: 55443
     authentication: >
-      None on the wire. Access is gated by the device's LAN-control setting;
-      once enabled, any host on the LAN may connect. Segment accordingly.
+      None on the wire. Port 55443 answers only when the lamp's LAN Control
+      setting is on (community-reported; device.pairing). Then any host on the LAN may connect. Segment accordingly.
     framing: >
       Each message is a single-line JSON document terminated by \r\n, in both
       directions. Requests: {"id":<int>,"method":"<name>","params":[...]} — the

@@ -33,10 +33,10 @@ device:
     frame, another decodes a frame back to JSON); replies come back as
     {"ack":{...},"sno":N}. Same wire frame as BLE: [0xAA, 0x55, 0xFF, 0xFF,
     len (u16-LE), sno (u16-LE), flags (0xC1), subflag, ...payload,
-    checksum (u16-LE additive)] — over UDP each datagram chunk additionally
-    carries an outer u16-LE length prefix (the app's packet builder), and large
-    payloads are split into 180-byte chunks (120 on the app's other send
-    path) with a ~5 ms inter-packet interval.
+    checksum (u16-LE additive)], and one UDP datagram is one such frame with
+    nothing in front. The app's native library puts a u16-LE length before each
+    frame it returns; the app uses that to cut the stream into frames and drops
+    it before it sends, over UDP and over BLE alike.
     Command vocabulary matches the AUTOBABA / NYAN specs (power, light 1-15,
     get dev_info/param_dev/param_wifi, delete del_all, rotate, pgm_play) and
     adds platform commands seen only in this app: dispatch, show_dev,
@@ -76,12 +76,11 @@ device:
         udp_broadcast:
           port: 9090
           broadcast_address: "255.255.255.255"
-          # u16le 14, then the 14-byte frame for sequence 1:
-          # aa 55 ff ff | 08 00 | 01 00 | c1 03 0a 00 | d4 03. The leading
-          # length is what protocol_details...udp.framing says a datagram
-          # carries. Nobody has sent this to a Wi-Fi panel; if one stays
-          # silent, try the frame without it.
-          probe_hex: "0e00aa55ffff08000100c1030a00d403"
+          # The bare 14-byte frame for sequence 1:
+          # aa 55 ff ff | 08 00 | 01 00 | c1 03 0a 00 | d4 03. The app drops
+          # the length its library puts in front (udp.framing below). Nobody
+          # has sent this to a Wi-Fi panel.
+          probe_hex: "aa55ffff08000100c1030a00d403"
           passive_ok: false
           response_format: "binary"
           identity_mapping:
@@ -261,15 +260,15 @@ remaining_unknowns:
     claims the BLE signals as the family fallback; this spec claims only
     the Wi-Fi path.
   - >
-    Whether a datagram really carries the u16 length in front. The BLE side
-    of the same app was read the same way, and the one panel measured over
-    BLE (AUTOBABA) takes frames without it.
+    How a Wi-Fi panel answers. Reading the app shows one bare frame per
+    datagram; no Wi-Fi panel has been tried or captured.
   - >
     Whether a Wi-Fi panel accepts the raw GIF upload the AUTOBABA takes. The
     program structure this app sends instead is known only as JSON, not as
     TLV bytes, so it cannot be built from this spec.
   - >
-    What the 180 of a 180-byte datagram chunk counts (framing above).
+    The largest datagram a panel takes. The app cuts nothing for UDP, so it is
+    the largest frame its library builds, which was not measured.
   - >
     The UDP dev_info probe on the wire and the reply sender address
     (192.168.4.1 expected) -- taken from the app's UDP/TLV code path, not
@@ -291,13 +290,17 @@ protocol_details:
           255.255.255.255:9090. The app learns the device address from the
           reply sender (as the app does) rather than hardcoding 192.168.4.1.
         framing: >
-          Each datagram chunk carries an outer u16-LE length prefix followed by
-          that many bytes of 0xAA55-framed TLV payload
-          (the app's packet builder). Large sends are split into 180-byte
-          chunks (120 on the app's other send path) at ~5 ms intervals.
-          Whether the 180 includes the 2-byte prefix, and whether each later
-          piece of a split frame carries a prefix of its own, is not known.
-          Replies decode through the same TLV layer to JSON.
+          One datagram is one whole 0xAA55 frame, with no length in front and
+          no further splitting. The app's native library returns a stream of
+          u16-LE length plus frame; the app reads each length to cut the
+          stream, drops it, and sends the frames one at a time, the next one
+          after the reply to the last. The app also holds a routine that cuts
+          180-byte pieces, but nothing calls it. This corrects an earlier
+          reading here that each datagram carried the length. Replies decode
+          through the same TLV layer to JSON.
+        datagram_prefix: "none"
+        frames_per_datagram: 1
+        verification: "reported"
         retry: "Vendor app: up to 10 resends at 8 s intervals until an ACK-shaped reply (matching sno) arrives; error replies are {\"cmd\":\"err\"} / {\"cmd\":\"failed\"}."
         receive_buffer: 1024
     sequence:
@@ -382,16 +385,18 @@ services:
         properties: ["write_without_response"]
         framing:
           scheme: "popled_frame"
-          length_prefix: true
-          max_chunk_size: 180
+          length_prefix: false
+          max_chunk_size: 120
         notes: >
-          Ordinary BLE commands use an outer u16-LE length prefix before the
-          inner AA55 frame; this is not proven to be optional on this variant.
-          The public LOY client's captured power-on is 10 00 aa 55 ff ff 0a
-          00 03 00 c1 02 04 02 00 01 d4 03, where the outer value 0x0010 counts
-          the following 16 bytes. AUTOBABA is the separately capture-proven
-          unprefixed exception, not a family-wide rule. The UDP datagram
-          prefix remains declared above. Notifications carry no outer prefix.
+          A command starts with the AA55 frame itself, no length in front:
+          power-on at sequence 3 is aa 55 ff ff 0a 00 03 00 c1 02 04 02 00 01
+          d4 03. This app drops the length its library adds before it writes,
+          captures of the LOY SPACE app show bare frames, and the AUTOBABA
+          backpack answers them. One public client, icedac/open-loyspace,
+          sends a u16-LE length first and reports that its panel reacts. This
+          app sets its Bluetooth library to cut long frames into 120-byte
+          writes. Notifications carry the bare frame too. Reported; no LED
+          space panel was measured.
         commands:
           # The wire form of each command is the packet inside the AA55
           # frame: C1, then 02 to set or 03 to ask, then the TLVs.

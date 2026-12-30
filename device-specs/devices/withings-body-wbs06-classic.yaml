@@ -16,7 +16,9 @@ device:
       from withings-local v0.5.0 at 52cfaa1f9157972373d34ce3021dbcd481c2f907,
       including its WBS06 notes, WPP codec/auth/measures and native BlueZ
       RFCOMM listener. Upstream's one-scale hardware result is reported, not
-      verification by this project.
+      verification by this project. Nobody else has published the incoming
+      Classic path; what other public Withings work adds around it is under
+      evidence.corroboration.
   testing:
     status: "untested"
     notes: >
@@ -51,12 +53,14 @@ device:
     this integration. Unknown/other measure types stay private raw data and
     must not create composition sensors. No SYNC_OK is sent or echoed.
 
-    The session is read-only apart from PROBE/challenge housekeeping and
-    DISCONNECT. No delete, association, roster/user, unit, Wi-Fi, clock,
-    setup or firmware operation is declared. WBS06 v551 and WBS05S patch
-    claims are excluded, as is every YourOwnWeigh replacement-service or
-    firmware path; those are different evidence and do not change this stock
-    local Classic protocol.
+    The measurement session reads and closes; it changes nothing on the
+    scale. That is what the source integration runs, not the limit of the
+    protocol. protocol_details.writes lists the WPP writes the public work
+    documents for this family (set the clock, clear the store, turn Wi-Fi
+    off, restore the association key, write the user list), each with its
+    evidence. None has been reported on a WBS06 over this Classic link, and
+    the entries say which model each was seen on. Replacing the firmware is
+    a separate route with its own project (YourOwnWeigh), noted there too.
 
     A 32-character per-association `kl` is required from an existing owner
     association. It can be pasted or retrieved once from the owner's account;
@@ -110,7 +114,14 @@ device:
           provider: "Withings account association data, account model 7"
           account_required: true
           local_alternative: "The primary bt_classic_pairing method: use an existing kl, local Just Works bond and BlueZ listener; daily synchronization needs no cloud session."
-          notes: "Use only the owner's account and refuse an ambiguous account with several WBS06 scales. This spec does not implement account login or roster provisioning."
+          notes: >
+            Use only the owner's account and refuse an ambiguous account with
+            several WBS06 scales. This spec does not implement account login
+            or roster provisioning. The lookup needs an email and password
+            login (not Apple, Google or an emailed code) and two-factor
+            authentication switched off while it runs: the legacy account API
+            answers status 239 otherwise, which withings-local up to v0.5.1
+            showed as "no matching scale".
         steps:
           - action: "Retrieve only the existing WBS06 kl with the public integration's owner helper, store it in a secret store, then continue with the offline Classic setup."
             actor: "user"
@@ -140,7 +151,7 @@ device:
           actor: "user"
     credentials:
       wifi_passphrase_protection: "not_applicable"
-      stored_on_device: ["Existing association key material and settings (not modified)", "Classic BR/EDR bond"]
+      stored_on_device: ["Association key material and settings (unchanged by the read session; see protocol_details.writes)", "Classic BR/EDR bond"]
       issued_to_client: ["32-character per-association kl", "Classic BR/EDR bond/trust and configured scale address"]
       notes: "Never commit kl, account identifiers, real Bluetooth addresses, user IDs, roster names, measurements or raw HCI captures. Test fixtures use placeholders only."
   pairing:
@@ -228,7 +239,19 @@ bluetooth_classic:
     verification: "reported"
     notes: "Both host profiles accept the same FragFsm/WPP session shape. The profile_uuid selects one for this serial declaration; the other is an equivalent listener, not a fallback to probe concurrently."
   verification: "reported"
-  notes: "Direction is scale -> previously registered host listener. A BLE role of unknown is scoped to this measurement spec: separate setup/association GATT behavior is not declared and is not a measurement fallback."
+  notes: >
+    Direction is scale -> previously registered host listener. A BLE role of
+    unknown is scoped to this measurement spec: separate setup/association
+    GATT behavior is not declared and is not a measurement fallback. The BLE
+    half does exist: YourOwnWeigh's bridge reaches a WBS06 in setup mode on
+    the WITH service 00000020-5749-5448-0007-000000000000 with characteristic
+    00000024-5749-5448-0007-000000000000 (model group 0007, the same 7 the
+    account lists this scale under) for identity and its firmware work, and
+    reports the radio as a dual-mode BCM4343A1. Whether that characteristic
+    serves stored measurements to an authenticated peer in normal mode has
+    not been reported by anyone, which is why the role stays unknown instead
+    of secondary_control. A BLE scanner that sees model group 0007 has found
+    this scale, not a second way to read it.
 
 initialization:
   - description: "On an accepted configured-address socket, receive FragFsm RESET 01 00 (10-second budget, then 0.5-second settle), run PROBE with app version 8050004 and a 15-second authentication budget, strictly verify both SHA-1 proofs, then issue only the WPP reads."
@@ -277,7 +300,7 @@ protocol_details:
         - "After verified mutual authentication, request BATTERY_PERCENT 261. Object 263 is uint16 BE percent. On failure retain the previous valid value; do not substitute zero."
         - "Request CONNECT_REASON 273. Object 280 is uint16 BE: 1 button, 2 weigh-in. Last successful sync advances after every verified session, even without new measurements."
         - "Request STORED_MEASURE 271 with object 276 {action:u8=0, rc:int8=0}. Object 277 is {count:int16 BE, oldest_time:int32 BE, wifi_configured:int8 BE}."
-        - "If count > 0, request the same command with action=1 and collect ALL messages through NULL TLV 256. Action=2/delete is prohibited."
+        - "If count > 0, request the same command with action=1 and collect ALL messages through NULL TLV 256. Action 2 deletes the store; this session does not send it (see writes.delete_all)."
         - "Do NOT send or echo SYNC_OK; its model-specific effect is unproven. Finish with DISCONNECT 272 without waiting for a reply, then close the accepted socket."
       stored_meta: "uid:u32 BE | valid:u8 | slot_count:u8 | user_ids[slot_count]:u32 BE | attrib:u8 | time:u32 BE. time is UTC Unix seconds. Only the first `valid` IDs are meaningful. A malformed META drops its following values, never attaches them to the prior group."
       stored_data: "Exactly 8 bytes: value:int32 BE | type:u16 BE | exponent:int16 BE. Decimal value = raw * 10^exponent; preserve raw triple and decimal precision. 72345e-3 = 72.345 kg for type 1."
@@ -292,7 +315,9 @@ protocol_details:
         battery: "Object 263, uint16 BE percent."
         last_sync: "Host timestamp after a fully verified session, not a scale measurement."
         excluded: "No fat ratio/mass, muscle, water, bone, heart rate, visceral fat, BMR, metabolic-age or other composition sensor. Preserve unknown types privately without names/units."
-      errors: "ERROR object 272 is {command:u16 BE, error:int32 BE}; surface -2 busy, -3 unsupported, -4 rejected, -5 unauthenticated, -8 invalid arguments, -9 arguments not set without automatic retries."
+      errors: "ERROR object 272 is {command:u16 BE, error:int32 BE}; surface -2 busy, -3 unsupported, -4 rejected, -5 unauthenticated, -6 authentication failed, -8 invalid arguments, -9 arguments not set without automatic retries. -5 answers any request made before the challenge exchange completes; -6 is reported on Body Smart for a wrong kl and is listed here as the family's meaning, not as a WBS06 observation."
+      clock: "META time is whatever the scale's clock says, and the read session does not set it (writes.time_set does). A Body+ is reported to count from power-on after a battery change until its time is set. Hold back a weigh-in whose time is implausibly old instead of publishing it; a scale in Bluetooth mode that only this listener talks to has nothing correcting its clock."
+      store: "No SYNC_OK and no delete means every session returns the whole store. Nothing here says how many weigh-ins a WBS06 keeps or what it does when full; a Body+ is reported to keep 16. The vendor app clears the store when it syncs, so records can disappear between two sessions without this client having done anything."
     test_vectors:
       provenance: "Synthetic placeholder MAC, invented kl/challenges and invented weight/fat-ratio values. The fat-ratio value tests generic codec scaling only and is NOT a WBS06 composition capability or real health datum."
       mac: "aa:bb:cc:dd:ee:ff"
@@ -326,13 +351,85 @@ protocol_details:
         expected_group_count: 3
         cross_sync_rule: "First publication emits all three; an identical reread emits none, with separate attribution preserved."
       list_end_hex: "01 01 0f 00 04 01 00 00 00"
+      write_vectors:
+        provenance: "Built from the layouts in protocol_details.writes with invented values; not captured."
+        time_set_hex: "01 05 01 00 14 05 01 00 10 65 53 f1 00 00 00 0e 10 00 00 00 00 00 00 0e 10"
+        time_set_fields: {utc: 1700000000, gmt_offset: 3600, dst_change_time: 0, next_gmt_offset: 3600}
+        time_set_reply_hex: "01 05 01 00 08 05 02 00 04 ff ff ff fe"
+        time_set_reply_fields: {drift: -2}
+        delete_all_hex: "01 01 0f 00 06 01 14 00 02 02 00"
+        wifi_off_hex: "01 01 09 00 05 01 0e 00 01 00"
+        setup_ok_hex: "01 01 13 00 00"
       fragfsm_wrapped_measurement_hex: "01 01 00 38 01 01 0f 00 33 01 16 00 17 00 00 00 07 01 03 00 00 00 2a 00 00 de ad 00 00 be ef 00 65 53 f1 00 01 17 00 08 00 01 1a 99 00 01 ff fd 01 17 00 08 00 00 00 d7 00 06 ff ff"
-  prohibited_writes:
-    measurements: "No STORED_MEASURE action=2/delete and no body-composition publication."
-    onboarding: "No association 308, roster/session 269, setup 275, user/unit 274, local self-keying or factory-reset command."
-    network_clock_firmware: "No Wi-Fi, TIME_SET 1281 or firmware writes."
-    sync_ok: "Never sent or echoed on WBS06."
-    other_protocols: "No WBS06 v551 or WBS05S firmware patch claim and no YourOwnWeigh replacement service, host re-pointing or OTA path."
+  writes:
+    scope: "What the public work knows how to send to this family beyond the read session, carried here in the same FragFsm DATA wrapper. Nothing below has been reported on a WBS06 over the incoming Classic link: each entry names the model it was seen on, and all of it is unverified for this scale. `advanced` follows the repository's disclosure rule: it marks a write that can lose data or lock a reader out and says how to recover; it does not mean withheld."
+    sync_ok:
+      command: 277
+      request: "Empty payload, after a complete read."
+      reply: "Echo."
+      effect: "Tells the scale the session finished. On Body Smart it neither deletes nor marks records."
+      evidence: "Required on Body Smart and Body+. The source integration deliberately leaves it out on WBS06 because nobody has shown what it does there; its one scale kept syncing without it."
+      advanced: false
+      notes: "Unsent on WBS06 and its effect unestablished. A client that tries it should read and save the store first and report what happened."
+    time_set:
+      command: 1281
+      request: "TLV 1281 = utc:u32 BE | gmt_offset:int32 BE (seconds) | dst_change_time:u32 BE | next_gmt_offset:int32 BE. A client with no daylight-saving rule to hand sends 0 for dst_change_time and repeats gmt_offset."
+      reply: "TLV 1282 = drift:int32 BE, the seconds the scale's clock was off before the write."
+      effect: "Sets the scale's clock. A Body+ then rebases the timestamps of the weigh-ins it already holds."
+      evidence: "Sent on every connect by an ESP32 reader on Body Smart and by openwithings on Body+, and by the vendor app during its sync. Not sent by the source integration; unreported on WBS06."
+      advanced: false
+      notes: "This is what makes `time` trustworthy, and the drift reply bounds how far earlier timestamps were off. Send it after authentication and before reading. A client that dedupes on time should expect records read before a correction to come back under new timestamps once."
+    delete_all:
+      command: 271
+      request: "TLV 276 = {action:u8=2, rc:int8=0}."
+      reply: "Echo. A Body+ with no users answers rc=-1."
+      effect: "Empties the scale's store of weigh-ins."
+      evidence: "The vendor app sends it after uploading. openwithings sends it by default on Body+. Unreported on WBS06."
+      advanced: true
+      advanced_reason: "Erases every stored weigh-in from the scale. Nothing brings them back, and the vendor app will never receive them. Read and save the whole store with action 1 in the same session first."
+    setup_ok:
+      command: 275
+      request: "Empty payload, sent after SYNC_OK in a setup-mode session (one that began with PROBE_REPLY, not a challenge)."
+      reply: "Echo."
+      effect: "Closes a setup-mode session cleanly. Without it the scale shows Setup failed."
+      evidence: "openwithings on Body+ and an ESP32 reader on Body Smart. Unreported on WBS06, whose scale shows Setup failed after pairing in the source integration's test."
+      advanced: false
+    wifi_off:
+      command: 265
+      request: "TLV 270 = enable:int8 = 0. Command 260 with an empty payload first returns TLV 260 carrying the configured network name."
+      reply: "Echo; GET_STATE afterwards reports wifi_configured 0."
+      effect: "Puts the scale in Bluetooth mode: it stops uploading over Wi-Fi and advertises after each weigh-in instead. This is the mode change the setup steps otherwise send the owner to the vendor app for."
+      evidence: "openwithings on Body+ firmware 1651, in a setup-mode session. The vendor app's Bluetooth-mode choice is described by withings-local as this command with Wi-Fi disabled. Unreported on WBS06."
+      advanced: true
+      advanced_reason: "Stops the scale's own uploads, so the vendor app only gets weigh-ins when a phone is in Bluetooth range. Nothing here turns Wi-Fi back on: joining a network needs the scan-and-credentials commands, whose layouts are not in the public work read for this spec. Recover through the vendor app's Wi-Fi configuration."
+    association_keys_set:
+      command: 308
+      request: "TLV 309 = account_id:u32 BE | kl:str, then TLV 310 = advertise_key:str, each str with its one-byte length. Both values come from the owner's association record, where the second sits beside kl."
+      reply: "Echo."
+      effect: "Stores the association key the scale will demand in every later challenge."
+      evidence: "openwithings on Body+, in a setup-mode session, to give a scale back its kl after a battery change wiped it. A BLE protocol study captured the same command in the vendor app's Body Smart setup. Unreported on WBS06."
+      advanced: true
+      advanced_reason: "Replaces the key every reader must prove knowledge of. Write anything other than the account's own kl and the vendor app and every other reader stop authenticating until it is put back. Keep the account's kl and advertise key before sending; recovery is this same command with those values, from a setup-mode session."
+    scale_session:
+      command: 269
+      request: "A JSON document cut into pieces, one TLV 274 per piece as a str, closed by a NULL TLV 256, packed into messages of at most 200 bytes sent back to back. One source gives pieces of at most 64 bytes; another, from captures, a 64-byte TLV value holding 63 bytes of content. The two agree if the first counts the length byte."
+      reply: "One echo of command 269 after the last message."
+      effect: "Gives the scale its users: display name, typical weight to tell people apart, height, age, sex. Without users a Body+ stores weight only."
+      evidence: "openwithings on Body+: the document is the body of a session the vendor's scale endpoint issues, fetched on the scale's behalf with the mac and secret from its setup-mode PROBE_REPLY. Whether a locally written document is accepted is untried. On Body Smart the study shows setup also sending screen lists (command 0x050C) and feature lists (0x0987), and reports that a missing screen list can make the scale skip measurements, so this command alone is not a Body Smart setup. Unreported on WBS06."
+      advanced: true
+      advanced_reason: "Replaces the scale's list of people. A wrong or empty list misattributes weigh-ins or drops body composition until a correct one is written. The vendor app rewrites it at its next sync, which is the recovery."
+    feature_mask_get:
+      command: 305
+      request: "Empty payload."
+      reply: "TLV 307 = mask:u32 BE. Reported 0 on a reset Body+ and 3 after a session."
+      effect: "None; a read."
+      evidence: "openwithings on Body+. The study reports -3 from this command on two other products."
+      advanced: false
+    not_layout_known:
+      units: "Command 274 sets display units. Its only published layout is from a different product (a six-byte TLV 281: operation, status, category, unit code), and the vendor app sends it during sync. Not established for these scales."
+      wifi_join: "Wi-Fi scan and credential commands exist and the vendor app uses them. No layout in the public work read here."
+      firmware: "WBS06 has a Bluetooth firmware transfer over both BLE and Classic (start 0x0401, acknowledgements 0x0402, completion 0x0403) that YourOwnWeigh uses to install its patched firmware, tested from stock 1181 and, over Classic, from 551. The transfer's data layout is not reproduced here; that project is the working implementation and documents its two-slot recovery behaviour. A bad write can leave Bluetooth unusable and need a serial cable to recover."
+      factory_reset: "No message is known. The on-scale Reset menu is the documented way."
   entity_coverage: >
     No generic entities are declared: the surface is an incoming stateful
     server socket, not a characteristic/fixed response a generic renderer can
@@ -352,13 +449,29 @@ evidence:
     This is attributed upstream evidence, not this project's testing and not
     a firmware-wide guarantee. It explicitly reports no body composition and
     no SYNC_OK.
+  corroboration: >
+    Reviewed 2026-12-29 by reading only. withings-local after the pin
+    (through 320a7195f36bf1a5a78ebb9f2962f4e3e2650999) changes nothing in
+    the WBS06 path. YourOwnWeigh
+    (642296fcd59ed0270bcc24a1a249b7f7e93f17c8) takes the other
+    route of replacing the firmware, and its notes are the only other public
+    WBS06 facts: bootloader 4; stock firmware 1181, and an older
+    551 built in January 2019 that also boots on the same hardware; a BLE
+    WITH service at model group 0007 used in setup mode; outbound Classic
+    used by its own updater against firmware 551. None of that tests the
+    incoming measurement connection described here, and its Linux Classic
+    route for WBS06 is marked untested by its authors. The clock and store
+    notes above borrow Body+ observations from openwithings
+    (6c782519f810703c5c9f2e06bff78e2e78e082a9) and say so.
   documentation_review: >
     The exact WBS06 manual page at manuals.plus was checked during this pass
     and returned HTTP 403 browser blocking, which is not treated as a dead
     link under repository policy. No BLE byte or Classic listener claim is
     inferred from that manual.
   open_questions:
-    - "Firmware/version matrix for the stock incoming Classic path; upstream did not state a WBS06 version for its successful scale."
+    - "Firmware/version matrix for the stock incoming Classic path; upstream did not state a WBS06 version for its successful scale. Stock 551 and 1181 are the two versions another project names; which of them the working scale ran is not known."
+    - "Whether the BLE WITH service at model group 0007 serves authenticated stored-measurement reads in normal mode, which would make a BLE-only host possible. Unreported."
+    - "Whether any write under protocol_details.writes behaves on WBS06 as reported on other models, starting with TIME_SET."
     - "Whether RESET can legitimately be absent on some firmware; the public client logs/continues after its timeout, while strict clients may fail closed."
     - "Factory-reset record retention and all battery-loss pairing cases."
   artifacts:
@@ -370,9 +483,14 @@ evidence:
       artifact: "Withings WBS06 Digital Wi-Fi Smart Scale user manual (aggregator)"
       url: "https://manuals.plus/withings/withings-wbs06-digital-wi-fi-smart-scale-user-manual"
       description: "Exact-model owner manual; returned HTTP 403 browser blocking when checked, retained under the repository's blocked-link rule."
+    - type: "public_research"
+      artifact: "TomAnthony/YourOwnWeigh, 642296fcd59ed0270bcc24a1a249b7f7e93f17c8, bridge model registry and docs/wbs06-v551.md"
+      url: "https://github.com/TomAnthony/YourOwnWeigh/blob/642296fcd59ed0270bcc24a1a249b7f7e93f17c8/docs/wbs06-v551.md"
+      description: "MIT. Source of the WBS06 bootloader and stock firmware versions and the model-group-0007 BLE service. Its firmware patches, server and updater are its own project; this spec points to them under protocol_details.writes."
 
 remaining_unknowns:
   - "Stock firmware versions exposing the incoming Classic path; no WBS06 v551 patch or replacement-service compatibility is claimed."
+  - "Whether the scale's BLE service can serve measurements, and what its clock reads when nothing sets it; see evidence.open_questions."
   - "Exact RESET optionality across firmware and whether any units use a different Classic pairing flow."
   - "Roster attribution without an account-supplied display-name map; generic User 1/User 2 labels do not establish identity."
   - "Factory-reset storage effects and every battery-loss/re-pairing case."

@@ -29,10 +29,10 @@ WBS06 does not provide body-composition measurements in this integration.
 No fat/muscle/water/bone/heart-rate or other composition sensor should be
 created from an unknown type. `SYNC_OK` is never sent or echoed.
 
-The stock local session does not delete measurements or write association,
-roster/user, unit, Wi-Fi, clock, setup or firmware state. WBS06 v551 and
-WBS05S firmware-patch claims, YourOwnWeigh replacement services and OTA are
-all outside this spec.
+The measurement session reads and closes; it changes nothing on the scale.
+That is what the source integration runs, not the limit of the protocol. See
+[Writes](#writes) for the rest. Replacing the firmware is a different route
+with its own project, noted there.
 
 ## Hardware and host requirements
 
@@ -57,6 +57,11 @@ association key (`kl`) through a secret store. If necessary, retrieve that
 existing key once from the owner's account with the public integration's
 helper, refusing ambiguous accounts containing several WBS06 scales. Daily
 reads need no cloud connection.
+
+That lookup needs an account that signs in with an email address and a
+password, and two-factor authentication switched off while it runs. With it
+on, the account API answers status 239, which the integration reported as
+"no matching scale" up to v0.5.1.
 
 Start Classic pairing on the BlueZ host, then hold the scale's underside
 button for about three seconds and keep it in setup mode until Just Works
@@ -105,6 +110,13 @@ D-Bus file descriptor:
 There is no safe passive discovery matcher in this spec. A generic Body name,
 SPP UUID or Withings OUI is not identity. Application-level WPP verification
 is required even for the expected address and an existing bond.
+
+The scale does have a BLE half. Another project reaches a WBS06 in setup mode
+over the service `00000020-5749-5448-0007-000000000000` and characteristic
+`00000024-5749-5448-0007-000000000000`, for identity and its own firmware
+work. Nobody has reported that characteristic serving stored measurements to
+an authenticated peer, so a scanner that sees it has found this scale, not a
+second way to read it.
 
 ## FragFsm framing
 
@@ -167,7 +179,11 @@ A setup-mode PROBE reply without a challenge is not an authenticated session.
 On any missing/wrong proof, issue no battery or stored-measurement read and
 no `SYNC_OK`.
 
-## Read-only measurement session
+Error −5 answers any request made before the exchange has finished. Error −6
+is reported on Body Smart for a wrong `kl`; it is listed as the family's
+meaning, not as something seen on a WBS06.
+
+## Measurement session
 
 After both proofs verify:
 
@@ -179,7 +195,7 @@ After both proofs verify:
    Object 277 is `{count:int16be, oldest_time:int32be,
    wifi_configured:int8be}`.
 4. If records exist, request all with `action=1` and collect through NULL
-   TLV 256. `action=2` deletes and is prohibited.
+   TLV 256. `action=2` empties the store; this session does not send it.
 5. Do not send `SYNC_OK`. Send `DISCONNECT` (272) without waiting for an
    answer and close the accepted socket.
 
@@ -200,11 +216,48 @@ unknown; `uid` is not required as a stable identity key. Across whole-store
 rereads, suppress samples by `(attributed_user, time, measurement type)`, so
 Bob 90 kg, guest 55 kg and another user 65 kg at one timestamp all survive.
 
+The measurement session does not set the scale's clock, and in Bluetooth
+mode nothing else may be setting it either. A Body+ is reported to count from power-on
+after a battery change until its time is set. Hold back a weigh-in whose time
+is implausibly old. With no `SYNC_OK` and no delete, every session returns
+the whole store; how many weigh-ins a WBS06 keeps is not reported, and the
+vendor app clears the store when it syncs.
+
 Only type 1 becomes a WBS06 weight value. The synthetic fat-ratio vector in
 the machine spec proves generic exponent parsing, **not** WBS06 composition
 support.
 
-## Verification and exclusions
+## Writes
+
+The repository documents what a protocol can do and flags the hazards. These
+are the WPP writes the public work describes for this family, which would
+travel in the same DATA wrapper. **None has been reported on a WBS06 over
+this link**; the last column says where each was seen.
+
+| Write | Command | Payload | Seen working on | Advanced |
+|-------|---------|---------|-----------------|----------|
+| Finish sync (`SYNC_OK`) | 277 | empty | Body Smart, Body+ | No |
+| Set clock | 1281 | TLV 1281: `utc:u32be`, `gmt_offset:int32be`, `dst_change_time:u32be`, `next_gmt_offset:int32be`. Reply TLV 1282: `drift:int32be` | Body Smart, Body+ | No |
+| Close setup session | 275 | empty, after `SYNC_OK` | Body Smart, Body+ | No |
+| Delete all weigh-ins | 271 | TLV 276 `{action=2, rc=0}` | Body+ | **Yes** |
+| Wi-Fi off (Bluetooth mode) | 265 | TLV 270 `enable:int8 = 0` | Body+, setup mode | **Yes** |
+| Restore association key | 308 | TLV 309 `account_id:u32be`, `kl` string; TLV 310 advertise-key string | Body+, setup mode | **Yes** |
+| Write user list | 269 | JSON in TLV 274 pieces, closed by an empty TLV 256 | Body+ | **Yes** |
+
+Delete erases the stored weigh-ins for good, so save them first. Wi-Fi off
+stops the scale's own uploads and is undone through the vendor app. A wrong
+association key locks out every reader until the account's own key is written
+back from setup mode. A wrong user list misattributes weigh-ins until the
+vendor app rewrites it. `SYNC_OK` is left out of the measurement session here
+because its effect on a WBS06 is unestablished; a client that tries it should
+save the store first.
+
+WBS06 also has a Bluetooth firmware transfer, over both BLE and Classic.
+[YourOwnWeigh](https://github.com/TomAnthony/YourOwnWeigh) uses it to install
+patched firmware that uploads to the owner's own server, and is the place to
+read about it and about recovery. Its data format is not reproduced here.
+
+## Verification and limits
 
 The source is withings-local v0.5.0 at
 `52cfaa1f9157972373d34ce3021dbcd481c2f907`, including its native RFCOMM
@@ -219,10 +272,18 @@ and fragmented/coalesced FragFsm frames with synthetic values only. Its
 same-timestamp regression preserves Bob, guest and Alice with attribution,
 then suppresses only identical per-user/time/type records on reread.
 
+Nobody else has published the incoming Classic path. A reading of other
+public Withings work on 2026-12-29 added the BLE service above and two stock
+firmware versions for this model, 551 (built January 2019) and 1181, both
+from YourOwnWeigh, which takes the other route of replacing the firmware. See
+[Withings scales: who has worked out what](../research/withings-wpp-landscape.md).
+
 Open questions are the stock firmware matrix (upstream did not state a
-version for its successful scale), RESET optionality, reset retention and
-battery-loss behavior. No WBS06 v551/WBS05S patch, YourOwnWeigh replacement
-service, BLE composition path or other-model compatibility is claimed.
+version for its successful scale), whether the BLE service can serve
+measurements, RESET
+optionality, reset retention, battery-loss behavior and whether any of the
+writes above behave on a WBS06 as they do elsewhere. No BLE composition path
+or other-model compatibility is claimed.
 
 ## References
 

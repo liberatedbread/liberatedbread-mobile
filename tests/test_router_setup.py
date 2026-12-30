@@ -10,6 +10,7 @@ tests below hold on to something that only showed up there.
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import itertools
 import re
@@ -31,6 +32,12 @@ LAMP = rs.Choice("aa:bb:cc:00:00:04", "192.168.1.53", "Lamp", None, (), ("192.16
 PLUG = rs.Choice("aa:bb:cc:00:00:05", "192.168.1.54", "Plug")
 ALL = [ROBOT, LG, ROKU, LAMP, PLUG]
 HOME = lan.Network("192.168.1.20", ipaddress.ip_network("192.168.1.0/24"), "192.168.1.1")
+
+
+@pytest.fixture(autouse=True)
+def _own_folder(tmp_path, monkeypatch):
+    """So that no test reads or overwrites what you saved yourself."""
+    monkeypatch.setattr(rs, "OUT", tmp_path / rs.OUT.name)
 
 
 def _plan(specs, devices, router="openwrt") -> rs.Plan:
@@ -626,10 +633,10 @@ def test_a_device_without_a_mac_is_named_but_not_offered(specs, capsys):
 # ----------------------------------------------------------- finding the devices
 
 
-def _find(monkeypatch, specs, seen, names=None, leases=None):
+def _find(monkeypatch, specs, seen, names=None, leases=None, answers=()):
     """What a scan makes of an ARP table and the router's names, without a network."""
     monkeypatch.setattr(lan, "home_network", lambda _routers: HOME)
-    monkeypatch.setattr(lan, "probe", lambda *_a: ([], names or {}))
+    monkeypatch.setattr(lan, "probe", lambda *_a: (list(answers), names or {}))
     monkeypatch.setattr(lan, "neighbours", lambda: list(seen))
     return rs.find_devices(rs.Setup("openwrt"), SimpleNamespace(leases=leases, seconds=0), specs)
 
@@ -648,7 +655,7 @@ def test_a_scan_without_the_lease_list_says_who_may_be_missing(monkeypatch, spec
     leases = tmp_path / "leases"
     leases.write_text(f"1 {ROBOT.mac} {ROBOT.ip} Roomba-3192 *\n", encoding="utf-8")
     devices, hint = _find(monkeypatch, specs, seen, leases=leases)
-    assert devices[0].mac == ROBOT.mac and hint == ""
+    assert devices[0].mac == ROBOT.mac and "Something missing?" not in hint
 
 
 def test_without_a_known_router_nobody_is_taken_for_it(monkeypatch, specs, tmp_path):
@@ -665,6 +672,175 @@ def test_a_router_that_answers_for_others_is_listed_as_itself(monkeypatch, specs
     seen = [lan.Device(PLUG.mac, "192.168.1.9"), lan.Device(PLUG.mac, HOME.router)]
     ((router,), _hint) = _find(monkeypatch, specs, seen)
     assert (router.ip, router.protected) == (HOME.router, "the router")
+
+
+# ------------------------------------------------------- robots on your account
+
+ROSIE, DUSTY, NEWEST = "3176D6C8B1234567", "A1B2C3D4E5F60718", "0F1E2D3C4B5A6978"
+ON_ACCOUNT = {
+    ROSIE: {"name": "Rosie", "sku": "i755840", "password": ":1:148:rosie"},
+    DUSTY: {"name": "Dusty", "sku": "N185040", "password": ":1:148:dusty"},
+    NEWEST: {"name": "", "sku": "ZZ99", "password": ":1:148:newest"},
+}
+
+
+def _sign_in(monkeypatch, robots, *refusal):
+    """Have `irobot` talk to a made-up iRobot. Returns what it was sent."""
+    directory = {"gigya": {"api_key": "k", "datacenter_domain": "us1.gigya.com"},
+                 "current_deployment": "v1", "deployments": {"v1": {"httpBase": "https://api.example.com"}}}  # fmt: skip
+    signed_in = {"errorCode": 0, "UID": "u", "UIDSignature": "s", "signatureTimestamp": "1"}
+    replies = iter([directory, *(refusal or [signed_in, {"robots": robots}])])
+    sent = []
+
+    def send(*call):
+        sent.append(call)
+        return 200, next(replies)
+
+    monkeypatch.setattr(rs.irobot, "sign_in", functools.partial(rs.irobot.sign_in, send=send))
+    monkeypatch.setattr("builtins.input", lambda _prompt: " me@example.com ")
+    monkeypatch.setattr(rs, "getpass", lambda _prompt: "account-password")
+    return sent
+
+
+def test_the_account_says_which_robots_can_do_without_the_cloud(monkeypatch, specs, capsys):
+    sent = _sign_in(monkeypatch, ON_ACCOUNT)
+    assert rs.main(["irobot"]) == 0
+    assert sent[0][1].endswith("?country_code=US")  # the same wherever you live
+    assert b"loginID=me%40example.com&password=account-password" in sent[1][3]
+    said, path = capsys.readouterr().out, rs.OUT / "robots.yaml"
+    assert "Rosie, Roomba i7 (i755840): can be controlled without iRobot's cloud\n" in said
+    assert "Dusty, Roomba 505 Combo (N185040): needs iRobot's cloud, so don't block it\n" in said
+    assert "model ZZ99: a model we don't know, so check" in said
+    assert str(path) in said and "rosie" not in said  # where its password is, not what it is
+    kept = path.read_text(encoding="utf-8")
+    assert ":1:148:rosie" in kept
+    assert "account-password" not in said + kept and "me@example.com" not in kept
+
+
+def test_signing_in_again_adds_to_what_is_saved(monkeypatch, specs, capsys):
+    """Another account of the household, or a robot that has a new name."""
+    for robots in ({ROSIE: ON_ACCOUNT[ROSIE]}, {DUSTY: ON_ACCOUNT[DUSTY]}, {ROSIE: {"name": "Rose", "sku": "i755840"}}):
+        _sign_in(monkeypatch, robots)
+        assert rs.main(["irobot"]) == 0
+    assert [r.name for r in rs.irobot.load(rs.OUT / "robots.yaml", specs)] == ["Rose", "Dusty"]
+
+
+@pytest.mark.parametrize("refusal, advice", [
+    ([{"errorCode": 403042, "errorDetails": "invalid loginID or password"}], "Check the email and password"),
+    ([{"errorCode": 403041, "errorDetails": "Account disabled"}], "Wait ten minutes"),
+    ([{"errorCode": 0, "UID": "u", "UIDSignature": "s", "signatureTimestamp": "1"},
+      {"errorMessage": "No mqtt slot available"}], "Close the iRobot app"),
+])  # fmt: skip
+def test_a_failed_sign_in_says_what_to_do_and_forgets_nothing(monkeypatch, specs, refusal, advice):
+    _sign_in(monkeypatch, ON_ACCOUNT)
+    rs.main(["irobot"])
+    before = (rs.OUT / "robots.yaml").read_text(encoding="utf-8")
+    _sign_in(monkeypatch, {}, *refusal)
+    with pytest.raises(SystemExit) as stopped:
+        rs.main(["irobot"])
+    said = str(stopped.value)
+    assert (refusal[-1].get("errorDetails") or refusal[-1]["errorMessage"]) in said and advice in said
+    assert "account-password" not in said
+    assert (rs.OUT / "robots.yaml").read_text(encoding="utf-8") == before
+
+
+def test_an_account_without_robots_saves_nothing(monkeypatch):
+    _sign_in(monkeypatch, {})
+    with pytest.raises(SystemExit, match="no robots on that account"):
+        rs.main(["irobot"])
+    assert not (rs.OUT / "robots.yaml").exists()
+
+
+def _reply(hostname: str, **said) -> lan.Answer:
+    """What a robot at ROBOT's address answers to a scan, if it is awake."""
+    return lan.Answer(ROBOT.ip, "irobot-roomba", "its reply to a probe", lan.BY_PROBE, {"hostname": hostname} | said)
+
+
+@pytest.fixture
+def home_with_robots(monkeypatch, specs):
+    """A network with two of the account's three robots on it, and a robot of somebody else's."""
+    _sign_in(monkeypatch, ON_ACCOUNT)
+    rs.main(["irobot"])
+    seen = [
+        lan.Device(PLUG.mac, HOME.router),
+        lan.Device(ROBOT.mac, ROBOT.ip, "hoover"),  # the router has a name of its own for Rosie
+        lan.Device(LAMP.mac, LAMP.ip, f"iRobot-{DUSTY}"),
+        lan.Device(LG.mac, LG.ip, "iRobot-FFFFFFFFFFFFFFFF"),
+    ]
+    return lambda **more: _find(monkeypatch, specs, seen, answers=[_reply(f"Roomba-{ROSIE}")], **more)
+
+
+def test_a_scan_calls_your_robots_by_name(home_with_robots, specs, capsys):
+    devices, hint = home_with_robots()
+    rows = {d.ip: (d.title, d.spec, rs.suggest(d, specs, {})) for d in devices}
+    assert rows == {
+        HOME.router: ("", None, "n"),
+        ROBOT.ip: ("Rosie, Roomba i7 (i755840)", "irobot-roomba", "i"),
+        LAMP.ip: ("Dusty, Roomba 505 Combo (N185040)", "irobot-roomba-v4", "n"),
+        LG.ip: ("", "irobot-roomba", "i"),
+    }
+    assert hint.startswith("On your iRobot account, but not recognised here:\n  model ZZ99\n")
+    assert "router_setup.py irobot" not in hint  # it has been asked, and doesn't know the fourth
+    capsys.readouterr()
+    rs.show(devices, specs)
+    lines = {line.split()[1]: line for line in capsys.readouterr().out.splitlines()}
+    assert lines[ROBOT.ip].endswith("hoover                        Rosie, Roomba i7 (i755840), recognised by your iRobot account")
+    assert lines[LAMP.ip].endswith("recognised by your iRobot account, needs its vendor's cloud")
+
+
+def test_a_robot_we_do_not_know_is_not_offered_for_blocking(monkeypatch, home_with_robots, specs, capsys):
+    """Its name alone would make it a Roomba like any other, which is blocked by default."""
+    devices, _ = home_with_robots(names={LAMP.ip: f"iRobot-{NEWEST}"})
+    _, hint = _find(monkeypatch, specs, [lan.Device(PLUG.mac, PLUG.ip, f"iRobot-{NEWEST}")])
+    ((robot,), _) = _find(monkeypatch, specs, [lan.Device(PLUG.mac, PLUG.ip, f"iRobot-{NEWEST}")])
+    assert (robot.title, robot.spec) == ("model ZZ99", None)
+    capsys.readouterr()
+    setup, prompts = _ask(specs, [robot], ["1", ""])
+    assert "[n]" in prompts[1] and setup.devices == []
+    assert "Note: This is a model we don't know, so check that you can control it" in capsys.readouterr().out
+
+
+def test_a_reservation_keeps_the_name_the_robot_is_recognised_by(home_with_robots, specs):
+    """The router lists it under the reservation's name from then on, and that has to have its id in it."""
+    devices, _ = home_with_robots()
+    dusty = next(d for d in devices if d.ip == LAMP.ip)
+    setup, _ = _ask(specs, [dusty], ["f"])
+    assert [d.name for d in setup.devices] == [f"iRobot-{DUSTY}"]
+
+
+def test_a_robots_file_edited_wrong_is_reported_before_the_scan(monkeypatch, specs):
+    rs.OUT.mkdir()
+    (rs.OUT / "robots.yaml").write_text("robots: 1", encoding="utf-8")
+    monkeypatch.setattr(lan, "home_network", lambda _routers: pytest.fail("it looked around first"))
+    with pytest.raises(SystemExit, match="robots.yaml is not laid out as it should be"):
+        rs.main(["scan"])
+
+
+@pytest.mark.parametrize("model, title, letter, how", [
+    ("i755840", "Rosie, Roomba i7 (i755840)", "i", "recognised by its reply to a probe"),
+    ("Y351020", "Rosie, Roomba 104/105 Combo (Y351020)", "n",
+     "recognised by its reply to a probe, needs its vendor's cloud"),
+    ("ZZ99", "Rosie, model ZZ99", "n", ""),
+])  # fmt: skip
+def test_a_robot_that_is_awake_needs_no_account(monkeypatch, specs, capsys, model, title, letter, how):
+    """All of them answer, and a 2025 one can't be controlled without the cloud."""
+    seen = [lan.Device(ROBOT.mac, ROBOT.ip)]
+    answers = [_reply(f"iRobot-{ROSIE}", robotname="Rosie", sku=model)]
+    (robot,), hint = _find(monkeypatch, specs, seen, answers=answers)
+    assert (robot.hostname, robot.title, rs.suggest(robot, specs, {})) == (f"iRobot-{ROSIE}", title, letter)
+    assert "router_setup.py irobot" not in hint
+    capsys.readouterr()
+    rs.show([robot], specs)
+    assert f"  {title}, {how}" in capsys.readouterr().out
+
+
+def test_a_roomba_that_does_not_say_its_model_points_at_the_account(monkeypatch, specs):
+    asleep = [lan.Device(ROBOT.mac, ROBOT.ip, "Roomba-3192")]
+    for answers in ([], [_reply("Roomba-3192")]):
+        _, hint = _find(monkeypatch, specs, asleep, answers=answers)
+        assert "router_setup.py irobot" in hint
+    _, hint = _find(monkeypatch, specs, [lan.Device(LAMP.mac, LAMP.ip)])
+    assert "router_setup.py irobot" not in hint
 
 
 # --------------------------------------------------------- talking to the router
@@ -685,7 +861,6 @@ def test_a_router_that_refuses_is_reported_as_it_said_it(tmp_path, monkeypatch, 
     _tool(tmp_path, "scp", "exit 0")
     _tool(tmp_path, "ssh", 'echo "Script Error: router-setup: no LAN list. Nothing was changed."')
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
-    monkeypatch.setattr(rs, "OUT", tmp_path / "out")
     monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     rs.save(rs.Setup("routeros", "admin@192.168.1.1", devices=[ROBOT]), rs.OUT / "devices.yaml")
     assert rs.main(["apply"]) == 1
@@ -703,7 +878,6 @@ def test_what_routeros_left_alone_is_passed_on(tmp_path, monkeypatch):
 
 
 def test_nothing_is_sent_without_a_yes(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(rs, "OUT", tmp_path / "out")
     monkeypatch.setattr("builtins.input", lambda _prompt: "")
     monkeypatch.setattr(rs, "send", lambda *_a: pytest.fail("sent without a yes"))
     rs.save(rs.Setup("openwrt", "root@192.168.1.1", devices=ALL), rs.OUT / "devices.yaml")
@@ -717,7 +891,6 @@ def test_stopping_half_way_does_not_claim_that_nothing_changed(tmp_path, monkeyp
     def stopped(*_args):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(rs, "OUT", tmp_path / "out")
     monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     monkeypatch.setattr(rs, "send", stopped)
     rs.save(rs.Setup("openwrt", "root@192.168.1.1", devices=[ROBOT]), rs.OUT / "devices.yaml")
@@ -773,5 +946,11 @@ def test_the_saved_choices_are_not_committed():
 
 def test_a_mixed_family_is_told_apart_before_blocking(specs):
     """Only some V4 Roombas have local control, so the warning has to say so."""
-    out = rs.warnings("irobot-roomba-v4", specs["irobot-roomba-v4"])
-    assert any("Identify the exact model" in line for line in out)
+    robot = lan.Device(ROBOT.mac, ROBOT.ip, matches=[lan.Match("irobot-roomba-v4", "", lan.BY_NAME)])
+    (warning,) = rs.warnings(robot, specs)
+    assert "Identify the exact model" in warning
+    robot.title = "Roomba 705 Vac (W155040)"  # now that is done, and even this one still needs the cloud
+    (warning,) = rs.warnings(robot, specs)
+    assert "no way to do without the vendor's cloud" in warning
+    for safe in (True, False):
+        assert rs.needs_cloud({"local_access": {"status": "native", "internet_block_safe": safe}}) is not safe

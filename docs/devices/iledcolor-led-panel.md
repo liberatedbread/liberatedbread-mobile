@@ -104,6 +104,28 @@ Each chunk gets an 11-byte Continue reply with its status at byte 8: 1 = send th
 chunk, 0 = failed, 2 = device error, 3 = data error. Its length field reads **5**, not the
 usual payload + 2, so do not reject it for that.
 
+### Item header
+
+Every item starts with the same 22 bytes, whether it is a still, an animation or text:
+
+| Offset | Field | Still example |
+|--------|-------|---------------|
+| 0 | left, top, width, height (u16 BE each) | `0000 0000 0020 0040` |
+| 8 | three zero bytes | `000000` |
+| 11 | item type (0 text, 1 still, 2 animation) | `01` |
+| 12 | frame count (u16 BE) | `0001` |
+| 14 | effect, speed, stay time, frame type, light (one byte each) | `00 01 32 00 64` |
+| 19 | three zero bytes | `000000` |
+
+A still has one frame and no duration tail. One 32×64 frame gives 22 + 6144 = 6166
+item bytes and a 6190-byte stream. The layout comes from the vendor plugin and the
+`iledcolor-rs` notes.
+
+This project's own still uploads sent a 20-byte header instead. Rebuilding both streams
+from the kept pictures confirms it. The panel accepted them, and the second one visibly
+replaced the old text, but the photographs could not show whether the picture moved by
+two bytes. Use the 22-byte header. It has not yet been sent to a panel from here.
+
 ### Geometry and upload evidence
 
 The tested manufacturer value reported width 32 and height 64. The spec's
@@ -113,7 +135,8 @@ company ID. Width and height are big-endian u16 fields at value bytes 5-6 and
 (offsets 6 and 4), which caps an advertised side at 255.
 
 - A 6164-byte RGB static program completed StartStream, 13 acknowledged chunks and
-  EndStream. Its stream had a CRC32C prefix and 6188 bytes total.
+  EndStream. Its stream had a CRC32C prefix and 6188 bytes total. Its item header was
+  20 bytes, which is two short; see below.
 - An eight-frame, 200 ms-per-frame GIF-container upload completed four acknowledged
   chunks and EndStream, but restored the old program. It is transport evidence only,
   not proof of active animation.

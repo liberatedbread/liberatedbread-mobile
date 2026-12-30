@@ -913,10 +913,10 @@ in the mobile app, which is the second half of this change.
 
 ### P18 — An executable account-token flow { #p18 }
 
-**Status: landed.** `token_flow` is in `schema.json` on `setup_method`, the
-iRobot Roomba and eufyMake E1 specs carry one, and `tests/test_token_flow.py`
-drives both from the YAML. The rest of this section is written as it was
-proposed.
+**Status: landed.** `token_flow` is in `schema.json` on `setup_method`, the two
+iRobot Roomba specs and the eufyMake E1 spec carry one, and
+`scripts/_token_flow.py` runs them from the YAML. The rest of this section is
+written as it was proposed.
 
 **Problem.** A `cloud_account` method existed to do exactly one thing — hand a
 client the credential the device needs — and that was the one thing it could

@@ -121,7 +121,8 @@ device:
     enter_pairing_mode:
       required: false
 # Custom consumer-side handler for the cdbwsoft AES-128-ECB command framing
-# (shared with Magic Display). Declarative.
+# (shared with Magic Display, but the unused tail of a block differs: see
+# `padding` on the command characteristic). Declarative.
 protocol_handler: "cdbwsoft_ecb"
 
 services:
@@ -141,11 +142,13 @@ services:
           algorithm: "aes-128-ecb"
           key_derivation: "static"
           static_key: "32672f7974ad43451d9c6c894a0e8764"
-          padding: "zero"
+          padding: "filler"
         notes: >
-          Zero padding is a choice, not a finding. No source shows this
-          product's padding: the mask sharing its key sends random bytes, and
-          its own notes say a receiver must not care.
+          Padding: the vendor app fills the unused tail with random bytes on
+          its ordinary commands, and with zeros on the two that open and close
+          an upload (DATS, DATCP). The first byte gives the length, and
+          Jhan-vasquez-dev/shining-glasses, which has captures, says the rest
+          must be ignored. So a sender may use any filler, zeros included.
 
           AES-128-ECB, fixed static key. Key recovered verbatim from the vendor
           APK's libAES.so (arm64 .data at file offset 0x3008, immediately

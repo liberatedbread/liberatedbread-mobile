@@ -424,8 +424,9 @@ services:
           revisions instead expose the vendor 128-bit UUID
           d44bc439-abfd-45a2-b575-925416129601 (the app's default);
           clients should enumerate and subscribe to whichever notify
-          characteristic the panel actually has. ACK payload format is
-          not fully documented (a short echo/status frame).
+          characteristic the panel actually has. The answer to an upload
+          window is in protocol_details.windowed_upload.acknowledgement;
+          the answers to other commands are not fully documented.
 
   - uuid: "0000ae00-0000-1000-8000-00805f9b34fb"
     name: "JieLi OTA Service"

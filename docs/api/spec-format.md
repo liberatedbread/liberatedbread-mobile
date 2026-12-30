@@ -964,8 +964,11 @@ The pieces:
   (the sealed output of a handshake, paired with `seal_input`) and
   `handshake:<name>.public_key` (that handshake's ephemeral public key). A
   `capture:` must be produced *before* the request that uses it;
-  `tests/test_token_flow.py` enforces that, and runs both real flows against
+  `tests/test_token_flow.py` enforces that, and runs the real flows against
   canned replies.
+- **`literal:` in a JSON body** is sent as the JSON value it reads as: `literal:0`
+  is a number, `literal:true` a boolean, `literal:{}` an empty object. To send it
+  as text, put quotes around it: `literal:"0"`. In a form body it is always text.
 - **`path`** may carry `{name}` placeholders filled from inputs and captures,
   and may be absolute (`https://accounts.{datacenter}/accounts.login`) or a bare
   path with a `host` selector.
@@ -982,8 +985,8 @@ The pieces:
       string, so a value can never add a segment, a parameter or a fragment.
 
   Every URL a flow builds, literal, region-table or captured, is `https`.
-  `tests/test_token_flow.py` holds the catalogue to this: its executor builds
-  each URL the way a client must and refuses one that breaks these rules.
+  `scripts/_token_flow.py` builds each URL this way and refuses one that breaks
+  these rules, and `tests/test_token_flow.py` holds the catalogue to it.
 - **A captcha** is an ordinary input with `image: "capture:<name>"`, the picture
   to show beside the prompt. Capture the picture and its id from the reply that
   asked for it, and mark the id and the answer `optional` in the body.
@@ -1009,10 +1012,15 @@ The pieces:
   `result.from` (a separate per-device key fetch) names that request in its
   `issues_credentials.request`.
 
-Worked examples: `irobot-roomba.yaml` (a Gigya assertion chained into the
-iRobot API) and `eufymake-e1.yaml` (an ECDH-sealed password, then a device list
-and a per-device key fetch). `token_flow` is additive — a consumer with no flow
-renderer still has `steps`.
+Worked examples: `irobot-roomba.yaml` and `irobot-roomba-v4.yaml` (a Gigya
+assertion chained into the iRobot API), and `eufymake-e1.yaml` (an ECDH-sealed
+password, then a device list and a per-device key fetch). `token_flow` is
+additive — a consumer with no flow renderer still has `steps`.
+
+`scripts/_token_flow.py` runs one from the spec alone, with nothing but Python's
+standard library, and `python scripts/router_setup.py irobot` uses it. It makes one
+attempt. If the vendor asks for a captcha or an emailed code, it stops and says
+so, and it leaves a handshake's encryption to its caller.
 
 ### The blocks that make a spec implementable
 

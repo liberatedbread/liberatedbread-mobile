@@ -453,9 +453,11 @@ services:
           algorithm: "aes-128-ecb"
           key_derivation: "static"
           static_key: "34522a5b7a6e492c08090a9d8d2a23f8"
+          padding: "zero"
         notes: >
           Bulk image data channel. Data is sent as AES-128-ECB encrypted
-          16-byte blocks — [length][up to 15 payload bytes] per block, each
+          16-byte blocks — [length][up to 15 payload bytes] per block, the
+          last one filled with zeros, each
           block encrypted by the app's protocol layer before the write,
           with a fixed 60 ms sleep between blocks. The app does not wait for
           a per-chunk ack ("REOK" appears nowhere in it); flow control is
@@ -496,6 +498,7 @@ services:
           algorithm: "aes-128-ecb"
           key_derivation: "static"
           static_key: "34522a5b7a6e492c08090a9d8d2a23f8"
+          padding: "zero"
         notes: >
           TI-variant command characteristic; same AES-128-ECB native key as
           WRITE1 (recovered from the bundled native AES library, see there).

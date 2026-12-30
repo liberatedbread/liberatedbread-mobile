@@ -20,6 +20,9 @@
 #     telink_mesh.h/.cxx, telink_light.h (service UUID, group and broadcast
 #     addressing, generic Telink opcode names). Facts only; no code copied.
 #   - Cync support: factory reset for Bluetooth and direct-connect bulbs.
+#   - Static reading of the Cync Android app (com.ge.cbyge) 6.20.0.54634, for
+#     what its own scanner reads out of an advertisement and the mesh
+#     credentials it falls back to. Behaviour only; nothing copied.
 #
 # Scope: the phone-direct Telink BLE mesh only. Every mesh name, password,
 # random, session key, MAC, address and sequence in this file is invented.
@@ -101,25 +104,39 @@ device:
           Cync bulbs under it; it also matches every other Telink product
           (Xiaomi thermometers, AwoX lights), so it only ranks a candidate.
           Not every Cync node uses it.
+    manufacturer_data:
+      description: >
+        The Cync app reads company 529 (0x0211, the id Telink's mesh uses)
+        and expects a record that starts 11 02. The byte 6 places into that
+        record is the device type, in the same numbering as the owner's
+        export. Layout: protocol_details.advertisement. No company_id key is
+        given here on purpose: other Telink mesh lights share the id, so it
+        makes a candidate and proves nothing.
     notes: >
-      No source documents what a Cync node advertises, so there is no
-      reliable scan matcher. The connect-time service
-      00010203-0405-0607-0809-0a0b0c0d1910 is Telink's generic mesh service
-      and is not shown to be advertised. In practice every open client
-      connects by the BLE addresses listed in the owner's credential export
-      and never scans. A node that accepts the owner's mesh login is a member
-      of the owner's mesh; nothing weaker identifies one.
+      A node advertises its MESH NAME as its Bluetooth name. A node nobody
+      has set up, or one that has been reset, uses "telink_mesh1". So a name
+      equal to the owner's exported mesh name is strong evidence, and the
+      manufacturer record then gives the device type without asking the
+      owner. All of this is how the vendor app reads a scan (static reading,
+      6.20.0); this project has not seen it on the air. The connect-time
+      service 00010203-0405-0607-0809-0a0b0c0d1910 is Telink's generic mesh
+      service and is not shown to be advertised. Only a node that accepts the
+      owner's mesh login is proved to be in the owner's mesh.
   discovery:
     none: >
-      Not discoverable from advertisements by any documented signal. A client
-      takes the node addresses from the owner's credential export and
-      connects to them directly, preferring mains-powered bulbs; any one node
-      gives access to the whole mesh. cync2mqtt tries the listed addresses in
-      a priority order and moves on when one refuses.
+      No advertised signal says "Cync". Other lights built on Telink's mesh
+      send the same company id, the same 11 02 start and the same factory
+      name (BlissLights Sky Lite is one), so a matcher here would show them
+      as Cync. A client takes the node addresses from the owner's credential
+      export and connects to them directly, preferring mains-powered bulbs;
+      any one node gives access to the whole mesh. cync2mqtt tries the listed
+      addresses in a priority order and moves on when one refuses. A node
+      whose name is the exported mesh name can have its device type read from
+      the advertisement: protocol_details.advertisement.
     identity:
       stable_keys: ["mesh_name", "node_address"]
       display: "device name from the credential export"
-      notes: "The mesh name selects the mesh; the 16-bit mesh address selects the node. The BLE MAC is needed only to connect and to build the nonce."
+      notes: "A scan is optional: any one node gives access to the whole mesh, and open clients such as cync2mqtt connect straight to the BLE addresses in the export. The mesh name selects the mesh; the 16-bit mesh address selects the node. The BLE MAC is needed only to connect and to build the nonce."
     static_ip_required: false
   setup:
     required: true
@@ -180,9 +197,9 @@ device:
       effect: >
         Removes the bulb from its mesh, so the old mesh name and password no
         longer log in to it, and returns it to the state in which the Cync app
-        can add it again. What credentials a reset bulb answers to is not
-        published for Cync (the Telink SDK default is telink_mesh1 / 123,
-        AwoX uses unpaired / 1234; neither is shown to apply).
+        can add it again. The Cync app logs in to a node it holds no
+        credentials for with telink_mesh1 / 123, which is also the Telink SDK
+        default (static reading of 6.20.0; not tried on a reset bulb here).
       procedures:
         - name: "Bulb, current firmware: five quick power cycles"
           verified: false
@@ -239,9 +256,10 @@ device:
         does that through the cloud. An open re-provisioning path exists on
         generic Telink meshes (log in with the factory default name and
         password, then write a new name, password and long-term key with
-        records 0x04, 0x05 and 0x06 on ...1914; protocol_details.provisioning),
-        but Cync's factory default credentials are not published, so for Cync
-        it is a hypothesis. Export the credentials while the account still
+        records 0x04, 0x05 and 0x06 on ...1914; protocol_details.provisioning).
+        The Cync app's own default login is known (telink_mesh1 / 123), but
+        nobody has shown the rest on a Cync bulb, so for Cync it is a
+        hypothesis. Export the credentials while the account still
         works, and keep the export somewhere safe.
 
   pairing:
@@ -592,10 +610,35 @@ protocol_details:
   provisioning:
     status: "hypothesis for Cync; reported on generic Telink and AwoX meshes"
     steps:
-      - "Log in with the factory default name and password (unknown for Cync)."
+      - "Log in with the factory default name and password (the Cync app uses telink_mesh1 / 123)."
       - "Write 04 || TE(SK, new_name16), 05 || TE(SK, new_pass16), 06 || TE(SK, new_long_term_key16) to ...1914."
       - "Read ...1914: 0x07 means the new settings were accepted."
     note: "Documented so the route is not lost; nothing here applies it to Cync."
+  advertisement:
+    verification: "reported"
+    basis: "How the vendor app 6.20.0.54634 reads a scan result (static reading). Not seen on the air by this project."
+    company_id: 529
+    company_id_hex: "0x0211"
+    offsets_from: "the first payload byte after the two company-id bytes"
+    record_start_hex: "1102"
+    # Try the rows in order and take the first that fits.
+    record_positions:
+      - {record_at: 6, payload_length_at_least: 13}
+      - {record_at: 0, payload_length_at_least: 7}
+    record_fields:
+      - {offset: 0, length: 2, name: "record_start", value_hex: "1102"}
+      - {offset: 2, length: 4, name: "unexplained", notes: "The app does not use these bytes."}
+      - {offset: 6, length: 1, name: "device_type", type: "uint8", notes: "Same numbering as the export and device_types below."}
+      - {offset: 11, length: 6, name: "wifi_mac", optional: true, notes: "Only on types with Wi-Fi, and only when the payload runs past byte 16 of the record. In printed order. This is the Wi-Fi address, not the BLE one."}
+    no_information_form: {payload_length: 6, starts_hex: "1122", notes: "Six bytes starting 11 22 carry no device information; ignore them."}
+    local_name:
+      set_up: "the mesh name, the same string as credential:mesh_name"
+      not_set_up: "telink_mesh1"
+    not_known: "How often either form is sent, what the unexplained bytes hold, and which firmware sends which form."
+    example_note: "Invented payloads built from the rules above; not captures."
+    examples:
+      - {payload_hex: "1102aabbccdd1f0000", device_type: 31}
+      - {payload_hex: "1122000000001102aabbccdd440000000000005e005301", device_type: 68, wifi_mac: "00:00:5E:00:53:01"}
   device_types:
     source: "Device-type numbers from the export, mapped to capabilities by cync2mqtt (which credits nikshriv/cync_lights). Selected rows only."
     rgb: [6, 7, 8, 21, 22, 23, 30, 31, 32, 33, 34, 35, 131, 132, 133, 137, 138, 139, 140, 141, 142, 143, 146, 147, 153, 154, 156, 158, 159, 160, 161, 162, 163, 164, 165]
@@ -736,24 +779,27 @@ evidence:
     - type: "vendor_documentation"
       url: "https://cyncsupport.gelighting.com/factory-reset-your-device"
       description: "Cync factory-reset sequences for Bluetooth and direct-connect bulbs, current and older firmware."
+    - type: "app_analysis"
+      artifact: "Cync Android app com.ge.cbyge 6.20.0.54634"
+      sha256: "3d57c08b5c180bf7872c91186a78dc60e2684fb92796feb78ac9163bf33ec06c"
+      description: "Static reading 2026-12-28: company id, record position, device-type byte and Wi-Fi address in a scan result; the mesh name as the advertised name; the default login."
   documentation_review: >
     Reviewed 2026-11-29. The crypto was checked line by line across dimond,
     cync2mqtt, AwoX and telinkpp, which agree. Every vector in
     protocol_details.test_vectors was rebuilt by tests/test_ge_cync_ble_mesh_spec.py
     from the stated rules with a stdlib AES checked against FIPS-197.
   open_questions: >
-    What a Cync node advertises; whether the 0xda query gets a 0xdb reply;
-    Cync group ids; factory-default credentials after reset; how firmware
-    is delivered; whether the login reply's bytes 9-16 are a device proof.
+    Whether a real node's advertisement matches what the vendor app expects;
+    whether the 0xda query gets a 0xdb reply; Cync group ids; how firmware is delivered; whether the login reply's bytes 9-16 are a device proof.
 
 remaining_unknowns:
-  - "No source documents Cync advertisement contents, so there is no scan matcher; clients connect by exported address."
+  - "The advertisement layout comes from how the vendor app reads one; no capture of a real node confirms it, and four bytes of the record are unexplained."
   - "The meaning of the login reply's bytes 9-16 (probably a device proof) is unverified; no client checks it."
   - "Whether nodes reject repeated sequence numbers, and over what window."
   - "Cync group ids and how the app assigns them; whether 0xffff and 0x0000 behave on Cync as on generic Telink meshes."
   - "Whether Cync answers opcode 0xda with a 0xdb reply, and that reply's layout."
   - "The kelvin range behind the 1-100 colour-temperature scale, per product."
-  - "Cync factory-default mesh credentials after reset, and so whether an open re-provisioning path exists."
+  - "Whether a reset Cync bulb takes the app's default login (telink_mesh1 / 123) and then the generic Telink re-provisioning records."
   - "How firmware reaches a node; whether ...1913 is used."
   - "Opcodes for sensors, fans, multi-element switches and scenes."
   - "Whether a node accepts a second central while the Cync app is connected."

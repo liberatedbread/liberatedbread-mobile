@@ -21,7 +21,8 @@
 #
 # Evidence is entirely secondary: one MIT-licensed open-source SDK
 # (Panny777/Meizu-Myvu-SDK, PROTOCOL.md plus source at commit 81a2d32, v0.3.0)
-# whose author worked from captures of one pair of glasses and from the
+# and the same author's client (Panny777/Meizu-Myvu-Client at c513c1a). The
+# author worked from captures of one pair of glasses and from the
 # official app, and the vendor's English user manual. Nothing here has been
 # run against hardware by this project, so every byte-level fact is
 # `reported`. The worked test vectors in payload_formats were computed here
@@ -85,9 +86,10 @@ device:
     every session. The main app traffic then runs over a Classic RFCOMM
     socket to that UUID, found through SDP. That link has no app-layer
     crypto; BR/EDR link encryption covers it. A client that stops at BLE can
-    still send actions over the external characteristic. Upstream warns that
-    some features (navigation HUD, teleprompter) may not respond without the
-    relay. The Classic side is described in protocol_details.classic_relay.
+    still send actions over the external characteristic: upstream's desktop
+    client showed a notification and read settings over BLE alone. The
+    teleprompter does need the relay (protocol_details.ble_only). The
+    Classic side is described in protocol_details.classic_relay.
 
 
     LAYERS, bottom up (payload_formats has each one):
@@ -131,8 +133,8 @@ device:
     CONFIDENCE. Everything is `reported` from the upstream SDK. Upstream says
     it confirmed the RFCOMM frame byte for byte and the device_id transform
     against a capture. It says the weather icon codes are only partly
-    attested, and it replays the init burst from a captured asset rather
-    than specifying it. Nothing has been replayed here.
+    attested, and that its init burst is a replay of a capture, so what
+    each message does is not explained. Nothing has been replayed here.
   identification:
     local_name_prefixes: ["MYVU"]
     service_uuids:
@@ -530,11 +532,8 @@ initialization:
       Init burst. About 500 ms after AUTH_SUCCESS, send the opening run of
       app messages as relay frames (msgType 3 SEND), with msgIds 1..N and
       200 ms between them. Only after the last one does the session count
-      as ready. The message list is not specified message by message
-      anywhere: the SDK replays about thirty messages captured from the
-      official app, renumbered, with the stale clock (SyncOffSetTime) and
-      settings snapshot (sync_clone_data) frames removed. See
-      protocol_details.init_burst. Required on every transport.
+      as ready. The 29 messages are in protocol_details.init_burst.messages.
+      Required on every transport.
   - characteristic: "00002020-0000-1000-8000-00805f9b34fb"
     description: >
       Relay bring-up. Once the BLE session is ready, the glasses send
@@ -668,7 +667,8 @@ services:
           Booleans go on the wire as JSON true/false; they are declared
           uint8 0/1 below because the parameter vocabulary has no boolean.
           Replies to queries arrive later as ordinary inbound relay frames
-          with JSON inside; their shapes are not documented.
+          with JSON inside; protocol_details.query_replies has the one shape
+          that is known.
         commands:
           send_app_frame:
             description: >
@@ -873,8 +873,8 @@ services:
               Any no-argument launcher query:
               {"action":"system","data":{"action":"<query>"}}. The reply
               comes back later as an inbound relay frame, not as a response
-              to this write. Replies are JSON whose shapes are not
-              documented.
+              to this write. The known reply shapes are in
+              protocol_details.query_replies.
             verification: "reported"
             encoding: "json"
             payload:
@@ -887,7 +887,11 @@ services:
                   Names upstream uses: get_device_info, get_language,
                   get_brightness, get_zen_mode, get_air_mode,
                   get_volume_stream_type, wifi_enable_state,
-                  request_wifi_list, request_phone_battery.
+                  get_screen_off_time, get_wear_detection_mode,
+                  get_music_tp_control_mode, get_standby_position,
+                  get_standby_widget_lists, get_fov_pos_type,
+                  get_network_valid, request_wifi_list,
+                  request_phone_battery.
           sync_time:
             description: >
               Set the glasses' clock:
@@ -1243,20 +1247,10 @@ payload_formats:
           "12": "AUTH_SUCCESS (required confirmation)"
       - name: "ability_json"
         description: >
-          Field 4. A JSON object with: ability = the four strings
-          abilityRelay, abilityRelayBypass, abilityAir, abilityShare;
-          abilityAttributes = {abilityAttributes: {abilityRelay: <string of
-          JSON>, abilityAir: <string of JSON>}}, where abilityRelay's inner
-          JSON is agreementType 0, supportTlv true and an empty mapping, and
-          abilityAir's is agreementType 0, supportTlv true and an airMapping
-          whose "1" is com.upuphone.star.launcher; agreementType 0;
-          deviceId = field 3's hex; deviceName = a display name for this
-          client; session = the last two identity bytes as a big-endian
-          decimal string (21249 for ...:53:01); supportTlv true;
-          supportVirtual false; version "2.40.51"; weight 233333. The exact
-          serialization, including a second airMapping entry for a vendor
-          test package, is Session.buildAuthBean in the SDK. Which keys the
-          glasses actually check is not established.
+          Field 4. The whole string is protocol_details.ability_handshake
+          .ability_json_template. The values of abilityRelay and abilityAir
+          are themselves strings of JSON, and each holds one more string of
+          JSON. Which keys the glasses check is not established.
     parse_rules:
       - "Inbound payload starting 0x02: a StreamReq (the ability reply). Starting 0x01: a relay frame. Anything else: unknown, ignore."
       - "Answer only the first ability reply per link with AUTH_SUCCESS; the glasses send it more than once."
@@ -1304,9 +1298,9 @@ payload_formats:
       per-link counter whose first value is 5001), 5 binary data (inbound
       microphone audio only). Launcher actions use
       "com.upuphone.star.launcher" as both source and target. The AI
-      assistant, teleprompter, navigation and launch-app acknowledgement
-      use other on-glasses packages, listed in the SDK's AppLayer.java;
-      this spec does not repeat them.
+      assistant uses "com.upuphone.ai.assistant" for both, and the
+      launch-app acknowledgement uses "com.upuphone.xr.interconnect".
+      protocol_details.init_burst.messages shows more pairs.
     parse_rules:
       - "Inbound bodies are scanned for balanced {...} runs rather than decoded exactly (the SDK's approach); code:109 audio frames are detected by the ASCII bytes \"code\":109 and never decoded as text."
       - "Vector: action {\"action\":\"system\",\"data\":{\"action\":\"set_brightness\",\"value\":\"5\"}}, app msgId 5001 -> StMessage (127 bytes) = 121a636f6d2e75707570686f6e652e737461722e6c61756e636865721a1a636f6d2e75707570686f6e652e737461722e6c61756e6368657222427b22616374696f6e223a2273797374656d222c2264617461223a7b22616374696f6e223a227365745f6272696768746e657373222c2276616c7565223a2235227d7d308927"
@@ -1503,29 +1497,106 @@ protocol_details:
         recorded. Upstream's desktop client README lists an existing BR/EDR
         bond to the PC as a prerequisite. A cold createBond before any BLE
         contact never completes.
+  ability_handshake:
+    verification: "reported"
+    source: "https://github.com/Panny777/Meizu-Myvu-SDK/tree/81a2d3243e2c6edfbddfd22932706ebdf2a9d02a"
+    # Exact string, no spaces. Fill the three {names}; leave the rest as it is.
+    ability_json_template: '{"ability":["abilityRelay","abilityRelayBypass","abilityAir","abilityShare"],"abilityAttributes":{"abilityAttributes":{"abilityRelay":"{\"agreementType\":0,\"json\":\"{\\\"isSupportMapping\\\":false,\\\"metaInfo\\\":[],\\\"metaMap\\\":{}}\",\"supportTlv\":true}","abilityAir":"{\"agreementType\":0,\"json\":\"{\\\"airMapping\\\":{\\\"1\\\":\\\"com.upuphone.star.launcher\\\",\\\"2\\\":\\\"com.upuphone.thanos.sdk_test\\\"}}\",\"supportTlv\":true}"}},"agreementType":0,"deviceId":"{device_id_hex}","deviceName":"{device_name}","session":"{session}","supportTlv":true,"supportVirtual":false,"version":"2.40.51","weight":233333}'
+    placeholders:
+      device_id_hex: "Own 6-byte identity as 12 lowercase hex digits; the same text as StreamReq field 3."
+      device_name: "A display name for this client."
+      session: "The last two identity bytes as a big-endian number, in decimal; 21249 for 00:00:5e:00:53:01."
+    unknown: "Which of these keys the glasses check. The upstream clients always send all of them."
   init_burst:
     description: >
       Even after the bond and the ability handshake, the glasses' relay
       dispatcher silently drops app messages until it has seen a clean
-      opening sequence of app messages on that link. No source specifies
-      that sequence message by message. The SDK replays about thirty relay
-      bodies captured from the official app (an MIT-licensed asset in the
-      SDK, captured_init.txt), keeping only SEND frames. It renumbers them
-      1..N, sends them 200 ms apart, and drops the captured ACK plus the
-      stale-state frames: SyncOffSetTime (an old wall clock) and
-      sync_clone_data (an old settings snapshot). Judged by their action
-      names, the replayed bodies are mostly launcher status queries:
-      device info, Wi-Fi state, air and zen mode, language, brightness,
-      volume stream, battery, a feature list, dock items, notification
-      state, and OTA and activation-state queries. The SDK then pushes live
-      clock and default settings itself: sync_time, wear detection on, zen
-      off, screen-off 10 s. This spec does not reproduce the captured bytes.
-      A client should take the asset from the SDK under its licence, or
-      find the minimal subset the dispatcher needs; see remaining_unknowns.
+      opening sequence of app messages on that link. `messages` is that
+      sequence, decoded from the bodies the MIT-licensed SDK replays. Send
+      them in order, each as a relay frame with msgType 3, category 3,
+      appUniteCode 1 and the needCallback given, with relay msgIds 1..29.
+      Put `json` in an StMessage with `source`, `target` and the next app
+      msgId. `body_hex` is a whole MSG_BODY as it stands, with no StMessage
+      packages. Do this again, from msgId 1, on every new link.
+    message_count: 29
+    verification: "reported"
+    substitutions: >
+      Three values belonged to the person whose glasses were captured, so
+      they are replaced here: {account_id}, {glasses_id} (the 12 hex digits
+      the glasses give as `i` in version negotiation) and the step count in
+      message 2 (0 here). Nobody has recorded whether the glasses check any
+      of them.
+    left_out: >
+      The captured run also held one ACK, two SyncOffSetTime messages (an
+      old wall clock) and one sync_clone_data (an old settings snapshot). The
+      SDK does not send them.
+    unknown: >
+      Whether a shorter run works, what body 20 08 means, and whether
+      messages 14 and 27 (account and activation state) matter. Upstream
+      confirms standby positions 0-3 only, but message 16 sends 4.
+    messages:
+      - {n: 1, need_callback: 1, body_hex: "2008"}
+      - {n: 2, need_callback: 1, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"data":{"calories":0.0,"errorCode":0,"stepCount":0,"targetStep":0},"action":"sport"}'}
+      - {n: 3, need_callback: 1, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"data":{"data":{"type":0,"ids":["phone-com.android.settings-17301632"]},"notificationAction":"DISMISS_NOTIFICATION"},"action":"notification"}'}
+      - {n: 4, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"get_device_info"}}'}
+      - {n: 5, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"wifi_enable_state"}}'}
+      - {n: 6, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"get_air_mode"}}'}
+      - {n: 7, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"get_zen_mode"}}'}
+      - {n: 8, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"unicron_battery","value":{"action":"get_unicron_battery"}}'}
+      - {n: 9, need_callback: 1, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"change_dock_items","value":"com.upuphone.star.launcher.music_player|com.upuphone.ar.navi.glass|com.upuphone.ar.tici|com.upuphone.ar.translation.glasses|com.upuphone.star.launcher.setting"}}'}
+      - {n: 10, need_callback: 1, body_hex: "2008"}
+      - {n: 11, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"get_language"}}'}
+      - {n: 12, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"notify_statement_change","type":"privacy_agreement","value":[{"pkg":1,"status":true},{"pkg":2,"status":true},{"pkg":3,"status":true},{"pkg":4,"status":true}]}}'}
+      - {n: 13, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"set_hear_impairment_mode","value":false}}'}
+      - {n: 14, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system_account","data":{"accountId":"{account_id}","action":"account_state","active_time":"0","value":true}}'}
+      - {n: 15, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"feature_list","data":{"features":["audio_multi","screenoff_time_extend"],"version":"2.40.51"}}'}
+      - {n: 16, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"data":{"action":"set_standby_position","value":{"standby_position":4}},"action":"system"}'}
+      - {n: 17, need_callback: 1, source: "com.upuphone.xr.interconnect", target: "com.upuphone.xr.interconnect", json: '{"type":16}'}
+      - {n: 18, need_callback: 1, source: "com.upuphone.xr.interconnect", target: "com.upuphone.xr.interconnect", json: '{"data":[[1,"info:device/{glasses_id}/connectionLevel",[3,0]],[1,"info:peer/version",[3,8]]],"type":15}'}
+      - {n: 19, need_callback: 1, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"data":{"data":{"callNotificationState":true,"notificationBrightenScreen":true,"notificationBroadcast":false,"notificationBroadcastPauseType":2,"notificationControlState":true,"notificationDisplayTime":10000,"reminderOpenState":{"MSG_TYPE_REMINDER":true,"MSG_TYPE_TAXI":true,"MSG_TYPE_FLIGHT":true},"reminderScenesControlState":true,"scheduleDisplayTime":30000},"notificationAction":"SYNC_SMART_REMINDER_CONFIG"},"action":"notification"}'}
+      - {n: 20, need_callback: 1, source: "com.upuphone.ai.assistant", target: "com.upuphone.ai.assistant", json: '{"code":2,"payload":{"hasWakeupVoicePrint":false,"isAsrResultScreenEnable":true,"isChatGptCardDisplayEnable":true,"isChatGptTTSPlayEnable":true,"isContinuousDialogueEnable":true,"isLowPowerWakeupEnable":true,"isLowPowerWakeupScreenOffEnable":true,"isNetworkAvailable":true,"isWakeupVoiceRecording":false,"ttsTimbreValue":0}}'}
+      - {n: 21, need_callback: 1, source: "com.upuphone.ar.tici", target: "com.upuphone.star.launcher", json: '{"action":"tici","data":{"action":"check_tici_state","value":"{}"}}'}
+      - {n: 22, need_callback: 1, source: "com.upuphone.ai.assistant", target: "com.upuphone.ai.assistant", json: '{"code":107,"payload":{"control":4,"isOffline":false}}'}
+      - {n: 23, need_callback: 0, source: "com.upuphone.ar.translation.phone.early", target: "com.upuphone.star.launcher", json: '{"data":{"action":"telephone_notification","status":0},"action":"translator"}'}
+      - {n: 24, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"get_brightness"}}'}
+      - {n: 25, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system","data":{"action":"get_volume_stream_type"}}'}
+      - {n: 26, need_callback: 0, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"action":"air_ota","data":{"action":"get_air_glass_info","value":""}}'}
+      - {n: 27, need_callback: 1, source: "com.upuphone.star.launcher.intl", target: "com.upuphone.star.launcher", json: '{"action":"system_glass_active","data":{"accountId":"","action":"req_active_state","active_time":"0","value":false}}'}
+      - {n: 28, need_callback: 0, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"action":"air_ota","data":{"action":"get_air_glass_info","value":""}}'}
+      - {n: 29, need_callback: 0, source: "com.upuphone.star.launcher", target: "com.upuphone.star.launcher", json: '{"action":"air_ota","data":{"action":"get_air_glass_info","value":""}}'}
+    first_frame_hex: "01700001037100186400010365000400000001670001016d0001016900022008"
+    after_burst: >
+      The SDK then sends sync_time, wear detection on, zen mode off and
+      screen-off 10 s. The author's newer client no longer forces wear
+      detection or the 10 s screen-off. These are settings, not part of the
+      handshake.
     source: "https://github.com/Panny777/Meizu-Myvu-SDK/blob/81a2d3243e2c6edfbddfd22932706ebdf2a9d02a/myvu-core/src/main/assets/myvu/captured_init.txt"
     spacing_ms: 200
     start_after_auth_success_ms: 500
     required_on: ["ble_external", "rfcomm_relay"]
+  query_replies:
+    description: >
+      Answers to system_query. They arrive as ordinary inbound relay
+      messages with no link to the request, so match on the JSON keys. Only
+      the replies below are known.
+    timeout_ms: 5000
+    replies:
+      - query: "get_screen_off_time"
+        source: "com.upuphone.star.launcher"
+        target: "com.upuphone.star.launcher"
+        json_template: '{"screen_off_time":{seconds}}'
+        value: {name: "seconds", type: "integer", unit: "s"}
+        verification: "reported"
+        basis: "Panny777/Meizu-Myvu-Client at c513c1ab52855610dc94083684e976f7da4815d9, read back from its author's glasses."
+    unknown: "The reply shape of every other query."
+  ble_only:
+    verification: "reported"
+    source: "https://github.com/Panny777/Meizu-Myvu-Client/blob/c513c1ab52855610dc94083684e976f7da4815d9/python/README.md"
+    works: ["bond", "ability handshake", "init burst", "app commands", "show_notification", "queries: device info, language, battery"]
+    needs_classic_relay: ["teleprompter (also needs HFP)", "live captioning (upstream's client refuses to start it over BLE)"]
+    caution: >
+      The same author found that pairing the glasses with Windows as a plain
+      device, not as an audio device, makes them reboot.
   glasses_requests:
     description: >
       Messages the glasses send that a client must answer, found in inbound
@@ -1549,8 +1620,7 @@ protocol_details:
   ai_assistant:
     description: >
       The voice assistant. Every message is JSON {"code":N,"payload":...},
-      sourced from and addressed to the glasses' AI-assistant package (the
-      SDK's AppLayer.PKG_AI, not repeated here), in an StMessage over the
+      sourced from and addressed to com.upuphone.ai.assistant, in an StMessage over the
       relay. Recognition and answering happen on the phone. The glasses
       run their own state machine with real timers, and upstream says the
       ordering below is load-bearing: break it and the session dies
@@ -1635,12 +1705,12 @@ protocol_details:
   not_covered:
     description: >
       Left out on purpose, following upstream: do_recovery (factory reset),
-      system_account (account), system_glass_active / req_active_state
-      (activation), user_feedback. Also left out here: OTA (the init burst
-      shows an air_ota info query, and nothing else is known), navigation
-      and teleprompter (both documented in the SDK, but they address other
-      on-glasses packages), and translator, telephone notifications and
-      sport, which appear only as action names in the captured burst.
+      account and activation functions, user_feedback. Their only trace here
+      is messages 14 and 27 of the init burst, which report state. Also left
+      out: OTA (the burst holds an air_ota info query, and nothing else is
+      known), navigation and teleprompter (both documented in the SDK, but
+      they address other on-glasses packages), and translator, telephone
+      notifications and sport, which appear only in the burst.
 
 features:
   - type: "firmware_update"
@@ -1738,9 +1808,10 @@ evidence:
     helpers, the app-layer action builders (system settings, clock,
     notifications, trackpad, weather, weather codes) and the AI protocol
     builder and microphone stream. Also read: the README of
-    Panny777/Meizu-Myvu-Client. The captured init-burst asset was inspected
-    only to count its messages and list their action names; none of its
-    bytes are reproduced.
+    Panny777/Meizu-Myvu-Client at c513c1ab52855610dc94083684e976f7da4815d9,
+    and its screen-off readback. On 2026-12-28 the SDK's init-burst asset was
+    decoded into protocol_details.init_burst.messages. The capture's account
+    id, glasses id and step count were left out.
   manual_review: >
     The vendor's English user manual (XGA010C-Manual-Overseas-V1.0, issued
     2024-08-28, image-only, OCR'd): controls (touchpad tap, double-tap,
@@ -1763,12 +1834,16 @@ evidence:
     actually needs. The V2 characteristic roles and models. The role of
     0x2023. Which SSP association model the Classic bond uses, and whether
     the official app opens the relay socket secure or insecure. The reply
-    shapes of the system queries. Every icon code except 1, 2 and 7.
+    shapes of the system queries other than get_screen_off_time. Every icon code except 1, 2 and 7.
   artifacts:
     - type: "source_code"
       artifact: "Panny777/Meizu-Myvu-SDK, commit 81a2d3243e2c6edfbddfd22932706ebdf2a9d02a (tag v0.3.0), MIT"
       obtained_via: "git clone from GitHub, 2026-09-28"
-      description: "The only protocol source. Built by its author from captures of one pair of XGA010C glasses and from the official app."
+      description: "The main protocol source. Built by its author from captures of one pair of XGA010C glasses and from the official app."
+    - type: "source_code"
+      artifact: "Panny777/Meizu-Myvu-Client, commit c513c1ab52855610dc94083684e976f7da4815d9, MIT"
+      obtained_via: "git clone from GitHub, 2026-12-28"
+      description: "The same author's Python and Android clients: what worked over BLE alone, and the get_screen_off_time reply."
     - type: "documentation"
       artifact: "Meizu MYVU AR Glasses XGA010C user manual, English, XGA010C-Manual-Overseas-V1.0 (2024-08-28)"
       obtained_via: "fms.res.meizu.com (vendor-hosted PDF), 2026-09-28"
@@ -1776,12 +1851,13 @@ evidence:
 
 remaining_unknowns:
   - "Whether glasses that were never activated (and signed in) through the vendor app accept a third-party client at all. Upstream tested on glasses already set up with the official app, and deliberately left activation out."
-  - "Which of the roughly thirty init-burst messages the glasses' relay dispatcher actually requires. The SDK replays the whole captured run; a clean-room client needs either that asset or a minimal set someone has worked out on hardware."
+  - "Which of the 29 init-burst messages the glasses actually require, and whether they check the account id, glasses id or step count in three of them. Upstream always sends the whole run."
+  - "Which keys of the ability JSON the glasses check."
   - "The V2 characteristics 0x2010-0x2012: which models carry them and what each one does. The SDK only guesses internal/external/urgent by analogy with the Air set."
   - "What characteristic 0x2023 (glass write) is for. Nothing uses it."
   - "The advertised name format beyond 'MYVU' plus a suffix, whether the suffix comes from the address, whether the LE address is public, and any manufacturer data."
   - "The Classic bond: the SSP association model, whether the glasses start the bond or the phone does, whether the official app opens the relay socket secure or insecure, and whether more than one phone can stay bonded."
-  - "The shapes of the replies to system queries (get_device_info, get_brightness and the rest). They arrive as inbound relay JSON, and upstream only surfaces them raw."
+  - "The shapes of the replies to system queries (get_device_info, get_brightness and the rest), except get_screen_off_time. They arrive as inbound relay JSON, and upstream only surfaces them raw. One captured reply per query would settle them."
   - "The accepted ranges of screen_off_time and brightness (observed 0-10), the meaning of standby positions 0-3, and the length limit of set_device_name."
   - "Every weather icon code except 1 (cloudy), 2 (overcast) and 7 (light rain). The rest follow the CMA table by upstream's guess."
   - "What the LinkProtocol commands 1, 2, 10, 12, 14, 18 and 19 do. Upstream names them but does not use them."
@@ -1808,7 +1884,7 @@ helpful_urls:
   - title: "Meizu-Myvu-SDK: captured init burst (asset)"
     url: "https://github.com/Panny777/Meizu-Myvu-SDK/blob/81a2d3243e2c6edfbddfd22932706ebdf2a9d02a/myvu-core/src/main/assets/myvu/captured_init.txt"
     kind: "implementation"
-    description: "The opening app messages the SDK replays to wake the glasses' relay dispatcher. It is not reproduced in this spec; see protocol_details.init_burst."
+    description: "The opening app messages the SDK replays to wake the glasses' relay dispatcher. protocol_details.init_burst.messages is decoded from it."
   - title: "Meizu-Myvu-SDK: BLE packet codec (BlePackets.java)"
     url: "https://github.com/Panny777/Meizu-Myvu-SDK/blob/81a2d3243e2c6edfbddfd22932706ebdf2a9d02a/myvu-core/src/main/java/dev/myvu/sdk/transport/ble/BlePackets.java"
     kind: "implementation"

@@ -72,8 +72,7 @@ Other PPPP devices, such as cameras, answer the same probe. Keep only IDs that
 match `^[A-Z]{2}PRAKM-`. The maker's plastic printers pass too: the ID does not
 say which model it is.
 
-This works on the same subnet only. Whether the printer answers a probe sent
-from a different port was not checked.
+This works on the same subnet only.
 
 ## Setup and credential flow
 
@@ -283,8 +282,47 @@ Studio writes use M5=2 with a 64-byte MA header and M6=4; printer reads use
 M5=6 with a 24-byte header and M6=5. Every captured MA uses packet type `c0`
 and packet number `01 00`. Studio writes carry little-endian epoch seconds;
 printer reads have timestamp/variant data. Every frame ends with an XOR
-checksum. The encryption is AES-CBC-like, but its session/file keys, IV,
-padding and authentication are not established.
+checksum. The MA ciphertext is AES-256-CBC with PKCS7 padding under the
+printer's `secret_key` and the cloud-MQTT fixed IV: the cloud frame in another
+header (see the next section). File-transfer encryption is not established.
+
+### A LAN session without the vendor's software
+
+On 2026-12-28 an independent client talked to one V8260 over its owner's LAN
+with only the stored P2P id and `secret_key`. No DSK, licence or init string is
+involved, and nothing goes through the cloud.
+
+1. Send the LAN search and take the `0x41` reply's source port.
+2. Send `0x42` with the same 20-byte id to that port every 500 ms until the
+   printer sends `0x42` back; echo it once. The session is open.
+3. Trade `0xE0`/`0xE1` keepalives about once a second, and acknowledge every
+   `0xD0` data message with `0xD1`.
+4. To send, seal the JSON as for cloud MQTT, in a 64-byte header beginning
+   `MA <len> 01 01 02 04 46 c0 01 00 <epoch seconds LE> <UUID text> <12 zero bytes>`,
+   wrap it in `XZYH 0x3A99` with a `sign_code` of your own, and write it to
+   channel 0.
+5. Read `XZYH 0x3A99` units from channel 2 and open each MA frame with the same
+   key and IV. On channel 0 the printer returns a 36-byte all-zero unit with
+   your `sign_code` and the response flag set: receipt, not acceptance.
+
+The status query `{"commandType":1027,"value":0}` brings about 27 messages
+within two seconds. In that answer `1000` is `{status:{state, step, ext}}`, one
+level deeper than the push. `1143 {value:0}` homes and `1142 {value:{x:5}}`
+jogs. Neither needed a `userId`.
+
+Three things did not work, and are recorded so they are not retried blind:
+
+- **The printer ends every session on a 15-second cycle.** A session lasts
+  until the next tick whatever is happening on it. Reopening is immediate, so a
+  client reopens on demand. Either the missing handshake or a P2P stack that
+  restarts on that cycle would explain it.
+- **The `0x3A9C` handshake.** Sent with a random `taskId`, it makes the printer
+  go silent on that session: no reply, no pushes, no keepalive answers.
+- **The light and the bed scan.** `1133` reports the light and is not its
+  setter in any shape tried; `1105 {value:1}` is ignored. Both got the receipt
+  unit and nothing else.
+
+`protocol_details.local_session` in the spec has the exact bytes and timings.
 
 Bulk files use a separate `AA BB` family, not MA fragmentation:
 
@@ -382,18 +420,38 @@ not reassemble fragmented ones.
 
 ## AP hotspot and local projects
 
-Android 5.2.1 documents a restricted offline workflow. While online, use the
-intended bound/shared account and save required projects and processing content
-locally. Press the printer power button **three times quickly** to enter AP
-mode, connect the computer to the printer hotspot, and open the local project
-in Studio. Repeat the three-press sequence to exit.
+The printer can run its own Wi-Fi network, so Studio can print with no other
+network. The steps are from the
+[vendor's offline-use guide](https://wiki.eufymake.com/en/software/device-management/user-guide-for-offline-use)
+and the 5.2.1 apps; this project has not tried them.
+
+1. While online, sign in with an account the printer is linked or shared to,
+   and save the projects and content you need as local files.
+2. Press the power button on the side **three times quickly**, or turn on AP
+   Mode in Studio's Printer Settings. A chime sounds and the status light turns
+   **purple**.
+3. Join the Wi-Fi network whose name starts with `eufymake`. The password is
+   the **last 8 digits of the printer's serial number**. Printer Settings shows
+   both.
+4. Open the local project in Studio and print. If transfers are slow, switch
+   the hotspot to 5 GHz in Printer Settings and reconnect.
+5. Press the button three times quickly again to leave AP mode.
+
+Anyone who can read the serial number can work out the password, so do not
+publish it. The hotspot is for printing; nothing shows that it can give the
+printer your home Wi-Fi details.
+
+Studio's **Offline Mode** is a separate thing: it lets you keep designing
+without internet, but does not connect to the printer. Image AI, 3D Texture,
+online elements, templates and texture libraries stop working. Save the open
+project as a local file as soon as you switch.
 
 Only bound/shared accounts can connect; anonymous hotspot printing is not
 established. Cloud content is unavailable in AP mode. Studio can open and edit
 local `.empf` projects without the cloud-project login flow, but its
 application-to-native WebSocket handoff is not itself a printer protocol.
 
-No AP-mode capture exists. AP SSID/DHCP/discovery, authentication/framing,
+No AP-mode capture exists. AP addressing and discovery, authentication/framing,
 automatic exit, credential expiry and reconnect/synchronization behavior remain
 open. Cached-credential startup with every cloud endpoint blocked is also
 unverified. Android recommends restoring power within one hour after an outage

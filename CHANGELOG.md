@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Facts the mobile app had to hard-code or guess.** Pixel layouts and uploads for `coolledx-led-sign`
+  and `pix-backpack`; the opening messages and ability JSON for `meizu-myvu-glasses`; the Wi-Fi setup
+  commands for `magic-home-zengge-wifi`; the advertisement layout for `ge-cync-ble-mesh`; job order and
+  status bits for `cat-printer` and `fichero-d11-printer`; print commands for `brother-ql-1110nwb`; the
+  image layout for `even-g1-glasses`; and how to tell a v6 bridge for `limitlessled-milight-bridge`.
+
+- **eufyMake E1 hotspot**: the network name, password rule, purple ready light and 5 GHz option, from the
+  vendor's offline-use guide. How a client talks to the printer over it is still unknown.
+
 - **Five products whose app was withdrawn**, read out of the old Android apps. None was tried on
   hardware. The formats have worked examples in `tests/test_app_review_specs.py`.
   - **PulsePet GoBone dog toy** (`pulsepet-gobone`): driving, automatic play and versions.
@@ -465,6 +474,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   24.10 and 25.12 and RouterOS 7.25 in virtual machines, not on real hardware.
   Guide: `docs/router-setup.md`.
 
+- **`router_setup.py irobot`: ask your iRobot account which robots you have.** It
+  signs in once and saves each robot's name, model, BLID and local password. `scan`
+  and `setup` then call your robots by name, and don't suggest blocking one that
+  can't do without iRobot's cloud. A robot that is awake says its model itself, so
+  that part works without the account too. `scripts/_token_flow.py` makes the calls
+  from the spec's `token_flow`. Tried on made-up replies, not yet with a real
+  account.
+
 - **`scripts/install.sh`** puts the Python packages the scripts use into `.venv`,
   so that nothing else on the computer changes.
 
@@ -604,6 +621,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Withings scales, checked against the other public projects.** The Body Smart / Body Comp and
+  Body WBS06 specs were written from one integration. Four more projects were read and the specs
+  now say where they agree, add to it or contradict it. Both are still untested here.
+  - The specs no longer list writes as prohibited. They document the ones the public work
+    describes (set the clock, delete stored weigh-ins, Wi-Fi off, restore the association key,
+    write the user list, close a setup session) with who saw each work on which model, and flag
+    the ones that can lose data or lock a reader out.
+  - Body Smart's Bluetooth address is reported to change on reboot, so identity is now the MAC in
+    its advertised service UUID.
+  - Wi-Fi mode with a bond is reported to work on one Body Smart; Bluetooth mode is no longer
+    described as required.
+  - Measurement types 177, 178, 189, 201-203 and 207 have a reported meaning (impedance and a
+    status word). They stay unpublished.
+  - Error -6, the probe reply layout, the two count bytes in the measurement metadata, the scale's
+    unset clock, and what stops the key lookup (no password login, two-factor on).
+  - WBS06 has a BLE service at model group 0007 and two known stock firmware versions.
+  - New page: [Withings scales: who has worked out what](docs/research/withings-wpp-landscape.md),
+    with Body+ (WBS05) as the next candidate.
+
 - **Scripts and tests load specs through one module**, `scripts/_specs.py`, in place of about
   twenty copies. It uses the C YAML parser, so `validate_specs.py` takes 4 seconds, not 14, and
   it rejects a key written twice in one mapping, which PyYAML silently resolves to the last one.
@@ -631,10 +667,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   docked robot through the cloud. A 2025 model can answer the discovery and still
   have no local control.
 
+- **Which Roombas need iRobot's cloud.** Both Roomba specs now list their models by
+  the start of iRobot's model number. No robot of the 2025 line has local control to
+  rely on, not just the 105, 205 and 405. The Combo Essential does, and moved to the
+  local spec. Two robots are sold as Roomba 675, one of each kind.
+
+- **iRobot sign-in errors.** A locked account is no longer called a wrong password,
+  and the API host is the one iRobot's directory gives now (`unauth3`).
+
+- **`literal:` in a `token_flow` JSON body** is sent as the value it reads as, so
+  `literal:0` is a number. The schema and the guide say so now.
+
 - **The tests moved from `scripts/` to `tests/`**, with their fixtures. `pytest`
   finds them as before. Entries from before the move give the old path.
 
 ### Fixed
+
+- **Wire format corrections from the mobile app's list.** All of these come from reading vendor apps
+  and public clients; none was tried on hardware for this change.
+  - SEEBlue (`seeblue-motorcycle-led`): the length byte counts the packet bytes only. The schema said
+    it also counted the index and protocol bytes.
+  - LED space and Nyan (`led-space`, `nyan-bt-image-controller`): no length goes in front of a frame,
+    over Bluetooth or UDP, and nothing is split at 180 bytes.
+  - PAX (`pax-vape`): a message is filled to 16 bytes before it is encrypted.
+  - SP108E (`led-shop-sp108e`): the Wi-Fi setup frame had its password and token fields mislabelled.
+  - WLED (`wled-controller`): Wi-Fi setup now goes through `/json/cfg`. The settings form clears
+    every field it is not sent, the setup network's password included.
+  - iLEDcolor (`iledcolor-led-panel`): a still picture has a 22-byte item header in both public
+    sources. The 20-byte upload we once sent stays as a record only.
+  - Matter (`matter-device`): only a fallback, so a speaker or hub that speaks Matter keeps its name.
 
 - **eufyMake E1 / AnkerMake sign-in challenges** (`eufymake-e1`). The captcha image comes in the
   login reply itself, and the path the spec gave for it does not exist. The emailed-code step answers

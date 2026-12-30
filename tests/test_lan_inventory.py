@@ -276,7 +276,7 @@ def test_a_udp_probe_is_sent_and_its_reply_sorted():
         def answer() -> None:
             data, who = device.recvfrom(100)
             device.sendto(data, who)  # as a broadcast comes back to its sender
-            device.sendto(b'{"model": "X1"}' if data == b"who" else b"{}", who)
+            device.sendto(b'{"model": "X1", "hostname": "X1-3192"}' if data == b"who" else b"{}", who)
 
         thread = threading.Thread(target=answer, daemon=True)
         thread.start()
@@ -291,7 +291,12 @@ def test_a_udp_probe_is_sent_and_its_reply_sorted():
         unsure = {k: v for k, v in ask.items() if k != "response_format"}
         got = lan.udp_answers(0, [("mine", mine), ("other", other), ("unsure", unsure)], 0.3, LOOPBACK, {"127.0.0.1"})
         thread.join(1)
-    assert [(a.spec, a.ip) for a in got] == [("mine", "127.0.0.1")]
+    assert [(a.spec, a.ip, a.name) for a in got] == [("mine", "127.0.0.1", "X1-3192")]
+
+
+@pytest.mark.parametrize("reply", [b"[1]", b"\x00\x01", b"{}", b'{"hostname": 5}', b"5"])
+def test_a_reply_without_a_name_has_none(reply):
+    assert lan.Answer("192.168.1.50", "a", "a test", lan.BY_PROBE, lan._said(reply)).name == ""
 
 
 class _Descriptor(BaseHTTPRequestHandler):

@@ -37,11 +37,13 @@ more than ever.
   the app stops working locally.
 
 ## Model-level dud: 2025+ Roombas
-The 2025 reboot line (Roomba 105/205/Combo 405 etc., "V4 protocol")
+The 2025 reboot line (Roomba 105, 205, 405, 505, 705 etc., "V4 protocol")
 actively refuses local MQTT connections on 8883 — connection refused, not
 timeout (HA community, 2026-04, Roomba 105 firmware p25-105). Cloud
-credentials still retrievable but local broker is gone. Stick to ≤2024
-models for local control. For V4's separate cloud custom-authorizer protocol,
+credentials still retrievable but local broker is gone. The 705 Vac has one,
+but only a changed TLS library gets in (irobot-explore, 2026-08), and a reboot
+closes its port again (roombapy-prime). Not every 2024+ model is a dud: the
+Combo Essential and Combo 10 Max work locally. For V4's separate cloud custom-authorizer protocol,
 see `device-specs/devices/irobot-roomba-v4.yaml` and
 `research-notes/irobot-roomba-v4-cloud.md`.
 

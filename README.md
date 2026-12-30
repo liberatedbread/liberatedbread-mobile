@@ -85,7 +85,8 @@ surface. They fall into two groups, both tracked for removal:
 `router_setup.py` is neither: it reads the specs, but it talks to your router, not
 to a device. It finds what is on your network and sets up OpenWrt or MikroTik to
 block a device's internet access or updates, filter a TV's ads, or give a device
-its own DNS server. See [Router Setup](docs/router-setup.md).
+its own DNS server. It can also ask your iRobot account which robots you have. See
+[Router Setup](docs/router-setup.md).
 
 Start with [Reading a Device Spec](docs/api/spec-format.md),
 [Initial Device Setup](docs/protocols/device-setup.md) and
