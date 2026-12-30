@@ -6066,6 +6066,99 @@ void main() {
       expect(find.text('10.0.0.7:80'), findsNothing);
     });
   });
+
+  group('a light that lists its own effects', () {
+    const strip = [
+      NetworkEntityDto(
+        isInstanced: false,
+        name: 'Strip',
+        platform: 'light',
+        transport: 'http',
+        stateCommand: '/json/state',
+        options: [],
+        actions: [
+          NetworkActionDto(
+            role: 'set_effect',
+            commandName: 'set_effect',
+            transport: 'http',
+            userParams: ['effect'],
+            readBack: [],
+            credentials: [],
+            instanceParams: [],
+            min: 0,
+          ),
+        ],
+      ),
+    ];
+
+    /// The paths asked for, with [effects] answering for the list.
+    Future<List<String>> pumpStrip(
+      WidgetTester tester,
+      http.Response effects,
+    ) async {
+      final asked = <String>[];
+      codec = FakeSpecCodec(
+        networkEntities: (_) => strip,
+        networkHttpRequest: (name, _) =>
+            HttpRequestDto(method: 'GET', path: name, body: ''),
+        networkRoleReadings: (_, _) => const [
+          NetworkRoleReadingDto(
+            role: 'effect',
+            reading: NetworkReadingDto(
+              kind: NetworkReadingKind.number,
+              number: 2,
+              raw: '2',
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            specCodecProvider.overrideWithValue(codec),
+            _noSoap(),
+            httpControlClientProvider.overrideWithValue(
+              HttpControlClient(
+                httpClient: MockClient((request) async {
+                  asked.add(request.url.path);
+                  return request.url.path == '/json/eff'
+                      ? effects
+                      : http.Response('{"on":true}', 200);
+                }),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: SizedBox()),
+        ),
+      );
+      await _pushScreen(
+        tester,
+        device: _cookerDevice,
+        controls: const NetworkControls(specYaml: 'yaml', entities: strip),
+      );
+      return asked;
+    }
+
+    testWidgets('offers them by name, and is asked for them once', (
+      tester,
+    ) async {
+      final asked = await pumpStrip(
+        tester,
+        http.Response('["Solid","RSVD","Fire 2012"]', 200),
+      );
+      // The one it is on.
+      expect(find.text('Fire 2012'), findsOneWidget);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(asked.where((p) => p == '/json/eff'), hasLength(1));
+      expect(asked.where((p) => p == '/json/state').length, greaterThan(1));
+    });
+
+    testWidgets('says so where the list cannot be had', (tester) async {
+      await pumpStrip(tester, http.Response('no', 500));
+      expect(find.textContaining('has no control here yet'), findsOneWidget);
+    });
+  });
 }
 
 /// A codec whose credential lookup does not answer until [gate] is completed —

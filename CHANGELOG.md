@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   glasses, one colour across an iDotMatrix, the second and third colours of a
   motorcycle strip. Philips Hue's Bluetooth effects have names. Not yet tried on
   real hardware.
+- **WLED's effects by name**, read from the controller, with a box to search
+  them. The app had no control for them. Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

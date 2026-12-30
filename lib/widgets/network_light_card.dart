@@ -66,6 +66,11 @@ class NetworkLightCard extends ConsumerStatefulWidget {
   final double? initialBrightness;
   final double? initialColorTemperature;
 
+  /// The effects the device lists for itself, by the number it takes, and the
+  /// one it is on. Empty when the spec names them, or nothing does.
+  final List<({double value, String label})> effects;
+  final double? initialEffect;
+
   /// Whether discovery heard this unit list per-row colour among the methods it
   /// answers. A plain Yeelight bulb reaches this card through the same spec as
   /// a cube, because the token that identifies both cannot tell them apart;
@@ -82,6 +87,8 @@ class NetworkLightCard extends ConsumerStatefulWidget {
     this.initialOn,
     this.initialBrightness,
     this.initialColorTemperature,
+    this.effects = const [],
+    this.initialEffect,
     this.supportsSegments = false,
   });
 
@@ -661,7 +668,12 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     final shownOn = _shownOn;
     final resolved = [
       for (final action in widget.entity.actions)
-        UnclaimedAction.network(action, options: widget.entity.options),
+        UnclaimedAction.network(
+          action,
+          options: widget.entity.options,
+          effects: widget.effects,
+          effect: widget.initialEffect,
+        ),
     ];
     // Asked here rather than left to the widget so the gap above it appears
     // only when there is something to separate: a light that draws every role

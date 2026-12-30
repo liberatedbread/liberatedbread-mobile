@@ -10,6 +10,7 @@ import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/core/local_network.dart';
+import 'package:liberated_bread_mobile/services/light_effect_list.dart';
 import 'package:liberated_bread_mobile/services/lifx_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
@@ -576,6 +577,89 @@ void main() {
       await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+  });
+
+  group('the effects a device lists for itself', () {
+    const action = NetworkActionDto(
+      role: 'set_effect',
+      commandName: 'set_effect',
+      transport: 'http',
+      userParams: ['effect'],
+      readBack: [],
+      credentials: [],
+      instanceParams: [],
+      min: 0,
+    );
+
+    Future<List<Map<String, String>>> pump(
+      WidgetTester tester,
+      List<String> names, {
+      double? effect,
+    }) async {
+      final sent = <Map<String, String>>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: NetworkLightCard(
+                entity: const NetworkEntityDto(
+                  name: 'Strip',
+                  platform: 'light',
+                  transport: 'http',
+                  isInstanced: false,
+                  stateCommand: '',
+                  options: [],
+                  actions: [action],
+                ),
+                specYaml: 'y',
+                host: '10.0.0.7',
+                targetMac: '',
+                effects: effectChoices(names),
+                initialEffect: effect,
+                sendAction: (_, values) async {
+                  sent.add(values);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      return sent;
+    }
+
+    testWidgets('keep their numbers past one that is not there', (
+      tester,
+    ) async {
+      final sent = await pump(tester, ['Solid', 'RSVD', '-', 'Fire 2012']);
+      await tester.tap(find.byType(DropdownButton<double>));
+      await tester.pumpAndSettle();
+      expect(find.text('RSVD'), findsNothing);
+      await tester.tap(find.text('Fire 2012').last);
+      await tester.pumpAndSettle();
+      expect(sent, [
+        {'effect': '3'},
+      ]);
+    });
+
+    testWidgets('are found by typing when there are many', (tester) async {
+      final names = [for (var i = 0; i < 120; i++) 'Effect no. $i'];
+      final sent = await pump(tester, names, effect: 7);
+      expect(find.widgetWithText(TextField, 'Effect no. 7'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'no. 118');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Effect no. 118').last);
+      await tester.pumpAndSettle();
+      expect(sent, [
+        {'effect': '118'},
+      ]);
+    });
+
+    testWidgets('are said to be missing when it lists none', (tester) async {
+      await pump(tester, const []);
+      expect(find.byType(DropdownButton<double>), findsNothing);
+      expect(find.textContaining('has no control here yet'), findsOneWidget);
     });
   });
 
