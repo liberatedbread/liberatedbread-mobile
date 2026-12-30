@@ -39,17 +39,34 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- Bluetooth Classic on iOS exists only for Apple-certified (MFi)
-	     accessories, and only for the protocol strings listed here: iOS
-	     opens an ExternalAccessory session for nothing else. One string,
-	     Brother's, from the Brother Print SDK guide for iOS, for the label
-	     printers the app drives over Classic (P-touch Cube, QL-1110NWB);
-	     see ExternalAccessoryHandler in AppDelegate.swift. App Review asks
-	     what MFi accessory an app with this key supports. -->
-	<key>UISupportedExternalAccessoryProtocols</key>
-	<array>
-		<string>com.brother.ptcbp</string>
-	</array>
+	<!-- UISupportedExternalAccessoryProtocols is NOT declared, on purpose.
+	     Bluetooth Classic on iOS exists only for Apple-certified (MFi)
+	     accessories, and only for the protocol strings an app lists under
+	     that key. The one string this app would list is Brother's,
+	     com.brother.ptcbp, for its Classic label printers (P-touch Cube,
+	     QL-1110NWB). Brother asks an App Store app that declares it to have
+	     a Brother-issued PPID (Product Plan ID), entered in the App Review
+	     notes. We do not have a PPID yet, so the protocol is not declared,
+	     and those printers are not offered on iPhone or iPad
+	     (ClassicSppService.system says so in words).
+	     To bring it back:
+	       1. Apply at Brother's MFi approval portal (its developer site)
+	          with the bundle id ca.pigscanfly.liberatedbread and the
+	          printer models supported.
+	       2. When the PPID arrives, put it in App Store Connect, App Review
+	          Information, Notes.
+	       3. Restore here, in place of this comment:
+	            <key>UISupportedExternalAccessoryProtocols</key>
+	            <array>
+	              <string>com.brother.ptcbp</string>
+	            </array>
+	       4. Set brotherAccessoryDeclared to true in
+	          lib/services/external_accessory_spp_service.dart and turn the
+	          first test of test/platform/ios_external_accessory_test.dart
+	          back round. The full list is in
+	          docs/APP_STORE_SUBMISSION.md, "Brother MFi: not declared yet".
+	     ExternalAccessoryHandler in AppDelegate.swift stays in the tree and
+	     is not started while the key is absent. -->
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Liberated Bread needs Bluetooth to communicate with your IoT devices.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
