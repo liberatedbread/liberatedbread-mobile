@@ -852,7 +852,7 @@ dart format .                          # Fix formatting
 
 # Rust
 cd rust
-cargo clippy --all-targets --all-features -- -D warnings   # Lint (as CI runs it)
+cargo clippy --all-targets --all-features --locked -- -D warnings   # Lint (as CI runs it)
 cargo fmt --all -- --check             # Check formatting
 cargo fmt --all                        # Fix formatting
 ```

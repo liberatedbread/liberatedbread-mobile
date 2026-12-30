@@ -36,7 +36,7 @@ Install the stable Rust toolchain (see [README — Prerequisites](README.md#prer
 ```bash
 cd rust
 cargo test
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo fmt --all
 ```
 

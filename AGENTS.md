@@ -80,7 +80,7 @@ those two CI jobs, so dispatch the workflow by hand for a `macos/` change.
 flutter test --exclude-tags=netdisco,live_ble,live_radio,live_wifi,hardware   # Dart unit + widget tests (builds host Rust lib on demand)
 cd rust && cargo test      # Rust unit tests
 flutter analyze --fatal-infos
-cd rust && cargo clippy --all-targets -- -D warnings
+cd rust && cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
 Pass `--exclude-tags=netdisco` — as `scripts/test.sh` and CI do (they also
