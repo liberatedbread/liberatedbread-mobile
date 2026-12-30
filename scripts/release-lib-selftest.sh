@@ -19,12 +19,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || exit 1
 # shellcheck source=release-lib.sh
 source "$ROOT/scripts/release-lib.sh"
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
-expect() { # expect LABEL WANT GOT
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: want [$2], got [$3]"; fi
-}
+# shellcheck source=scripts/selftest-lib.sh
+source "$ROOT/scripts/selftest-lib.sh"
+expect() { check_eq "$@"; } # expect LABEL WANT GOT
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -571,5 +568,7 @@ third="$(rehearse "$R/rec-mac" "" --status 1.0.0)"
   pass "--status: reads the shared record on a machine without one" ||
   fail "--status: reads the shared record on a machine without one: $third"
 
+# Its own ending rather than selftest_finish: some checks above are made in
+# subshells, which the shared count does not see, so "all N" would be wrong.
 if [[ "$status" == 0 ]]; then echo "release-lib selftest: all passed"; fi
 exit "$status"

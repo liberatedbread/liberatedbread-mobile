@@ -25,13 +25,8 @@ if [ ! -x "$(git --exec-path)/git-subtree" ] && ! command -v git-subtree >/dev/n
   exit 0
 fi
 
-status=0
-checks=0
-pass() { checks=$((checks + 1)); printf '  ok    %s\n' "$1"; }
-fail() { checks=$((checks + 1)); printf '  FAIL  %s\n' "$1" >&2; status=1; }
-check_eq() { # label expected actual
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: expected '$2', got '$3'"; fi
-}
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 check_says() { # label needle
   if grep -qF -- "$2" <<<"$out"; then pass "$1"; else fail "$1: '$2' is not in: $out"; fi
 }
@@ -210,9 +205,4 @@ check_eq "exits 0" "0" "$rc"
 if grep -q toaster "$APP/$PREFIX/device-specs/index.json"; then pass "...with an index built here"; else fail "...but the index does not name the new spec"; fi
 
 echo
-if [ "$status" -eq 0 ]; then
-  echo "update-specs selftest: $checks checks passed"
-else
-  echo "update-specs selftest: FAILED" >&2
-fi
-exit "$status"
+selftest_finish update-specs

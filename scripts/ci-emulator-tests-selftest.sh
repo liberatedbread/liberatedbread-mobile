@@ -27,15 +27,15 @@ set -uo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || exit 1
 
-status=0
-# Counted, because every assertion in this file is behind a `command -v
-# timeout` gate and both else-arms only skip. On a stock macOS — which has
-# neither `timeout` nor `gtimeout`, and which is where scripts/test.sh tells a
-# maintainer to "mirror CI before you're done" — the whole file used to print
-# "all passed" having asserted precisely nothing.
-checks=0
-pass() { checks=$((checks + 1)); printf '  ok    %s\n' "$1"; }
-fail() { checks=$((checks + 1)); printf '  FAIL  %s\n' "$1" >&2; status=1; }
+# The checks are counted (selftest-lib.sh does it), because every assertion in
+# this file is behind a `command -v timeout` gate and both else-arms only
+# skip. On a stock macOS — which has neither `timeout` nor `gtimeout`, and
+# which is where scripts/test.sh tells a maintainer to "mirror CI before
+# you're done" — the whole file used to print "all passed" having asserted
+# precisely nothing. That skip is legitimate, so the ending below is this
+# file's own rather than selftest_finish, which would fail it.
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 skip() { printf '  skip  %s\n' "$1"; }
 
 BIN="$(mktemp -d)"

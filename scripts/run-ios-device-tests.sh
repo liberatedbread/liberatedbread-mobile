@@ -85,7 +85,7 @@ source "$SCRIPT_DIR/regen-bindings.sh"
 source "$SCRIPT_DIR/regen-spec-index.sh"
 
 usage() {
-  sed -n '5,68p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  awk 'NR > 4 && /^#/ { sub(/^# ?/, ""); print; next } NR > 4 { exit }' "${BASH_SOURCE[0]}"
 }
 
 # ── parse args ───────────────────────────────────────────────────────────────

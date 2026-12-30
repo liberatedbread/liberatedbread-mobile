@@ -30,13 +30,8 @@ set -uo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || exit 1
 
-status=0
-pass() { printf '  ok    %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1" >&2; status=1; }
-
-check_eq() { # label expected actual
-  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: expected '$2', got '$3'"; fi
-}
+# shellcheck source=scripts/selftest-lib.sh
+source scripts/selftest-lib.sh
 
 # Two seconds of grace here, not the runner's ten: the escalation is what is
 # under test, not xcodebuild's teardown time.
@@ -256,5 +251,4 @@ else
   fail "$ios: Generated.xcconfig is backed up only after the flutter lane returns (line ${backup_line:-none} vs ${flutter_line:-none})"
 fi
 
-if [[ "$status" -eq 0 ]]; then echo "run-ios-device-tests selftest: all passed"; fi
-exit "$status"
+selftest_finish run-ios-device-tests

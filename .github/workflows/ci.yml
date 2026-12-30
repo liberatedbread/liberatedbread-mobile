@@ -367,93 +367,18 @@ jobs:
         run: ./scripts/ci-install-shellcheck.sh
       - name: Lint shell scripts
         run: ./scripts/ci-shellcheck.sh
-      # ...and the installer's refusal path — a tarball that does not match
-      # its hash installs nothing — against a stub release over file://.
-      - name: Self-test the shellcheck installer
-        run: ./scripts/ci-install-shellcheck-selftest.sh
-      # The retry loop guarding the 10x-billed iOS job, driven through all
-      # seven of its outcomes against stub xcrun/flutter binaries — on ubuntu,
-      # in ~15s. The situations it handles (a simulator that will not boot, an
-      # app that never launches) cannot be produced on demand even on a Mac, so
-      # without this its logic would only ever be exercised by the failure it
-      # is meant to survive.
-      - name: Self-test the iOS retry logic
-        run: ./scripts/ci-ios-tests-selftest.sh
-      # The device runner's wall-clock bound on `xcodebuild test`: that perl's
-      # alarm survives the exec and kills a hang, and that the runner uses it.
-      # scripts/test.sh runs this too; it is here so the mirror stays a mirror.
-      - name: Self-test the iOS device-runner timeout
-        run: ./scripts/run-ios-device-tests-selftest.sh
-      # The bundle verifier itself, driven against stub nm/PlistBuddy binaries.
-      # It only ever runs on the 10x-billed macOS job, against an artifact that
-      # takes ten minutes to build, so its own bugs used to surface as a red run
-      # that blamed the build — which is exactly what `nm | grep -q` under
-      # `set -o pipefail` did: grep -q leaves at the first match, nm dies of
-      # SIGPIPE, and a correctly linked framework was reported as one missing
-      # the Rust library entirely. See the header of the selftest.
-      - name: Self-test the iOS bundle verifier
-        run: ./scripts/verify-ios-app-selftest.sh
-      # The APK verifier's merged-manifest permission list, against a stub
-      # aapt2: each runtime-fatal permission it must catch being stripped.
-      - name: Self-test the APK verifier
-        run: ./scripts/verify-apk-selftest.sh
-      # The app-bundle verifier, against bundles built byte by byte: protobuf
-      # manifests and ELF libraries with chosen page alignments.
-      - name: Self-test the app-bundle verifier
-        run: python3 ./scripts/verify_aab_selftest.py
-      # The guided release's store clients, each against a loopback fake of
-      # its API (token exchange and JWT signatures included): the only place
-      # they run before a real release does.
-      - name: Self-test the Google Play publishing client
-        run: python3 ./scripts/play_publish_selftest.py
-      - name: Self-test the App Store Connect client
-        run: python3 ./scripts/asc_api_selftest.py
-      # The guided release scripts' shared logic (release-android.sh,
-      # release-apple.sh): prompts, CHANGELOG/record parsing, which tag and
-      # commit get released, the shared record, and a whole release rehearsed
-      # end to end, against a throwaway repo and origin and a stand-in gh.
-      - name: release-lib selftest
-        run: ./scripts/release-lib-selftest.sh
-      - name: device-select selftest
-        run: ./scripts/device-select-selftest.sh
-      - name: e2e-walkthrough selftest
-        run: ./scripts/e2e-walkthrough-selftest.sh
-      # The adb-server bounce the Android runners offer when they find no
-      # device, against a stub adb: never prompts here (no terminal), and a
-      # phone hidden by a wedged server is found after one restart.
-      - name: adb-maybe-bounce selftest
-        run: ./scripts/adb-maybe-bounce-selftest.sh
-      # run-android.sh's emulator boot against stub adb/emulator: re-running
-      # it while the AVD was still booting launched a second instance, which
-      # exits at once, and the script died instead of waiting for the first.
-      - name: android-emulator-boot selftest
-        run: ./scripts/android-emulator-boot-selftest.sh
-      # The emulator job's retry loop, driven against stub binaries on a runner
-      # with no emulator. The case it pins is the one that made the retry a
-      # no-op in the first place: an attempt that ignores SIGTERM. Seconds
-      # here, versus only ever being exercised inside a 40-minute job.
-      - name: ci-emulator-tests selftest
-        run: ./scripts/ci-emulator-tests-selftest.sh
-      # WHICH files the format check covers. It used to reformat the vendored
-      # cargokit build_tool under rust_builder/ — third-party source — and
-      # passed only because that tree happened to satisfy the formatter.
-      - name: ci-format selftest
-        run: ./scripts/ci-format-selftest.sh
+      # Every scripts/*-selftest.sh and scripts/*_selftest.py: the scripts that
+      # otherwise only run on an expensive job, a few times a year, or not on
+      # demand at all, driven against stub binaries and loopback fakes. The
+      # list is the glob, so a new selftest cannot be left unwired; what each
+      # one guards is in its own header. One log group per selftest, and all
+      # of them run even after one fails. See scripts/ci-selftests.sh.
+      - name: Script selftests
+        run: ./scripts/ci-selftests.sh
       # A rustc-dependent comment in the committed bindings makes every other
       # rustc rewrite them, and the next `git pull` refuse to merge.
       - name: Generated bindings carry the canonical comment
         run: ./scripts/generate-bindings.sh --check
-      # The spec refresh, against a throwaway upstream: one whose index has not
-      # been rebuilt is refused before anything is merged. Otherwise only ever
-      # exercised by a real refresh, with the broken merge already in history.
-      - name: update-specs selftest
-        run: ./scripts/update-specs-selftest.sh
-      # The emulated-network responder, asked directly — no sockets, so it
-      # belongs here and not in the network-discovery job. It answered every
-      # M-SEARCH with every device whatever the ST said, which made "the scan
-      # still sends its vendor search targets" unprovable.
-      - name: net_virtual_device selftest
-        run: python3 ./scripts/net_virtual_device_selftest.py
       # The header of this file says every pinned version lives in one `env:`
       # block and that scripts/ci-versions.sh reads it. Nothing enforced the
       # second half. That script is deliberately forgiving — a key it cannot
@@ -582,19 +507,11 @@ jobs:
           # see scripts/ci-install-frb.sh for why the check is on the binary
           # rather than on cargo's bookkeeping.
           ./scripts/ci-install-frb.sh
-          ./scripts/generate-bindings.sh
-          # Exact, whatever rustc this floats on: generate-bindings.sh drops
-          # the one comment that varies with it.
-          git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
-          # `git diff` is blind to brand-new (untracked) files, so a first-ever
-          # generated file would pass the check above. Keep in sync with
-          # scripts/test.sh.
-          untracked="$(git status --porcelain --untracked-files=all lib/src/rust rust/src/frb_generated.rs | grep '^??' || true)"
-          if [ -n "$untracked" ]; then
-            echo "FRB generated files that are not committed:"
-            echo "$untracked"
-            exit 1
-          fi
+          # Generates, then compares with what is committed, untracked files
+          # included. Exact, whatever rustc this floats on: the script drops
+          # the one comment that varies with it. scripts/test.sh runs the
+          # same command.
+          ./scripts/generate-bindings.sh --verify-committed
       # AFTER the codegen check, not before it, and the order is load-bearing.
       # `generate` rewrites rust/src/frb_generated.rs, which is an input to the
       # crate — build first and the library is immediately older than its own

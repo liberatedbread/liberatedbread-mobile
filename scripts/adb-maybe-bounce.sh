@@ -15,6 +15,9 @@
 #
 #   Exit 0: adb lists at least one device (in any state), before or after a
 #   bounce. Exit 1: it still lists none. Exit 2: bad usage, or no adb.
+
+# (--help prints the header down to the blank line above: the rest is for
+# scripts, not for someone running this.)
 #
 # Or source it. The Android scripts that need a device (run-android.sh,
 # run-android-device-tests.sh, run.sh) do, and call adb_maybe_bounce when
@@ -164,7 +167,7 @@ _adb_bounce_main() {
     case "$1" in
       -y|--yes)   export LB_ADB_BOUNCE=yes ;;
       -f|--force) force=true ;;
-      -h|--help)  sed -n '5,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h|--help)  awk 'NR > 4 && /^#/ { sub(/^# ?/, ""); print; next } NR > 4 { exit }' "${BASH_SOURCE[0]}"; return 0 ;;
       *)          _adb_say "unknown option: $1 (use --help)"; return 2 ;;
     esac
     shift
