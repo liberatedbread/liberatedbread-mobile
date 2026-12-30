@@ -78,14 +78,11 @@ abstract class LabelPrintTarget {
   });
 }
 
-/// A Brother QL on the network: the job is encoded in Rust for the loaded
-/// media and written to the raw TCP stream.
-class BrotherQlTarget implements LabelPrintTarget {
+/// A Brother QL: the job is encoded in Rust for the loaded media, and is the
+/// same bytes over the network and over Bluetooth.
+abstract class _BrotherQl implements LabelPrintTarget {
   final SpecCodec codec;
-  final BrotherQlPrintService transport;
   final String specYaml;
-  final String host;
-  final int port;
   final BrotherQlJobParamsDto params;
 
   @override
@@ -94,16 +91,13 @@ class BrotherQlTarget implements LabelPrintTarget {
   @override
   final LabelGeometry geometry;
 
-  BrotherQlTarget({
+  _BrotherQl({
     required this.codec,
-    required this.transport,
     required this.specYaml,
-    required this.host,
-    required this.port,
     required this.params,
     required this.name,
     required LabelCanvasDto canvas,
-    bool hardwareTested = true,
+    required bool hardwareTested,
   }) : geometry = LabelGeometry(
          widthDots: canvas.widthDots,
          lengthDots: canvas.lengthDots,
@@ -111,6 +105,50 @@ class BrotherQlTarget implements LabelPrintTarget {
          mediaName: canvas.mediaName,
          hardwareTested: hardwareTested,
        );
+
+  /// The job for [copies] of a label, or null when this roll cannot take it.
+  Future<Uint8List?> _encode(
+    Uint8List rgb,
+    int width,
+    int height, {
+    int copies = 1,
+  }) async {
+    try {
+      return await codec.renderBrotherQlJob(
+        specYaml: specYaml,
+        params: params,
+        rgb: rgb,
+        width: width,
+        height: height,
+        copies: copies,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  static const _notEncoded = PrintFailed(
+    'Could not encode the label for this roll.',
+  );
+}
+
+/// A Brother QL on the network, written to over its raw TCP stream.
+class BrotherQlTarget extends _BrotherQl {
+  final BrotherQlPrintService transport;
+  final String host;
+  final int port;
+
+  BrotherQlTarget({
+    required super.codec,
+    required this.transport,
+    required super.specYaml,
+    required this.host,
+    required this.port,
+    required super.params,
+    required super.name,
+    required super.canvas,
+    super.hardwareTested = true,
+  });
 
   /// Resolve the canvas for [params] and build the target.
   static Future<BrotherQlTarget> resolve({
@@ -145,28 +183,154 @@ class BrotherQlTarget implements LabelPrintTarget {
     int height, {
     int copies = 1,
   }) async {
-    final Uint8List job;
-    try {
-      job = await codec.renderBrotherQlJob(
-        specYaml: specYaml,
-        params: params,
-        rgb: rgb,
-        width: width,
-        height: height,
-        // Pages of one job, not a job each: the printer can refuse a second
-        // connection while it is still printing the first label, and a run
-        // that stopped there had no way to say how many had come out.
-        copies: copies,
-      );
-    } on Object {
-      return const PrintFailed('Could not encode the label for this roll.');
-    }
+    // Pages of one job, not a job each: the printer can refuse a second
+    // connection while it is still printing the first label, and a run
+    // that stopped there had no way to say how many had come out.
+    final job = await _encode(rgb, width, height, copies: copies);
+    if (job == null) return _BrotherQl._notEncoded;
     final result = await transport.send(host, port, job);
     if (result case BrotherQlSendFailed(:final reason)) {
       return PrintFailed(reason);
     }
     return const PrintOk();
   }
+}
+
+/// A Brother QL over Bluetooth Classic SPP, which its spec says takes the
+/// network job byte for byte.
+///
+/// A job a copy, unlike over the network: the printer reports each page done,
+/// and the first such report ends the exchange and closes the socket.
+class BrotherQlSppTarget extends _BrotherQl {
+  final ClassicSppService spp;
+  final String address;
+
+  BrotherQlSppTarget({
+    required super.codec,
+    required this.spp,
+    required this.address,
+    required super.specYaml,
+    required super.params,
+    required super.name,
+    required super.canvas,
+    // Whatever its spec says of the network path: nobody has run this one.
+  }) : super(hardwareTested: false);
+
+  /// Pair if needed, ask the printer what is loaded, and build the target
+  /// for it.
+  static Future<BrotherQlSppTarget> resolve({
+    required SpecCodec codec,
+    required ClassicSppService spp,
+    required String address,
+    required String specYaml,
+    required String name,
+  }) async {
+    BrotherQlStatusDto? status;
+    try {
+      await spp.pair(address);
+      status = await codec.decodeBrotherQlStatus(
+        reply: await spp.request(address, await codec.brotherQlStatusRequest()),
+      );
+    } on Object catch (e) {
+      Log.ble.warning('QL status read failed for $address', error: e);
+    }
+    final params = brotherParamsFor(status);
+    return BrotherQlSppTarget(
+      codec: codec,
+      spp: spp,
+      address: address,
+      specYaml: specYaml,
+      params: params,
+      name: name,
+      canvas: await codec.brotherQlLabelCanvas(
+        specYaml: specYaml,
+        params: params,
+      ),
+    );
+  }
+
+  @override
+  Future<PrintOutcome> printMono(
+    Uint8List rgb,
+    int width,
+    int height, {
+    int copies = 1,
+  }) async {
+    final job = await _encode(rgb, width, height);
+    if (job == null) return _BrotherQl._notEncoded;
+    return _printOverSpp(
+      spp,
+      address,
+      job,
+      copies: copies,
+      ending: (frame) async {
+        final last = await codec.decodeBrotherQlStatus(reply: frame);
+        return (type: last.statusType, errors: last.errors);
+      },
+    );
+  }
+}
+
+/// Status byte 18 is the status type in both Brother languages; 01 completed,
+/// 02 error and 04 turned off end a job.
+const _statusTypeOffset = 18;
+const _statusCompleted = 0x01;
+const _statusError = 0x02;
+const _statusTurnedOff = 0x04;
+
+/// The vendor SDK waits this long after connecting to a Cube before it
+/// writes; Ircama allows a minute for the job to finish.
+const _sppSettle = Duration(milliseconds: 500);
+const _sppJobTimeout = Duration(seconds: 60);
+
+/// Send [job] once per copy, taking each as printed when the printer says so.
+/// [ending] reads the status frame that ended a job.
+Future<PrintOutcome> _printOverSpp(
+  ClassicSppService spp,
+  String address,
+  Uint8List job, {
+  required int copies,
+  required Future<({int type, List<String> errors})> Function(Uint8List frame)
+  ending,
+}) async {
+  for (var i = 0; i < copies; i++) {
+    final List<Uint8List> frames;
+    try {
+      frames = await spp.sendJob(
+        address,
+        job,
+        stopOffset: _statusTypeOffset,
+        stopValues: const {_statusCompleted, _statusError, _statusTurnedOff},
+        settle: _sppSettle,
+        timeout: _sppJobTimeout,
+      );
+    } on ClassicSppException catch (e) {
+      return PrintFailed(e.message);
+    } on Object catch (e) {
+      Log.ble.warning('SPP print job failed for $address', error: e);
+      return const PrintFailed('Could not send the label to the printer.');
+    }
+    if (frames.isEmpty) {
+      return const PrintFailed('The printer did not answer the label.');
+    }
+    final int type;
+    final List<String> errors;
+    try {
+      (:type, :errors) = await ending(frames.last);
+    } on Object {
+      return const PrintFailed('The printer answered with something else.');
+    }
+    if (type == _statusCompleted) continue;
+    if (type == _statusTurnedOff) {
+      return const PrintFailed('The printer turned off during the label.');
+    }
+    return PrintFailed(
+      errors.isEmpty
+          ? 'The printer stopped with an error and dropped the label.'
+          : 'The printer stopped: ${errors.join(', ')}.',
+    );
+  }
+  return const PrintOk();
 }
 
 /// A Brother P-touch Cube over Bluetooth Classic SPP: the job is encoded in
@@ -186,18 +350,6 @@ class BrotherPtTarget implements LabelPrintTarget {
 
   @override
   final LabelGeometry geometry;
-
-  /// Status byte 18 is the status type; 01 completed, 02 error and 04
-  /// turned off end a job (spec `protocol_details.job_sequence.after`).
-  static const statusTypeOffset = 18;
-  static const jobEndingStatusTypes = {0x01, 0x02, 0x04};
-  static const _completed = 0x01;
-  static const _turnedOff = 0x04;
-
-  /// The vendor SDK waits this long after connecting to a Cube before it
-  /// writes; Ircama allows a minute for the job to finish.
-  static const settle = Duration(milliseconds: 500);
-  static const jobTimeout = Duration(seconds: 60);
 
   /// Every Cube takes 12 mm tape: the width assumed when the printer does
   /// not say what is loaded.
@@ -290,43 +442,16 @@ class BrotherPtTarget implements LabelPrintTarget {
       Log.ble.warning('P-touch encode failed for $address', error: e);
       return const PrintFailed('Could not encode the label for this tape.');
     }
-    for (var i = 0; i < copies; i++) {
-      final List<Uint8List> frames;
-      try {
-        frames = await spp.sendJob(
-          address,
-          job,
-          stopOffset: statusTypeOffset,
-          stopValues: jobEndingStatusTypes,
-          settle: settle,
-          timeout: jobTimeout,
-        );
-      } on ClassicSppException catch (e) {
-        return PrintFailed(e.message);
-      } on Object catch (e) {
-        Log.ble.warning('P-touch job failed for $address', error: e);
-        return const PrintFailed('Could not send the label to the printer.');
-      }
-      if (frames.isEmpty) {
-        return const PrintFailed('The printer did not answer the label.');
-      }
-      final BrotherPtStatusDto last;
-      try {
-        last = await codec.decodeBrotherPtStatus(reply: frames.last);
-      } on Object {
-        return const PrintFailed('The printer answered with something else.');
-      }
-      if (last.statusType == _completed) continue;
-      if (last.statusType == _turnedOff) {
-        return const PrintFailed('The printer turned off during the label.');
-      }
-      return PrintFailed(
-        last.errors.isEmpty
-            ? 'The printer stopped with an error and dropped the label.'
-            : 'The printer stopped: ${last.errors.join(', ')}.',
-      );
-    }
-    return const PrintOk();
+    return _printOverSpp(
+      spp,
+      address,
+      job,
+      copies: copies,
+      ending: (frame) async {
+        final last = await codec.decodeBrotherPtStatus(reply: frame);
+        return (type: last.statusType, errors: last.errors);
+      },
+    );
   }
 }
 

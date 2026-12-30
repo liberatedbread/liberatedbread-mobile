@@ -5,6 +5,7 @@
 // printers this build can actually drive, each over its own transport.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/providers/classic_printer_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/printer_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
@@ -152,5 +153,39 @@ void main() {
     expect(printers.single.isClassic, isTrue);
     expect(printers.single.variant, 'PT-P710BT');
     expect(codec.rasterPrintVariants, ['PT-P710BT']);
+  });
+
+  test('a QL saved over Bluetooth is offered, as a Classic printer', () async {
+    SharedPreferences.setMockInitialValues({
+      'saved_devices_v1':
+          '['
+          '{"id":"60:98:66:AA:BB:CC","name":"QL-1110NWB0000",'
+          '"lastSeen":"2026-07-30T12:00:00.000",'
+          '"category":"printer","specKey":"QL|Test"}'
+          ']',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final codec = _PerSpecCodec({'ql-yaml': _raster('raw_stream')});
+    final container = testContainer([
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      specCodecProvider.overrideWithValue(codec),
+      specCatalogueProvider.overrideWith(
+        (ref) async => FallbackSpecCatalogue.fromParsed(codec, [
+          (
+            spec: testDeviceSpec(
+              deviceName: 'QL',
+              manufacturer: 'Test',
+              manufacturerStatus: 'active',
+              protocolHandler: brotherQlHandler,
+            ),
+            yaml: 'ql-yaml',
+          ),
+        ]),
+      ),
+    ]);
+
+    final printers = await container.read(savedPrintersProvider.future);
+    expect(printers.single.name, 'QL-1110NWB0000');
+    expect(printers.single.isClassic, isTrue);
   });
 }

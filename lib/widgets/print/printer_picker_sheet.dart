@@ -125,9 +125,10 @@ Future<LabelPrintTarget> _targetFor(WidgetRef ref, SavedPrinter printer) async {
   final codec = ref.read(specCodecProvider);
   final ble = printer.ble;
   if (ble != null && printer.isClassic) {
-    return BrotherPtTarget.resolve(
+    return classicLabelTarget(
       codec: codec,
       spp: ref.read(classicSppServiceProvider),
+      handler: printer.raster.handler,
       address: ble.id,
       specYaml: printer.specYaml,
       variant: printer.variant,

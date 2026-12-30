@@ -1,13 +1,15 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// BrotherPtTarget: a P-touch Cube label goes out over SPP as one job, and
-// the printer's own status pushes decide the outcome.
+// The Classic label printers: a P-touch Cube's label, or a QL's, goes out over
+// SPP as one job, and the printer's own status pushes decide the outcome.
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/providers/classic_printer_provider.dart';
 import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
 import 'package:liberated_bread_mobile/services/print/print_target.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../../fakes/fake_spec_codec.dart';
 
@@ -139,4 +141,75 @@ void main() {
     )).printMono(Uint8List(3), 1, 1);
     expect((brokenOutcome as PrintFailed).reason, 'Could not send the label.');
   });
+
+  group('a QL over Bluetooth', () {
+    const roll = LabelCanvasDto(widthDots: 696, dpi: 300);
+    Future<LabelPrintTarget> resolve(FakeSpecCodec codec, _Spp spp) =>
+        classicLabelTarget(
+          codec: codec,
+          spp: spp,
+          handler: brotherQlHandler,
+          address: '60:98:66:AA:BB:CC',
+          specYaml: 'ql-yaml',
+          variant: null,
+          name: 'QL-1110NWB0000',
+        );
+
+    test('sends the job the network would, a copy at a time', () async {
+      final codec = _QlCodec(roll);
+      final spp = _Spp(
+        statusReply: _frame(tape: 29),
+        frames: () => [_frame(type: 1)],
+      );
+      final target = await resolve(codec, spp) as BrotherQlSppTarget;
+      expect(target.params.mediaWidthMm, 29);
+      final rgb = Uint8List(696 * 3);
+      expect(await target.printMono(rgb, 696, 1, copies: 2), isA<PrintOk>());
+      final network = await codec.renderBrotherQlJob(
+        specYaml: 'ql-yaml',
+        params: target.params,
+        rgb: rgb,
+        width: 696,
+        height: 1,
+      );
+      expect(spp.jobs, [network, network]);
+    });
+
+    test('says what stopped the printer', () async {
+      final spp = _Spp(
+        statusReply: _frame(),
+        frames: () => [_frame(type: 2, error2: 0x10)],
+      );
+      final target = await resolve(_QlCodec(roll), spp);
+      final outcome = await target.printMono(Uint8List(3), 1, 1);
+      expect((outcome as PrintFailed).reason, contains('cover open'));
+    });
+
+    test('one that says nothing is taken to hold the common roll', () async {
+      final target = await resolve(_QlCodec(roll), _Spp());
+      expect((target as BrotherQlSppTarget).params.mediaWidthMm, 62);
+    });
+  });
+}
+
+/// Reads a QL status frame the way the Rust decoder does.
+class _QlCodec extends FakeSpecCodec {
+  _QlCodec(LabelCanvasDto roll) : super(brotherLabelCanvas: roll);
+
+  @override
+  Future<Uint8List> brotherQlStatusRequest() async =>
+      Uint8List.fromList(const [0x1b, 0x69, 0x53]);
+
+  @override
+  Future<BrotherQlStatusDto> decodeBrotherQlStatus({
+    required List<int> reply,
+  }) async => BrotherQlStatusDto(
+    mediaWidthMm: reply[10],
+    mediaType: 'continuous',
+    mediaLengthMm: 0,
+    statusType: reply[18],
+    phase: reply[19],
+    errors: [if (reply[9] != 0) 'cover open'],
+    readyToPrint: true,
+  );
 }

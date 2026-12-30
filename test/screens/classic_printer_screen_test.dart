@@ -14,9 +14,11 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
+import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
 import 'package:liberated_bread_mobile/services/external_accessory_spp_service.dart';
+import 'package:liberated_bread_mobile/services/print/print_target.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -76,6 +78,16 @@ class _Codec extends FakeSpecCodec {
   Future<BrotherQlStatusDto> decodeBrotherQlStatus({
     required List<int> reply,
   }) async => _ready;
+
+  @override
+  Future<LabelCanvasDto> brotherQlLabelCanvas({
+    required String specYaml,
+    required BrotherQlJobParamsDto params,
+  }) async => LabelCanvasDto(
+    widthDots: 696,
+    dpi: 300,
+    mediaName: '${params.mediaWidthMm} mm roll',
+  );
 }
 
 class _Spp implements ClassicSppService {
@@ -285,6 +297,7 @@ void main() {
         expect(ble.connectedIds, isEmpty);
 
         if (!paired) {
+          expect(find.text('Print a label'), findsNothing);
           // Pairing is the system's, and leaves a bond: opening the screen
           // does not do it.
           expect(spp.pairCalls, 0);
@@ -297,6 +310,18 @@ void main() {
         expect(find.text('Ready over Bluetooth SPP'), findsOneWidget);
         expect(find.text('62 mm continuous media'), findsOneWidget);
         expect(ble.connectedIds, isEmpty);
+
+        // The composer, on the roll the printer has in it.
+        await tester.ensureVisible(find.text('Print a label'));
+        await tester.tap(find.text('Print a label'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        final composer = tester.widget<PrintLabelScreen>(
+          find.byType(PrintLabelScreen),
+        );
+        expect(composer.target, isA<BrotherQlSppTarget>());
+        expect(composer.target.geometry.mediaName, '62 mm roll');
+        expect(composer.target.geometry.hardwareTested, isFalse);
       },
     );
   }

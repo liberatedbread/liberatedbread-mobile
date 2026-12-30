@@ -12,6 +12,7 @@ import '../providers/classic_link_provider.dart';
 import '../providers/classic_printer_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../screens/print_label_screen.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
 import 'small_spinner.dart';
@@ -44,6 +45,9 @@ class _ClassicPrinterSetupPanelState
   bool _busy = false;
   String? _error;
   _PanelStatus? _status;
+
+  /// The label composer is being got ready.
+  bool _opening = false;
 
   @override
   void initState() {
@@ -99,6 +103,7 @@ class _ClassicPrinterSetupPanelState
             ? 'No tape loaded'
             : '${status.mediaWidthMm} mm tape',
         errors: status.errors,
+        variant: variant,
       );
     }
     final reply = await service.request(
@@ -164,6 +169,44 @@ class _ClassicPrinterSetupPanelState
       });
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _composeLabel(String? variant) async {
+    if (_busy || _opening) return;
+    setState(() {
+      _opening = true;
+      _error = null;
+    });
+    try {
+      final target = await classicLabelTarget(
+        codec: ref.read(specCodecProvider),
+        spp: ref.read(classicSppServiceProvider),
+        handler: widget.protocolHandler,
+        address: widget.device.id,
+        specYaml: widget.specYaml,
+        variant: variant,
+        name: widget.device.displayName,
+      );
+      if (!mounted) return;
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PrintLabelScreen(target: target),
+          ),
+        ),
+      );
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = friendlyErrorText(
+          e,
+          context: 'Classic label ${widget.device.id}',
+          fallback: 'Could not size a label for what is loaded.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _opening = false);
     }
   }
 
@@ -262,10 +305,22 @@ class _ClassicPrinterSetupPanelState
             ),
           ),
           const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _busy || _opening
+                ? null
+                : () => unawaited(_composeLabel(status.variant)),
+            icon: _opening
+                ? const SmallSpinner(size: 18)
+                : const Icon(Icons.print_outlined),
+            label: const Text('Print a label'),
+          ),
+          const SizedBox(height: 8),
         ],
         if (!notOffered)
-          FilledButton.icon(
-            onPressed: _busy ? null : () => unawaited(_pairAndVerify()),
+          (status == null ? FilledButton.icon : OutlinedButton.icon)(
+            onPressed: _busy || _opening
+                ? null
+                : () => unawaited(_pairAndVerify()),
             icon: _busy
                 ? const SmallSpinner(size: 18)
                 : const Icon(Icons.bluetooth_connected),
@@ -290,9 +345,13 @@ class _PanelStatus {
   final String media;
   final List<String> errors;
 
+  /// Which of the spec's models it is, where that decides the print head.
+  final String? variant;
+
   const _PanelStatus({
     required this.ready,
     required this.media,
     required this.errors,
+    this.variant,
   });
 }
