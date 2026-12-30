@@ -75,12 +75,8 @@ String redactUrl(String url) {
 /// could move `&token={token}` onto a plain-ws fallback unnoticed.
 const String wsCredentialAliasPlaceholder = 'token';
 
-class WsConnectionException implements UserFacingException {
-  @override
-  final String message;
-  const WsConnectionException(this.message);
-  @override
-  String toString() => message;
+class WsConnectionException extends MessageException {
+  const WsConnectionException(super.message);
 }
 
 /// The socket never opened, perhaps because of iOS: see [LocalNetworkDenial].

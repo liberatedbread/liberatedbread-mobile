@@ -14,12 +14,8 @@ import '../src/rust/protocol/apple_acp.dart';
 import 'tcp_byte_transport.dart';
 
 /// An AirPort base station could not be read. Never carries the password.
-class AcpException implements UserFacingException {
-  @override
-  final String message;
-  const AcpException(this.message);
-  @override
-  String toString() => message;
+class AcpException extends MessageException {
+  const AcpException(super.message);
 }
 
 /// One TCP connection's bytes.

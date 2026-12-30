@@ -10,14 +10,8 @@ import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
 
 /// A read-only BLE device could not be read.
-class ReadOnlyBleException implements UserFacingException {
-  @override
-  final String message;
-
-  const ReadOnlyBleException(this.message);
-
-  @override
-  String toString() => message;
+class ReadOnlyBleException extends MessageException {
+  const ReadOnlyBleException(super.message);
 }
 
 /// The GATT half of a read-only handler: connect, confirm the service, hold

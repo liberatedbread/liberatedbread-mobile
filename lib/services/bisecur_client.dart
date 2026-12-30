@@ -12,14 +12,8 @@ import '../src/rust/protocol/bisecur.dart';
 import 'tcp_byte_transport.dart';
 
 /// A BiSecur gateway could not be read. Never carries the password.
-class BiSecurException implements UserFacingException {
-  @override
-  final String message;
-
-  const BiSecurException(this.message);
-
-  @override
-  String toString() => message;
+class BiSecurException extends MessageException {
+  const BiSecurException(super.message);
 }
 
 /// One TCP connection's bytes. The frames are Rust's; a fake answers in tests.

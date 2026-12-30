@@ -207,12 +207,6 @@ class CasambiCloudService {
 }
 
 /// Signing in to a Casambi network did not work.
-class CasambiAccountException implements UserFacingException {
-  @override
-  final String message;
-
-  const CasambiAccountException(this.message);
-
-  @override
-  String toString() => message;
+class CasambiAccountException extends MessageException {
+  const CasambiAccountException(super.message);
 }

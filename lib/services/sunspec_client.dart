@@ -12,14 +12,8 @@ import '../src/rust/api/readonly_api.dart';
 import '../src/rust/protocol/modbus_sunspec.dart';
 
 /// A SolarEdge inverter's Modbus TCP surface could not be read.
-class SunSpecException implements UserFacingException {
-  @override
-  final String message;
-
-  const SunSpecException(this.message);
-
-  @override
-  String toString() => message;
+class SunSpecException extends MessageException {
+  const SunSpecException(super.message);
 }
 
 /// One connection's worth of request and reply. The bytes on both sides are

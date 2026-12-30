@@ -13,6 +13,23 @@ abstract class UserFacingException implements Exception {
   String get message;
 }
 
+/// A [UserFacingException] that is nothing but its [message].
+///
+/// Most of the app's exceptions are exactly this — a type to catch and a
+/// sentence to show — so the field, the constructor and the `toString` that
+/// makes `'$e'` print the sentence live here once. An exception with more to
+/// carry (a fixed message, extra fields) implements [UserFacingException]
+/// itself.
+abstract class MessageException implements UserFacingException {
+  @override
+  final String message;
+
+  const MessageException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 /// Text safe to render for [error].
 ///
 /// Interpolating a caught object into UI (`'$e'`, `e.toString()`) leaks

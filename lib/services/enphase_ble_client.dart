@@ -17,14 +17,8 @@ const _serviceUuid = '53da53b9-0447-425a-b9ea-9837505eb59a';
 const _txUuid = '7dddca00-3e05-4651-9254-44074792c590';
 const _rxUuid = 'f9279ee9-2cd0-410c-81cc-adf11e4e5aea';
 
-class EnphaseException implements UserFacingException {
-  @override
-  final String message;
-
-  const EnphaseException(this.message);
-
-  @override
-  String toString() => message;
+class EnphaseException extends MessageException {
+  const EnphaseException(super.message);
 }
 
 abstract interface class EnphaseClient {

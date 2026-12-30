@@ -45,14 +45,8 @@ abstract class LanSession {
 
 typedef LanSessionOpener = Future<LanSession> Function(LanSessionTarget target);
 
-class LanSessionException implements UserFacingException {
-  @override
-  final String message;
-
-  const LanSessionException(this.message);
-
-  @override
-  String toString() => message;
+class LanSessionException extends MessageException {
+  const LanSessionException(super.message);
 }
 
 /// The device holds a different key from this app, or none.

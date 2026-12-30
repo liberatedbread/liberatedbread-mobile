@@ -428,10 +428,6 @@ class _GigyaAssertion {
 }
 
 /// A failure in the account route, with a message meant to be shown as-is.
-class IRobotCloudException implements UserFacingException {
-  @override
-  final String message;
-  const IRobotCloudException(this.message);
-  @override
-  String toString() => message;
+class IRobotCloudException extends MessageException {
+  const IRobotCloudException(super.message);
 }

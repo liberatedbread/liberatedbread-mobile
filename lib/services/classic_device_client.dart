@@ -20,14 +20,8 @@ import 'byte_link.dart';
 import 'classic_link_service.dart';
 import 'traffic_log.dart';
 
-class ClassicDeviceException implements UserFacingException {
-  @override
-  final String message;
-
-  const ClassicDeviceException(this.message);
-
-  @override
-  String toString() => message;
+class ClassicDeviceException extends MessageException {
+  const ClassicDeviceException(super.message);
 }
 
 /// A reading and its unit, as a person should read them.

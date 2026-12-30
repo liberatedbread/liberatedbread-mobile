@@ -16,12 +16,8 @@ import 'tcp_byte_transport.dart';
 
 /// The camera could not be reached or read, in words for the person holding
 /// the phone.
-class HtW01Exception implements UserFacingException {
-  @override
-  final String message;
-  const HtW01Exception(this.message);
-  @override
-  String toString() => message;
+class HtW01Exception extends MessageException {
+  const HtW01Exception(super.message);
 }
 
 /// One TCP connection's bytes.

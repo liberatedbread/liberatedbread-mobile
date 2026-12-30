@@ -62,14 +62,8 @@ abstract interface class ClassicSppService {
       _UnavailableClassicSppService;
 }
 
-class ClassicSppException implements UserFacingException {
-  @override
-  final String message;
-
-  const ClassicSppException(this.message);
-
-  @override
-  String toString() => message;
+class ClassicSppException extends MessageException {
+  const ClassicSppException(super.message);
 }
 
 class _UnavailableClassicSppService implements ClassicSppService {

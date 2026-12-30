@@ -13,12 +13,8 @@ import '../src/rust/protocol/juicenet.dart';
 import 'datagram_bind.dart';
 
 /// The listener could not start, in words for the person holding the phone.
-class JuiceNetException implements UserFacingException {
-  @override
-  final String message;
-  const JuiceNetException(this.message);
-  @override
-  String toString() => message;
+class JuiceNetException extends MessageException {
+  const JuiceNetException(super.message);
 }
 
 /// One datagram as heard: who sent it and what it said.
