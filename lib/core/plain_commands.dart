@@ -20,8 +20,7 @@ const _never = {
   'file', 'notify', 'notification', 'session', 'register', 'deregister',
   'realtime', 'get', 'read', 'request', 'query', 'poll', 'ping', 'keepalive',
   'alive', 'heartbeat', 'ack', 'reply', 'transfer', 'stream', 'upload',
-  'download', 'update', 'init', 'login', 'authenticate',
-  'security', 'provisioning',
+  'download', 'update', 'init', 'security', 'provisioning',
 };
 
 /// Whether [command] belongs where anybody will see it. Not one that has a

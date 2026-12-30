@@ -33,6 +33,12 @@ void main() {
     }
   });
 
+  test('what a blind or a valve must have first is plain', () {
+    // Nothing else gives them their PIN.
+    expect(plain('login'), isTrue);
+    expect(plain('authenticate'), isTrue);
+  });
+
   test('every value left to the user must be a choice or a stated range', () {
     ParameterDto p(
       String type, {
