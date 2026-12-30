@@ -661,6 +661,13 @@ void main() {
 
     await tester.tap(find.text('Hold the HOME button'));
     await tester.pumpAndSettle();
+    // The credit closes a lazily built list: on this longer step it is below
+    // the fold of the test surface, and only exists once scrolled to.
+    await tester.scrollUntilVisible(
+      credit(),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(credit(), findsOneWidget, reason: 'not just on the first step');
 
     await tester.ensureVisible(find.text('github.com/koalazak/dorita980'));

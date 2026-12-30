@@ -18,6 +18,7 @@ import '../services/adopt_service.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/numbered_step.dart';
+import '../widgets/setup_wizard_parts.dart';
 import 'rabbit_air_setup_screen.dart';
 import 'wifi_setup_guide_screen.dart';
 
@@ -289,32 +290,11 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
       body: SafeArea(
         child: switch (_stage) {
           _Stage.pickDevice => _buildPickDevice(context),
-          _Stage.connecting || _Stage.working => _buildBusy(context),
+          _Stage.connecting || _Stage.working => WizardBusy(label: _busyLabel),
           _Stage.pickNetwork => _buildPickNetwork(context),
           _Stage.credentials => _buildCredentials(context),
           _Stage.done => _buildDone(context),
         },
-      ),
-    );
-  }
-
-  Widget _buildBusy(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 24),
-            Text(
-              _busyLabel,
-              textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(height: 1.5),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -334,23 +314,12 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
           child: Icon(Icons.wifi_tethering, size: 56, color: scheme.secondary),
         ),
         const SizedBox(height: 24),
-        Text(
-          'Put a reset device on your Wi-Fi',
-          textAlign: TextAlign.center,
-          style: text.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'A device that has been factory reset broadcasts its own temporary '
-          'Wi-Fi network. Two steps:',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
+        const StageHeading(
+          title: 'Put a reset device on your Wi-Fi',
+          body:
+              'A device that has been factory reset broadcasts its own '
+              'temporary Wi-Fi network. Two steps:',
+          centered: true,
         ),
         const SizedBox(height: 20),
         const NumberedStep(
@@ -659,22 +628,12 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
-        Text(
-          'Choose your home Wi-Fi',
-          style: text.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'This is the network the ${_device?.profile.specName ?? 'device'} '
-          'will join once setup finishes. It must be 2.4 GHz — these radios '
-          'do not use 5 GHz.',
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
+        StageHeading(
+          title: 'Choose your home Wi-Fi',
+          body:
+              'This is the network the '
+              '${_device?.profile.specName ?? 'device'} will join once setup '
+              'finishes. It must be 2.4 GHz — these radios do not use 5 GHz.',
         ),
         if (_error != null) ...[
           const SizedBox(height: 16),
@@ -760,27 +719,15 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
   }
 
   Widget _buildCredentials(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     final network = _network!;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
-        Text(
-          'Password for "${network.ssid}"',
-          style: text.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Sent to the device over its own setup network so it can join your '
-          'Wi-Fi. It is not stored by this app.',
-          style: text.bodyMedium?.copyWith(
-            color: scheme.onSurfaceVariant,
-            height: 1.5,
-          ),
+        StageHeading(
+          title: 'Password for "${network.ssid}"',
+          body:
+              'Sent to the device over its own setup network so it can join '
+              'your Wi-Fi. It is not stored by this app.',
         ),
         const SizedBox(height: 24),
         TextField(
