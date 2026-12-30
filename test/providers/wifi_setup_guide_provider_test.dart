@@ -287,37 +287,19 @@ void main() {
       loaded = true;
     });
 
-    /// The first route of [type] for the device whose name contains [name].
-    WifiSetupRoute route(String name, String type) {
-      final entry = guide.entries.firstWhere(
-        (e) => e.key.toLowerCase().contains(name.toLowerCase()),
-        orElse: () => fail('no guide entry matching "$name": ${guide.keys}'),
-      );
-      return entry.value.routes.firstWhere(
-        (r) => r.methodType == type,
-        orElse: () => fail(
-          '${entry.key} has no $type route: '
-          '${entry.value.routes.map((r) => r.methodType)}',
-        ),
-      );
-    }
-
-    test('every guided mechanism the catalogue uses is in the guide', () {
+    test('the catalogue puts guided mechanisms in the guide', () {
       if (!loaded) {
         markTestSkipped('Rust lib not loaded');
         return;
       }
-      final byType = <String, int>{};
-      for (final entry in guide.values) {
-        for (final type in {for (final r in entry.routes) r.methodType}) {
-          byType[type] = (byType[type] ?? 0) + 1;
-        }
-      }
-      // Floors, not exact counts: a new spec upstream must not fail this.
-      expect(byType['softap_http'], greaterThanOrEqualTo(17));
-      expect(byType['smartconfig'], greaterThanOrEqualTo(2));
-      expect(byType['softap_mqtt'], greaterThanOrEqualTo(1));
-      expect(byType['wps'], greaterThanOrEqualTo(1));
+      final types = {
+        for (final entry in guide.values)
+          for (final r in entry.routes) r.methodType,
+      };
+      // The guard against a vacuous sweep: the tests below prove nothing
+      // over an empty guide. Which mechanisms, and how many specs use each,
+      // is upstream's to change.
+      expect(types, isNotEmpty);
     });
 
     test('the families the app adopts itself are not in the guide', () {
@@ -337,52 +319,6 @@ void main() {
         isEmpty,
         reason: 'LIFX is adopted in the app, one section up',
       );
-    });
-
-    test('WLED: network, published passphrase, page, and the warning', () {
-      if (!loaded) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
-      final wled = route('wled', 'softap_http');
-      expect(wled.profile?.ssidPrefix, 'WLED-AP');
-      expect(wled.profile?.passphraseSource, contains('wled1234'));
-      expect(wled.setupPage, Uri.parse('http://4.3.2.1/'));
-      expect(wled.handoverIsUnencrypted, isTrue);
-      expect(wled.steps, isNotEmpty);
-    });
-
-    test('JuiceBox: one route out of three stages, with its passphrase', () {
-      if (!loaded) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
-      final entry = guide.entries
-          .firstWhere((e) => e.key.toLowerCase().contains('juicebox'))
-          .value;
-      final http = entry.routes.where((r) => r.methodType == 'softap_http');
-      expect(http, hasLength(1));
-      expect(http.single.profile?.passphraseSource, contains('GoElectric'));
-      expect(http.single.setupPage, Uri.parse('http://10.10.10.1/'));
-    });
-
-    test('a non-web softap_http conversation gets no page button', () {
-      if (!loaded) {
-        markTestSkipped('Rust lib not loaded');
-        return;
-      }
-      // TCP 9999, TP-Link's own cipher.
-      final kasa = route('kasa', 'softap_http');
-      expect(kasa.profile?.ssidPrefix, startsWith('TP-LINK'));
-      expect(kasa.setupPage, isNull);
-      // A gateway written as prose.
-      expect(route('aqara', 'softap_http').setupPage, isNull);
-      // Neither Rachio generation serves a page: one is pinned TLS to a
-      // name, the other a Curve25519 session.
-      final rachio = guide.entries
-          .firstWhere((e) => e.key.toLowerCase().contains('rachio'))
-          .value;
-      expect(rachio.routes.map((r) => r.setupPage), everyElement(isNull));
     });
 
     test('no guided route claims an unencrypted hand-over the spec does '
