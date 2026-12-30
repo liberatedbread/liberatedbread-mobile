@@ -19,9 +19,6 @@ const _token = 0x1A2B3C4D;
 const _transition = 'B800001801086C020000000000000000';
 const _password = 'correct horse battery';
 
-String _hex(List<int> bytes) =>
-    bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join();
-
 /// A gateway's frame, per the spec's rule. Built here, independently of the
 /// Rust builder, so the two have to agree.
 List<int> _frame(int tag, int token, int command, List<int> payload) {
@@ -43,9 +40,9 @@ List<int> _frame(int tag, int token, int command, List<int> payload) {
     ...packet,
     checksum,
   ];
-  final text = _hex(body);
+  final text = bytesToHex(body, separator: '').toUpperCase();
   final transport = ascii.encode(text).fold<int>(0, (a, b) => a + b) & 0xff;
-  return ascii.encode(text + _hex([transport]));
+  return ascii.encode(text + bytesToHex([transport]).toUpperCase());
 }
 
 /// A request as the gateway sees it.

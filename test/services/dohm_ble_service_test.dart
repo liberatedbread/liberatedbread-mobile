@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 
 import '../fakes/scripted_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/until.dart';
 import '../helpers/vendored_spec.dart';
 
 const _svc = DohmBleService.serviceUuid;
@@ -85,11 +86,8 @@ void main() {
 
   /// Until the machine has been sent [line]. A test whose point is the order
   /// of things must not guess how long the first of them takes.
-  Future<void> untilSent(String line) async {
-    while (!sent().contains(line)) {
-      await pumpEventQueue();
-    }
-  }
+  Future<void> untilSent(String line) =>
+      until(() => sent().contains(line), what: '$line being sent');
 
   test('the spec and the layer mean the same characteristic', () {
     if (!hostRustLibLoaded) return;

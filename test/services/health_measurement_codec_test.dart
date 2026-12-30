@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/models/health_measurement_plan.dart';
 import 'package:liberated_bread_mobile/services/health_measurement_codec.dart';
@@ -48,9 +49,16 @@ void main() {
     expect(live?.mode, HealthMeasurementMode.livePoll);
     expect(history?.mode, HealthMeasurementMode.historySync);
     expect(saved?.mode, HealthMeasurementMode.savedRecords);
-    expect(live?.handledCharacteristicUuids, isNotEmpty);
-    expect(history?.handledCharacteristicUuids, isNotEmpty);
-    expect(saved?.handledCharacteristicUuids, isNotEmpty);
+    for (final plan in [live!, history!]) {
+      expect(plan.handledCharacteristicUuids, {
+        normalizeUuid(plan.commandUuid!),
+        normalizeUuid(plan.responseUuid),
+      });
+    }
+    expect(
+      saved!.handledCharacteristicUuids,
+      contains(normalizeUuid(saved.responseUuid)),
+    );
   });
 
   test(

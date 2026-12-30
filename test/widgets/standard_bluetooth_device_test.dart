@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../fakes/fake_ble_service.dart';
 import '../helpers/container.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/until.dart';
 
 /// A gym machine, or a sensor, that answers its control point the way the
 /// standard has it, and refuses to be told anything before it was asked.
@@ -198,13 +199,12 @@ void main() {
 
     /// Let the core, which answers on real threads, catch up until [finder]
     /// has something.
-    Future<void> until(WidgetTester tester, Finder finder) async {
-      for (var i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
+    Future<void> untilFound(WidgetTester tester, Finder finder) async {
+      await pumpUntilTrue(
+        tester,
+        () => finder.evaluate().isNotEmpty,
+        what: '$finder',
+      );
       expect(finder, findsOneWidget);
     }
 
@@ -222,8 +222,8 @@ void main() {
         _service('180a', ['2a29']),
         _service('180d', ['2a37']),
       ]);
-      await until(tester, find.text('Heart Rate Measurement'));
-      await until(
+      await untilFound(tester, find.text('Heart Rate Measurement'));
+      await untilFound(
         tester,
         find.textContaining('uses standard Bluetooth: Heart Rate.'),
       );
@@ -232,7 +232,7 @@ void main() {
         lessThan(tester.getTopLeft(find.text('Manufacturer Name')).dy),
       );
       notify.add([0x06, 72]);
-      await until(tester, find.text('Heart rate: 72 bpm'));
+      await untilFound(tester, find.text('Heart rate: 72 bpm'));
       expect(find.text('Skin contact: yes'), findsOneWidget);
       await settle(tester);
     });
@@ -246,12 +246,12 @@ void main() {
       await show(tester, FakeBleService(notifyStream: notify.stream), [
         _service('1816', ['2a5b']),
       ]);
-      await until(tester, find.text('Waiting for a reading...'));
+      await untilFound(tester, find.text('Waiting for a reading...'));
       notify.add([0x02, 10, 0, 0x00, 0x04]);
-      await until(tester, find.text('Crank revolutions: 10'));
+      await untilFound(tester, find.text('Crank revolutions: 10'));
       expect(find.textContaining('Cadence:'), findsNothing);
       notify.add([0x02, 13, 0, 0x00, 0x0C]);
-      await until(tester, find.text('Cadence: 90 rpm'));
+      await untilFound(tester, find.text('Cadence: 90 rpm'));
       await settle(tester);
     });
 
@@ -281,7 +281,7 @@ void main() {
           ],
         ),
       ]);
-      await until(
+      await untilFound(
         tester,
         find.widgetWithText(ElevatedButton, 'Send latest record'),
       );
@@ -295,7 +295,7 @@ void main() {
         _service('1802', ['2a06'], write: true),
       ]);
       final alert = find.widgetWithText(ElevatedButton, 'High alert');
-      await until(tester, alert);
+      await untilFound(tester, alert);
       await tester.tap(alert);
       for (var i = 0; i < 100 && ble.writes.isEmpty; i++) {
         await tester.runAsync(
@@ -344,7 +344,7 @@ void main() {
         },
       );
       await show(tester, ble, [treadmill]);
-      await until(tester, find.byTooltip('Speed up'));
+      await untilFound(tester, find.byTooltip('Speed up'));
 
       // Starting a belt asks, and Cancel means no.
       await tester.tap(find.text('Start'));
@@ -395,11 +395,11 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Start'));
+      await untilFound(tester, find.text('Start'));
       expect(find.byTooltip('Speed up'), findsNothing);
       // The list below offers no second way to start the belt, nor a speed
       // the treadmill never said it can go.
-      await until(tester, find.text('Set target incline'));
+      await untilFound(tester, find.text('Set target incline'));
       expect(find.text('Start or resume'), findsNothing);
       expect(find.text('Set target speed'), findsNothing);
     });
@@ -421,7 +421,7 @@ void main() {
         ),
       ]);
       final start = find.widgetWithText(ElevatedButton, 'Start or resume');
-      await until(tester, start);
+      await untilFound(tester, start);
       expect(find.byTooltip('Speed up'), findsNothing);
       await tester.ensureVisible(start);
       await tester.pump();
@@ -457,7 +457,7 @@ void main() {
         ),
       ]);
       final zero = find.widgetWithText(ElevatedButton, 'Zero offset');
-      await until(tester, zero);
+      await untilFound(tester, zero);
       await tester.tap(zero);
       await work(tester, () => ble.writes.isNotEmpty);
       expect(written(ble), [
@@ -479,7 +479,7 @@ void main() {
           ),
         ]);
         final set = find.widgetWithText(ElevatedButton, 'Set to phone time');
-        await until(tester, set);
+        await untilFound(tester, set);
         await tester.tap(set);
         await work(tester, () => ble.writes.isNotEmpty);
       });
@@ -522,11 +522,11 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Now: on'));
+      await untilFound(tester, find.text('Now: on'));
       expect(find.text('Door contact'), findsOneWidget);
-      await until(tester, find.text('2: on'));
+      await untilFound(tester, find.text('2: on'));
       expect(find.text('1: off'), findsOneWidget);
-      await until(tester, find.text('Now: 3.3 V'));
+      await untilFound(tester, find.text('Now: 3.3 V'));
 
       // Until what was sent has been read back, nothing else can be.
       Future<void> idle() => work(
@@ -588,7 +588,10 @@ void main() {
           characteristics: [_char('2a56', write: true)],
         ),
       ]);
-      await until(tester, find.textContaining('does not say how many outputs'));
+      await untilFound(
+        tester,
+        find.textContaining('does not say how many outputs'),
+      );
       expect(find.text('On'), findsNothing);
     });
 
@@ -607,7 +610,7 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Volume: 50 %'));
+      await untilFound(tester, find.text('Volume: 50 %'));
       state[2] = 42;
       final mute = find.widgetWithText(ElevatedButton, 'Mute');
       await tester.ensureVisible(mute);
@@ -641,10 +644,10 @@ void main() {
           ],
         ),
       ]);
-      await until(tester, find.text('Advanced commands'));
+      await untilFound(tester, find.text('Advanced commands'));
       expect(find.textContaining('for information only'), findsOneWidget);
       answers.add([6, 0, 100, 0, 5, 0]);
-      await until(tester, find.text('Glucose: 100 mg/dL'));
+      await untilFound(tester, find.text('Glucose: 100 mg/dL'));
 
       await tester.ensureVisible(find.text('Advanced commands'));
       await tester.pump();
@@ -685,8 +688,8 @@ void main() {
           characteristics: [_char('2a19', read: true)],
         ),
       ]);
-      await until(tester, find.textContaining("your phone's Bluetooth"));
-      await until(tester, find.textContaining('80').first);
+      await untilFound(tester, find.textContaining("your phone's Bluetooth"));
+      await untilFound(tester, find.textContaining('80').first);
       expect(ble.reads.map((r) => r.charUuid), isNot(contains(_uuid('2a4d'))));
       expect(ble.subscriptions, isEmpty);
       await settle(tester);
@@ -706,7 +709,7 @@ void main() {
         },
       );
       await show(tester, ble, [input, input]);
-      await until(tester, find.text('Input active: yes'));
+      await untilFound(tester, find.text('Input active: yes'));
       expect(find.textContaining('can only reach the first'), findsOneWidget);
       await settle(tester);
     });

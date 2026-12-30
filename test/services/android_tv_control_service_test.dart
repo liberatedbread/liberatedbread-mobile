@@ -36,9 +36,6 @@ const _ping = '07420508ac021007';
 const _pong = '054a0308ac02';
 const _hdmi1 = '07520508f3011003';
 
-String _hex(List<int> bytes) =>
-    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-
 String _fixture(String name) =>
     File('test/fixtures/android_tv_tls/$name').readAsStringSync();
 
@@ -55,7 +52,10 @@ class _Tv {
       socket.listen((data) {
         pending.addAll(data);
         while (pending.isNotEmpty && pending.length > pending.first) {
-          final message = _hex(pending.sublist(0, pending.first + 1));
+          final message = bytesToHex(
+            pending.sublist(0, pending.first + 1),
+            separator: '',
+          );
           pending.removeRange(0, pending.first + 1);
           heard.add(message);
           answer(this, message).forEach(say);

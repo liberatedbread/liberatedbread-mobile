@@ -300,6 +300,13 @@ void main() {
       // over an empty guide. Which mechanisms, and how many specs use each,
       // is upstream's to change.
       expect(types, isNotEmpty);
+      // What a card's page button and password are made of arrives from Rust.
+      final routes = [for (final entry in guide.values) ...entry.routes];
+      expect(routes.where((r) => r.setupPage != null), isNotEmpty);
+      expect(
+        routes.where((r) => (r.profile?.passphraseSource ?? '').isNotEmpty),
+        isNotEmpty,
+      );
     });
 
     test('the families the app adopts itself are not in the guide', () {
