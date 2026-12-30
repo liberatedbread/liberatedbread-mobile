@@ -538,13 +538,7 @@ impl PskServer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     /// RFC 4231 test cases 1, 2 and 6 (a key longer than a block).
     #[test]

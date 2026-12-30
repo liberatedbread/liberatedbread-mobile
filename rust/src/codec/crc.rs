@@ -49,6 +49,52 @@ fn reflected(polynomial: u16, init: u16, data: &[u8]) -> u16 {
     })
 }
 
+/// CRC-32/ISO-HDLC — the algorithm of both PNG chunks and
+/// `java.util.zip.CRC32`, which the iDotMatrix spec names for its upload header's
+/// whole-file checksum. Bitwise: the inputs are a few KiB at most.
+///
+/// Also the CRC the Even G1 calls CRC-32/XZ (`even_g1.rs`): the same
+/// reflected 0xEDB88320 polynomial, init and xorout, so one table-free
+/// implementation serves both.
+pub(crate) struct Crc32(u32);
+
+impl Crc32 {
+    pub(crate) fn new() -> Self {
+        Crc32(0xFFFF_FFFF)
+    }
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= u32::from(b);
+            for _ in 0..8 {
+                let low = self.0 & 1;
+                self.0 >>= 1;
+                if low != 0 {
+                    self.0 ^= 0xEDB8_8320;
+                }
+            }
+        }
+    }
+    pub(crate) fn finish(self) -> u32 {
+        !self.0
+    }
+}
+
+/// [`Crc32`] over one slice.
+pub(crate) fn crc32_ieee(bytes: &[u8]) -> u32 {
+    let mut crc = Crc32::new();
+    crc.update(bytes);
+    crc.finish()
+}
+
+/// CRC-32C (Castagnoli), reflected.
+pub(crate) fn crc32c(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, b| {
+        (0..8).fold(crc ^ *b as u32, |crc, _| {
+            (crc >> 1) ^ if crc & 1 == 1 { 0x82F6_3B78 } else { 0 }
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +111,7 @@ mod tests {
         assert_eq!(crc16_ccitt_reflected(0xFFFF, DIGITS), 0x6F91); // MCRF4XX
         assert_eq!(crc16_reflected(0x0000, DIGITS), 0xBB3D); // ARC
         assert_eq!(crc16_reflected(0xFFFF, DIGITS), 0x4B37); // MODBUS
+        assert_eq!(crc32_ieee(DIGITS), 0xCBF4_3926); // ISO-HDLC
+        assert_eq!(crc32c(DIGITS), 0xE306_9283); // ISCSI
     }
 }

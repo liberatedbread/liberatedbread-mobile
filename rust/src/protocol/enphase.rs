@@ -12,6 +12,7 @@ use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use num_bigint::BigUint;
 use sha2::{Digest, Sha256};
 
+use super::malformed as invalid;
 use crate::error::ProtocolError;
 
 const EPHEMERAL_BYTES: usize = 128;
@@ -37,10 +38,6 @@ pub struct XBeeFrameDto {
     pub frame_type: u8,
     pub step: u8,
     pub payload: Vec<u8>,
-}
-
-fn invalid(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn sha256(parts: &[&[u8]]) -> Vec<u8> {
@@ -222,14 +219,7 @@ pub fn enphase_apply_cipher(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(value: &str) -> Vec<u8> {
-        let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
-        (0..compact.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&compact[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     const PRIVATE: &str = "60975527035cf2ad1989806f0407210bc81edc04e2762a56afd529ddda2d4393";
     const PUBLIC_A: &str = concat!(

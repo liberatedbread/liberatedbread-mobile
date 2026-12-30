@@ -747,6 +747,13 @@ device:
 
     /// One-spec catalogue whose single `udp_broadcast` method is `body`.
     fn probes_for(body: &str) -> Vec<UdpProbeDto> {
+        probes_for_spec("", "", body)
+    }
+
+    /// [`probes_for`], for a spec that says more about itself than its
+    /// probe: `device_keys` are further lines of the `device:` block (two
+    /// spaces in) and `top_level` further top-level ones.
+    fn probes_for_spec(device_keys: &str, top_level: &str, body: &str) -> Vec<UdpProbeDto> {
         let yaml = format!(
             r#"
 device:
@@ -754,11 +761,13 @@ device:
   manufacturer: "Acme"
   manufacturer_status: "active"
   protocol: "wifi"
+{device_keys}
   discovery:
     methods:
       - type: udp_broadcast
         udp_broadcast:
 {body}
+{top_level}
 "#
         );
         let mut catalogue = new_catalogue();
@@ -906,6 +915,73 @@ device:
         assert_eq!(with_listen(4002)[0].listen_port, Some(4002));
         assert_eq!(with_listen(4001).len(), 1);
         assert_eq!(with_listen(4001)[0].listen_port, Some(4001));
+    }
+
+    /// A Wi-Fi popled panel may state its probe in prose, because the bytes
+    /// are a frame builder's output; the builder is this crate's, so it is
+    /// asked, and the reply is read in the handler's own dialect when the
+    /// spec maps no identity. Only that handler: the same block on any other
+    /// spec has nothing to send, and is heard at most.
+    #[test]
+    fn only_a_wifi_popled_panel_gets_its_prose_probe_built() {
+        use crate::protocol::popled_udp;
+
+        let prose = "          port: 9090";
+        let panel = probes_for_spec(
+            "  transport: \"udp\"",
+            "protocol_handler: \"popled_json\"",
+            prose,
+        );
+        assert_eq!(panel.len(), 1);
+        assert_eq!(panel[0].probe, popled_udp::discovery_probe());
+        assert_eq!(panel[0].stable_keys, [popled_field(popled_udp::FIELD_ID)]);
+        assert_eq!(
+            panel[0].display_field,
+            Some(popled_field(popled_udp::FIELD_NAME))
+        );
+
+        // The handler without the Wi-Fi transport is the BLE backpack.
+        for (device_keys, top_level) in [
+            ("", ""),
+            ("  transport: \"udp\"", ""),
+            ("", "protocol_handler: \"popled_json\""),
+        ] {
+            assert!(
+                probes_for_spec(device_keys, top_level, prose).is_empty(),
+                "nothing to send and nobody speaking first is not a probe"
+            );
+            let heard = probes_for_spec(
+                device_keys,
+                top_level,
+                &format!("{prose}\n          passive_ok: true"),
+            );
+            assert_eq!(heard.len(), 1);
+            assert!(heard[0].probe.is_empty(), "a prose probe stays unsent");
+            assert!(heard[0].stable_keys.is_empty());
+        }
+    }
+
+    /// A reply read in SenseME's `field:` dialect may come back broadcast,
+    /// so a probe that names no `listen_port` listens on its own port. Any
+    /// other dialect leaves the port to whoever sends, and a stated port
+    /// wins.
+    #[test]
+    fn a_senseme_probe_listens_on_its_own_port() {
+        let probe = |source: &str, extra: &str| {
+            probes_for(&format!(
+                "          port: 31415\n          probe_hex: \"01\"{extra}\n          \
+                 identity_mapping:\n            stable_keys:\n              \
+                 - source: \"{source}\"\n                key: \"mac\""
+            ))
+        };
+        let fielded = probe("field:3", "");
+        assert_eq!(fielded.len(), 1);
+        assert_eq!(fielded[0].listen_port, Some(31415));
+        assert_eq!(probe("json:mac", "")[0].listen_port, None);
+        assert_eq!(
+            probe("field:3", "\n          listen_port: 31416")[0].listen_port,
+            Some(31416)
+        );
     }
 
     /// A `probe_hex` carrying a multi-byte character used to abort the whole
@@ -1333,30 +1409,12 @@ fn permitted_probe_destination(declared: Option<&str>) -> Option<std::net::Ipv4A
 #[frb(ignore)]
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
     let trimmed = hex.trim();
-    if trimmed.is_empty() || !trimmed.len().is_multiple_of(2) {
+    if trimmed.is_empty() {
         return None;
     }
-    // Over BYTES, not `&str[i..i + 2]`. Slicing a str by byte index panics
-    // when the index is not a char boundary, so a `probe_hex` carrying any
-    // multi-byte character that straddles an even offset — a non-breaking
-    // space between two digits is enough, and spec packs are installed from
-    // arbitrary URLs — aborted the whole `udp_broadcast_probes` walk instead
-    // of dropping the one spec, which is what this function's doc promises.
-    let bytes = trimmed.as_bytes();
-    if !bytes.is_ascii() {
-        return None;
-    }
-    bytes
-        .chunks_exact(2)
-        .map(|pair| {
-            // Each byte checked as a hex DIGIT first: `u8::from_str_radix`
-            // accepts a leading sign, so "+1+2" would otherwise decode to
-            // 0x01 0x02 rather than being refused as the non-hex it is.
-            if !pair.iter().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            let digits = std::str::from_utf8(pair).ok()?;
-            u8::from_str_radix(digits, 16).ok()
-        })
-        .collect()
+    // The shared decoder works over bytes, so a `probe_hex` carrying a
+    // multi-byte character or a sign is refused — dropping the one spec, as
+    // this function's doc promises — rather than aborting the whole
+    // `udp_broadcast_probes` walk on a char-boundary panic.
+    crate::codec::types::hex_to_bytes(trimmed)
 }

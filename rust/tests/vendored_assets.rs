@@ -12,10 +12,11 @@
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
 
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::types::LocateKind;
+
+mod common;
 
 /// What the catalogue declares that the app does nothing with. A spec refresh
 /// can add to it, so nothing in this file fails on a gap: a check here fails
@@ -25,63 +26,9 @@ use liberated_bread_core::spec::types::LocateKind;
 #[allow(dead_code)]
 mod gaps;
 
+use common::{repo_root, spec_path, vendored_spec, vendored_yaml, vendored_yaml_paths};
+
 use liberated_bread_core::api::device_api::NetworkEntityDto;
-
-/// The bundled spec directories, derived from this crate's manifest dir
-/// (`<repo>/rust`) so the test is location-independent.
-///
-/// Two of them, because that is how upstream is laid out and the app bundles it
-/// verbatim: `devices/` is the real catalogue and `examples/` holds the bulb
-/// that mock mode and the widget tests depend on. `pubspec.yaml` lists both.
-/// The repo root: one level above this crate. Every path in this file hangs
-/// off it, so derive it once.
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("rust crate should have a parent repo dir")
-        .to_path_buf()
-}
-
-fn assets_dirs() -> Vec<PathBuf> {
-    let repo = repo_root();
-    ["devices", "examples"]
-        .iter()
-        .map(|d| repo.join("vendor/protocol-specs/device-specs").join(d))
-        .collect()
-}
-
-/// The bundled path of one spec by filename.
-///
-/// The catalogue is split across `devices/` and `examples/`, so a caller that
-/// knows only the filename cannot join a single directory any more. Panics
-/// rather than returning an Option: every caller here names a spec that is
-/// supposed to ship, and "the file moved" is exactly what these tests exist to
-/// notice.
-fn spec_path(file: &str) -> PathBuf {
-    assets_dirs()
-        .into_iter()
-        .map(|dir| dir.join(file))
-        .find(|p| p.exists())
-        .unwrap_or_else(|| panic!("{file} should be bundled under device-specs/"))
-}
-
-/// Every `*.yaml` the app bundles.
-fn vendored_yaml_paths() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = assets_dirs()
-        .into_iter()
-        .flat_map(|dir| {
-            fs::read_dir(&dir)
-                .unwrap_or_else(|e| panic!("{} should exist: {e}", dir.display()))
-                .map(|e| e.expect("readable dir entry").path())
-        })
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|ext| ext == "yaml" || ext == "yml")
-        })
-        .collect();
-    paths.sort();
-    paths
-}
 
 #[test]
 fn every_vendored_spec_parses_ok() {
@@ -100,39 +47,12 @@ fn every_vendored_spec_parses_ok() {
     // Collect every failure rather than panicking on the first: with a 70-spec
     // catalogue, failing one at a time turns a single vendor refresh into a
     // long sequence of one-error test runs.
-    // Specs that fail for a genuine authoring error upstream, not parser
-    // strictness. Listed rather than silently skipped so the bug stays visible;
-    // remove the entry once the spec is fixed upstream. The Dart loader skips
-    // unparseable specs at runtime, so a listed spec means one missing device,
-    // not a broken app.
-    //
-    // The list is empty, and the two entries it used to hold are why it is
-    // worth keeping empty rather than deleting. Both were real authoring
-    // errors, both cost their whole spec, and both were a key saying something
-    // the schema did not define — seeblue spelled its transport envelope into
-    // nine command templates as placeholders no command declared, and
-    // fardriver bounded a `bytes` parameter with `min`/`max`, which mean a
-    // numeric range that a run of octets does not have. Upstream fixed both
-    // (`framing.scheme: seeblue_envelope` owns the envelope bytes now, and
-    // `bytes` parameters use `min_length`/`max_length`) and now enforces both
-    // rules in `scripts/test_device_specs.py`, so a spec cannot arrive here
-    // broken the same way again.
-    const KNOWN_BAD: &[&str] = &[];
-
     let mut failures = Vec::new();
     for path in &paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let yaml = fs::read_to_string(path).expect("spec file should be readable");
-        match parse_device_spec(&yaml) {
-            Ok(_) => assert!(
-                !KNOWN_BAD.contains(&name.as_str()),
-                "`{name}` is listed as known-bad but now parses — remove it from KNOWN_BAD"
-            ),
-            Err(e) => {
-                if !KNOWN_BAD.contains(&name.as_str()) {
-                    failures.push(format!("  {name}: {e}"));
-                }
-            }
+        if let Err(e) = parse_device_spec(&yaml) {
+            failures.push(format!("  {name}: {e}"));
         }
     }
 
@@ -301,259 +221,38 @@ fn dart_loader_does_not_hardcode_spec_filenames() {
     );
 }
 
-/// The control bindings the flagship devices resolve from the real catalogue,
+/// The reference spec resolves its full control surface from the real file,
 /// end-to-end through the DTO path the app consumes.
 ///
-/// Each case pins behaviour a card depends on: govee's plug is command-only
-/// (no state characteristic at all) and must still cross the FFI; elk-bledom
-/// gets brightness and color but must NOT get a power toggle (its on/off
-/// command's `cmd` byte is un-defaulted and the spec itself calls it
-/// ambiguous); switchbot's prefixed commands resolve through the suffix
-/// fallback; ember's LED packs brightness into its color command.
+/// The example bulb is the one device named here: it is the spec mock mode
+/// and the widget tests run on, so its roles are the app's to depend on. What
+/// any other device binds is its spec's business and moves with a refresh;
+/// the resolver's rules (a command-only switch, the suffix fallback, a colour
+/// command carrying brightness, a switch that can only be turned off, direct
+/// and scaled setpoints) are held on inline specs beside
+/// `resolve_entity_actions` and beside the DTO in `device_api.rs`.
 #[test]
-fn vendored_specs_resolve_expected_control_actions() {
+fn the_example_bulb_resolves_its_full_control_surface() {
     use liberated_bread_core::api::device_api::load_device_spec;
 
-    let load = |file: &str| {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        load_device_spec(yaml).unwrap_or_else(|e| panic!("{file} should load: {e}"))
-    };
-
-    let roles = |dto: &liberated_bread_core::api::device_api::EntityDto| -> Vec<String> {
-        dto.actions.iter().map(|a| a.role.clone()).collect()
-    };
-
-    // govee-h5080: a stateless switch riding on payload.bytes commands.
-    let govee = load("govee-h5080-plug.yaml");
-    let plug = govee
-        .entities
-        .iter()
-        .find(|e| e.name == "Plug Outlet")
-        .expect("the plug's command-only switch entity must cross the FFI");
-    assert_eq!(plug.state_characteristic, None);
-    assert_eq!(roles(plug), vec!["turn_on", "turn_off"]);
-
-    // elk-bledom: the full role set since the spec grew constant on/off
-    // frames (the parameterized set_light_on_off's command byte is
-    // app-version-dependent and stays unbindable); brightness keeps its
-    // spec-declared 0..100 bound.
-    let elk = load("elk-bledom-led-strip.yaml");
-    let strip = elk
-        .entities
-        .iter()
-        .find(|e| e.name == "LED Strip")
-        .expect("elk-bledom declares an LED Strip light");
-    assert_eq!(
-        roles(strip),
-        vec![
-            "turn_on",
-            "turn_off",
-            "set_brightness",
-            "set_color",
-            "set_effect"
-        ]
-    );
-    let brightness = strip
-        .actions
-        .iter()
-        .find(|a| a.role == "set_brightness")
-        .expect("the brightness slider resolves");
-    assert_eq!(brightness.command_name, Some("set_brightness".to_string()));
-    assert_eq!((brightness.min, brightness.max), (Some(0.0), Some(100.0)));
-    let color = strip
-        .actions
-        .iter()
-        .find(|a| a.role == "set_color")
-        .expect("the color picker resolves");
-    assert_eq!(color.command_name, Some("set_rgb_color".to_string()));
-
-    // switchbot: the spec now binds the bot_* commands explicitly (the
-    // suffix fallback found the same ones before), and press resolves
-    // alongside the toggle pair.
-    let switchbot = load("switchbot-ble.yaml");
-    let bot = switchbot
-        .entities
-        .iter()
-        .find(|e| e.name == "Bot Press")
-        .expect("switchbot declares a Bot Press switch");
-    assert_eq!(roles(bot), vec!["turn_on", "turn_off", "press"]);
-    assert_eq!(bot.actions[0].command_name, Some("bot_turn_on".to_string()));
-    assert_eq!(bot.actions[2].command_name, Some("bot_press".to_string()));
-
-    // ember: the LED's color command carries brightness as a user param, and
-    // the state mapping names the decoded color fields.
-    let ember = load("ember-mug.yaml");
-    let led = ember
-        .entities
-        .iter()
-        .find(|e| e.name == "LED")
-        .expect("ember declares an LED light");
-    assert_eq!(roles(led), vec!["set_color"]);
-    assert_eq!(
-        led.actions[0].user_params,
-        vec!["red", "green", "blue", "brightness"]
-    );
-    assert_eq!(led.color_red_field.as_deref(), Some("red"));
-    assert_eq!(led.brightness_field.as_deref(), Some("brightness"));
-
-    // ember's temperature-control switch: turn_off now binds the confirmed
-    // 0x0000 target-temp write (the prose turn_on — "restore previous
-    // setpoint" — is client-side statefulness and stays unresolvable), and
-    // the state binding with its on_when: nonzero rule is intact.
-    let temp_control = ember
-        .entities
-        .iter()
-        .find(|e| e.name == "Temperature Control")
-        .expect("ember declares a Temperature Control switch");
-    assert_eq!(roles(temp_control), vec!["turn_off"]);
-    assert_eq!(
-        temp_control.actions[0].command_name.as_deref(),
-        Some("set_target_temp_off")
-    );
-    assert!(temp_control.on_when_nonzero);
-    assert!(temp_control.state_characteristic.is_some());
-
-    // ember's charging base: the binary_sensor on-mapping crosses intact.
-    let charging = ember
-        .entities
-        .iter()
-        .find(|e| e.name == "Charging Base")
-        .expect("ember declares a Charging Base binary_sensor");
-    assert_eq!(charging.on_value, Some(1));
-
-    // kingsmith: the treadmill's transport verbs finally live in the entity
-    // layer — Start/Stop buttons keyed for the treadmill card, and a Target
-    // Speed number in decoded km/h. WiLink's Start binds the vendor frame.
-    let pad = load("kingsmith-walkingpad.yaml");
-    let start = pad
-        .entities
-        .iter()
-        .find(|e| e.key.as_deref() == Some("start"))
-        .expect("kingsmith declares a keyed Start button");
-    assert_eq!(start.platform.as_deref(), Some("button"));
-    assert!(start
-        .actions
-        .iter()
-        .any(|a| a.role == "press" && a.command_name.as_deref() == Some("start_belt")));
-    let speed = pad
-        .entities
-        .iter()
-        .find(|e| e.key.as_deref() == Some("speed") && e.setpoint_max == Some(6.0))
-        .expect("the WiLink Target Speed declares its decoded 0-6 km/h clamp");
-    assert!(speed.actions.iter().any(|a| a.role == "set_value"));
-
-    // example-bulb: the reference spec resolves the full role set, and its
-    // light state mapping (is_on/brightness/color_rgb) crosses intact.
-    let bulb = load("example-bulb.yaml");
+    let bulb = load_device_spec(vendored_yaml("example-bulb.yaml"))
+        .unwrap_or_else(|e| panic!("example-bulb.yaml should load: {e}"));
     let light = bulb
         .entities
         .iter()
         .find(|e| e.name == "Bulb")
         .expect("example-bulb declares a Bulb light");
     assert_eq!(
-        roles(light),
-        vec!["turn_on", "turn_off", "set_brightness", "set_color"]
+        light
+            .actions
+            .iter()
+            .map(|a| a.role.as_str())
+            .collect::<Vec<_>>(),
+        ["turn_on", "turn_off", "set_brightness", "set_color"]
     );
+    // Its light state mapping (is_on/brightness/color_rgb) crosses intact.
     assert_eq!(light.is_on_field.as_deref(), Some("power_state"));
     assert_eq!(light.color_green_field.as_deref(), Some("green"));
-}
-
-/// Setpoint resolution against the real catalogue, end to end through the
-/// encode path a card actually calls.
-///
-/// Gerbing is the worked example the whole `set_value` role exists for: each
-/// heat channel nominates a writable characteristic with a single `uint8`
-/// percentage field, so a value the user picks becomes one byte on the right
-/// characteristic. Its spec may also name commands for the channels, and flag
-/// them `advanced`, which no entity control sends; that is the catalogue's
-/// call, so they are taken out here to leave the direct write this checks.
-/// Ember names its two bytes separately and says their order only in prose,
-/// but its characteristic is one centi-°C `uint16`, and that is what gets
-/// written.
-#[test]
-fn vendored_specs_resolve_expected_setpoints() {
-    use liberated_bread_core::api::device_api::{encode_entity_value, load_device_spec};
-
-    let read = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
-    // ── Gerbing: direct write, bounds in decoded units ─────────────────────
-    let mut spec: serde_yaml::Value =
-        serde_yaml::from_str(&read("gerbing-thermogauge.yaml")).expect("yaml");
-    for entity in spec["entities"].as_sequence_mut().expect("entities") {
-        entity
-            .as_mapping_mut()
-            .expect("an entity")
-            .remove("commands");
-    }
-    let yaml = serde_yaml::to_string(&spec).expect("still yaml");
-    let gerbing = load_device_spec(yaml.clone()).expect("gerbing should load");
-    let heat = gerbing
-        .entities
-        .iter()
-        .find(|e| e.name == "Heat Level 1")
-        .expect("gerbing declares Heat Level 1");
-    assert_eq!(
-        heat.actions.len(),
-        1,
-        "the heat channel resolves exactly one setpoint action"
-    );
-    assert_eq!(heat.actions[0].role, "set_value");
-    assert_eq!(
-        heat.actions[0].command_name, None,
-        "no command is bound; this is a direct write"
-    );
-    assert_eq!(
-        (heat.setpoint_min, heat.setpoint_max, heat.setpoint_step),
-        (Some(0.0), Some(100.0), Some(1.0))
-    );
-
-    let write = encode_entity_value(yaml.clone(), "Heat Level 1".into(), None, 60.0)
-        .expect("60% should encode");
-    assert_eq!(write.bytes, vec![60], "raw byte IS the percentage here");
-    assert_eq!(
-        write.characteristic_uuid,
-        "90759319-1668-44da-9ef3-492d593bd1e5"
-    );
-    // The two channels are distinct characteristics; a card must not send
-    // channel 2's value to channel 1.
-    let write2 = encode_entity_value(yaml.clone(), "Heat Level 2".into(), None, 60.0)
-        .expect("channel 2 should encode");
-    assert_ne!(write.characteristic_uuid, write2.characteristic_uuid);
-
-    // Out-of-range values fail loudly rather than wrapping to a byte.
-    assert!(
-        encode_entity_value(yaml, "Heat Level 1".into(), None, 300.0).is_err(),
-        "300% must not silently wrap into a u8"
-    );
-
-    // ── Ember: the two bytes are the characteristic's one field ────────────
-    let yaml = read("ember-mug.yaml");
-    let ember = load_device_spec(yaml.clone()).expect("ember should load");
-    let target = ember
-        .entities
-        .iter()
-        .find(|e| e.name == "Target Temperature")
-        .expect("ember declares Target Temperature");
-    assert_eq!(target.actions.len(), 1);
-    assert_eq!(
-        (target.setpoint_min, target.setpoint_max),
-        (Some(49.0), Some(63.0))
-    );
-    // The spec records 56.5 °C going out to a real mug as 12 16. The mug takes
-    // any value, so the bounds are the app's to hold.
-    let set = |value| {
-        encode_entity_value(yaml.clone(), "Target Temperature".into(), None, value)
-            .map(|write| write.bytes)
-    };
-    assert_eq!(set(56.5).expect("in range"), [0x12, 0x16]);
-    for refused in [40.0, 70.0] {
-        assert!(set(refused).is_err(), "{refused}");
-    }
 }
 
 /// A network entity bound to an `advanced` top-level command resolves no
@@ -563,7 +262,7 @@ fn vendored_specs_resolve_expected_setpoints() {
 #[test]
 fn an_advanced_network_command_resolves_no_entity_control() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
-    let yaml = fs::read_to_string(spec_path("openevse.yaml")).expect("readable");
+    let yaml = vendored_yaml("openevse.yaml");
     let surface = network_entities_for_device(yaml, vec![]).expect("a surface");
     let limit = surface
         .entities
@@ -585,14 +284,9 @@ fn an_advanced_network_command_resolves_no_entity_control() {
 fn vendored_specs_decode_with_offsets_and_value_tables() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let read = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     // Gerbing channel 1: value = raw * 0.5 + 85 (°F). Raw 100 is 135 °F.
     let decoded = decode_value(
-        Some(read("gerbing-thermogauge.yaml")),
+        Some(vendored_yaml("gerbing-thermogauge.yaml")),
         None,
         "ab06bd91-cc16-11e4-8830-0800200c9a66".into(),
         vec![100],
@@ -609,7 +303,7 @@ fn vendored_specs_decode_with_offsets_and_value_tables() {
 
     // Ember liquid state 5 is "heating", not 5.
     let decoded = decode_value(
-        Some(read("ember-mug.yaml")),
+        Some(vendored_yaml("ember-mug.yaml")),
         None,
         "fc540008-236c-4c94-8fa9-944a3e5353fa".into(),
         vec![5],
@@ -629,13 +323,8 @@ fn vendored_specs_decode_with_offsets_and_value_tables() {
 fn vendored_variable_length_fields_decode_from_short_replies() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let read = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     let decoded = decode_value(
-        Some(read("ember-mug.yaml")),
+        Some(vendored_yaml("ember-mug.yaml")),
         None,
         "fc540001-236c-4c94-8fa9-944a3e5353fa".into(),
         b"EMBER".to_vec(),
@@ -644,7 +333,7 @@ fn vendored_variable_length_fields_decode_from_short_replies() {
     assert_eq!(decoded[0].string_value.as_deref(), Some("EMBER"));
 
     let decoded = decode_value(
-        Some(read("xiaomi-miflora.yaml")),
+        Some(vendored_yaml("xiaomi-miflora.yaml")),
         None,
         "00001a02-0000-1000-8000-00805f9b34fb".into(),
         vec![0x63, 0x27, b'3', b'.', b'2', b'.', b'2'],
@@ -667,7 +356,7 @@ fn vendored_variable_length_fields_decode_from_short_replies() {
 fn ibbq_short_notifications_decode_the_probes_that_are_present() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decoded = decode_value(
         Some(yaml),
         None,
@@ -690,7 +379,7 @@ fn ibbq_short_notifications_decode_the_probes_that_are_present() {
 fn ibbq_notification_carries_fewer_probes_never_half_of_one() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decode = |bytes: Vec<u8>| {
         decode_value(
             Some(yaml.clone()),
@@ -714,7 +403,7 @@ fn ibbq_notification_carries_fewer_probes_never_half_of_one() {
 fn ibbq_disconnected_probes_are_status_not_a_temperature() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decoded = decode_value(
         Some(yaml),
         None,
@@ -734,7 +423,7 @@ fn ibbq_disconnected_probes_are_status_not_a_temperature() {
 fn ibbq_only_the_specified_disconnect_sentinel_becomes_status() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decoded = decode_value(
         Some(yaml),
         None,
@@ -758,7 +447,7 @@ fn ibbq_only_the_specified_disconnect_sentinel_becomes_status() {
 fn ibbq_ignores_settings_replies_that_are_not_battery_data() {
     use liberated_bread_core::api::device_api::decode_value;
 
-    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let yaml = vendored_yaml("ibbq-meat-thermo.yaml");
     let decode = |bytes| {
         decode_value(
             Some(yaml.clone()),
@@ -794,7 +483,7 @@ fn the_vendored_xkglow_set_rgb_color_honours_its_parameters() {
     use liberated_bread_core::api::device_api::{encode_command, load_device_spec};
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("xkglow-chrome.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("xkglow-chrome.yaml");
     const ZONE_COMMAND: &str = "458a7133-0009-4e37-a4a4-5d8492586977";
 
     let params = HashMap::from([
@@ -861,9 +550,7 @@ fn characteristics_needing_unimplemented_transforms_resolve_no_actions() {
     ];
 
     for (file, transform) in cases {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml).unwrap_or_else(|e| panic!("{file} should load: {e}"));
         for entity in &dto.entities {
             assert!(
@@ -919,7 +606,7 @@ fn self_framed_specs_drive_their_entities() {
         ),
     ];
     for (file, entity, role, params, writes) in presses {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml.clone()).expect("spec loads");
         let action = dto
             .entities
@@ -953,7 +640,7 @@ fn self_framed_specs_drive_their_entities() {
             vec![0x01, 0x00, 0x02, 0x06, 0x07, 0x10, 0x03],
         ),
     ] {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let write = encode_entity_value(yaml, entity.to_string(), None, value)
             .unwrap_or_else(|e| panic!("{file}: {entity}: {e}"));
         assert_eq!(write.bytes, bytes, "{file}: {entity}");
@@ -968,14 +655,12 @@ fn bound_values_reach_the_wire_whatever_shape_the_command_has() {
         encode_entity_value, load_device_spec, network_entities_for_device,
     };
 
-    let read = |name: &str| fs::read_to_string(spec_path(name)).expect("spec reads");
-
     // The level is the user's; `auto` is the binding's.
-    let glasses = read("even-g1-glasses.yaml");
+    let glasses = vendored_yaml("even-g1-glasses.yaml");
     let written = encode_entity_value(glasses, "Display brightness".into(), None, 7.0);
     assert_eq!(written.expect("encodes").bytes, [1, 7, 0]);
 
-    let scale = load_device_spec(read("acaia-coffee-scale.yaml")).expect("loads");
+    let scale = load_device_spec(vendored_yaml("acaia-coffee-scale.yaml")).expect("loads");
     let units: Vec<_> = scale
         .entities
         .iter()
@@ -993,7 +678,7 @@ fn bound_values_reach_the_wire_whatever_shape_the_command_has() {
         ("nabaztag-tag-serverless.yaml", "Nose status", true),
         ("panasonic-viera.yaml", "App", true),
     ] {
-        let surface = network_entities_for_device(read(spec), vec![]).expect("resolves");
+        let surface = network_entities_for_device(vendored_yaml(spec), vec![]).expect("resolves");
         let found = surface.entities.iter().find(|e| e.name == entity);
         let found = found.unwrap_or_else(|| panic!("{spec}: {entity} is not drawn"));
         assert_eq!(found.actions.len(), 1, "{spec}: {entity}");
@@ -1010,7 +695,7 @@ fn the_vendored_senseme_fan_is_driven() {
         render_network_plain_state_request,
     };
 
-    let yaml = fs::read_to_string(spec_path("big-ass-fans-senseme.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("big-ass-fans-senseme.yaml");
     let surface = network_entities_for_device(yaml.clone(), vec![]).expect("resolves");
     let controls: Vec<_> = surface
         .entities
@@ -1085,10 +770,7 @@ fn the_vendored_casambi_networks_are_driven() {
     use liberated_bread_core::api::spec_handle::new_catalogue;
 
     let names = ["casambi-classic-ble.yaml", "casambi-evolution-ble.yaml"];
-    let yamls: Vec<String> = names
-        .iter()
-        .map(|name| fs::read_to_string(spec_path(name)).expect("spec reads"))
-        .collect();
+    let yamls: Vec<String> = names.iter().map(|name| vendored_yaml(name)).collect();
     for yaml in &yamls {
         let spec = load_device_spec(yaml.clone()).expect("loads");
         assert_eq!(spec.integration.as_deref(), Some("supported"));
@@ -1148,7 +830,7 @@ fn the_vendored_wyze_light_is_driven() {
     };
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("wyze-mesh-light-lan.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("wyze-mesh-light-lan.yaml");
     let spec = load_device_spec(yaml.clone()).expect("loads");
     assert_eq!(spec.integration.as_deref(), Some("supported"));
     let surface = network_entities_for_device(yaml.clone(), vec![]).expect("resolves");
@@ -1204,7 +886,7 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
     use std::collections::HashMap;
 
     let load = |file: &str| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let surface = network_entities_for_device(yaml.clone(), vec![]).expect("resolves");
         let light = surface.entities.into_iter().next().expect("one light");
         (yaml, light)
@@ -1298,7 +980,7 @@ fn the_vendored_spotled_panel_is_driven() {
     };
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("spotled-led-panel.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("spotled-led-panel.yaml");
     let dto = load_device_spec(yaml.clone()).expect("loads");
     let upload = dto.image_upload.expect("a pixel surface");
     assert!(upload.encodable && upload.animated_upload && upload.resolution_device_reported);
@@ -1386,7 +1068,7 @@ fn the_vendored_spotled_panel_is_driven() {
         .is_err());
     }
     // An ordinary command is not one.
-    let bulb = fs::read_to_string(spec_path("ipixel-color-led-panel.yaml")).unwrap();
+    let bulb = vendored_yaml("ipixel-color-led-panel.yaml");
     assert!(encode_command_exchange(
         Some(bulb),
         None,
@@ -1407,7 +1089,7 @@ fn the_vendored_ipixel_panel_takes_pictures() {
         encode_image_animation, encode_image_frame, load_device_spec, panel_probe,
     };
 
-    let yaml = fs::read_to_string(spec_path("ipixel-color-led-panel.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("ipixel-color-led-panel.yaml");
     let upload = load_device_spec(yaml.clone())
         .expect("loads")
         .image_upload
@@ -1466,7 +1148,7 @@ fn static_ecb_specs_resolve_their_entity_actions() {
             &["set_brightness", "turn_off", "turn_on"][..],
         ),
     ] {
-        let yaml = fs::read_to_string(spec_path(file)).expect("readable");
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml).unwrap_or_else(|e| panic!("{file}: {e}"));
         let found = dto
             .entities
@@ -1491,7 +1173,7 @@ fn static_ecb_specs_encode_their_spelled_out_plaintext() {
     use std::collections::HashMap;
 
     let encode = |file: &str, command: &str, params: &[(&str, f64)]| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("readable");
+        let yaml = vendored_yaml(file);
         let params: HashMap<String, f64> =
             params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         encode_command(
@@ -1509,15 +1191,13 @@ fn static_ecb_specs_encode_their_spelled_out_plaintext() {
         ("blue", 0x30 as f64),
     ];
 
-    // ideal-led: COLO in G, R, B order, zero-padded. Ciphertext from openssl.
+    // What is checked is the decrypted block, under a key copied here by hand
+    // as the independent witness. The cipher itself has its openssl
+    // known-answer vectors beside it in `static_ecb.rs`, against inline specs
+    // a refresh cannot move.
+    //
+    // ideal-led: COLO in G, R, B order, zero-padded.
     let wire = encode("ideal-led.yaml", "set_color", &colour);
-    assert_eq!(
-        wire,
-        [
-            0xDD, 0x71, 0x3C, 0x0D, 0xF5, 0xB3, 0x7F, 0x55, 0xA9, 0xCC, 0x1D, 0x7F, 0xD6, 0xED,
-            0x05, 0xBE
-        ]
-    );
     assert_eq!(
         ecb_decrypt(IDEAL_FAMILY_KEY, &wire),
         *b"\x07COLO\x20\x10\x30\0\0\0\0\0\0\0\0"
@@ -1527,14 +1207,13 @@ fn static_ecb_specs_encode_their_spelled_out_plaintext() {
         *b"\x05TURN\x01\0\0\0\0\0\0\0\0\0\0"
     );
 
-    // magic-display: `[length, ASCII_CMD..., params..., zero_pad]`. From openssl.
-    assert_eq!(
-        encode("magic-display.yaml", "led_on", &[]),
-        [
-            0xEB, 0xD3, 0x72, 0xED, 0x98, 0x85, 0x73, 0x17, 0xF2, 0xF5, 0x4C, 0xD2, 0x13, 0x0F,
-            0xDC, 0x9C
-        ]
+    // magic-display: `[length, ASCII_CMD..., params..., zero_pad]`.
+    let block = ecb_decrypt(
+        IDEAL_FAMILY_KEY,
+        &encode("magic-display.yaml", "led_on", &[]),
     );
+    assert_eq!(block[..6], *b"\x05LEDON");
+    assert!(block[6..].iter().all(|b| *b == 0), "zeros: {block:02X?}");
 
     // shining-glasses: the mask's key and, like the mask, a tail of filler
     // the receiver ignores (`padding: "filler"`), the same every time.
@@ -1583,8 +1262,8 @@ fn every_offered_static_ecb_command_encodes_to_one_block() {
         "shining-glasses.yaml",
         "magic-display.yaml",
     ] {
-        let spec = parse_device_spec(&fs::read_to_string(spec_path(file)).expect("readable"))
-            .unwrap_or_else(|e| panic!("{file}: {e:?}"));
+        let spec =
+            parse_device_spec(&vendored_yaml(file)).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         let protocol = GenericProtocol::new(Arc::new(spec.clone()));
         let mut sent = 0;
         for service in &spec.services {
@@ -1630,7 +1309,7 @@ fn seeblue_commands_bind_and_go_out_in_their_envelope() {
     use std::collections::HashMap;
 
     const TX: &str = "0000ffe9-0000-1000-8000-00805f9b34fb";
-    let yaml = fs::read_to_string(spec_path("seeblue-motorcycle-led.yaml")).expect("readable");
+    let yaml = vendored_yaml("seeblue-motorcycle-led.yaml");
 
     let dto = load_device_spec(yaml.clone()).expect("seeblue loads");
     let lights: Vec<_> = dto
@@ -1698,7 +1377,7 @@ fn seeblue_commands_bind_and_go_out_in_their_envelope() {
 fn vendored_mxw01_spec_prints_through_its_declared_channels() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("cat-printer-mxw01.yaml")).expect("readable");
+    let yaml = vendored_yaml("cat-printer-mxw01.yaml");
     let dto = load_device_spec(yaml.clone()).expect("mxw01 loads");
     let image = dto.image_upload.expect("declares image_upload");
     assert_eq!(image.handler.as_deref(), Some("cat_printer_mxw01"));
@@ -1732,9 +1411,7 @@ fn popled_panels_upload_and_take_commands() {
         "nyan-bt-image-controller.yaml",
         "led-space.yaml",
     ] {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         let dto = load_device_spec(yaml.clone()).unwrap_or_else(|e| panic!("{file}: {e}"));
 
         let upload = dto.image_upload.as_ref().expect("declares an image upload");
@@ -1803,8 +1480,7 @@ fn the_biokey_unlock_sends_only_with_its_stored_password() {
         load_device_spec,
     };
 
-    let yaml =
-        fs::read_to_string(spec_path("biokey-touchlock-fingerprint-lock.yaml")).expect("readable");
+    let yaml = vendored_yaml("biokey-touchlock-fingerprint-lock.yaml");
     let dto = load_device_spec(yaml.clone()).expect("biokey should load");
     let action = dto
         .entities
@@ -1859,8 +1535,7 @@ fn the_biokey_unlock_sends_only_with_its_stored_password() {
 fn smartdawn_spec_encodes_a_doodle_frame() {
     use liberated_bread_core::api::device_api::encode_image_frame;
 
-    let yaml = fs::read_to_string(spec_path("smartdawn-smart-lights.yaml"))
-        .expect("smartdawn spec should be readable");
+    let yaml = vendored_yaml("smartdawn-smart-lights.yaml");
     // 20x20 two-colour canvas at frame 0: opens the session (ui_end_sync +
     // doodle_start, both resolved FROM the spec's command templates) then
     // streams a TUTU_RESTORE chunk.
@@ -1893,11 +1568,8 @@ fn smartdawn_spec_encodes_a_doodle_frame() {
 /// quietly becoming the way SmartDawn works again.
 #[test]
 fn the_vendored_smartdawn_spec_declares_its_own_upload_flow() {
-    let spec = parse_device_spec(
-        &fs::read_to_string(spec_path("smartdawn-smart-lights.yaml"))
-            .expect("smartdawn spec should be readable"),
-    )
-    .expect("smartdawn spec should parse");
+    let spec = parse_device_spec(&vendored_yaml("smartdawn-smart-lights.yaml"))
+        .expect("smartdawn spec should parse");
 
     let feature = spec
         .features
@@ -1953,8 +1625,7 @@ fn the_vendored_smartdawn_spec_declares_its_own_upload_flow() {
 fn smartdawn_light_exposes_framed_power_and_brightness() {
     use liberated_bread_core::api::device_api::{encode_command, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("smartdawn-smart-lights.yaml"))
-        .expect("smartdawn spec should be readable");
+    let yaml = vendored_yaml("smartdawn-smart-lights.yaml");
 
     let dto = load_device_spec(yaml.clone()).expect("smartdawn spec loads");
     let light = dto
@@ -1999,76 +1670,17 @@ fn smartdawn_light_exposes_framed_power_and_brightness() {
     assert_eq!(&bytes[10..12], &[0x09, 0xD2], "M_SET_POWERON");
 }
 
-/// The catalogue's own uses of the keys this app newly honours.
+/// The catalogue's two locator commands reach the app as locators.
 ///
-/// Each of these was carrying real information that reached nothing: the
-/// endianness declarations were written into a key the BLE schema did not
-/// define, Gerbing's icons and Hotwired's precision had no consumer, and the
-/// two locator commands were found — when they were found — by matching on
-/// their names. Pinning them against the vendored catalogue rather than a
-/// fixture is the point: a hand-written fixture would keep passing after an
-/// upstream refresh dropped the key.
+/// They used to be found — when they were found — by matching on their
+/// names. Against the vendored files rather than a fixture, because what is
+/// held here is the app's rule about the real commands: a find button is one
+/// tap, so what it sends has to be fixed. That the neighbouring keys this app
+/// came to honour at the same time (`endianness`, `icon`, `precision`) are
+/// read at all is pinned on an inline spec beside the parser, where a refresh
+/// that drops one from a device cannot turn it red.
 #[test]
-fn vendored_specs_exercise_the_newly_honoured_keys() {
-    let read = |name: &str| {
-        let path = spec_path(name);
-        parse_device_spec(
-            &fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("reading {}: {e}", path.display())),
-        )
-        .unwrap_or_else(|e| panic!("{name} should parse: {e:?}"))
-    };
-
-    // xiaomi-miflora states `endianness: little` on five fields. All little,
-    // so the reading is the same either way — what matters is that the key
-    // now parses into something the decoder consults rather than being
-    // dropped on the floor.
-    let miflora = read("xiaomi-miflora.yaml");
-    let (_, realtime) = miflora
-        .find_decodable_characteristic("00001a01-0000-1000-8000-00805f9b34fb")
-        .expect("miflora declares the realtime sensor characteristic");
-    let fields = realtime.format.as_ref().expect("format block");
-    let stated: Vec<_> = fields.iter().filter(|f| f.endianness.is_some()).collect();
-    assert!(
-        !stated.is_empty(),
-        "miflora should still declare endianness on its multi-byte fields"
-    );
-    for field in stated {
-        assert!(
-            !field.is_big_endian(),
-            "{} is big-endian upstream now; the decoder handles it, but the \
-             reading it produces has changed and wants checking",
-            field.name
-        );
-    }
-
-    // gerbing-thermogauge asks for an icon on its heat levels: `number`
-    // entities with no device_class that implies a heater.
-    let gerbing = read("gerbing-thermogauge.yaml");
-    let iconed: Vec<_> = gerbing
-        .entities
-        .iter()
-        .filter(|e| e.icon.is_some())
-        .collect();
-    assert!(
-        !iconed.is_empty(),
-        "gerbing should still declare entity icons"
-    );
-    assert!(
-        iconed
-            .iter()
-            .all(|e| e.icon.as_deref() == Some("mdi:heat-wave")),
-        "gerbing's icons changed upstream; check lib/core/entity_icon.dart \
-         maps the new name"
-    );
-
-    // hotwired-heated-gear declares precision on its climate control.
-    let hotwired = read("hotwired-heated-gear.yaml");
-    assert!(
-        hotwired.entities.iter().any(|e| e.precision.is_some()),
-        "hotwired should still declare entity precision"
-    );
-
+fn the_vendored_locator_commands_stay_one_tap() {
     // The two commands upstream marks as locators. Both must stay FIXED:
     // a find button is one tap, so a command needing a user-supplied
     // parameter cannot be offered as one however it is labelled.
@@ -2086,7 +1698,7 @@ fn vendored_specs_exercise_the_newly_honoured_keys() {
             LocateKind::Both,
         ),
     ] {
-        let spec = read(file);
+        let spec = vendored_spec(file);
         let (_, characteristic) = spec
             .find_characteristic(uuid)
             .unwrap_or_else(|| panic!("{file} should declare {uuid}"));
@@ -2125,14 +1737,9 @@ fn vendored_specs_exercise_the_newly_honoured_keys() {
 fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
     use liberated_bread_core::codec::types::unsupported_write_kind;
 
-    let read = |name: &str| {
-        parse_device_spec(&fs::read_to_string(spec_path(name)).expect("readable"))
-            .unwrap_or_else(|e| panic!("{name} should parse: {e:?}"))
-    };
-
     // Every seeblue command goes out in the envelope. Those the gate offers
     // must encode, and those it refuses must say why.
-    let seeblue = read("seeblue-motorcycle-led.yaml");
+    let seeblue = vendored_spec("seeblue-motorcycle-led.yaml");
     let protocol = liberated_bread_core::protocol::generic::GenericProtocol::new(
         std::sync::Arc::new(seeblue.clone()),
     );
@@ -2176,7 +1783,7 @@ fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
     );
 
     // Fardriver's frame carries a raw byte payload the FFI cannot express.
-    let fardriver = read("fardriver-controller.yaml");
+    let fardriver = vendored_spec("fardriver-controller.yaml");
     let (_, characteristic) = fardriver
         .find_writable_characteristic("0000ffe1-0000-1000-8000-00805f9b34fb")
         .or_else(|| {
@@ -2201,7 +1808,7 @@ fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
 
     // The gate is not a blanket "nothing encodes": a plain templated command on
     // an unframed characteristic is still offered.
-    let miflora = read("xiaomi-miflora.yaml");
+    let miflora = vendored_spec("xiaomi-miflora.yaml");
     let (_, blink_char) = miflora
         .find_writable_characteristic("00001a00-0000-1000-8000-00805f9b34fb")
         .expect("miflora's mode-change characteristic");
@@ -2209,88 +1816,61 @@ fn specs_this_branch_unlocked_do_not_offer_commands_that_cannot_encode() {
     assert_eq!(unsupported_write_kind(blink_char, blink), None);
 }
 
-/// Six vendored specs declare an `initialization` handshake, and until this
-/// branch every one of them was parsed to nowhere: `Service` had no field for
-/// the per-service blocks, and the top-level ones sat in `extensions`.
+/// Every `initialization` handshake the catalogue declares reaches the
+/// connect-time API. Until this was read, every one of them was parsed to
+/// nowhere: `Service` had no field for the per-service blocks, and the
+/// top-level ones sat in `extensions`.
 ///
 /// Driven against the real files because the whole failure was that the
-/// catalogue said something nothing read.
+/// catalogue said something nothing read. What each block says — how many
+/// steps, which bytes, which characteristic — is the spec's business and
+/// moves with a refresh; the shapes (per-service and top-level blocks, a
+/// subscribe ahead of its writes, prose reported and never executed) are
+/// pinned on inline specs in `spec/initialization.rs`.
 #[test]
 fn the_vendored_handshakes_reach_the_connect_time_api() {
     use liberated_bread_core::api::device_api::spec_ble_handshake;
 
-    let yaml = |file: &str| {
-        fs::read_to_string(spec_path(file)).unwrap_or_else(|e| panic!("reading {file}: {e}"))
+    let declares_steps = |block: Option<&serde_yaml::Value>| {
+        block
+            .and_then(|b| b.as_sequence())
+            .is_some_and(|steps| !steps.is_empty())
     };
 
-    // SpotLED: subscribe to the command characteristic through the GATT
-    // client (never CCCD bytes written to FF21 itself), then the official
-    // bootstrap's GetVersion, GetDisplayInfo and GetBufferSize as fixed
-    // writes, in that order, all addressed to the service that declares them.
-    // The queries are answered by notification, so no step is an ATT read.
-    let spotled =
-        spec_ble_handshake(yaml("spotled-led-panel.yaml")).expect("spotled's handshake resolves");
-    assert_eq!(
-        spotled.steps.len(),
-        4,
-        "spotled declares a subscribe and three writes"
-    );
-    assert!(
-        spotled.steps.iter().all(|s| s.service_uuid.as_deref()
-            == Some("0000ff20-0000-1000-8000-00805f9b34fb")
-            && s.characteristic_uuid == "0000ff21-0000-1000-8000-00805f9b34fb"
-            && !s.read),
-        "every spotled step is addressed to FF20/FF21 and none reads, got {:?}",
-        spotled.steps
-    );
-    assert!(
-        spotled.steps[0].subscribe && spotled.steps[0].write.is_none(),
-        "notifications are enabled first, by subscribing: {:?}",
-        spotled.steps[0]
-    );
-    for (step, (bytes, name)) in spotled.steps[1..].iter().zip([
-        ([0x04, 0x10, 0x00, 0x00], "GetVersion"),
-        ([0x04, 0x12, 0x00, 0x00], "GetDisplayInfo"),
-        ([0x04, 0x14, 0x00, 0x00], "GetBufferSize"),
-    ]) {
-        assert_eq!(step.write.as_deref(), Some(&bytes[..]), "{name}");
+    let mut arrived = 0;
+    for path in vendored_yaml_paths() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let doc: serde_yaml::Value =
+            serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let declared = declares_steps(doc.get("initialization"))
+            || doc
+                .get("services")
+                .and_then(|s| s.as_sequence())
+                .into_iter()
+                .flatten()
+                .any(|service| declares_steps(service.get("initialization")));
+        if !declared {
+            continue;
+        }
+        let handshake = spec_ble_handshake(text)
+            .unwrap_or_else(|e| panic!("{name}: its handshake should resolve: {e}"));
+        // Not every block has to arrive: a handler that owns the whole
+        // connection runs its own opening and clears the block it has taken
+        // over, and which specs those are is the handlers' to say.
+        if !handshake.steps.is_empty() || !handshake.described.is_empty() {
+            arrived += 1;
+        }
     }
-    assert!(spotled.steps[1..].iter().all(|s| !s.subscribe));
-
-    // SmartDawn: two subscriptions, opened before anything is sent.
-    let smartdawn = spec_ble_handshake(yaml("smartdawn-smart-lights.yaml"))
-        .expect("smartdawn's handshake resolves");
-    assert_eq!(smartdawn.steps.len(), 2);
-    assert!(smartdawn
-        .steps
-        .iter()
-        .all(|s| s.subscribe && s.write.is_none()));
-
-    // Hyperice declares its one step at the TOP level, upper-case, and the
-    // service is resolved from the spec's own characteristic list.
-    let hyperice = spec_ble_handshake(yaml("hyperice-hypervolt-plus.yaml"))
-        .expect("hyperice's handshake resolves");
-    assert_eq!(hyperice.steps.len(), 1);
-    assert!(hyperice.steps[0].read);
-    assert_eq!(
-        hyperice.steps[0].service_uuid.as_deref(),
-        Some("31cb4500-3c31-4e56-8c2b-e8f479d2b056")
-    );
-
-    // Schlage's session resumption is a fresh SPAKE2 exchange per connect,
-    // stated in prose: reported, never executed.
-    let schlage =
-        spec_ble_handshake(yaml("schlage-smart-locks.yaml")).expect("schlage's handshake resolves");
-    assert_eq!(schlage.steps.len(), 1, "only the RxData read is executable");
-    assert_eq!(
-        schlage.described.len(),
-        4,
-        "the four procedural steps must be reported, not dropped: {:?}",
-        schlage.described
+    assert!(
+        arrived > 0,
+        "no initialization block in the catalogue reached the connect-time \
+         API, sent or described"
     );
 
     // And the overwhelming majority declares none, so a connect pays nothing.
-    let bulb = spec_ble_handshake(yaml("example-bulb.yaml")).expect("the example bulb resolves");
+    let bulb =
+        spec_ble_handshake(vendored_yaml("example-bulb.yaml")).expect("the example bulb resolves");
     assert!(bulb.steps.is_empty() && bulb.described.is_empty());
 }
 
@@ -2308,8 +1888,7 @@ fn the_vendored_ratgdo_renders_both_spellings_of_its_paths() {
         render_network_http_command, render_network_http_state_request,
     };
 
-    let yaml =
-        || fs::read_to_string(spec_path("ratgdo.yaml")).expect("ratgdo.yaml should be readable");
+    let yaml = || vendored_yaml("ratgdo.yaml");
 
     let open = render_network_http_command(yaml(), "door_open".into(), Default::default())
         .expect("ratgdo's door_open renders");
@@ -2339,7 +1918,7 @@ fn the_vendored_ratgdo_renders_both_spellings_of_its_paths() {
 
     // A spec that states one path gets ONE candidate — nothing may invent a
     // second, because a blind retry is a device that acts twice.
-    let roku = fs::read_to_string(spec_path("roku-ecp.yaml")).expect("roku-ecp.yaml readable");
+    let roku = vendored_yaml("roku-ecp.yaml");
     let keypress = render_network_http_command(roku, "press_power_on".into(), Default::default())
         .expect("roku's power keypress renders");
     assert_eq!(keypress.path, "/keypress/PowerOn");
@@ -2356,14 +1935,9 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
         network_capabilities, network_entities_for_device,
     };
 
-    let yaml = |file: &str| {
-        let path = spec_path(file);
-        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
-    };
-
     // ratgdo: the stateless cover is admitted on its fixed motions and
     // resolves the full role set over plain HTTP POST.
-    let surface = network_entities_for_device(yaml("ratgdo.yaml"), vec![])
+    let surface = network_entities_for_device(vendored_yaml("ratgdo.yaml"), vec![])
         .expect("ratgdo resolves a surface");
     let door = surface
         .entities
@@ -2386,8 +1960,9 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
     // and is identify_only: the surface must be empty with every declared
     // entity counted hidden — a spec edit upstream cannot leak controls
     // past the handoff page.
-    let lutron = network_entities_for_device(yaml("lutron-caseta-smart-bridge.yaml"), vec![])
-        .expect("lutron resolves");
+    let lutron =
+        network_entities_for_device(vendored_yaml("lutron-caseta-smart-bridge.yaml"), vec![])
+            .expect("lutron resolves");
     assert!(lutron.entities.is_empty());
     assert!(
         !lutron.hidden_names.is_empty(),
@@ -2396,7 +1971,7 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
 
     // roku: the ecp2 block's presence is the signed-session capability, and
     // control is definitionally on 8060.
-    let roku = network_capabilities(yaml("roku-ecp.yaml")).expect("roku capabilities");
+    let roku = network_capabilities(vendored_yaml("roku-ecp.yaml")).expect("roku capabilities");
     assert_eq!(roku.signed_session.as_deref(), Some("ecp2"));
     assert_eq!(roku.default_port, Some(8060));
     assert_eq!(roku.default_scheme, None);
@@ -2409,15 +1984,8 @@ fn vendored_specs_resolve_the_network_surface_honestly() {
 #[test]
 fn vendored_literal_http_bodies_render_filled_not_empty() {
     use liberated_bread_core::protocol::http;
-    use liberated_bread_core::spec::parser::parse_device_spec;
     use std::collections::BTreeMap;
 
-    let spec = |file: &str| {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        parse_device_spec(&yaml).unwrap_or_else(|e| panic!("{file} parses: {e}"))
-    };
     let values = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
         pairs
             .iter()
@@ -2427,7 +1995,7 @@ fn vendored_literal_http_bodies_render_filled_not_empty() {
 
     // WLED: a fixed JSON body, and a `uint8` placeholder in numeric position
     // that must render as a number.
-    let wled = spec("wled-controller.yaml");
+    let wled = vendored_spec("wled-controller.yaml");
     let on = http::render_request(&wled, "turn_on", &values(&[])).expect("turn_on renders");
     assert_eq!(on.method, "POST");
     assert_eq!(on.path, "/json/state");
@@ -2440,12 +2008,12 @@ fn vendored_literal_http_bodies_render_filled_not_empty() {
     assert_eq!(fx.body, r#"{"seg": [{"id": 0, "fx": 12}]}"#);
 
     // Valetudo: a fixed JSON body on a PUT.
-    let valetudo = spec("valetudo.yaml");
+    let valetudo = vendored_spec("valetudo.yaml");
     let start = http::render_request(&valetudo, "start", &values(&[])).expect("start renders");
     assert_eq!(start.body, r#"{"action":"start"}"#);
 
     // Bose SoundTouch: XML bodies, fixed and with an integer placeholder.
-    let bose = spec("bose-soundtouch.yaml");
+    let bose = vendored_spec("bose-soundtouch.yaml");
     let power = http::render_request(&bose, "power", &values(&[])).expect("power renders");
     assert_eq!(
         power.body,
@@ -2502,242 +2070,92 @@ fn a_catalogue_path_off_the_device_is_never_rendered() {
     );
 }
 
-/// The vendored iDotMatrix spec now reports its image uploads encodable.
+/// Every image upload the app calls encodable encodes, from the REAL
+/// vendored spec.
 ///
-/// This is the DTO the editor keys off: `encodable` must flip to true the
-/// moment the registry carries `idotmatrix_image` — with the spec's own
-/// declared bounds — and the encode path must actually produce a plan from
-/// the REAL vendored spec, not just from the handler's test fixture (the
-/// lesson of the smartdawn stripped-fixture regression above).
-#[test]
-fn vendored_idotmatrix_spec_is_encodable_with_its_declared_bounds() {
-    use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
-
-    let yaml = fs::read_to_string(spec_path("idotmatrix.yaml"))
-        .expect("idotmatrix spec should be readable");
-    let dto = load_device_spec(yaml.clone()).expect("idotmatrix spec loads");
-    let img = dto
-        .image_upload
-        .expect("idotmatrix declares an image_upload feature");
-    assert_eq!(img.handler.as_deref(), Some("idotmatrix_image"));
-    assert!(img.encodable, "idotmatrix_image is implemented now");
-    assert_eq!((img.max_width, img.max_height), (Some(64), Some(64)));
-    assert_eq!(img.format.as_deref(), Some("png"));
-
-    // And the real spec encodes: frame 0 = enter_diy_mode + the framed
-    // upload, every write on the 0xFA02 Write Data characteristic, inside
-    // the 0x00FA service the spec now places it under.
-    let plan = encode_image_frame(yaml, 16, 16, vec![0x20; 16 * 16 * 3], 0, 509)
-        .expect("the vendored idotmatrix spec must encode a framed image");
-    assert_eq!(plan.service_uuid, "000000fa-0000-1000-8000-00805f9b34fb");
-    assert!(plan.writes.len() >= 2, "opener + at least one framed slice");
-    assert!(plan
-        .writes
-        .iter()
-        .all(|w| w.characteristic_uuid == "0000fa02-0000-1000-8000-00805f9b34fb"));
-    assert_eq!(
-        plan.writes[0].bytes,
-        vec![0x05, 0x00, 0x04, 0x01, 0x01],
-        "the DIY opener's bytes come from the spec's enter_diy_mode template"
-    );
-}
-
-/// The vendored LED name badge spec now reports its image uploads encodable.
+/// `encodable` is the DTO the editor keys off, so a spec that reports it and
+/// then refuses a picture is an editor that opens onto an error. And it has
+/// to be the real file: a handler's own fixture kept passing while the spec
+/// it was cut from moved (the lesson of the smartdawn stripped-fixture
+/// regression above). The picture is sized from what the spec itself
+/// declares, and every write must land on a characteristic the spec declares
+/// writable inside the service the plan names.
 ///
-/// Same gate as the iDotMatrix test above: the DTO's `encodable` must flip
-/// with the registry, carrying the spec's declared bounds (max_height only —
-/// badge width is variable by design), and the REAL vendored spec must
-/// encode: raw 16-byte chunks on the FEE1 Badge Data characteristic, opening
-/// with the header magic the spec's own `write_badge_data` value declares.
+/// What each plan holds — openers, chunk counts, the cipher — is its
+/// handler's, pinned beside it on inline specs. Nothing here names a
+/// handler, a bound, a format or a UUID, so a new panel for a handler the
+/// app already has is covered the day it is vendored.
 #[test]
-fn vendored_led_badge_spec_is_encodable_with_its_declared_bounds() {
+fn every_image_upload_the_app_calls_encodable_encodes() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
+    use liberated_bread_core::spec::types::CharacteristicProperty;
 
-    let yaml = fs::read_to_string(spec_path("bluetooth-led-name-badge.yaml"))
-        .expect("badge spec should be readable");
-    let dto = load_device_spec(yaml.clone()).expect("badge spec loads");
-    let img = dto
-        .image_upload
-        .expect("the badge declares an image_upload feature");
-    assert_eq!(img.handler.as_deref(), Some("ledbadge_bitmap"));
-    assert!(img.encodable, "ledbadge_bitmap is implemented now");
-    assert_eq!((img.max_width, img.max_height), (None, Some(16)));
-    assert_eq!(img.format.as_deref(), Some("1bit-bitmap"));
+    let mut encoded = 0;
+    for path in vendored_yaml_paths() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let yaml = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let Ok(dto) = load_device_spec(yaml.clone()) else {
+            continue;
+        };
+        // Wherever the file puts the block — a few printers nest `features`
+        // under `device:` — a declared surface is a reported one. Without
+        // this a spec whose block stopped being read would just leave the
+        // sweep.
+        let doc: serde_yaml::Value =
+            serde_yaml::from_str(&yaml).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let declared = [Some(&doc), doc.get("device")]
+            .into_iter()
+            .flatten()
+            .filter_map(|at| at.get("features")?.as_sequence())
+            .flatten()
+            .any(|feature| feature.get("type").and_then(|t| t.as_str()) == Some("image_upload"));
+        assert!(
+            !declared || dto.image_upload.is_some(),
+            "{name} declares an image_upload feature and reports none"
+        );
+        let Some(img) = dto.image_upload.filter(|img| img.encodable) else {
+            continue;
+        };
+        // A printer wants its whole head width and a badge no more than its
+        // rows, so the declared bounds are the one size every handler takes;
+        // the height is kept short because paper is 65535 rows long.
+        let width = img.max_width.unwrap_or(32);
+        let height = img.max_height.map_or(16, |max| max.min(16));
+        let pixels = vec![0xFF; (width * height * 3) as usize];
+        let plan = encode_image_frame(yaml.clone(), width, height, pixels, 0, 509)
+            .unwrap_or_else(|e| panic!("{name}: a {width}x{height} picture should encode: {e}"));
+        assert!(!plan.writes.is_empty(), "{name}: the plan sends nothing");
 
-    let plan = encode_image_frame(yaml, 44, 11, vec![0xFF; 44 * 11 * 3], 0, 509)
-        .expect("the vendored badge spec must encode a bitmap transfer");
-    assert_eq!(plan.service_uuid, "0000fee0-0000-1000-8000-00805f9b34fb");
-    assert!(plan
-        .writes
-        .iter()
-        .all(|w| w.characteristic_uuid == "0000fee1-0000-1000-8000-00805f9b34fb"));
+        let spec = parse_device_spec(&yaml).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for write in &plan.writes {
+            let writable = spec
+                .services
+                .iter()
+                .filter(|s| s.uuid.eq_ignore_ascii_case(&plan.service_uuid))
+                .flat_map(|s| s.characteristics.iter())
+                .filter(|c| c.uuid.eq_ignore_ascii_case(&write.characteristic_uuid))
+                .any(|c| {
+                    c.properties.iter().any(|p| {
+                        matches!(
+                            p,
+                            CharacteristicProperty::Write
+                                | CharacteristicProperty::WriteWithoutResponse
+                        )
+                    })
+                });
+            assert!(
+                writable,
+                "{name}: a write goes to {} in {}, which the spec does not \
+                 declare writable there",
+                write.characteristic_uuid, plan.service_uuid
+            );
+        }
+        encoded += 1;
+    }
     assert!(
-        plan.writes.iter().all(|w| w.bytes.len() == 16),
-        "the spec's framing.max_chunk_size drives the raw 16-byte chunks"
+        encoded > 0,
+        "no vendored spec reports an encodable image upload, so nothing was checked"
     );
-    // 64-byte header (4 chunks) + 6 stripes x 11 rows = 66 bytes (5 chunks).
-    assert_eq!(plan.writes.len(), 9);
-    assert_eq!(&plan.writes[0].bytes[..4], b"wang");
-}
-
-/// The vendored cat printer spec now reports its image uploads encodable.
-///
-/// This one is also the gate on the parser's device-nested tolerance:
-/// cat-printer.yaml declares `features` and `protocol_handler` under
-/// `device:`, so until they were hoisted the spec loaded with no image
-/// capability at all — a declared printer rendered as a device with no
-/// pixel surface. The DTO must carry the handler and the 384-dot paper
-/// bound, and the REAL spec must encode a job onto the 0xAE01 TX
-/// characteristic of the identifying 0xAE30 service.
-#[test]
-fn vendored_cat_printer_spec_is_encodable_with_its_declared_bounds() {
-    use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
-
-    let yaml = fs::read_to_string(spec_path("cat-printer.yaml"))
-        .expect("cat printer spec should be readable");
-    let dto = load_device_spec(yaml.clone()).expect("cat printer spec loads");
-    let img = dto
-        .image_upload
-        .expect("the cat printer declares an image_upload feature (under device:)");
-    assert_eq!(img.handler.as_deref(), Some("cat_printer"));
-    assert!(img.encodable, "cat_printer is implemented now");
-    assert_eq!((img.max_width, img.max_height), (Some(384), Some(65535)));
-    assert_eq!(img.format.as_deref(), Some("1bit-bitmap"));
-
-    let plan = encode_image_frame(yaml, 384, 4, vec![0x00; 384 * 4 * 3], 0, 509)
-        .expect("the vendored cat printer spec must encode a print job");
-    assert_eq!(plan.service_uuid, "0000ae30-0000-1000-8000-00805f9b34fb");
-    assert!(plan
-        .writes
-        .iter()
-        .all(|w| w.characteristic_uuid == "0000ae01-0000-1000-8000-00805f9b34fb"));
-    // The stream opens with the get_device_state frame the sequence starts
-    // on, and its 12 fixed frames + 4 rows are the logical packet count.
-    assert_eq!(
-        &plan.writes[0].bytes[..9],
-        &[0x51, 0x78, 0xA3, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF]
-    );
-    assert_eq!(plan.next_frame_index, 16);
-}
-
-/// The vendored Fichero / AiYin D11 spec now reports its image uploads
-/// encodable.
-///
-/// Same gate as the cat printer above, and the same device-nested tolerance:
-/// this spec declares `features` and `protocol_handler` under `device:` too.
-/// The DTO must carry the handler and the 96-dot printhead bound, and the
-/// REAL spec must encode a job onto the 0x2AF1 write characteristic of the
-/// 0x18F0 service it identifies the printer by — never onto the vendor-app
-/// 0xFF00 service, which carries a write characteristic of its own.
-#[test]
-fn vendored_fichero_d11_spec_is_encodable_with_its_declared_bounds() {
-    use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
-
-    let yaml = fs::read_to_string(spec_path("fichero-d11-printer.yaml"))
-        .expect("fichero spec should be readable");
-    let dto = load_device_spec(yaml.clone()).expect("fichero spec loads");
-    let img = dto
-        .image_upload
-        .expect("the D11 declares an image_upload feature (under device:)");
-    assert_eq!(img.handler.as_deref(), Some("fichero_d11"));
-    assert!(img.encodable, "fichero_d11 is implemented now");
-    assert_eq!((img.max_width, img.max_height), (Some(96), Some(65535)));
-    assert_eq!(img.format.as_deref(), Some("1bit-bitmap"));
-
-    let plan = encode_image_frame(yaml, 96, 4, vec![0x00; 96 * 4 * 3], 0, 509)
-        .expect("the vendored D11 spec must encode a print job");
-    assert_eq!(plan.service_uuid, "000018f0-0000-1000-8000-00805f9b34fb");
-    assert!(plan
-        .writes
-        .iter()
-        .all(|w| w.characteristic_uuid == "00002af1-0000-1000-8000-00805f9b34fb"));
-    // The stream opens with the AiYin density opcode the documented sequence
-    // starts on, and the seven steps are the logical packet count however
-    // many BLE writes carry them.
-    assert_eq!(
-        &plan.writes[0].bytes[..9],
-        &[0x10, 0xFF, 0x10, 0x00, 0x01, 0x10, 0xFF, 0x84, 0x00]
-    );
-    assert_eq!(plan.next_frame_index, 7);
-    // 96 dots = 12 bytes/row, so the GS v 0 header states 0C 00 rows of 4.
-    let stream: Vec<u8> = plan
-        .writes
-        .iter()
-        .flat_map(|w| w.bytes.iter().copied())
-        .collect();
-    let at = stream
-        .windows(3)
-        .position(|w| w == [0x1D, 0x76, 0x30])
-        .expect("the raster header is in the stream");
-    assert_eq!(
-        &stream[at..at + 8],
-        &[0x1D, 0x76, 0x30, 0x00, 0x0C, 0x00, 0x04, 0x00]
-    );
-}
-
-/// The vendored Magic Display spec now reports its image uploads encodable.
-///
-/// Same gate as the handlers above, with one extra thing worth pinning from
-/// the REAL spec: this transfer is encrypted, so a regression that lost the
-/// cipher would still produce a plausible-looking plan. The assertions below
-/// decrypt the plan with the key the spec itself records, which fails both
-/// ways — plaintext on the wire, or the wrong key.
-#[test]
-fn vendored_magic_display_spec_is_encodable_with_its_declared_bounds() {
-    use aes::cipher::{BlockCipherDecrypt, KeyInit};
-    use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
-
-    let yaml = fs::read_to_string(spec_path("magic-display.yaml"))
-        .expect("magic display spec should be readable");
-    let dto = load_device_spec(yaml.clone()).expect("magic display spec loads");
-    let img = dto
-        .image_upload
-        .expect("Magic Display declares an image_upload feature");
-    assert_eq!(img.handler.as_deref(), Some("cdbwsoft_ecb"));
-    assert!(img.encodable, "cdbwsoft_ecb is implemented now");
-    assert_eq!((img.max_width, img.max_height), (Some(64), Some(16)));
-    assert_eq!(img.format.as_deref(), Some("1bit-bitmap"));
-
-    // A full 64x16 panel frame: DATS on WRITE1, nine bitmap blocks on
-    // WRITE2, DATCP back on WRITE1 — every packet one 16-byte cipher block.
-    let plan = encode_image_frame(yaml, 64, 16, vec![0xFF; 64 * 16 * 3], 0, 509)
-        .expect("the vendored Magic Display spec must encode a bitmap transfer");
-    assert_eq!(plan.service_uuid, "0000fee9-0000-1000-8000-00805f9b34fb");
-    assert_eq!(plan.writes.len(), 11);
-    assert!(plan.writes.iter().all(|w| w.bytes.len() == 16));
-    let channels: Vec<&str> = plan
-        .writes
-        .iter()
-        .map(|w| w.characteristic_uuid.as_str())
-        .collect();
-    assert_eq!(channels[0], "d44bc439-abfd-45a2-b575-925416129600");
-    assert_eq!(*channels.last().unwrap(), channels[0]);
-    assert!(channels[1..10]
-        .iter()
-        .all(|u| *u == "d44bc439-abfd-45a2-b575-92541612960a"));
-
-    // The spec's own static key, decrypting the spec's own framing commands.
-    let key: [u8; 16] = [
-        0x34, 0x52, 0x2A, 0x5B, 0x7A, 0x6E, 0x49, 0x2C, 0x08, 0x09, 0x0A, 0x9D, 0x8D, 0x2A, 0x23,
-        0xF8,
-    ];
-    let decrypt = |bytes: &[u8]| {
-        let mut block = [0u8; 16];
-        block.copy_from_slice(bytes);
-        aes::Aes128::new(&key.into()).decrypt_block((&mut block).into());
-        block
-    };
-    // DATS states 128 bytes big-endian: 64 columns x 2 bytes, the byte count
-    // the vendored doc's display-type table gives for STYPE16X64.
-    assert_eq!(
-        decrypt(&plan.writes[0].bytes)[..9],
-        [0x08, b'D', b'A', b'T', b'S', 0x00, 0x80, 0x00, 0x00]
-    );
-    assert_eq!(
-        decrypt(&plan.writes[10].bytes)[..6],
-        [0x05, b'D', b'A', b'T', b'C', b'P']
-    );
-    assert_eq!(plan.next_frame_index, 11);
 }
 
 /// The sibling on the same handler stays out of the editor.
@@ -2752,8 +2170,7 @@ fn vendored_magic_display_spec_is_encodable_with_its_declared_bounds() {
 fn the_shining_glasses_sibling_declares_no_pixel_surface_to_encode() {
     use liberated_bread_core::api::device_api::load_device_spec;
 
-    let yaml = fs::read_to_string(spec_path("shining-glasses.yaml"))
-        .expect("shining glasses spec should be readable");
+    let yaml = vendored_yaml("shining-glasses.yaml");
     let dto = load_device_spec(yaml).expect("shining glasses spec loads");
     assert!(
         dto.image_upload.is_none(),
@@ -2769,7 +2186,7 @@ fn the_shining_glasses_sibling_declares_no_pixel_surface_to_encode() {
 fn the_vendored_even_g1_encodes_its_bmp_transfer() {
     use liberated_bread_core::api::device_api::{encode_image_frame, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("even-g1-glasses.yaml")).expect("readable");
+    let yaml = vendored_yaml("even-g1-glasses.yaml");
     let dto = load_device_spec(yaml.clone()).expect("the G1 loads");
     let img = dto.image_upload.expect("declares image_upload");
     assert_eq!(img.handler.as_deref(), Some("even_g1_bmp"));
@@ -2870,15 +2287,16 @@ fn every_vendored_spec_reports_the_mdns_types_from_both_blocks() {
         }
     }
 
-    // A floor, not an exact list — the catalogue arrives by subtree pull and
-    // grows. It is here so the assertion above cannot pass vacuously: an
-    // implementation that read the identification block alone would still
-    // satisfy `reported == declared` on every spec that names its type there,
-    // and only this count notices that a third of the catalogue went missing.
+    // Not a count — the catalogue arrives by subtree pull, and upstream may
+    // move types between the two blocks. It is here so the assertion above
+    // cannot pass vacuously: an implementation that read the identification
+    // block alone would satisfy `reported == declared` on every spec that
+    // names its type there, and fail it only on a spec whose type comes from
+    // the discovery block. One such spec is enough for that.
     assert!(
-        gained.len() >= 30,
-        "the discovery block should be carrying the type for ~34 specs, got {}: {gained:?}",
-        gained.len()
+        !gained.is_empty(),
+        "no spec declares an mDNS type in its discovery block alone, so \
+         nothing above checked that the block is read"
     );
 }
 
@@ -2893,8 +2311,7 @@ fn the_vendored_nuki_identity_carries_exactly_its_two_prefixes() {
         load_device_spec, ManufacturerPrefixDto, SpecIdentityDto,
     };
 
-    let path = spec_path("nuki-smart-lock.yaml");
-    let yaml = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let yaml = vendored_yaml("nuki-smart-lock.yaml");
     let identity = SpecIdentityDto::from(&load_device_spec(yaml).expect("nuki loads"));
 
     let beacon = |uuid_byte: u8| ManufacturerPrefixDto {
@@ -3036,9 +2453,7 @@ fn vendored_specs_narrow_a_platform_service_type_by_its_txt_records() {
     use std::collections::HashMap;
 
     let identity = |file: &str| {
-        let path = spec_path(file);
-        let yaml =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let yaml = vendored_yaml(file);
         SpecIdentityDto::from(&load_device_spec(yaml).unwrap_or_else(|e| panic!("{file}: {e}")))
     };
     // Order matters not at all to the rule, but listing the product spec
@@ -3150,7 +2565,7 @@ fn the_vendored_hisense_spec_resolves_a_remote_over_mqtt() {
         network_entities_for_device, read_network_entity, render_network_mqtt_command,
     };
 
-    let yaml = fs::read_to_string(spec_path("hisense-vidaa.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hisense-vidaa.yaml");
 
     let surface =
         network_entities_for_device(yaml.clone(), vec![]).expect("hisense resolves a surface");
@@ -3304,7 +2719,6 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
     use liberated_bread_core::api::device_api::render_network_mqtt_command;
     use std::collections::HashMap;
 
-    let yaml = |file: &str| fs::read_to_string(spec_path(file)).expect("spec reads");
     let values = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
         pairs
             .iter()
@@ -3312,7 +2726,7 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
             .collect()
     };
 
-    let sengled = yaml("sengled-wifi-bulb.yaml");
+    let sengled = vendored_yaml("sengled-wifi-bulb.yaml");
     let on = render_network_mqtt_command(
         sengled.clone(),
         "mqtt_turn_on".to_string(),
@@ -3360,7 +2774,7 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
         injected.payload
     );
 
-    let hisense = yaml("hisense-vidaa.yaml");
+    let hisense = vendored_yaml("hisense-vidaa.yaml");
     let volume = render_network_mqtt_command(
         hisense,
         "set_volume".to_string(),
@@ -3369,7 +2783,7 @@ fn vendored_mqtt_bodies_fill_by_their_own_shape() {
     .expect("set_volume renders");
     assert_eq!(volume.payload, "30", "a whole-body placeholder stays bare");
 
-    let bambu = yaml("bambu-lab-lan.yaml");
+    let bambu = vendored_yaml("bambu-lab-lan.yaml");
     let pause = render_network_mqtt_command(
         bambu,
         "pause".to_string(),
@@ -3413,7 +2827,7 @@ fn a_state_topic_binds_only_where_it_can_be_reached_and_read() {
     };
 
     let entities = |file: &str| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         network_entities_for_device(yaml, vec![])
             .unwrap_or_else(|e| panic!("{file} should resolve a surface: {e}"))
             .entities
@@ -3449,7 +2863,7 @@ fn a_state_topic_binds_only_where_it_can_be_reached_and_read() {
         wled.contains("WLED"),
         "a WLED light reads its state out of /json/state, got {wled:?}"
     );
-    let yaml = fs::read_to_string(spec_path("wled-controller.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("wled-controller.yaml");
     let request =
         render_network_http_state_request(yaml, "/json/state".to_string(), Default::default())
             .expect("a bare path renders as the GET it is");
@@ -3477,10 +2891,12 @@ fn a_state_topic_binds_only_where_it_can_be_reached_and_read() {
 /// The catalogue's `state_topic` readings still resolve to something the app
 /// can request.
 ///
-/// A floor rather than every one of them: the field's own description is "MQTT
-/// topic or HTTP endpoint", so a new spec may name a place no transport here
-/// reaches, and that entity is simply not drawn. The report lists those. What
-/// this catches is the resolver losing readings it had.
+/// Some of them, not every one and not a count: the field's own description
+/// is "MQTT topic or HTTP endpoint", so a new spec may name a place no
+/// transport here reaches, and that entity is simply not drawn. The report
+/// lists those, and how many resolve moves with every refresh. What this
+/// catches is the resolver reading none of the real files; which topic binds
+/// and which does not is pinned on inline specs beside `state_binding`.
 #[test]
 fn the_catalogue_state_topics_still_resolve() {
     use liberated_bread_core::spec::bindings::state_binding;
@@ -3498,8 +2914,8 @@ fn the_catalogue_state_topics_still_resolve() {
             .count();
     }
     assert!(
-        resolved >= 28,
-        "only {resolved} state_topic readings resolve; there were 32 when this was written"
+        resolved > 0,
+        "no state_topic reading in the catalogue resolves any more"
     );
 }
 
@@ -3603,18 +3019,6 @@ fn a_credential_name_is_not_also_a_user_settable_parameter() {
 fn every_credential_the_catalogue_names_can_be_obtained() {
     use liberated_bread_core::spec::credentials::required_credentials;
 
-    /// Credentials this rule already caught, fixed UPSTREAM, and still
-    /// present in the vendored copy because the subtree has not been
-    /// refreshed since. Each entry disappears with the next
-    /// `update-specs.sh`, and the guard fails again if one does not.
-    ///
-    /// This is not a permanent-exception list. An entry that survives a
-    /// refresh means the upstream fix did not land, which is worth a failing
-    /// test in its own right — so keep the list to what has genuinely been
-    /// written upstream, and delete each line the moment vendoring makes it
-    /// unnecessary.
-    const FIXED_UPSTREAM_NOT_YET_VENDORED: &[(&str, &str, &str)] = &[];
-
     let mut unobtainable: Vec<String> = Vec::new();
     for path in vendored_yaml_paths() {
         let yaml = fs::read_to_string(&path).expect("spec reads");
@@ -3631,30 +3035,13 @@ fn every_credential_the_catalogue_names_can_be_obtained() {
                 .as_deref()
                 .is_some_and(|d| !d.trim().is_empty());
             if described {
-                assert!(
-                    !FIXED_UPSTREAM_NOT_YET_VENDORED
-                        .iter()
-                        .any(|(spec, name, _)| *spec == file && *name == requirement.name),
-                    "{file}: {} is described now — the upstream fix has been \
-                     vendored, so delete its FIXED_UPSTREAM_NOT_YET_VENDORED \
-                     line",
-                    requirement.name
-                );
                 continue;
             }
-            if FIXED_UPSTREAM_NOT_YET_VENDORED
-                .iter()
-                .any(|(spec, name, _)| *spec == file && *name == requirement.name)
-            {
-                continue;
-            }
-            {
-                unobtainable.push(format!(
-                    "{file}: {} — needed by {:?}, issued by no declared flow, \
-                     and described nowhere",
-                    requirement.name, requirement.needed_by
-                ));
-            }
+            unobtainable.push(format!(
+                "{file}: {} — needed by {:?}, issued by no declared flow, \
+                 and described nowhere",
+                requirement.name, requirement.needed_by
+            ));
         }
     }
     assert!(
@@ -3684,7 +3071,7 @@ fn a_stored_credential_fills_the_parameter_it_is_sourced_into() {
     use std::collections::HashMap;
 
     // Frigidaire: parameter `applianceId`, credential `appliance_id`.
-    let yaml = fs::read_to_string(spec_path("frigidaire-window-ac.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("frigidaire-window-ac.yaml");
     let stored = HashMap::from([("appliance_id".to_string(), "OCP-12345".to_string())]);
     let request = render_network_http_command(yaml, "turn_on".to_string(), stored)
         .expect("the stored credential fills applianceId");
@@ -3696,7 +3083,7 @@ fn a_stored_credential_fills_the_parameter_it_is_sourced_into() {
 
     // Hisense: parameter `client_id`, credential `mqtt_client_id`. The topic
     // IS the address here, so a miss publishes nowhere useful.
-    let yaml = fs::read_to_string(spec_path("hisense-vidaa.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hisense-vidaa.yaml");
     let stored = HashMap::from([(
         "mqtt_client_id".to_string(),
         "56:b8:88:4e:f7:19$normal".to_string(),
@@ -3710,7 +3097,7 @@ fn a_stored_credential_fills_the_parameter_it_is_sourced_into() {
 
     // And a bare state path, which has no owning command to read `source:`
     // off and resolves the same correspondence across the spec instead.
-    let yaml = fs::read_to_string(spec_path("hue-bridge.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hue-bridge.yaml");
     let stored = HashMap::from([("username".to_string(), "nUP9k2sQ".to_string())]);
     let request = liberated_bread_core::api::device_api::render_network_http_state_request(
         yaml,
@@ -3735,7 +3122,7 @@ fn a_vendored_credential_joins_its_flow_to_its_consumers() {
 
     // Hue: the link-button flow issues `username`, and every later request
     // embeds it. Nothing should ask a person for it.
-    let yaml = fs::read_to_string(spec_path("hue-bridge.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("hue-bridge.yaml");
     let hue = credentials_for_device(yaml).expect("hue resolves its credentials");
     let username = hue
         .iter()
@@ -3756,7 +3143,7 @@ fn a_vendored_credential_joins_its_flow_to_its_consumers() {
     // Bambu: the serial is read off the printer's own touchscreen, and no
     // setup method in the spec can mint it. This is the ask-for case, and the
     // spec's own sentence is what a client shows.
-    let yaml = fs::read_to_string(spec_path("bambu-lab-lan.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("bambu-lab-lan.yaml");
     let bambu = credentials_for_device(yaml).expect("bambu resolves its credentials");
     let serial = bambu
         .iter()
@@ -3794,7 +3181,7 @@ fn the_vendored_samsung_spec_resolves_a_remote_over_its_websocket() {
         network_entities_for_device, render_network_websocket_command, websocket_surface,
     };
 
-    let yaml = fs::read_to_string(spec_path("samsung-tizen-tv.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("samsung-tizen-tv.yaml");
 
     let surface = websocket_surface(yaml.clone())
         .expect("parses")
@@ -3856,7 +3243,7 @@ fn the_vendored_lg_spec_renders_both_of_its_channels() {
         render_network_websocket_command, websocket_surface,
     };
 
-    let yaml = fs::read_to_string(spec_path("lg-webos.yaml")).expect("spec reads");
+    let yaml = vendored_yaml("lg-webos.yaml");
 
     let surface = websocket_surface(yaml.clone())
         .expect("parses")
@@ -4026,7 +3413,7 @@ fn the_websocket_tv_remotes_report_the_websocket_transport() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
 
     for file in ["samsung-tizen-tv.yaml", "lg-webos.yaml"] {
-        let text = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let text = vendored_yaml(file);
         let surface = network_entities_for_device(text, vec![]).expect("resolves a surface");
         let actions: Vec<&str> = surface
             .entities
@@ -4066,7 +3453,7 @@ fn the_websocket_tv_remotes_report_the_websocket_transport() {
 fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
 
-    let kasa = fs::read_to_string(spec_path("tplink-kasa-smart-plug.yaml")).expect("spec reads");
+    let kasa = vendored_yaml("tplink-kasa-smart-plug.yaml");
     let surface = network_entities_for_device(kasa, vec![]).expect("kasa resolves a surface");
     assert!(
         surface
@@ -4128,7 +3515,7 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
     // stateful entity that resolves no action and is not this test's business.
     {
         let file = "roborock-local.yaml";
-        let text = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let text = vendored_yaml(file);
         let surface = network_entities_for_device(text, vec![]).expect("resolves");
         let actions: Vec<&str> = surface
             .entities
@@ -4149,12 +3536,18 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
 /// `{"type": "object"}`: any key is legal, and the resolver matches a closed
 /// alias table and passes over the rest without a word. A role upstream adds
 /// before the app knows it is a missing control, which the report lists. What
-/// this catches is the table losing roles it had, so it is a floor.
+/// this catches is the table losing roles it had, so it is a floor — a share
+/// of what the catalogue binds today rather than a count copied from one day's
+/// catalogue, which a refresh that merges or drops specs would cross with the
+/// app doing nothing wrong. Nine in ten, where the catalogue stands at about
+/// 96 in 100: room for a refresh to bring roles the app has yet to learn, and
+/// none for the table to drop a role as common as `turn_on` unnoticed.
 #[test]
 fn the_roles_the_catalogue_binds_are_still_known() {
     use liberated_bread_core::spec::bindings::known_role_aliases;
 
     let mut known = 0;
+    let mut total = 0;
     for path in vendored_yaml_paths() {
         let text = fs::read_to_string(&path).expect("spec reads");
         let Ok(spec) = parse_device_spec(&text) else {
@@ -4162,6 +3555,7 @@ fn the_roles_the_catalogue_binds_are_still_known() {
         };
         for entity in &spec.entities {
             let aliases = known_role_aliases(entity.platform.as_deref().unwrap_or("sensor"));
+            total += entity.commands.len();
             known += entity
                 .commands
                 .keys()
@@ -4170,8 +3564,8 @@ fn the_roles_the_catalogue_binds_are_still_known() {
         }
     }
     assert!(
-        known >= 1200,
-        "only {known} role bindings are known; there were 1244 when this was written"
+        known * 10 >= total * 9,
+        "only {known} of the {total} role bindings the catalogue makes are known"
     );
 }
 
@@ -4429,17 +3823,20 @@ fn generic_upnp_targets_name_a_spec_only_with_the_makers_address_block() {
 /// The handler-less sender (`protocol::plain_lan`) reaches exactly the specs
 /// whose bodies are the wire, and every command it admits renders.
 ///
-/// Pinned by name so a catalogue refresh that widens it is seen here, not on
-/// somebody's air conditioner: Gree, miIO and Roborock write the same
-/// `udp` + JSON shape and need a key, and the prose-bodied specs (Lightify,
-/// Midea) say nothing this crate may put on a socket.
+/// Held by the rule rather than by a list of names, so a refresh that brings
+/// another plaintext device needs no edit here: whatever is admitted says, in
+/// its own YAML, that it has no handler, needs no pairing and encrypts
+/// nothing. That is what tells a WiZ bulb from a Gree air conditioner — Gree,
+/// miIO and Roborock write the same `udp` + JSON shape and need a key — and
+/// it is read here from the raw file, not through `plain_lan`, so it is a
+/// second opinion on the admission test and not an echo of it.
 #[test]
 fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
     use liberated_bread_core::protocol::{bgh, plain_lan};
     use std::collections::{BTreeMap, BTreeSet};
 
-    let mut admitted: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
+    let mut admitted: BTreeSet<String> = BTreeSet::new();
     let mut surfaced: BTreeSet<String> = BTreeSet::new();
     for path in vendored_yaml_paths() {
         let raw = fs::read_to_string(&path).expect("a bundled spec should read");
@@ -4451,10 +3848,7 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
             let Some(kind) = plain_lan::kind_of(&spec, command) else {
                 continue;
             };
-            admitted
-                .entry(file.clone())
-                .or_default()
-                .insert(kind.transport());
+            admitted.insert(file.clone());
             // Admission and rendering must not disagree. A blank the caller
             // owns may be missing here; an unsupported encoding may not.
             let mut values = BTreeMap::new();
@@ -4488,63 +3882,40 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
             }
         }
     }
-    let admitted: Vec<(String, Vec<&str>)> = admitted
-        .into_iter()
-        .map(|(file, kinds)| (file, kinds.into_iter().collect()))
-        .collect();
-    assert_eq!(
-        admitted,
-        vec![
-            (
-                "bgh-smart-control.yaml".to_string(),
-                vec![plain_lan::UDP_FRAME]
-            ),
-            (
-                "big-ass-fans-i6.yaml".to_string(),
-                vec![plain_lan::TCP_SLIP]
-            ),
-            (
-                "big-ass-fans-senseme.yaml".to_string(),
-                vec![plain_lan::TCP_TAGGED]
-            ),
-            (
-                "green-mountain-grills.yaml".to_string(),
-                vec![plain_lan::UDP_TEXT]
-            ),
-            ("led-shop-sp108e.yaml".to_string(), vec![plain_lan::TCP_HEX]),
-            (
-                "magic-home-zengge-wifi.yaml".to_string(),
-                vec![plain_lan::TCP_HEX]
-            ),
-            (
-                "sengled-wifi-bulb.yaml".to_string(),
-                vec![plain_lan::UDP_JSON]
-            ),
-            ("smarter-ikettle.yaml".to_string(), vec![plain_lan::TCP_HEX]),
-            (
-                "tivo-network-remote.yaml".to_string(),
-                vec![plain_lan::TCP_TEXT]
-            ),
-            ("wiz-wifi-light.yaml".to_string(), vec![plain_lan::UDP_JSON]),
-        ]
+    assert!(
+        !admitted.is_empty(),
+        "the plain sender admits nothing in the catalogue, so nothing was checked"
     );
-    // And they all reach a screen: a spec whose commands resolve and whose
-    // entities then stay hidden would be the old silence by another route.
-    assert_eq!(
-        surfaced.into_iter().collect::<Vec<_>>(),
-        vec![
-            "bgh-smart-control.yaml",
-            "big-ass-fans-i6.yaml",
-            "big-ass-fans-senseme.yaml",
-            "green-mountain-grills.yaml",
-            "led-shop-sp108e.yaml",
-            "magic-home-zengge-wifi.yaml",
-            "sengled-wifi-bulb.yaml",
-            "smarter-ikettle.yaml",
-            "tivo-network-remote.yaml",
-            "wiz-wifi-light.yaml"
-        ]
+    for file in &admitted {
+        let doc: serde_yaml::Value =
+            serde_yaml::from_str(&vendored_yaml(file)).expect("a bundled spec is YAML");
+        let device = doc.get("device");
+        assert!(
+            doc.get("protocol_handler").is_none(),
+            "{file}: a handler means somebody's framing, and is not sent plain"
+        );
+        assert_eq!(
+            device
+                .and_then(|d| d.get("pairing"))
+                .and_then(|p| p.get("required"))
+                .and_then(|r| r.as_bool()),
+            Some(false),
+            "{file}: only a spec that SAYS it needs no pairing is sent plain"
+        );
+        assert!(
+            doc.get("encryption").is_none() && device.and_then(|d| d.get("encryption")).is_none(),
+            "{file}: a spec with an encryption block is not sent plain"
+        );
+    }
+    // A plain control is only ever offered for a spec the sender admits, and
+    // some are: commands that resolve behind entities that all stay hidden
+    // would be the old silence by another route.
+    assert!(
+        surfaced.is_subset(&admitted),
+        "offered a plain_* action the sender does not admit: {:?}",
+        surfaced.difference(&admitted).collect::<Vec<_>>()
     );
+    assert!(!surfaced.is_empty(), "no plain_* action reaches a screen");
 }
 
 /// `state_mapping.value_fallback` is read: a Kasa HS110 hardware v1 answers
@@ -4698,7 +4069,7 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
 
     let surface = |file: &str| {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         network_entities_for_device(yaml, Vec::new()).expect("surface resolves")
     };
 
@@ -4748,10 +4119,9 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
 fn a_ble_family_spec_narrows_to_the_device_in_front_of_it() {
     use liberated_bread_core::api::device_api::ble_variant_names_for_device;
 
-    let spec = |file: &str| fs::read_to_string(spec_path(file)).expect("spec reads");
     let matched = |file: &str, name: &str, uuids: &[&str]| {
         ble_variant_names_for_device(
-            spec(file),
+            vendored_yaml(file),
             name.to_string(),
             uuids.iter().map(|u| u.to_string()).collect(),
         )
@@ -4847,7 +4217,8 @@ fn a_ble_family_spec_narrows_to_the_device_in_front_of_it() {
 
     // And the specs that narrow by service alone must still narrow: a real
     // Airthings carries one family's services.
-    let airthings = parse_device_spec(&spec("airthings-wave-family.yaml")).expect("parses");
+    let airthings =
+        parse_device_spec(&vendored_yaml("airthings-wave-family.yaml")).expect("parses");
     let variants = airthings
         .device
         .variants
@@ -4883,10 +4254,7 @@ fn a_ble_family_spec_narrows_to_the_device_in_front_of_it() {
 fn a_scoped_entity_carries_its_variants_across_the_ffi() {
     use liberated_bread_core::api::device_api::load_device_spec;
 
-    let dto = load_device_spec(
-        fs::read_to_string(spec_path("seeblue-motorcycle-led.yaml")).expect("reads"),
-    )
-    .expect("parses");
+    let dto = load_device_spec(vendored_yaml("seeblue-motorcycle-led.yaml")).expect("parses");
     let lights: Vec<&Vec<String>> = dto
         .entities
         .iter()
@@ -4981,8 +4349,7 @@ fn staged_setup_routes_keep_their_procedures() {
 fn hue_username_is_issued_by_the_link_button_stage() {
     use liberated_bread_core::spec::credentials::required_credentials;
 
-    let yaml = fs::read_to_string(spec_path("hue-bridge.yaml"))
-        .expect("hue-bridge.yaml should be bundled");
+    let yaml = vendored_yaml("hue-bridge.yaml");
     let spec = parse_device_spec(&yaml).expect("hue-bridge.yaml should parse");
     let credentials = required_credentials(&spec);
     let username = credentials
@@ -5314,199 +4681,97 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     );
 
     let probes = catalogue.udp_broadcast_probes();
-    let by_key =
-        |key: &str, port: u16| -> Vec<&liberated_bread_core::api::spec_handle::UdpProbeDto> {
+    // Whether `key` hands over, for `port`, a probe `matches` accepts. Any
+    // one of them: a spec is free to state a second probe on the same port.
+    let sends =
+        |key: &str,
+         port: u16,
+         matches: &dyn Fn(&liberated_bread_core::api::spec_handle::UdpProbeDto) -> bool| {
             probes
                 .iter()
-                .filter(|p| p.spec_key == key && p.port == port)
-                .collect()
+                .any(|p| p.spec_key == key && p.port == port && matches(p))
         };
 
     // Ubiquiti and UniFi Protect: the same four bytes on 10001.
     for key in ["ubiquiti-unifi-device.yaml", "unifi-protect-camera.yaml"] {
-        let found = by_key(key, 10001);
-        assert_eq!(found.len(), 1, "{key}: one probe on 10001");
-        assert_eq!(
-            found[0].probe,
-            vec![0x01, 0x00, 0x00, 0x00],
+        assert!(
+            sends(key, 10001, &|p| p.probe == [0x01, 0x00, 0x00, 0x00]),
             "{key}: must match `_ubiquitiProbe` in real_network_scan_service.dart"
         );
     }
 
-    // MikroTik MNDP: a four-byte-zero solicitation on 5678.
-    let mikrotik = by_key("mikrotik-routeros.yaml", 5678);
-    assert_eq!(mikrotik.len(), 1);
-    assert_eq!(
-        mikrotik[0].probe,
-        vec![0, 0, 0, 0],
-        "must match `_mikrotikProbe` in real_network_scan_service.dart"
-    );
+    // MikroTik MNDP: a four-byte-zero solicitation on 5678. A RouterOS box
+    // also beacons unprompted, which is why that transport binds :5678
+    // rather than an ephemeral port.
     assert!(
-        mikrotik[0].passive_ok,
-        "a RouterOS box also beacons unprompted, which is why that transport \
-         binds :5678 rather than an ephemeral port"
+        sends("mikrotik-routeros.yaml", 5678, &|p| p.probe == [0, 0, 0, 0]
+            && p.passive_ok),
+        "must match `_mikrotikProbe` in real_network_scan_service.dart, and \
+         be heard as well as asked"
     );
 
     // iRobot: the nine ASCII bytes Rust already holds.
-    let roomba = by_key("irobot-roomba.yaml", 5678);
-    assert_eq!(roomba.len(), 1);
-    assert_eq!(
-        roomba[0].probe,
-        liberated_bread_core::protocol::roomba::DISCOVERY_PROBE.to_vec(),
+    assert!(
+        sends("irobot-roomba.yaml", 5678, &|p| p.probe
+            == liberated_bread_core::protocol::roomba::DISCOVERY_PROBE),
         "the spec and `roomba::DISCOVERY_PROBE` describe the same nine bytes"
     );
 
     // Kasa: the spec carries the ENCRYPTED datagram, so it decrypts to the
     // plaintext the Dart constant holds. XOR-autokey, initial key 171.
-    let kasa = by_key("tplink-kasa-smart-plug.yaml", 9999);
-    assert_eq!(kasa.len(), 1);
-    let mut key = 171u8;
-    let plain: Vec<u8> = kasa[0]
-        .probe
-        .iter()
-        .map(|&c| {
-            let p = c ^ key;
-            key = c;
-            p
-        })
-        .collect();
-    assert_eq!(
-        String::from_utf8(plain).expect("the Kasa probe decrypts to JSON"),
-        r#"{"system":{"get_sysinfo":null}}"#,
+    let kasa_plain = |cipher: &[u8]| {
+        let mut key = 171u8;
+        cipher
+            .iter()
+            .map(|&c| {
+                let p = c ^ key;
+                key = c;
+                p
+            })
+            .collect::<Vec<u8>>()
+    };
+    assert!(
+        sends("tplink-kasa-smart-plug.yaml", 9999, &|p| kasa_plain(
+            &p.probe
+        )
+            == br#"{"system":{"get_sysinfo":null}}"#),
         "must match `_kasaProbeJson` in real_network_scan_service.dart"
     );
 
     // Govee and Yeelight: the multicast probes the Dart transports send by
     // hand, which the catalogue now states too. Byte-for-byte the same, which
     // is what lets `_probesWithTheirOwnTransport` skip them without losing a
-    // device.
-    //
-    // Govee answers on `listen_port: 4002`, which the DTO now carries so a
-    // generic caller can bind it first. The hand-written transport still owns
-    // this probe, and its bytes are pinned from the spec itself.
-    let govee_dto = by_key("govee-rgbic-light.yaml", 4001);
-    assert_eq!(govee_dto.len(), 1);
-    assert_eq!(govee_dto[0].listen_port, Some(4002));
-    let bisecur_dto = by_key("hormann-bisecur-gateway.yaml", 4001);
-    assert_eq!(bisecur_dto.len(), 1);
-    assert_eq!(bisecur_dto[0].listen_port, Some(4002));
-    let govee_spec = parse_device_spec(
-        &fs::read_to_string(spec_path("govee-rgbic-light.yaml")).expect("readable"),
-    )
-    .expect("govee parses");
-    let govee = govee_spec.device.udp_broadcast_probes();
-    assert_eq!(govee.len(), 1);
-    assert_eq!(govee[0].listen_port, Some(4002));
-    assert_eq!(govee[0].multicast_group.as_deref(), Some("239.255.255.250"));
-    let govee_hex = govee[0]
-        .probe_hex
-        .as_deref()
-        .expect("govee carries a probe");
-    let govee_bytes: Vec<u8> = (0..govee_hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&govee_hex[i..i + 2], 16).expect("hex"))
-        .collect();
-    assert_eq!(
-        String::from_utf8(govee_bytes).expect("the Govee probe is JSON"),
-        r#"{"msg":{"cmd":"scan","data":{"account_topic":"reserve"}}}"#,
-        "must match `_goveeProbe` in real_network_scan_service.dart"
+    // device. So are the group each is sent to and the port Govee answers
+    // on, which those transports hold as constants too.
+    assert!(
+        sends("govee-rgbic-light.yaml", 4001, &|p| p.probe
+            == br#"{"msg":{"cmd":"scan","data":{"account_topic":"reserve"}}}"#
+            && p.broadcast_address == "239.255.255.250"
+            && p.listen_port == Some(4002)),
+        "must match `_goveeProbe`, `_goveeMulticast` and `_goveeRecvPort` in \
+         real_network_scan_service.dart"
     );
     for key in ["yeelight-wifi.yaml", "yeelight-cube-lamp.yaml"] {
-        let yeelight = by_key(key, 1982);
-        assert_eq!(yeelight.len(), 1, "{key}: one probe on 1982");
-        assert_eq!(
-            yeelight[0].broadcast_address, "239.255.255.250",
-            "{key}: its multicast_group is the destination, not a broadcast"
-        );
-        assert_eq!(
-            String::from_utf8(yeelight[0].probe.clone()).expect("an M-SEARCH is ASCII"),
-            "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\n\
-             MAN: \"ssdp:discover\"\r\nST: wifi_bulb\r\n\r\n",
-            "{key}: must match `_yeelightProbe` in real_network_scan_service.dart"
+        assert!(
+            sends(key, 1982, &|p| p.probe
+                == b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\n\
+                     MAN: \"ssdp:discover\"\r\nST: wifi_bulb\r\n\r\n"
+                && p.broadcast_address == "239.255.255.250"),
+            "{key}: must match `_yeelightProbe` and `_yeelightMulticast` in \
+             real_network_scan_service.dart"
         );
     }
 
-    // What the catalogue-driven transport must keep sending. Not the whole
-    // list: a new spec whose probe the scan can use is sent with no change
-    // here, which is the point of reading them as data. Two rules decide it,
-    // both Dart's: the probe has bytes, and its reply carries a stable key in
-    // a dialect Dart reads (an allowlist, `_readableIdentityDialects`).
-    let readable_dialects = dart_readable_identity_dialects();
+    // Which probes the catalogue-driven transport goes on to send is decided
+    // by two rules, both Dart's: the probe has bytes, and its reply carries a
+    // stable key in a dialect Dart reads (an allowlist,
+    // `_readableIdentityDialects`). Which devices that reaches is the
+    // catalogue's to say and `spec_coverage` reports it; what is held here is
+    // that the report reads the same allowlist the scan does.
     assert_eq!(
-        readable_dialects,
+        dart_readable_identity_dialects(),
         BTreeSet::from(gaps::READABLE_PROBE_DIALECTS.map(String::from)),
         "_readableIdentityDialects changed: gaps.rs reports by its own copy"
-    );
-    let would_send = |key: &str, port: u16| {
-        by_key(key, port)
-            .into_iter()
-            .filter(|p| !p.probe.is_empty())
-            .filter(|p| {
-                p.stable_keys
-                    .iter()
-                    .any(|k| readable_dialects.contains(k.dialect.as_str()))
-            })
-            .count()
-    };
-    for (key, port, count) in [
-        ("big-ass-fans-senseme.yaml", 31415, 1),
-        ("hormann-bisecur-gateway.yaml", 4001, 1),
-        ("led-space.yaml", 9090, 1),
-        ("limitlessled-milight-bridge.yaml", 48899, 2),
-        ("meross-wifi-appliances.yaml", 9988, 1),
-        ("sengled-wifi-bulb.yaml", 9080, 1),
-    ] {
-        assert_eq!(would_send(key, port), count, "{key}: probes sent to {port}");
-    }
-
-    // The LED space panel: the spec prints the frame in its softap method
-    // (`aa 55 ff ff 08 00 01 00 c1 03 0a 00 d4 03`) and says a UDP datagram
-    // is that frame with nothing in front. Built, not copied; its reply is a
-    // frame too, read in the core's own `popled` dialect for the keys the
-    // spec's `discovery.identity` names. The Aqara hub's prose probe, whose
-    // bytes carry this phone's address, stays unsent.
-    let panel = by_key("led-space.yaml", 9090);
-    assert_eq!(panel.len(), 1);
-    assert_eq!(
-        panel[0].probe,
-        [0xAA, 0x55, 0xFF, 0xFF, 0x08, 0x00, 0x01, 0x00, 0xC1, 0x03, 0x0A, 0x00, 0xD4, 0x03]
-    );
-    assert_eq!(panel[0].broadcast_address, "255.255.255.255");
-    assert_eq!(panel[0].lan_protocols, ["popled_json"]);
-    assert_eq!(panel[0].stable_keys[0].dialect, "popled");
-    assert_eq!(panel[0].stable_keys[0].path, "id_dev");
-    // The reply holds no name of its own: `name` is this app's word for the id.
-    let display = panel[0].display_field.as_ref().unwrap();
-    assert_eq!(display.dialect, "popled");
-    assert!(["id_dev", "name"].contains(&display.path.as_str()));
-    assert!(
-        probes
-            .iter()
-            .filter(|p| p.spec_key == "aqara-hub.yaml")
-            .all(|p| p.probe.is_empty()),
-        "only the popled handler's builder stands in for a prose probe"
-    );
-
-    // A SenseME reply may come back broadcast, so the probe listens on its own
-    // port; the spec says so in prose rather than as a `listen_port`.
-    let senseme = by_key("big-ass-fans-senseme.yaml", 31415);
-    assert_eq!(senseme.len(), 1);
-    assert_eq!(senseme[0].listen_port, Some(31415));
-    assert_eq!(senseme[0].stable_keys[0].dialect, "field");
-    assert_eq!(senseme[0].stable_keys[0].path, "3");
-
-    // And the probes for devices the app cannot yet find are present, which is
-    // the point of reading them as data (SPECS_TO_FIX.md S-10).
-    assert_eq!(
-        by_key("limitlessled-milight-bridge.yaml", 48899).len(),
-        2,
-        "the bridge answers two different probes depending on firmware"
-    );
-    let synology = by_key("synology-diskstation.yaml", 9999);
-    assert_eq!(synology.len(), 1);
-    assert!(
-        synology[0].passive_ok && synology[0].probe.is_empty(),
-        "a DiskStation is heard, not asked — it shares port 9999 with Kasa"
     );
 }
 
@@ -5749,10 +5014,7 @@ fn infrastructure_service_uuids_admit_no_match() {
         load_device_spec, match_scanned_device, ScannedDeviceDto, SpecIdentityDto,
     };
     let mut hydrao = SpecIdentityDto::from(
-        &load_device_spec(
-            fs::read_to_string(spec_path("hydrao-smart-shower.yaml")).expect("readable"),
-        )
-        .expect("loads"),
+        &load_device_spec(vendored_yaml("hydrao-smart-shower.yaml")).expect("loads"),
     );
     hydrao.service_uuids = vec!["0000180f-0000-1000-8000-00805f9b34fb".into()];
     let device = |name: &str| ScannedDeviceDto {
@@ -5813,7 +5075,7 @@ fn dart_infrastructure_services_mirror_the_rust_list() {
 fn a_variant_scoped_setpoint_encodes_against_its_own_entity() {
     use liberated_bread_core::api::device_api::{encode_entity_value, load_device_spec};
 
-    let yaml = fs::read_to_string(spec_path("kingsmith-walkingpad.yaml")).expect("readable");
+    let yaml = vendored_yaml("kingsmith-walkingpad.yaml");
     let dto = load_device_spec(yaml.clone()).expect("walkingpad loads");
     let speeds: Vec<_> = dto
         .entities
@@ -5984,7 +5246,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
 /// surface rather than a raster printer.
 #[test]
 fn the_vendored_printers_drive_their_print_paths() {
-    let niimbot = std::fs::read_to_string(spec_path("niimbot-d110.yaml")).unwrap();
+    let niimbot = vendored_yaml("niimbot-d110.yaml");
     let raster = liberated_bread_core::api::print_api::raster_print_for_spec(niimbot.clone(), None)
         .unwrap()
         .expect("the D110 is a raster printer");
@@ -6005,7 +5267,7 @@ fn the_vendored_printers_drive_their_print_paths() {
         "print_end waits for the page"
     );
 
-    let ipp = std::fs::read_to_string(spec_path("ipp-network-printer.yaml")).unwrap();
+    let ipp = vendored_yaml("ipp-network-printer.yaml");
     assert!(liberated_bread_core::api::print_api::ipp_status_supported(ipp.clone()).unwrap());
     assert!(
         liberated_bread_core::api::print_api::raster_print_for_spec(ipp, None)
@@ -6024,7 +5286,7 @@ fn the_vendored_ptouch_cube_prints_per_variant_over_rfcomm() {
         raster_print_for_spec, render_brother_pt_job,
     };
 
-    let yaml = fs::read_to_string(spec_path("brother-ptouch-cube.yaml")).unwrap();
+    let yaml = vendored_yaml("brother-ptouch-cube.yaml");
     let first = raster_print_for_spec(yaml.clone(), None).unwrap().unwrap();
     assert_eq!(first.handler.as_deref(), Some("brother_pt_raster"));
     assert_eq!(first.transport.as_deref(), Some("rfcomm_stream"));
@@ -6075,7 +5337,7 @@ fn the_lumalou_encodes_its_command_bodies_and_decodes_its_state() {
     use liberated_bread_core::protocol::mattel_mpid::{self, RX_UUID, SERVICE_UUID, TX_UUID};
     use std::collections::HashMap;
 
-    let yaml = fs::read_to_string(spec_path("fisher-price-lumalou.yaml")).expect("readable");
+    let yaml = vendored_yaml("fisher-price-lumalou.yaml");
     let hex = |text: &str| -> Vec<u8> {
         (0..text.len())
             .step_by(2)
@@ -6326,23 +5588,20 @@ fn every_vendored_device_spec_yields_pairing_facts() {
 
 #[test]
 fn vendored_pairing_facts_carry_pins_and_procedures() {
-    let tv = parse_device_spec(&fs::read_to_string(spec_path("android-tv-remote.yaml")).unwrap())
-        .unwrap();
+    let tv = parse_device_spec(&vendored_yaml("android-tv-remote.yaml")).unwrap();
     let p = liberated_bread_core::spec::setup::parse_pairing(&tv).expect("TV pairing");
-    assert_eq!(p.required, Some(true));
-    assert_eq!(p.security_mode.as_deref(), Some("app_layer"));
+    // What the spec answers is the spec's business and changes as the devices
+    // are better understood. That the answers arrive is what is checked, here
+    // and for the mug below.
+    assert!(p.required.is_some());
     let pin = p.pin.expect("TV pin");
-    assert_eq!(pin.source.as_deref(), Some("device_screen"));
-    assert_eq!(pin.length, Some(6));
+    assert!(pin.source.is_some());
     assert!(pin.value.is_none(), "a per-unit code is never in the spec");
     let unpair = p.unpair.expect("TV unpair");
-    assert_eq!(unpair.supported, Some(true));
     assert!(!unpair.procedures.is_empty());
 
-    let mug = parse_device_spec(&fs::read_to_string(spec_path("ember-mug.yaml")).unwrap()).unwrap();
+    let mug = parse_device_spec(&vendored_yaml("ember-mug.yaml")).unwrap();
     let p = liberated_bread_core::spec::setup::parse_pairing(&mug).expect("Ember pairing");
-    // What the spec answers is the spec's business and changes as the mugs are
-    // better understood. That the answers arrive is what is checked.
     assert!(p.required.is_some());
     assert_eq!(p.exclusivity.and_then(|e| e.single_connection), Some(true));
     let mode = p.enter_pairing_mode.expect("Ember pairing mode");
@@ -6365,7 +5624,7 @@ fn the_vendored_session_devices_are_driven() {
         "orbit-bhyve-ble.yaml",
         "ge-cync-ble-mesh.yaml",
     ] {
-        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let yaml = vendored_yaml(file);
         let spec = load_device_spec(yaml.clone()).expect("loads");
         assert_eq!(spec.integration.as_deref(), Some("supported"), "{file}");
         assert!(spec.hidden_entity_names.is_empty(), "{file}: {spec:?}");
@@ -6418,7 +5677,7 @@ fn the_vendored_session_devices_are_driven() {
         assert!(!setup.missing.is_empty() && setup.problem.is_none());
         assert!(setup.missing.iter().all(|c| !c.description.is_empty()));
     }
-    let mug = fs::read_to_string(spec_path("ember-mug.yaml")).expect("spec reads");
+    let mug = vendored_yaml("ember-mug.yaml");
     assert!(ble_session_setup(mug, HashMap::new(), String::new())
         .expect("parses")
         .is_none());

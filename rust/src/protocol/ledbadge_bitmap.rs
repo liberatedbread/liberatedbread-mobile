@@ -46,7 +46,7 @@
 use super::image_upload::{
     brightness_mask, check_payload, declared_max_chunk_size, is_writable, validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite};
+use super::{chunked_writes, EncodedFrame, EncodedWrite};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, DeviceSpec, TemplateElement};
 
@@ -182,13 +182,7 @@ pub fn encode_badge_bitmap(
     let pad = (chunk - payload.len() % chunk) % chunk;
     payload.extend(std::iter::repeat_n(0u8, pad));
 
-    let writes: Vec<EncodedWrite> = payload
-        .chunks(chunk)
-        .map(|part| EncodedWrite {
-            characteristic_uuid: badge_char.uuid.clone(),
-            bytes: part.to_vec(),
-        })
-        .collect();
+    let writes: Vec<EncodedWrite> = chunked_writes(&badge_char.uuid, &payload, chunk).collect();
     let packets = writes.len() as u32;
     Ok(EncodedFrame {
         writes,

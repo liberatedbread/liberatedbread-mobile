@@ -32,7 +32,7 @@ use std::sync::Arc;
 use super::generic::GenericProtocol;
 use super::image_upload::{brightness_mask, pack_row, validate_rgb_canvas};
 use super::traits::DeviceProtocol;
-use super::{CompletionPoll, EncodedFrame, EncodedWrite, ReplyWait};
+use super::{chunked_writes, CompletionPoll, EncodedFrame, EncodedWrite, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::DeviceSpec;
 
@@ -239,12 +239,9 @@ pub fn encode_print_job(
         ..EncodedFrame::default()
     };
     let push = |frame: &mut EncodedFrame, bytes: Vec<u8>| {
-        for chunk in bytes.chunks(max_payload_per_write) {
-            frame.writes.push(EncodedWrite {
-                characteristic_uuid: char_uuid.clone(),
-                bytes: chunk.to_vec(),
-            });
-        }
+        frame
+            .writes
+            .extend(chunked_writes(&char_uuid, &bytes, max_payload_per_write));
         frame.packets += 1;
     };
     let wait = |frame: &mut EncodedFrame, reply: u8| {
@@ -309,15 +306,11 @@ pub fn encode_print_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_spec;
 
     /// The vendored NIIMBOT spec — the catalogue the app ships.
     fn spec() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/niimbot-d110.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        crate::spec::parser::parse_device_spec(&std::fs::read_to_string(path).unwrap())
-            .expect("the NIIMBOT spec parses")
+        vendored_spec("niimbot-d110.yaml")
     }
 
     fn white(w: usize, h: usize) -> Vec<u8> {

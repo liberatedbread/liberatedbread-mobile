@@ -19,6 +19,7 @@
 //! commands (0x06 and 0x10 on the power-control registers) curtail a
 //! grid-connected inverter, and nothing here can produce one.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -123,10 +124,6 @@ pub struct SunSpecMeterDto {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SunSpecMeterPowerDto {
     pub magnitude_w: Option<f64>,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 /// The one request this module sends: function 0x03 at a named read.
@@ -409,18 +406,12 @@ pub fn decode_meter_power(
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{assert_vendored_prints, hex, vendored_yaml};
 
     const COMMON_REPLY: &str = "00010000008D01038A53756E5300010041536F6C61724564676500000000000000000000000000000000000000000000005345384B0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030342E303032302E30303030000030303030303030302D30300000000000000000000000000000000000000000000001";
     const INVERTER_REPLY: &str = "0002000000530103500067003204E201A101A101A0FFFE0FA20FA50F9E090609080905FFFF21CA00001389FFFE21FC0000FF6A000026DEFFFE00BC614E00000497FFFE1D4CFFFF226C0000800011A080008000FFFE00040000";
     const METER_POWER_REPLY: &str = "00060000000D01030AC4A0C4A080008000FFFF";
     const EXCEPTION_REPLY: &str = "000500000003018302";
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
 
     fn close(actual: Option<f64>, expected: f64) {
         let actual = actual.expect("a value");
@@ -431,11 +422,7 @@ mod tests {
     }
 
     fn spec_text() -> String {
-        std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/solaredge-modbus-tcp.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap()
+        vendored_yaml("solaredge-modbus-tcp.yaml")
     }
 
     /// Each request against the frame the spec prints for it.
@@ -455,15 +442,15 @@ mod tests {
     /// the spec's own text, so a refresh that changes a frame fails here.
     #[test]
     fn the_literal_vectors_are_the_ones_the_spec_prints() {
-        let text = spec_text();
-        for vector in [
-            COMMON_REPLY,
-            INVERTER_REPLY,
-            METER_POWER_REPLY,
-            EXCEPTION_REPLY,
-        ] {
-            assert!(text.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "solaredge-modbus-tcp.yaml",
+            &[
+                COMMON_REPLY,
+                INVERTER_REPLY,
+                METER_POWER_REPLY,
+                EXCEPTION_REPLY,
+            ],
+        );
     }
 
     #[test]

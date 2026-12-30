@@ -52,7 +52,7 @@
 use super::image_upload::{
     check_payload, image_feature, is_writable, validate_rgb_canvas, FragmentRequest,
 };
-use super::{EncodedFrame, EncodedWrite, ManufacturerRecord, ReplyWait};
+use super::{chunked_writes, EncodedFrame, ManufacturerRecord, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::{
     Characteristic, CharacteristicProperty, Command, DeviceSpec, Feature, TemplateElement,
@@ -340,12 +340,7 @@ fn transfer(
 /// than a write goes out in slices.
 fn push(plan: &mut EncodedFrame, to: &Characteristic, framed: &[u8], max: usize) {
     plan.packets += 1;
-    for part in framed.chunks(max) {
-        plan.writes.push(EncodedWrite {
-            characteristic_uuid: to.uuid.clone(),
-            bytes: part.to_vec(),
-        });
-    }
+    plan.writes.extend(chunked_writes(&to.uuid, framed, max));
 }
 
 /// [`super::FrameEncoder`] for CoolLEDX signs: one picture, held still.
@@ -406,6 +401,7 @@ pub fn advertised_size(records: &[ManufacturerRecord]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     #[test]
     fn a_frame_escapes_its_length_and_payload_but_not_its_delimiters() {
@@ -477,19 +473,8 @@ services:
         );
     }
 
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
-
     fn vendored() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/coolledx-led-sign.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        crate::spec::parser::parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("coolledx-led-sign.yaml")
     }
 
     /// The payload inside one frame.

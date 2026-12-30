@@ -694,6 +694,58 @@ services:
         assert_eq!(brightness_param.max, Some(100));
     }
 
+    /// Three keys that were once parsed to nowhere: a field's byte order,
+    /// and an entity's icon and display precision. On an inline spec, so
+    /// that what is held is the parser reading them, whichever vendored
+    /// device happens to state them this month.
+    #[test]
+    fn endianness_icon_and_precision_are_read() {
+        let yaml = format!(
+            "{}{}",
+            make_minimal_spec(
+                r#"        properties: ["read"]
+        format:
+          - offset: 0
+            length: 2
+            name: little
+            type: uint16
+            endianness: little
+          - offset: 2
+            length: 2
+            name: big
+            type: uint16
+            endianness: big
+          - offset: 4
+            length: 2
+            name: unstated
+            type: uint16"#,
+            ),
+            r#"entities:
+  - platform: number
+    name: Heat Level
+    icon: "mdi:heat-wave"
+    precision: 0.5
+"#
+        );
+        let spec = parse_device_spec(&yaml).expect("parses");
+
+        let (_, characteristic) = spec
+            .find_decodable_characteristic("0000fff1-0000-1000-8000-00805f9b34fb")
+            .expect("the characteristic decodes");
+        let fields = characteristic.format.as_ref().expect("format block");
+        assert_eq!(
+            fields
+                .iter()
+                .map(|f| (f.endianness.as_deref(), f.is_big_endian()))
+                .collect::<Vec<_>>(),
+            vec![(Some("little"), false), (Some("big"), true), (None, false)]
+        );
+
+        let entity = &spec.entities[0];
+        assert_eq!(entity.icon.as_deref(), Some("mdi:heat-wave"));
+        assert_eq!(entity.precision, Some(0.5));
+    }
+
     #[test]
     fn rejects_format_field_with_wrong_length_for_uint16() {
         let yaml = make_minimal_spec(

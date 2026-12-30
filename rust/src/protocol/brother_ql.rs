@@ -379,6 +379,7 @@ pub fn decode_status(bytes: &[u8]) -> Result<BrotherQlStatus, ProtocolError> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     /// A QL-shaped spec with a deliberately TINY head (16 dots = 2 bytes/row)
     /// so the golden row bytes are legible. Real geometry (1296/162) is the
@@ -571,10 +572,7 @@ device:
     /// 29x90 die-cut DK-11201 has no margin in the table, so `00 00`.
     #[test]
     fn the_feed_margin_comes_from_the_vendored_media_table() {
-        let vendored = parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/brother-ql-1110nwb.yaml"
-        ))
-        .unwrap();
+        let vendored = vendored_spec("brother-ql-1110nwb.yaml");
         let margin_of = |width_mm: u8, length_mm: u8, media_type: MediaType| {
             let m = Media {
                 media_type,

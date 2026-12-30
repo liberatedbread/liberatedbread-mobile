@@ -26,8 +26,9 @@
 //! feature, so [`bind_handler`] adds both when the spec is parsed.
 
 use super::image_upload::{check_payload, image_feature, is_writable, validate_rgb_canvas};
-use super::{idotmatrix::Crc32, popled};
-use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
+use super::popled;
+use super::{chunked_writes, EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
+use crate::codec::crc::Crc32;
 use crate::codec::types::encode_command;
 use crate::error::ProtocolError;
 use crate::spec::types::{
@@ -206,12 +207,11 @@ fn upload_plan(
     };
     for window in windows(kind, file)? {
         plan.packets += 1;
-        for part in window.chunks(WRITE_CHUNK.min(max_payload_per_write)) {
-            plan.writes.push(EncodedWrite {
-                characteristic_uuid: command.uuid.clone(),
-                bytes: part.to_vec(),
-            });
-        }
+        plan.writes.extend(chunked_writes(
+            &command.uuid,
+            &window,
+            WRITE_CHUNK.min(max_payload_per_write),
+        ));
         plan.reply_waits.push(ReplyWait {
             after_write: plan.writes.len() - 1,
             characteristic_uuid: notify.uuid.clone(),

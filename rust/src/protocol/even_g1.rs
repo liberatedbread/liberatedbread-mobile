@@ -40,11 +40,11 @@
 //! Nothing here has been run against a G1: the spec marks every byte
 //! `reported`, from the vendor's demo app and community captures.
 
-use super::idotmatrix::Crc32;
 use super::image_upload::{
     brightness_mask, image_feature, is_writable, pack_row, validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
+use crate::codec::crc::Crc32;
 use crate::codec::types::encode_command_with_bytes;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
@@ -327,13 +327,10 @@ pub fn encode_bmp(
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{vendored_spec, vendored_yaml_edited};
 
     fn vendored() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/even-g1-glasses.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("even-g1-glasses.yaml")
     }
 
     const WRITE: &str = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
@@ -395,15 +392,11 @@ mod tests {
 
     #[test]
     fn a_spec_naming_its_own_handler_keeps_it() {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/even-g1-glasses.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
         // Set, not appended: the vendored spec may name a handler already.
-        let mut yaml: serde_yaml::Value =
-            serde_yaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        yaml["protocol_handler"] = "other".into();
-        let spec = parse_device_spec(&serde_yaml::to_string(&yaml).unwrap()).unwrap();
+        let yaml = vendored_yaml_edited("even-g1-glasses.yaml", |yaml| {
+            yaml["protocol_handler"] = "other".into();
+        });
+        let spec = parse_device_spec(&yaml).unwrap();
         assert_eq!(spec.protocol_handler.as_deref(), Some("other"));
     }
 

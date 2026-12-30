@@ -2731,6 +2731,9 @@ entities:
             template: [3, "{mode}"]
             parameters:
               mode: {type: uint8, min: 0, max: 3}
+          standby:
+            description: Standby
+            value: [9]
 "#;
         let switch = spec_with(
             r#"
@@ -2778,6 +2781,134 @@ entities:
             services,
         );
         assert_eq!(roles(&actions_for(&climate)), vec!["turn_on"]);
+
+        // With nothing flagged, a climate entity gets what it binds and no
+        // more: heated gear that binds a level and an off has no "on",
+        // because setting a level is not turning it on.
+        let level_and_off = spec_with(
+            r#"
+  - name: Heat Level
+    platform: climate
+    commands:
+      set_temperature: set_mode
+      turn_off: standby
+"#,
+            services,
+        );
+        assert_eq!(
+            roles(&actions_for(&level_and_off)),
+            vec!["set_value", "turn_off"]
+        );
+    }
+
+    // ── poll (readings that have to be asked for) ──────────────────────────
+
+    /// A request/response device's reading, in each way an entity can ask
+    /// for it. `handler` is appended as a top-level key.
+    fn polled_spec(binding: &str, handler: &str) -> DeviceSpec {
+        spec_with(
+            &format!(
+                r#"
+  - name: Battery
+    platform: sensor
+    state_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+{binding}
+{handler}
+"#
+            ),
+            r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Dash
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Request
+        properties: [write]
+        commands:
+          read_dash:
+            description: Ask for the dash data
+            value: [0x10, 0x01]
+          read_page:
+            description: Ask for one page
+            template: [0x11, "{page}"]
+            parameters:
+              page: {type: uint8, default: 0}
+          read_keys:
+            description: Ask for the keys
+            value: [0x12]
+            advanced: true
+            advanced_reason: Unlocks the dash.
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: Sealed Request
+        properties: [write]
+        encryption: {algorithm: "aes-128-ccm", key_source: "session"}
+        commands:
+          read_sealed:
+            description: Ask inside the session
+            value: [0x13]
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: Reply
+        properties: [notify]
+        format:
+          - {offset: 0, length: 1, name: battery_percent, type: uint8}
+"#,
+        )
+    }
+
+    /// Either spelling names the request: `state_command: read_x` on a BLE
+    /// entity (Gocycle's) or `commands: {poll: read_x}` (Anova's, the BMS's).
+    /// It travels under its own role with nothing for a person to supply, and
+    /// is never among the controls — nothing may offer a poll as a button.
+    #[test]
+    fn a_named_poll_resolves_in_either_spelling_and_is_never_a_control() {
+        for binding in [
+            "    state_command: read_dash",
+            "    commands:\n      poll: read_dash",
+        ] {
+            let spec = polled_spec(binding, "");
+            let poll = resolve_state_poll(&spec, &spec.entities[0])
+                .unwrap_or_else(|| panic!("{binding}: the reading is polled"));
+            assert_eq!(poll.role, POLL_ROLE);
+            assert_eq!(poll.command_name, Some("read_dash"));
+            assert!(poll.user_params.is_empty(), "a poll takes no input");
+            assert!(
+                actions_for(&spec).iter().all(|a| a.role != POLL_ROLE),
+                "{binding}: the poll is offered as an action"
+            );
+        }
+        // Nothing is inferred: an entity that names no request has none.
+        let silent = polled_spec("", "");
+        assert!(resolve_state_poll(&silent, &silent.entities[0]).is_none());
+    }
+
+    /// A poll goes out unattended and repeatedly, so it resolves only when
+    /// it is safe that way: fixed bytes (a template is exactly the frame
+    /// that needs a handler, defaults or not), not flagged `advanced`, on a
+    /// characteristic whose transform this crate can run (Tuya BLE's session
+    /// and bhyve's envelope bind polls that may not be written bare), and
+    /// never under a read-only handler, whose own module is the only thing
+    /// that writes to its device (InMotion binds twenty-odd).
+    #[test]
+    fn a_poll_that_is_not_safe_to_send_unattended_stays_unsent() {
+        for (why, binding, handler) in [
+            ("a template", "    commands:\n      poll: read_page", ""),
+            ("advanced", "    commands:\n      poll: read_keys", ""),
+            (
+                "an unimplemented transform",
+                "    commands:\n      poll: read_sealed",
+                "",
+            ),
+            (
+                "a read-only handler",
+                "    commands:\n      poll: read_dash",
+                "protocol_handler: inmotion_euc",
+            ),
+        ] {
+            let spec = polled_spec(binding, handler);
+            assert!(
+                resolve_state_poll(&spec, &spec.entities[0]).is_none(),
+                "{why}: resolved a poll"
+            );
+        }
     }
 
     /// A switch that declares `toggle:` resolves it as a role — and only by

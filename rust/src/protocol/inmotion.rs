@@ -31,6 +31,7 @@
 //! wheels (V5, V8, V10, Glide 3) speak another framing and are not read by
 //! this module. Nothing here has been run against hardware.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -153,10 +154,6 @@ pub struct InMotionTotalsDto {
     pub total_km: f64,
     pub ride_time_s: u32,
     pub power_on_time_s: u32,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn escape_into(out: &mut Vec<u8>, byte: u8) {
@@ -519,15 +516,7 @@ pub fn refuses_wheel(service_uuids: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        let text: String = text.split_whitespace().collect();
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn one(frame: &str) -> InMotionFrameDto {
         let fed = feed(&[], &hex(frame));
@@ -545,11 +534,7 @@ mod tests {
     #[test]
     fn the_requests_are_the_specs() {
         assert_eq!(encode_read(InMotionRead::CarType), hex("aaaa1102020110"));
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../vendor/protocol-specs/device-specs/devices/inmotion-euc.yaml"
-        );
-        let spec = parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let spec = vendored_spec("inmotion-euc.yaml");
         let commands = spec
             .services
             .iter()

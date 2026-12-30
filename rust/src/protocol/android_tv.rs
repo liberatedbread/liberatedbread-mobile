@@ -21,6 +21,7 @@ use rsa::traits::PublicKeyParts;
 use rsa::PrivateKey;
 use sha2::{Digest, Sha256};
 
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 use crate::spec::types::{DeviceSpec, SpecCommand};
 
@@ -152,22 +153,14 @@ pub fn bind_handler(spec: &mut DeviceSpec) {
 
 // ── Protobuf, as much as is needed ──────────────────────────────────────────
 
-fn put_varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
 fn put_uint(out: &mut Vec<u8>, field: u32, value: u64) {
-    put_varint(out, u64::from(field) << 3);
-    put_varint(out, value);
+    push_varint(out, u64::from(field) << 3);
+    push_varint(out, value);
 }
 
 fn put_bytes(out: &mut Vec<u8>, field: u32, value: &[u8]) {
-    put_varint(out, u64::from(field) << 3 | 2);
-    put_varint(out, value.len() as u64);
+    push_varint(out, u64::from(field) << 3 | 2);
+    push_varint(out, value.len() as u64);
     out.extend_from_slice(value);
 }
 
@@ -283,7 +276,7 @@ impl Deframer {
 
 fn framed(message: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(message.len() + 3);
-    put_varint(&mut out, message.len() as u64);
+    push_varint(&mut out, message.len() as u64);
     out.extend_from_slice(message);
     out
 }
@@ -839,6 +832,7 @@ impl RemoteSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
 
     // Throwaway certificates made with `openssl req -x509` for these tests.
     const CLIENT: &str = include_str!("../../../test/fixtures/android_tv_tls/client.crt");
@@ -871,13 +865,6 @@ mod tests {
     const PONG: &str = "054a0308ac02";
     const HDMI_1: &str = "07520508f3011003";
     const ERROR: &str = "041a020801";
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
 
     fn pairing() -> Pairing {
         Pairing::new(CLIENT, &certificate_der(SERVER).unwrap()).unwrap()

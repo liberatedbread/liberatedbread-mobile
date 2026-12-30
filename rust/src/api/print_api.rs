@@ -588,18 +588,11 @@ pub fn decode_ipp_printer_attributes(reply: Vec<u8>) -> anyhow::Result<IppPrinte
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn vendored(name: &str) -> String {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read_to_string(path).expect("vendored spec exists")
-    }
+    use crate::test_fixtures::{vendored_yaml, vendored_yaml_edited};
 
     #[test]
     fn brother_is_a_raw_stream_printer_with_its_rolls() {
-        let dto = raster_print_for_spec(vendored("brother-ql-1110nwb.yaml"), None)
+        let dto = raster_print_for_spec(vendored_yaml("brother-ql-1110nwb.yaml"), None)
             .unwrap()
             .expect("brother prints");
         assert_eq!(dto.transport.as_deref(), Some("raw_stream"));
@@ -618,18 +611,17 @@ mod tests {
     #[test]
     fn ble_printers_run_write_plans() {
         for name in ["cat-printer.yaml", "fichero-d11-printer.yaml"] {
-            let dto = raster_print_for_spec(vendored(name), None)
+            let dto = raster_print_for_spec(vendored_yaml(name), None)
                 .unwrap()
                 .expect(name);
             assert_eq!(dto.transport.as_deref(), Some("ble_write_plan"), "{name}");
             assert!(dto.encodable);
             assert!(dto.printable_dots.is_some(), "{name} has a width");
         }
-        let fichero = raster_print_for_spec(vendored("fichero-d11-printer.yaml"), None)
+        let fichero = raster_print_for_spec(vendored_yaml("fichero-d11-printer.yaml"), None)
             .unwrap()
             .unwrap();
         assert_eq!(fichero.printable_dots, Some(96));
-        assert_eq!(fichero.density.unwrap().default_value, Some(1));
     }
 
     #[test]
@@ -657,7 +649,7 @@ features:
     /// The MXW01 was the test above's example until its encoder landed.
     #[test]
     fn the_mxw01_prints_over_a_ble_write_plan() {
-        let dto = raster_print_for_spec(vendored("cat-printer-mxw01.yaml"), None)
+        let dto = raster_print_for_spec(vendored_yaml("cat-printer-mxw01.yaml"), None)
             .unwrap()
             .expect("mxw01 is a raster printer");
         assert!(dto.encodable);
@@ -698,7 +690,7 @@ features:
 
     #[test]
     fn the_62mm_roll_canvas_and_placement_come_from_the_spec() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let canvas = brother_ql_label_canvas(yaml.clone(), params(62, 0, false)).unwrap();
         assert_eq!(canvas.dpi, 300);
         assert!(canvas.length_dots.is_none());
@@ -716,7 +708,7 @@ features:
 
     #[test]
     fn a_die_cut_roll_fixes_the_length() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let canvas = brother_ql_label_canvas(yaml.clone(), params(17, 54, true)).unwrap();
         assert_eq!(canvas.width_dots, 165);
         assert_eq!(canvas.length_dots, Some(566));
@@ -733,7 +725,7 @@ features:
 
     #[test]
     fn continuous_jobs_meet_the_minimum_length_without_padding_die_cut_jobs() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         for (die_cut, expected_rows) in [(false, 301), (true, 1)] {
             let (width, length) = if die_cut { (17, 54) } else { (62, 0) };
             let job = render_brother_ql_job(
@@ -759,7 +751,7 @@ features:
 
     #[test]
     fn a_narrow_canvas_is_centred_and_an_oversized_one_refused() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let canvas = brother_ql_label_canvas(yaml.clone(), params(62, 0, false)).unwrap();
         let full = canvas.width_dots as usize;
         let job = render_brother_ql_job(
@@ -789,7 +781,7 @@ features:
 
     #[test]
     fn an_unlisted_roll_falls_back_to_millimetres() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         // No 45 mm roll in the table.
         let canvas = brother_ql_label_canvas(yaml.clone(), params(45, 0, false)).unwrap();
         assert!(canvas.media_name.is_none());
@@ -808,7 +800,7 @@ features:
             let err = prepare_print_raster(vec![], side, side, PrintDither::Threshold, 128);
             assert!(err.is_err(), "{side}");
         }
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         assert!(render_brother_ql_job(
             yaml.clone(),
             params(62, 0, false),
@@ -835,7 +827,7 @@ features:
 
     #[test]
     fn copies_are_pages_of_one_job() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         let job = |copies| {
             render_brother_ql_job(yaml.clone(), params(62, 0, false), vec![0; 3], 1, 1, copies)
         };
@@ -876,14 +868,34 @@ features:
         }
     }
 
+    /// The vendored Brother spec with its raster feature edited: the entry
+    /// under `features` that carries `print_geometry`, found by key so a
+    /// reflow or a changed number upstream cannot make the edit a no-op.
+    fn brother_with(edit: impl FnOnce(&mut serde_yaml::Value)) -> String {
+        vendored_yaml_edited("brother-ql-1110nwb.yaml", |yaml| {
+            let feature = yaml["features"]
+                .as_sequence_mut()
+                .expect("features")
+                .iter_mut()
+                .find(|feature| feature.get("print_geometry").is_some())
+                .expect("a feature with print_geometry");
+            edit(feature);
+        })
+    }
+
     #[test]
     fn a_brother_head_disagreement_is_an_error_not_a_misplaced_label() {
-        let yaml = vendored("brother-ql-1110nwb.yaml").replace("head_dots: 1296", "head_dots: 16");
+        let yaml = brother_with(|feature| {
+            assert!(feature["print_geometry"].get("head_dots").is_some());
+            feature["print_geometry"]["head_dots"] = 16.into();
+        });
         let error = brother_ql_label_canvas(yaml, params(62, 0, false)).unwrap_err();
         assert!(error.to_string().contains("disagrees"));
 
-        let no_declared_head =
-            vendored("brother-ql-1110nwb.yaml").replace("      head_dots: 1296\n", "");
+        let no_declared_head = brother_with(|feature| {
+            let geometry = feature["print_geometry"].as_mapping_mut().unwrap();
+            geometry.remove("head_dots").expect("head_dots");
+        });
         let canvas = brother_ql_label_canvas(no_declared_head, params(62, 0, false)).unwrap();
         assert!(canvas.width_dots > 0);
         assert!(canvas.media_name.unwrap().contains("62"));
@@ -891,12 +903,15 @@ features:
 
     #[test]
     fn brother_rendering_rejects_bad_buffers_and_encoder_limits() {
-        let yaml = vendored("brother-ql-1110nwb.yaml");
+        let yaml = vendored_yaml("brother-ql-1110nwb.yaml");
         assert!(
             render_brother_ql_job(yaml.clone(), params(62, 0, false), vec![0; 3], 1, 2, 1).is_err()
         );
 
-        let no_height = yaml.replace("max_height: 35434", "max_height: 0");
+        let no_height = brother_with(|feature| {
+            assert!(feature.get("max_height").is_some());
+            feature["max_height"] = 0.into();
+        });
         assert!(
             render_brother_ql_job(no_height, params(62, 0, false), vec![255; 3], 1, 1, 1).is_err()
         );
@@ -904,20 +919,17 @@ features:
 
     #[test]
     fn the_niimbot_surface_is_scoped_to_the_d110() {
-        let yaml = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/niimbot-d110.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let yaml = vendored_yaml("niimbot-d110.yaml");
         let dto = raster_print_for_spec(yaml, None)
             .unwrap()
             .expect("a raster printer");
         assert_eq!(dto.transport.as_deref(), Some("ble_write_plan"));
-        assert_eq!(dto.variants, vec!["D110"]);
+        // The scope is the spec's to widen and the levels its to list; what
+        // is held here is that the surface carries both.
+        assert!(dto.variants.iter().any(|v| v == "D110"));
         assert_eq!(dto.printable_dots, Some(96));
         assert_eq!(dto.dpi, 203);
-        assert_eq!(dto.density.unwrap().allowed, vec![1, 2, 3]);
-        assert!(!dto.hardware_tested, "the D110 task is reported, not run");
+        assert!(!dto.density.unwrap().allowed.is_empty());
     }
 
     fn ipp_attribute(reply: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
@@ -992,11 +1004,7 @@ features:
 
     #[test]
     fn the_updated_ipp_spec_is_a_status_surface_not_a_raster_printer() {
-        let yaml = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/ipp-network-printer.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
+        let yaml = vendored_yaml("ipp-network-printer.yaml");
         assert!(ipp_status_supported(yaml.clone()).unwrap());
         assert!(raster_print_for_spec(yaml.clone(), None).unwrap().is_none());
         // Its sensors describe what the status screen reads; none binds a

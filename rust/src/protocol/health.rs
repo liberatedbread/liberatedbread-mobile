@@ -553,6 +553,7 @@ fn po60_response(spec: &DeviceSpec) -> Result<(&Service, &Characteristic)> {
 mod tests {
     use super::*;
     use crate::protocol::dispatch::parse_or_cached;
+    use crate::test_fixtures::{hex, vendored_yaml};
 
     #[test]
     fn decodes_f7_values_and_rejects_wrong_frames() {
@@ -722,21 +723,11 @@ mod tests {
     const BP_CHAR: &str = "00002a35-0000-1000-8000-00805f9b34fb";
 
     fn beurer_spec() -> std::sync::Arc<DeviceSpec> {
-        parse_or_cached(include_str!("../../../vendor/protocol-specs/device-specs/devices/beurer-series800-blood-pressure.yaml"))
-            .unwrap()
+        parse_or_cached(&vendored_yaml("beurer-series800-blood-pressure.yaml")).unwrap()
     }
 
     fn qardio_spec() -> std::sync::Arc<DeviceSpec> {
-        parse_or_cached(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/qardio-arm.yaml"
-        ))
-        .unwrap()
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        text.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
+        parse_or_cached(&vendored_yaml("qardio-arm.yaml")).unwrap()
     }
 
     fn qardio(record: &str) -> Result<HealthSample> {
@@ -817,10 +808,7 @@ mod tests {
     }
 
     fn po60_spec() -> std::sync::Arc<DeviceSpec> {
-        parse_or_cached(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/beurer-po60-pulse-oximeter.yaml"
-        ))
-        .unwrap()
+        parse_or_cached(&vendored_yaml("beurer-po60-pulse-oximeter.yaml")).unwrap()
     }
 
     fn po60_record(index: u8, end: bool) -> [u8; 24] {

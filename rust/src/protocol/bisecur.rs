@@ -23,6 +23,7 @@
 
 use serde::Deserialize;
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -130,10 +131,6 @@ struct RawPort {
     id: u8,
     #[serde(rename = "type", default)]
     port_type: u32,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 fn sum(bytes: &[u8]) -> u32 {
@@ -503,6 +500,7 @@ pub fn error_meaning(code: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::assert_vendored_prints;
 
     const GATEWAY: &str = "54:10:EC:00:00:01";
     const GET_NAME: &str = "0000000000065410EC00000100090200000000263130";
@@ -532,22 +530,18 @@ mod tests {
 
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/hormann-bisecur-gateway.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
-        for vector in [
-            GET_NAME,
-            LOGIN,
-            GET_GROUPS,
-            GET_TRANSITION,
-            IMPULSE,
-            LOGOUT,
-            TRANSITION,
-        ] {
-            assert!(text.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "hormann-bisecur-gateway.yaml",
+            &[
+                GET_NAME,
+                LOGIN,
+                GET_GROUPS,
+                GET_TRANSITION,
+                IMPULSE,
+                LOGOUT,
+                TRANSITION,
+            ],
+        );
     }
 
     #[test]

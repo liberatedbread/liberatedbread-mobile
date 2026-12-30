@@ -280,6 +280,7 @@ impl FrameStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_spec;
     const FRAME: &[u8] = &[0x40, 1, 0, 0x35, 0xa0, 4, 0xda, 0];
     #[test]
     fn every_split_and_concatenation_preserves_frames() {
@@ -433,10 +434,7 @@ mod tests {
     /// `framing.test_vectors` must come out of [`FrameStream`] as frames.
     #[test]
     fn the_vendored_gocycle_envelope_is_declared_and_its_test_vectors_frame() {
-        let spec = crate::spec::parser::parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml"
-        ))
-        .unwrap();
+        let spec = vendored_spec("gocycle-ebike.yaml");
         assert!(declared(&spec));
         let vectors = spec.extensions["protocol_details"]["framing"]["test_vectors"]
             .as_sequence()
@@ -459,25 +457,31 @@ mod tests {
         }
     }
 
+    /// Edits the PARSED spec, not its text: a refresh that re-wraps or
+    /// re-words the vendored file cannot turn either edit into a no-op.
     #[test]
     fn rewording_the_prose_does_not_switch_reassembly_off() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/gocycle-ebike.yaml"
-        )
-        .replace(
-            "uint16 LE, sum of all bytes after the start byte through the end of the payload, modulo 65536",
-            "16-bit little-endian additive checksum",
-        );
-        assert!(!yaml.contains("modulo 65536\""), "the checksum prose moved");
-        let spec = crate::spec::parser::parse_device_spec(&yaml).unwrap();
+        let spec = vendored_spec("gocycle-ebike.yaml");
         assert!(declared(&spec));
+        let mut reworded = spec.clone();
+        for format in reworded.payload_formats.values_mut() {
+            format.description = Some("Reworded.".into());
+            for field in &mut format.fields {
+                field.description = Some("Reworded.".into());
+            }
+        }
+        assert!(declared(&reworded));
         // Structure does: a big-endian length is not this envelope.
-        let yaml = yaml.replace(
-            "{name: \"payload_length\", offset: 1, length: 2, type: \"uint16\", endianness: \"little\"",
-            "{name: \"payload_length\", offset: 1, length: 2, type: \"uint16\", endianness: \"big\"",
-        );
-        assert!(!declared(
-            &crate::spec::parser::parse_device_spec(&yaml).unwrap()
-        ));
+        let mut changed = spec;
+        let length = changed
+            .payload_formats
+            .get_mut("FrameEnvelope")
+            .expect("FrameEnvelope")
+            .fields
+            .iter_mut()
+            .find(|field| field.name == "payload_length")
+            .expect("payload_length");
+        length.extensions.insert("endianness".into(), "big".into());
+        assert!(!declared(&changed));
     }
 }

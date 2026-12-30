@@ -56,7 +56,7 @@ use super::image_upload::{
     brightness_mask, check_payload, pack_row, printhead_row_bytes, sole_writable,
     validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite};
+use super::{chunked_writes, EncodedFrame};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, DeviceSpec};
 
@@ -163,13 +163,7 @@ pub fn encode_print_job(
     emit(CMD_FEED_PAPER, &FEED_AFTER_PRINT.to_le_bytes());
     emit(CMD_GET_DEVICE_STATE, &STATE_PAYLOAD);
 
-    let writes = stream
-        .chunks(max_payload_per_write)
-        .map(|part| EncodedWrite {
-            characteristic_uuid: tx.uuid.clone(),
-            bytes: part.to_vec(),
-        })
-        .collect();
+    let writes = chunked_writes(&tx.uuid, &stream, max_payload_per_write).collect();
     Ok(EncodedFrame {
         writes,
         packets,
@@ -219,6 +213,7 @@ fn crc8(bytes: &[u8]) -> u8 {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     /// A minimal spec shaped like the vendored `cat-printer.yaml`: the
     /// identifying UART service with TX (write) and RX (notify), the
@@ -439,10 +434,7 @@ services:
     /// apply_energy payload shipped as 0x00 against the spec's 0x01).
     #[test]
     fn every_fixed_frame_matches_the_vendored_spec_command() {
-        let vendored = parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/cat-printer.yaml"
-        ))
-        .unwrap();
+        let vendored = vendored_spec("cat-printer.yaml");
         let commands = vendored
             .services
             .iter()

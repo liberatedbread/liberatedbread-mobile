@@ -27,6 +27,7 @@
 //! this file. Settings are not a special case: whether a single settings item
 //! is even safe to write is an open question in the spec.
 
+use super::malformed;
 use crate::error::ProtocolError;
 
 /// `protocol_handler` name this module implements.
@@ -176,10 +177,6 @@ pub struct AcInfinityFeedDto {
     pub frame_buffer: Vec<u8>,
     pub status_buffer: Vec<u8>,
     pub frames: Vec<Vec<u8>>,
-}
-
-fn malformed(reason: impl Into<String>) -> ProtocolError {
-    ProtocolError::MalformedReply(reason.into())
 }
 
 /// CRC-16/CCITT-FALSE: polynomial 0x1021, init 0xffff, no reflection.
@@ -711,6 +708,7 @@ pub fn feed(frame_buffer: &[u8], status_buffer: &[u8], chunk: &[u8]) -> AcInfini
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::assert_vendored_prints;
 
     fn bytes(text: &str) -> Vec<u8> {
         text.split_whitespace()
@@ -724,21 +722,16 @@ mod tests {
     /// one should fail here rather than leave these tests proving an old format.
     #[test]
     fn the_literal_frames_are_the_ones_the_spec_prints() {
-        let text = std::fs::read_to_string(format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/acinfinity-uis-controller.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
         // The spec folds the status example across lines.
-        let folded: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        for vector in [
-            CONSTRUCTED_STATUS,
-            "a5 00 00 0a 00 00 6b f8 00 01 10 11 12 13 14 15 16 17 ff 01 ff 2b",
-            "a5 1c 00 06 00 00 91 e8 00 03 10 00 12 00 ff 01 16 29",
-            "a5 00 00 05 00 24 23 2f 00 01 11 12 51 ff 02 a6 e9",
-        ] {
-            assert!(folded.contains(vector), "{vector} is not in the spec");
-        }
+        assert_vendored_prints(
+            "acinfinity-uis-controller.yaml",
+            &[
+                CONSTRUCTED_STATUS,
+                "a5 00 00 0a 00 00 6b f8 00 01 10 11 12 13 14 15 16 17 ff 01 ff 2b",
+                "a5 1c 00 06 00 00 91 e8 00 03 10 00 12 00 ff 01 16 29",
+                "a5 00 00 05 00 24 23 2f 00 01 11 12 51 ff 02 a6 e9",
+            ],
+        );
     }
 
     /// `frame.crc.check`.

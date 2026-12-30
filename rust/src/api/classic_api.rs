@@ -448,6 +448,7 @@ pub fn classic_device_fit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::vendored_yaml;
 
     fn matcher(name: Option<(&str, &str)>, uuids: &[&str]) -> Vec<ClassicMatcherDto> {
         vec![ClassicMatcherDto {
@@ -486,9 +487,7 @@ mod tests {
 
     #[test]
     fn a_session_frames_encodes_and_decodes_an_a170() {
-        let yaml = include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml"
-        );
+        let yaml = &vendored_yaml("quin-pillcalendar.yaml");
         let mut session = ClassicSession::new(yaml.into(), "A170".into()).unwrap();
         let plan = session.plan();
         assert_eq!(plan.handshake.len(), 2);

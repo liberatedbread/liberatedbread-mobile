@@ -456,20 +456,10 @@ pub fn decode_status(bytes: &[u8]) -> Result<PtStatus, ProtocolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::{hex, vendored_spec};
 
     fn vendored() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/brother-ptouch-cube.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
-    }
-
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
+        vendored_spec("brother-ptouch-cube.yaml")
     }
 
     #[test]

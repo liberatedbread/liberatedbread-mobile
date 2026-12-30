@@ -87,11 +87,7 @@ pub fn render_request(
     id: u32,
     ts: u32,
 ) -> Result<RabbitAirRequest, ProtocolError> {
-    if spec.protocol_handler.as_deref() != Some(HANDLER_NAME) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            spec.protocol_handler.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_handler(spec, HANDLER_NAME)?;
     let command = super::top_level_command(spec, command_name)?;
     render_command(command_name, command, values, id, ts)
 }
@@ -107,11 +103,7 @@ pub fn render_command(
     // The same rule the Kasa module applies: absent means the spec's single
     // declared transport, so only an explicit `udp` qualifies — a command for
     // another transport must not be rendered as though it were this one.
-    if command.transport.as_deref() != Some(TRANSPORT) {
-        return Err(ProtocolError::UnsupportedCommandEncoding(
-            command.transport.clone().unwrap_or_default(),
-        ));
-    }
+    super::require_transport(command, TRANSPORT)?;
     let Some(body) = command.body.as_deref() else {
         return Err(ProtocolError::EmptyCommand);
     };
@@ -310,6 +302,7 @@ pub fn time_sync_offset(reply_json: &str, local_now_secs: u32) -> Result<i64, Pr
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature Rabbit-Air-shaped device, so these tests exercise the
     /// rules. The real spec is driven end to end in `tests/rabbit_air_control.rs`.
@@ -361,13 +354,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     fn key() -> [u8; USER_KEY_LEN] {

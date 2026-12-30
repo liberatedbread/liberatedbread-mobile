@@ -42,7 +42,7 @@ use super::image_upload::{
     brightness_mask, check_payload, declared_max_chunk_size, is_writable, printhead_row_bytes,
     validate_rgb_canvas,
 };
-use super::{CompletionPoll, EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
+use super::{chunked_writes, CompletionPoll, EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
 use crate::codec::types::encode_command;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
@@ -145,12 +145,7 @@ pub fn encode_print_job(
         CMD_PRINT_REQUEST,
         &[("lines", lines as f64), ("mode", MODE_MONO)],
     )?);
-    for part in bitmap.chunks(chunk) {
-        writes.push(EncodedWrite {
-            characteristic_uuid: bulk.uuid.clone(),
-            bytes: part.to_vec(),
-        });
-    }
+    writes.extend(chunked_writes(&bulk.uuid, &bitmap, chunk));
     let flush = writes.len();
     writes.push(command(CMD_FLUSH, &[])?);
     writes.push(command(CMD_EJECT, &[])?);
@@ -298,7 +293,7 @@ fn encode_rows(rgb: &[u8], width: usize, height: usize, row_bytes: usize) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     const CONTROL: &str = "0000ae01-0000-1000-8000-00805f9b34fb";
     const NOTIFY: &str = "0000ae02-0000-1000-8000-00805f9b34fb";
@@ -306,11 +301,7 @@ mod tests {
 
     /// The real spec, since every frame here comes out of its command table.
     fn spec() -> DeviceSpec {
-        let path = format!(
-            "{}/../vendor/protocol-specs/device-specs/devices/cat-printer-mxw01.yaml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
+        vendored_spec("cat-printer-mxw01.yaml")
     }
 
     fn control(spec: &DeviceSpec) -> &Characteristic {

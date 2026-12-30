@@ -249,6 +249,7 @@ mod tests {
     use super::*;
     use crate::protocol::plain_lan::{kind_of, render_request, PlainKind};
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     const FAN: &str = r#"
 device:
@@ -295,11 +296,6 @@ commands:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(FAN).expect("loads")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        let owned = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
-        pairs.iter().map(owned).collect()
     }
 
     #[test]

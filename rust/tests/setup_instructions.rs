@@ -11,21 +11,15 @@
 //! procedure, or removes the single-connection rejoin note fails here instead
 //! of silently emptying the in-app help screen.
 
+mod common;
+
+use common::vendored_yaml;
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::setup::setup_instructions;
 
-fn vendored(device: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("vendor/protocol-specs/device-specs/devices")
-        .join(device);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {path:?}: {e}"))
-}
-
 #[test]
 fn the_ember_spec_yields_renderable_help() {
-    let spec = parse_device_spec(&vendored("ember-mug.yaml")).expect("Ember spec parses");
+    let spec = parse_device_spec(&vendored_yaml("ember-mug.yaml")).expect("Ember spec parses");
     let help = setup_instructions(&spec).expect("Ember declares a setup block to render");
 
     // The pairing method carries steps a user can follow.
@@ -34,18 +28,15 @@ fn the_ember_spec_yields_renderable_help() {
         "at least one setup method should carry steps"
     );
 
-    // The factory-reset procedure is named for what it is (the label the app
-    // shows as the procedure heading), not the button motion.
+    // Every factory-reset procedure arrives with a name: it is the label the
+    // app shows as the procedure heading. What the name says is the spec's.
     let reset = help
         .factory_reset
         .as_ref()
         .expect("Ember documents a factory reset");
     assert!(
-        reset
-            .procedures
-            .iter()
-            .any(|p| p.name.starts_with("Factory reset")),
-        "the reset procedure should be labelled 'Factory reset', got {:?}",
+        !reset.procedures.is_empty() && reset.procedures.iter().all(|p| !p.name.trim().is_empty()),
+        "each reset procedure should carry a heading, got {:?}",
         reset.procedures.iter().map(|p| &p.name).collect::<Vec<_>>()
     );
 

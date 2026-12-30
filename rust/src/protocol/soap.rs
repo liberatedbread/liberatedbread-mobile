@@ -110,11 +110,11 @@ pub fn render_command(
                 value: 0.0,
                 reason: "argument value is not a scalar".to_string(),
             })?;
-        let value = match placeholder(&literal) {
+        let value = match super::http::placeholder(&literal) {
             Some(param) => typed_value(
                 command,
                 param,
-                resolve_param(command, command_name, param, values)?,
+                super::resolve_parameter(command, command_name, param, values)?,
             )?,
             None => literal,
         };
@@ -177,23 +177,6 @@ fn typed_value(command: &SpecCommand, param: &str, raw: String) -> Result<String
         DeclaredType::String => Ok(raw),
         _ => typed_json(parameter, param, &raw).map(|value| value.to_string()),
     }
-}
-
-/// `"{name}"` → `name`. Anything else is a literal the command already chose.
-fn placeholder(value: &str) -> Option<&str> {
-    value
-        .strip_prefix('{')
-        .and_then(|rest| rest.strip_suffix('}'))
-        .filter(|name| !name.is_empty())
-}
-
-fn resolve_param(
-    command: &SpecCommand,
-    command_name: &str,
-    param: &str,
-    values: &BTreeMap<String, String>,
-) -> Result<String, ProtocolError> {
-    crate::protocol::resolve_parameter(command, command_name, param, values)
 }
 
 /// Render the request that reads a state command's values — a SOAP call with
@@ -522,6 +505,7 @@ fn parse_number(raw: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::values;
 
     /// A miniature two-argument device, so the tests here exercise the rules
     /// rather than one catalogue spec. The real Wemo file is driven end to end
@@ -616,13 +600,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("fixture spec parses")
-    }
-
-    fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
     }
 
     /// SOAP kept its own `http_endpoints` lookup without the sunset rule the

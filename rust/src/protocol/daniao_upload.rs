@@ -29,6 +29,7 @@
 //! schema — see the device spec's Uploader notes.
 
 use super::EncodedWrite;
+use crate::codec::varint::push_varint;
 use crate::error::ProtocolError;
 use crate::spec::types::{CharacteristicProperty, DeviceSpec};
 
@@ -50,36 +51,16 @@ pub fn crc8(data: &[u8]) -> u8 {
 }
 
 /// Append a protobuf `varint` scalar field (wire type 0).
-fn push_varint_field(out: &mut Vec<u8>, field: u8, mut value: u64) {
+fn push_varint_field(out: &mut Vec<u8>, field: u8, value: u64) {
     out.push(field << 3); // (field << 3) | 0  (wire type 0 = varint)
-    loop {
-        let b = (value & 0x7F) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(b);
-            break;
-        }
-        out.push(b | 0x80);
-    }
+    push_varint(out, value);
 }
 
 /// Append a protobuf length-delimited (wire type 2) bytes field.
 fn push_len_field(out: &mut Vec<u8>, field: u8, bytes: &[u8]) {
     out.push((field << 3) | 2);
-    push_varint_len(out, bytes.len() as u64);
+    push_varint(out, bytes.len() as u64);
     out.extend_from_slice(bytes);
-}
-
-fn push_varint_len(out: &mut Vec<u8>, mut value: u64) {
-    loop {
-        let b = (value & 0x7F) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(b);
-            break;
-        }
-        out.push(b | 0x80);
-    }
 }
 
 /// The `UploadRequest` protobuf body. `crc8` field 7 stays 0 — the real CRC is

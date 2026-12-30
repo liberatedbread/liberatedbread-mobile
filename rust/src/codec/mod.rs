@@ -4,3 +4,4 @@
 pub mod crc;
 pub mod number;
 pub mod types;
+pub mod varint;

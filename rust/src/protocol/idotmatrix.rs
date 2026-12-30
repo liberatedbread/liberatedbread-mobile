@@ -50,7 +50,8 @@
 use super::image_upload::{
     check_payload, declared_max_chunk_size, image_feature, is_writable, validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite, ReplyWait};
+use super::{chunked_writes, EncodedFrame, EncodedWrite, ReplyWait};
+use crate::codec::crc::{crc32_ieee, Crc32};
 use crate::codec::types::encode_command;
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
@@ -383,12 +384,7 @@ fn push_packet(
     packet: Vec<u8>,
     max_payload_per_write: usize,
 ) {
-    for part in packet.chunks(max_payload_per_write) {
-        writes.push(EncodedWrite {
-            characteristic_uuid: uuid.to_string(),
-            bytes: part.to_vec(),
-        });
-    }
+    writes.extend(chunked_writes(uuid, &packet, max_payload_per_write));
 }
 
 // ── PNG assembly ─────────────────────────────────────────────────────────────
@@ -455,42 +451,6 @@ fn push_png_chunk(png: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) {
     png.extend_from_slice(&crc.finish().to_be_bytes());
 }
 
-/// CRC-32/ISO-HDLC — the algorithm of both PNG chunks and
-/// `java.util.zip.CRC32`, which the spec names for the upload header's
-/// whole-file checksum. Bitwise: the inputs are a few KiB at most.
-///
-/// Also the CRC the Even G1 calls CRC-32/XZ (`even_g1.rs`): the same
-/// reflected 0xEDB88320 polynomial, init and xorout, so one table-free
-/// implementation serves both.
-pub(crate) struct Crc32(u32);
-
-impl Crc32 {
-    pub(crate) fn new() -> Self {
-        Crc32(0xFFFF_FFFF)
-    }
-    pub(crate) fn update(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 ^= u32::from(b);
-            for _ in 0..8 {
-                let low = self.0 & 1;
-                self.0 >>= 1;
-                if low != 0 {
-                    self.0 ^= 0xEDB8_8320;
-                }
-            }
-        }
-    }
-    pub(crate) fn finish(self) -> u32 {
-        !self.0
-    }
-}
-
-pub(crate) fn crc32_ieee(bytes: &[u8]) -> u32 {
-    let mut crc = Crc32::new();
-    crc.update(bytes);
-    crc.finish()
-}
-
 /// Adler-32 (RFC 1950), the zlib stream trailer.
 fn adler32(bytes: &[u8]) -> u32 {
     const MOD: u32 = 65_521;
@@ -510,6 +470,7 @@ fn adler32(bytes: &[u8]) -> u32 {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::vendored_spec;
 
     /// A minimal spec shaped like the vendored `idotmatrix.yaml`: the same
     /// characteristic layout (an unused 0xFEE9 pair carrying the only
@@ -647,10 +608,7 @@ services:
     /// encoder sent material type 0, outside the declared 12..=13 range).
     #[test]
     fn the_vendored_spec_header_defaults_reach_the_wire() {
-        let vendored = parse_device_spec(include_str!(
-            "../../../vendor/protocol-specs/device-specs/devices/idotmatrix.yaml"
-        ))
-        .unwrap();
+        let vendored = vendored_spec("idotmatrix.yaml");
         let frame = encode_framed_upload(&vendored, &tiny(), 2, 2, 1, 509).unwrap();
         assert_eq!(&frame.writes[0].bytes[13..16], &[0x00, 0x00, 0x0C]);
     }
