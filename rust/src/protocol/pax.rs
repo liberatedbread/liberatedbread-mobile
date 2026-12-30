@@ -198,13 +198,7 @@ pub fn refuses_model(service_uuids: &[String]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     fn vendored() -> crate::spec::types::DeviceSpec {
         let path = concat!(

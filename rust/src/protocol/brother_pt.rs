@@ -457,6 +457,7 @@ pub fn decode_status(bytes: &[u8]) -> Result<PtStatus, ProtocolError> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::hex;
 
     fn vendored() -> DeviceSpec {
         let path = format!(
@@ -464,12 +465,6 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         );
         parse_device_spec(&std::fs::read_to_string(path).unwrap()).unwrap()
-    }
-
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
     }
 
     #[test]

@@ -553,6 +553,7 @@ fn po60_response(spec: &DeviceSpec) -> Result<(&Service, &Characteristic)> {
 mod tests {
     use super::*;
     use crate::protocol::dispatch::parse_or_cached;
+    use crate::test_fixtures::hex;
 
     #[test]
     fn decodes_f7_values_and_rejects_wrong_frames() {
@@ -731,12 +732,6 @@ mod tests {
             "../../../vendor/protocol-specs/device-specs/devices/qardio-arm.yaml"
         ))
         .unwrap()
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        text.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
     }
 
     fn qardio(record: &str) -> Result<HealthSample> {

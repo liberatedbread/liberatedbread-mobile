@@ -645,6 +645,7 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
 
     const KEY: &str = "0123456789abcdef";
     const ID: &str = "bf0000000000000000test";
@@ -719,13 +720,6 @@ entities:
     name: "Muffle"
     commands: { press: "muffle" }
 "#;
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
 
     fn spec() -> DeviceSpec {
         crate::spec::parser::parse_device_spec(SPEC).unwrap()

@@ -839,6 +839,7 @@ impl RemoteSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
 
     // Throwaway certificates made with `openssl req -x509` for these tests.
     const CLIENT: &str = include_str!("../../../test/fixtures/android_tv_tls/client.crt");
@@ -871,13 +872,6 @@ mod tests {
     const PONG: &str = "054a0308ac02";
     const HDMI_1: &str = "07520508f3011003";
     const ERROR: &str = "041a020801";
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
 
     fn pairing() -> Pairing {
         Pairing::new(CLIENT, &certificate_der(SERVER).unwrap()).unwrap()

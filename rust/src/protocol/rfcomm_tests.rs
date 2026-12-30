@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::spec::parser::parse_device_spec;
+use crate::test_fixtures::hex as hex_bytes;
 
 fn read(yaml: &str, name: &str) -> Result<ClassicSpec, String> {
     ClassicSpec::read(&parse_device_spec(yaml).unwrap(), yaml, name)
@@ -445,10 +446,6 @@ fn alarms_ring_on_chosen_days_where_the_model_takes_them() {
         assert_eq!(spec.alarm_writes(&[monday]).is_ok(), takes);
         assert!(spec.alarm_writes(&[alarm([1; 7], 8, 0)]).is_ok());
     }
-}
-
-fn hex_bytes(text: &str) -> Vec<u8> {
-    parse_hex_bytes(text).unwrap()
 }
 
 #[test]

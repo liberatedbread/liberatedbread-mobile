@@ -553,6 +553,7 @@ pub fn device_info_text(body: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
+    use crate::test_fixtures::hex;
 
     const SPEC: &str = r#"
 device:
@@ -601,12 +602,6 @@ entities:
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("test spec parses")
-    }
-
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
     }
 
     fn sum_is_right(frame: &[u8]) -> bool {

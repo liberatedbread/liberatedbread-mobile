@@ -383,14 +383,7 @@ pub fn advertised_size(records: &[ManufacturerRecord]) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        let digits: String = text.split_whitespace().collect();
-        (0..digits.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     const SPEC: &str = r#"
 device:

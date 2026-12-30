@@ -406,6 +406,7 @@ pub fn advertised_size(records: &[ManufacturerRecord]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
 
     #[test]
     fn a_frame_escapes_its_length_and_payload_but_not_its_delimiters() {
@@ -475,13 +476,6 @@ services:
             .as_deref(),
             Some("other")
         );
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
     }
 
     fn vendored() -> DeviceSpec {

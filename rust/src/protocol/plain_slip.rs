@@ -353,6 +353,7 @@ pub fn decode_reply(payload: &[u8], names: &BTreeMap<u32, String>) -> PlainReply
 
 #[cfg(test)]
 mod tests {
+    use crate::test_fixtures::hex;
     use std::collections::HashMap;
 
     use super::*;
@@ -371,10 +372,6 @@ mod tests {
         let name = spec.commands[command].parameters.keys().next().unwrap();
         let values = BTreeMap::from([(name.clone(), value.to_string())]);
         Ok(render_request(spec, command, &values)?.payload)
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        parse_hex_bytes(text).unwrap()
     }
 
     #[test]

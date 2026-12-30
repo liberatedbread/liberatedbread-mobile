@@ -354,14 +354,7 @@ pub fn open(session: &Session, frame: &[u8]) -> Result<Opened, ProtocolError> {
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-
-    fn hex(text: &str) -> Vec<u8> {
-        let text: String = text.split_whitespace().collect();
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     fn arr<const N: usize>(text: &str) -> [u8; N] {
         hex(text).try_into().unwrap()

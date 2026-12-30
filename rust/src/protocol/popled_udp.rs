@@ -338,12 +338,7 @@ pub fn upload_bodies(
 mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
-
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
-    }
+    use crate::test_fixtures::hex;
 
     const SPEC: &str = r#"
 device:

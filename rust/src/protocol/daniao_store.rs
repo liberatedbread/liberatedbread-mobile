@@ -803,6 +803,7 @@ fn write_varint(out: &mut Vec<u8>, mut value: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::hex;
 
     /// Solid 2x2 red canvas, so palette + index packing is easy to reason about.
     fn red_2x2() -> Vec<u8> {
@@ -1187,11 +1188,5 @@ mod tests {
         assert_eq!(buf[9], crc8(&buf[10..]));
         // Base AMX sits right after the 256-byte header.
         assert_eq!(&buf[256..256 + BASE_AMX.len()], BASE_AMX);
-    }
-
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
     }
 }
