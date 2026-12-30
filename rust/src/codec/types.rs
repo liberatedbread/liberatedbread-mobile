@@ -1503,6 +1503,7 @@ fn append_typed(bytes: &mut Vec<u8>, val: TypedParam, big_endian: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spec::types::{Parameter, ParameterSet};
 
     #[test]
     fn hex_text_decodes_strictly_and_empty_is_no_bytes() {
@@ -1513,7 +1514,6 @@ mod tests {
         assert_eq!(hex_to_bytes("a\u{a0}b"), None); // no char-boundary panic
         assert_eq!(hex_to_bytes("0g"), None);
     }
-    use crate::spec::types::{Parameter, ParameterSet};
 
     /// Build a bare parameter with only a type and optional bounds; the
     /// documentation-only extension fields default to `None`.

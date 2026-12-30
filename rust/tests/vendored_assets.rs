@@ -3539,7 +3539,9 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
 /// this catches is the table losing roles it had, so it is a floor — a share
 /// of what the catalogue binds today rather than a count copied from one day's
 /// catalogue, which a refresh that merges or drops specs would cross with the
-/// app doing nothing wrong.
+/// app doing nothing wrong. Nine in ten, where the catalogue stands at about
+/// 96 in 100: room for a refresh to bring roles the app has yet to learn, and
+/// none for the table to drop a role as common as `turn_on` unnoticed.
 #[test]
 fn the_roles_the_catalogue_binds_are_still_known() {
     use liberated_bread_core::spec::bindings::known_role_aliases;
@@ -3562,7 +3564,7 @@ fn the_roles_the_catalogue_binds_are_still_known() {
         }
     }
     assert!(
-        known * 2 > total,
+        known * 10 >= total * 9,
         "only {known} of the {total} role bindings the catalogue makes are known"
     );
 }
