@@ -23,10 +23,11 @@ Decisions:
       A 0.x number is not a rejection reason on its own (Apple runbook, the
       *Marketing version* bullet).
 - [ ] **Brother MFi key (iOS).** `ios/Runner/Info.plist` declares Brother's
-      accessory protocol and no Brother-issued PPID exists. Get the PPID, or
-      take the key out: [Apple runbook, "Decide before
+      accessory protocol and the repository records no Brother-issued PPID.
+      Get the PPID, or take the key out: [Apple runbook, "Decide before
       Step 5"](APP_STORE_SUBMISSION.md#decide-before-step-5--the-brother-mfi-key).
-      Do not upload with the key and no PPID.
+      The audit advises against submitting for review with the key and no
+      PPID.
 - [ ] **Encryption answer (iOS).** Whether the vendor schemes listed in
       [Apple runbook Step 6](APP_STORE_SUBMISSION.md#step-6--export-compliance-questionnaire-when-app-store-connect-asks)
       fit the "standard algorithms" answer, and whether France is a

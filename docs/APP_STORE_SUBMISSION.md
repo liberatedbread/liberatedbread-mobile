@@ -42,7 +42,8 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
 - **Usage strings** for Bluetooth, Local Network, Location (when in use),
   Camera, Photos (read, and add-only), and Microphone are present, with
   `NSBonjourServices` in sync with the specs;
-  `test/platform/ios_info_plist_test.dart` pins them. The plist also carries
+  `test/platform/ios_info_plist_test.dart` and `scripts/verify_ios_app.sh`
+  pin them between them. The plist also carries
   `UISupportedExternalAccessoryProtocols`, which is an open decision
   ([below](#decide-before-step-5--the-brother-mfi-key)).
 - **First-launch Terms gate** links the disclaimer + privacy URLs and states the
@@ -202,7 +203,8 @@ the wait is unknown (weeks were reported).
    Information** → **Notes**, in the form given in
    [RELEASE.md § Review](RELEASE.md#review), and record there that A was
    chosen.
-3. Do not upload a build for review before the PPID exists.
+3. Do not submit a build for review before the PPID exists. TestFlight
+   uploads need not wait: 0.0.4 went up with the key.
 
 No file in the repository changes.
 
@@ -215,8 +217,8 @@ Classic is then absent on iPhone and iPad (Android and Linux keep it). These are
    42–52 today). Leave the `NSAppTransportSecurity` dictionary just above it
    whole.
 2. `test/platform/ios_external_accessory_test.dart`: its first test pins the
-   key and the string. Turn it round to assert the key is absent. Its second
-   test pins the handler's registration in `AppDelegate.swift`; keep it if
+   key and the string. Turn it round to assert the key is absent. The other
+   six pin `ExternalAccessoryHandler` in `AppDelegate.swift`; keep them if
    step 4 is skipped.
 3. `lib/services/classic_spp_service.dart`: in `ClassicSppService.system`,
    replace `if (Platform.isIOS) return ExternalAccessorySppService();` with a
@@ -230,14 +232,17 @@ Classic is then absent on iPhone and iPad (Android and Linux keep it). These are
    `test/services/external_accessory_spp_service_test.dart` and
    `test/widgets/certified_accessories_card_test.dart` afterwards.
 4. Optional, and cleaner: remove `import ExternalAccessory` and
-   `ExternalAccessoryHandler` from `ios/Runner/AppDelegate.swift`, and the
-   second test with them. Left in, the handler is inert: it reads the key,
+   `ExternalAccessoryHandler` from `ios/Runner/AppDelegate.swift`, and those
+   six tests with them. Left in, the handler is inert: it reads the key,
    finds none, and opens no session.
 5. `CHANGELOG.md`: one line under Unreleased. Record in
    [RELEASE.md § Review](RELEASE.md#review) that B was chosen. Re-add the
    key when a PPID exists.
 
-Either way, never submit with the key present and no PPID in the notes.
+Submitting with the key present and no PPID in the notes is the course the
+audit advises against: on the evidence above it expects the review to be
+held. It is still the owner's to choose, and if chosen, say so in
+[RELEASE.md § Review](RELEASE.md#review).
 
 ## Step 5 — Build, upload and closed-test the signed IPA (on the Mac)
 
@@ -382,9 +387,9 @@ maker's own scheme that the app reimplements to talk to that maker's device:
 
 | Scheme | File | What it is | In the iOS build |
 | --- | --- | --- | --- |
-| TP-Link Kasa | `rust/src/protocol/kasa.rs` | XOR autokey with a fixed starting byte. The file calls it obfuscation, not security | yes |
+| TP-Link Kasa | `rust/src/protocol/kasa.rs` | XOR autokey with a fixed starting byte (0xAB). The file calls it obfuscation by a "trivial" cipher | yes |
 | UV-17Pro radio family, RT-950 Pro | `rust/src/protocol/radio/uv17pro.rs` | rotating XOR over the programming stream | yes |
-| Hunter NODE-BT | `rust/src/protocol/hunter_node.rs` | the owner's PIN and a challenge XORed with a fixed byte to log in; every message after is plain JSON | yes |
+| Hunter NODE-BT | `rust/src/protocol/hunter_node.rs` | to log in, the owner's PIN XORed with the controller's challenge, each byte then XORed with a constant; every message after is plain JSON | yes |
 | Magic Display / AiTURE (`cdbwsoft_ecb`) | `rust/src/protocol/cdbwsoft_ecb.rs` | standard AES-128-ECB, one block per packet, under a static key published in the device spec | yes |
 | Casambi | `rust/src/protocol/casambi.rs` | Casambi's own handshake and packet sealing, built from standard primitives only (ECDH on P-256, AES-CTR, CMAC) | yes |
 | GE Cync (Telink mesh) | `rust/src/protocol/ble_session/telink.rs` | AES-128 underneath, but the sign-in, key derivation and packet sealing are Telink's own, published by no standards body | **no**: `rust/src/protocol/ble_session/mod.rs` compiles it out with `#[cfg(not(target_os = "ios"))]` |
@@ -395,8 +400,8 @@ Standard, for comparison, and not part of the decision:
   AES-128-CBC; only the bytes that fill up the last block are Wyze's own
   (always 0x05). Unusual padding is not a non-standard scheme.
 - **Easee** (`rust/src/protocol/ble_session/easee.rs`) is EC-JPAKE (RFC
-  8236) on P-256, SHA-256 and AES-256-GCM. **B-hyve** (`bhyve.rs`) is
-  AES-128 in counter mode.
+  8236) on P-256, SHA-256 and AES-256-GCM. **B-hyve** (`bhyve.rs` beside it)
+  is AES-128 in counter mode.
 - **RT-950 Pro support added no cipher.** The Radtel transport reuses the
   XOR in `uv17pro.rs` above.
 
@@ -404,7 +409,7 @@ The inconsistency to resolve: Telink was left out of the iOS build on the
 rule that a vendor's own sign-in, key derivation and sealing over AES is not
 a standard scheme. Casambi fits that description as closely as Telink does
 and is in the build. Casambi and Hunter NODE-BT are new since the 0.0.4
-upload; Kasa and `cdbwsoft_ecb` were already in it.
+upload; Kasa, the UV-17Pro XOR and `cdbwsoft_ecb` were already in it.
 
 ### The decision
 
