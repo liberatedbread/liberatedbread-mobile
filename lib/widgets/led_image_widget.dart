@@ -434,12 +434,13 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     current: _current,
     width: _width,
     height: _height,
+    strip: _strip,
   );
 
   /// Keep the canvas as it is now, to come back to with Undo.
   void _remember() {
-    _strip = null;
     _undo.add(_state);
+    _strip = null;
     if (_undo.length > _undoLimit) _undo.removeAt(0);
     _redo.clear();
     // Painting changes a frame in place, and the state just kept holds it.
@@ -449,9 +450,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   void _restore(List<_CanvasState> from, List<_CanvasState> to) {
     if (from.isEmpty) return;
     setState(() {
-      _strip = null;
       to.add(_state);
       final state = from.removeLast();
+      _strip = state.strip;
       _frames
         ..clear()
         ..addAll(state.frames);
@@ -3805,6 +3806,7 @@ typedef _CanvasState = ({
   int current,
   int width,
   int height,
+  ({int width, Uint8List rgb})? strip,
 });
 
 /// Undo, fill, and the changes that apply to the whole picture.

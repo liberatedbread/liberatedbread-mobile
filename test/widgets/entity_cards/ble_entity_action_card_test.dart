@@ -405,8 +405,10 @@ void main() {
     expect(codec.encodeCalls.single.commandName, 'feed_open');
   });
 
-  testWidgets('a cover that never says where it is can still be sent half '
-      'way', (tester) async {
+  Future<FakeSpecCodec> pumpShade(
+    WidgetTester tester,
+    String description,
+  ) async {
     final entity = EntityDto(
       options: const [],
       name: 'Shade',
@@ -430,7 +432,7 @@ void main() {
       deviceName: 'Shade',
       manufacturer: 'Acme',
       manufacturerStatus: 'active',
-      services: const [
+      services: [
         ServiceDto(
           uuid: _cmdService,
           name: 'Control',
@@ -451,7 +453,7 @@ void main() {
                       valueType: 'uint8',
                       min: 0,
                       max: 100,
-                      description: 'Target percent closed',
+                      description: description,
                       userSettable: true,
                     ),
                   ],
@@ -470,6 +472,12 @@ void main() {
     await tester.pumpWidget(
       _wrap(entity, codec: codec, ble: FakeBleService(), spec: spec),
     );
+    return codec;
+  }
+
+  testWidgets('a cover that never says where it is can still be sent half '
+      'way', (tester) async {
+    final codec = await pumpShade(tester, 'Target percent closed');
     // It does not claim to know: no number until one is picked.
     expect(find.text('—'), findsOneWidget);
     expect(find.text('0 is open, 100 is closed.'), findsOneWidget);
@@ -478,6 +486,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(codec.encodeCalls.single.commandName, 'set_position');
     expect(codec.encodeCalls.single.params, {'position': 50.0});
+  });
+
+  testWidgets('a cover that counts from closed is not said to count to it', (
+    tester,
+  ) async {
+    await pumpShade(tester, 'Position in percent, 0 = closed, 100 = open');
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.textContaining('is closed'), findsNothing);
   });
 
   testWidgets('a cover slider follows the finger and sends once on release', (
