@@ -419,6 +419,19 @@ pub struct PrintChoice {
     pub command: Option<String>,
 }
 
+impl PrintChoice {
+    /// Light, normal and dark, for a printer whose spec gives its darkness a
+    /// range and a default but no steps. Normal is the default.
+    pub(crate) fn darkness(steps: [i64; 3], command: &str) -> Self {
+        Self {
+            allowed: steps.to_vec(),
+            labels: ["light", "normal", "dark"].map(str::to_string).to_vec(),
+            default: Some(steps[1]),
+            command: Some(command.to_string()),
+        }
+    }
+}
+
 /// Deserialize an optional block, dropping it to `None` when it does not
 /// parse rather than failing the spec that carries it — the same trade
 /// [`tolerant_initialization`] makes for handshake steps.

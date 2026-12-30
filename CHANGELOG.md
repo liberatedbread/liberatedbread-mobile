@@ -100,6 +100,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.
+- **Set one colour on a whole group of lights**, Bluetooth and Wi-Fi together. A
+  light that cannot show the colour is left as it was, and says so. Not yet
+  tried on real hardware.
+- **A paired Hue bridge can join a group of lights.** The group then switches
+  and dims every light on that bridge. Not yet tried on real hardware.
+- **IKEA gateway scenes.** Each room's scenes are under it, to recall with a
+  tap. Not yet tried on real hardware.
+- **Add a remote or sensor to an IKEA gateway, or restart the gateway**, from
+  its menu. Not yet tried on real hardware.
+- **Print a label from a Bluetooth label printer's own page.** A P-touch Cube
+  had only a pairing check there, and a Brother QL could not print over
+  Bluetooth at all. Not yet tried on real hardware.
+- **Darkness and label stock for Bluetooth label printers**, remembered for each
+  printer. Every label went out at one darkness, as a gap label, before. Not yet
+  tried on real hardware.
+- **Say how long your labels are**, and text is centred on the label rather than
+  running into the gap after it. Without that a label is as long as what is on
+  it, as before. Not yet tried on real hardware.
+- **Cancel a label print**, partway through a label where the printer has a way
+  to stop, and otherwise after the copy it is on. A networked Brother QL is sent
+  every copy at once, so it has no Cancel. Not yet tried on real hardware.
+- **Leave copies uncut on a networked Brother QL.** With a continuous roll,
+  several copies can come out as one strip, cut at the end. Not yet tried on
+  real hardware.
+- **Save a label to print again**, on any printer. A label with today's date on
+  it gets the date of the day you print it. Saved labels stay on this phone.
+- **Print any page of a PDF on a label printer, or all of them.** Only the first
+  page could be printed, with nothing to say there were more. Not yet tried on
+  real hardware.
 
 - **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
   the app asks for the key it now offers that beside typing in the one from the

@@ -7,6 +7,7 @@ import '../core/log.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/spec_codec.dart';
+import 'classic_printer_provider.dart' show classicProfileOf;
 import 'device_spec_match_provider.dart';
 import 'saved_device_provider.dart';
 import 'saved_network_device_provider.dart';
@@ -38,13 +39,14 @@ class SavedPrinter {
 
   /// A Bluetooth Classic printer: saved with the Bluetooth devices, printed
   /// to over an SPP socket rather than GATT.
-  bool get isClassic => raster.transport == 'rfcomm_stream';
+  bool get isClassic => isBle && raster.transport != 'ble_write_plan';
 }
 
 /// The saved devices that are label printers this build can drive: a BLE
 /// printer whose handler writes a GATT plan, a Bluetooth Classic printer that
-/// takes a stream over SPP, or a network printer that takes a raw stream. A printer whose spec names an encoder this build lacks is
-/// left out rather than offered and failed.
+/// takes a stream over SPP, or a network printer that takes a raw stream. A
+/// printer whose spec names an encoder this build lacks is left out rather
+/// than offered and failed.
 final savedPrintersProvider = FutureProvider.autoDispose<List<SavedPrinter>>((
   ref,
 ) async {
@@ -96,7 +98,13 @@ final savedPrintersProvider = FutureProvider.autoDispose<List<SavedPrinter>>((
         }
       }
       final wanted = isBle
-          ? const {'ble_write_plan', 'rfcomm_stream'}
+          ? {
+              'ble_write_plan',
+              'rfcomm_stream',
+              // The network's stream too, where the printer also takes it
+              // over Bluetooth Classic.
+              if (classicProfileOf(entry) != null) 'raw_stream',
+            }
           : const {'raw_stream'};
       if (!wanted.contains(raster.transport)) continue;
       printers.add(

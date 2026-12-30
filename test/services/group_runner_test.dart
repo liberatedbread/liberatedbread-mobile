@@ -362,6 +362,28 @@ void main() {
       expect(events.last.detail, 'Rainbow colour set');
     });
 
+    test('a chosen colour goes to every light as it is', () async {
+      final ble = FakeBleService(servicesToReturn: const [_controlService]);
+      final codec = FakeSpecCodec(encoded: Uint8List.fromList([0x01]));
+      final spec = _prideSpec(category: 'light', entities: const [_colorLight]);
+      final events = await GroupRunner(ble: ble, codec: codec)
+          .run(
+            GroupOp.setColor,
+            [
+              _member('A', spec: spec, yaml: 'y'),
+              _member('B', spec: spec, yaml: 'y'),
+            ],
+            color: (r: 1, g: 2, b: 3),
+            stop: StopSignal(),
+          )
+          .toList();
+      expect([
+        for (final call in codec.encodeCalls)
+          if (call.commandName == 'set_rgb') call.params,
+      ], List.filled(2, {'red': 1.0, 'green': 2.0, 'blue': 3.0}));
+      expect(events.last.status, GroupDeviceStatus.ok);
+    });
+
     test('a printer never runs its roll out, nor a lock its bolt', () async {
       final ble = FakeBleService(servicesToReturn: const [_controlService]);
       final codec = FakeSpecCodec();

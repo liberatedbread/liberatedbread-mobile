@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
+import 'package:liberated_bread_mobile/core/pride_flags.dart' show Rgb;
 import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/services/group_runner.dart';
 import 'package:liberated_bread_mobile/core/stop_signal.dart';
@@ -123,6 +124,7 @@ class _ErroringRunner extends GroupRunner {
     List<GroupMember> members, {
     Set<String> confirmed = const {},
     double? brightnessPercent,
+    Rgb? color,
     int firstPosition = 0,
     required StopSignal stop,
   }) {
@@ -135,6 +137,7 @@ Widget _wrap(
   FakeBleService ble,
   FakeSpecCodec codec, {
   ScanGuess? guess,
+  DeviceSpecDto? spec,
   List<Override> overrides = const [],
 }) => ProviderScope(
   overrides: [
@@ -146,7 +149,7 @@ Widget _wrap(
     specCatalogueProvider.overrideWith(
       (ref) async => FallbackSpecCatalogue.fromParsed(
         ref.watch(specCodecProvider),
-        [(spec: _bulbSpec, yaml: 'bulb-yaml')],
+        [(spec: spec ?? _bulbSpec, yaml: 'bulb-yaml')],
       ),
     ),
   ],
@@ -194,6 +197,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_buttonWith(tester, 'Set brightness').onPressed, isNull);
+    expect(_buttonWith(tester, 'Set colour').onPressed, isNull);
     expect(find.text('Set brightness · 0 of 2'), findsOneWidget);
     expect(_buttonWith(tester, 'Read batteries').onPressed, isNotNull);
   });
@@ -398,6 +402,70 @@ void main() {
       expect(ble.writes, hasLength(writes));
     });
   }
+
+  testWidgets('a colour is picked once and sent to every light', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final spec = testDeviceSpec(
+      deviceName: 'Example Smart Bulb',
+      manufacturer: 'Acme Corp',
+      manufacturerStatus: 'abandoned',
+      category: 'light',
+      serviceUuids: const [_svc],
+      entities: const [
+        EntityDto(
+          options: [],
+          name: 'Bulb',
+          platform: 'light',
+          canNotify: false,
+          hasFormat: false,
+          onWhenNonzero: false,
+          actions: [
+            EntityActionDto(
+              fixedParams: {},
+              role: 'set_color',
+              serviceUuid: _svc,
+              characteristicUuid: _chr,
+              commandName: 'set_rgb',
+              userParams: ['red', 'green', 'blue'],
+            ),
+          ],
+          variants: [],
+        ),
+      ],
+    );
+    final codec = FakeSpecCodec(spec: spec);
+    await tester.pumpWidget(_wrap(writableBle(), codec, spec: spec));
+    await tester.pumpAndSettle();
+
+    Future<void> openColours() async {
+      final button = find.ancestor(
+        of: find.text('Set colour'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton),
+      );
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await openColours();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls, isEmpty);
+
+    await openColours();
+    await tester.tap(find.bySemanticsLabel('Red'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls, hasLength(2));
+    for (final call in codec.encodeCalls) {
+      expect(call.params, {'red': 255, 'green': 0, 'blue': 0});
+    }
+  });
 
   testWidgets('a stream error releases the buttons for the next run', (
     tester,

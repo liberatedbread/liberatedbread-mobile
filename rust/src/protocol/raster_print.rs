@@ -22,9 +22,72 @@
 //! `raster_print` spec names is, by definition, its print encoder, so this
 //! module asks that registry rather than keeping a second one to drift.
 
-use crate::spec::types::{DeviceSpec, Feature, PrintMedia};
+use crate::error::ProtocolError;
+use crate::spec::types::{DeviceSpec, Feature, PrintChoice, PrintMedia};
 
-use super::{brother_pt, brother_ql, image_upload_handler};
+use super::{brother_pt, brother_ql, image_upload_handler, image_upload_handler_of};
+
+/// What the user may pick for one print job, as the wire values of the spec's
+/// `print_density` and `paper_type`. `None` leaves the encoder its default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PrintOptions {
+    pub density: Option<i64>,
+    pub paper_type: Option<i64>,
+}
+
+impl PrintOptions {
+    /// `picked` as the one byte an encoder sends, or `default`.
+    pub(crate) fn byte(picked: Option<i64>, default: u8) -> Result<u8, ProtocolError> {
+        picked.map_or(Ok(default), |v| {
+            u8::try_from(v).map_err(|_| Self::refused(v))
+        })
+    }
+
+    pub(crate) fn refused(value: i64) -> ProtocolError {
+        ProtocolError::ImageUploadUnsupported {
+            reason: format!("the printer has no setting {value}"),
+        }
+    }
+
+    /// Refuse a value `spec` does not offer.
+    pub fn check(&self, spec: &DeviceSpec) -> Result<(), ProtocolError> {
+        let feature = raster_feature(spec);
+        let density = feature.and_then(|f| density_choice(spec, f));
+        let paper_type = feature.and_then(|f| f.paper_type.clone());
+        for (picked, choice) in [(self.density, density), (self.paper_type, paper_type)] {
+            if let Some(value) = picked {
+                if !choice.is_some_and(|c| c.allowed.contains(&value)) {
+                    return Err(Self::refused(value));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The darkness a printer can be asked for: the spec's `print_density`, else
+/// the steps its handler gives a printer whose spec states only a range.
+pub fn density_choice(spec: &DeviceSpec, feature: &Feature) -> Option<PrintChoice> {
+    feature.print_density.clone().or_else(|| {
+        let steps = image_upload_handler_of(spec)?.density?;
+        steps(spec)
+    })
+}
+
+/// The commands that end a print job early: the MXW01's `cancel_print`, and
+/// NIIMBOT's `print_end` ("sent after an error or timeout, so the job ends
+/// either way").
+const CANCEL_COMMANDS: [&str; 2] = ["cancel_print", "print_end"];
+
+/// The first of [`CANCEL_COMMANDS`] the spec declares.
+pub fn cancel_command(spec: &DeviceSpec) -> Option<&'static str> {
+    CANCEL_COMMANDS.into_iter().find(|name| {
+        spec.services
+            .iter()
+            .flat_map(|s| &s.characteristics)
+            .any(|c| c.commands.as_ref().is_some_and(|m| m.contains_key(*name)))
+    })
+}
 
 /// How a raster printer's job reaches it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

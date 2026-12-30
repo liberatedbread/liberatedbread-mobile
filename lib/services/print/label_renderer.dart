@@ -161,7 +161,7 @@ Future<RenderedLabel> renderLabel(
 
   // The feed direction is bounded by the printer's own maximum when its spec
   // states one; across the head, the width is the head's.
-  final feedLimit = _feedLimit(geometry);
+  final feedLimit = labelFeedLimit(geometry);
   final designW = (fixedW ?? (contentW + 2 * pad).ceil())
       .clamp(1, content.alongTape ? feedLimit : _maxLengthDots)
       .toInt();
@@ -271,7 +271,7 @@ Future<RenderedLabel> _rasterizeHead({
 
 /// The longest label this app will lay out for [geometry]: the printer's own
 /// maximum when stated, and never past [_maxLengthDots].
-int _feedLimit(LabelGeometry geometry) =>
+int labelFeedLimit(LabelGeometry geometry) =>
     math.min(_maxLengthDots, geometry.maxLengthDots ?? _maxLengthDots);
 
 /// Whether [data] fits in a QR code at all (version 40, medium correction).
@@ -317,7 +317,7 @@ Future<RenderedLabel> renderPhoto(
     if (fixedH != null && ih * scale > fixedH) scale = fixedH / ih;
     // A long photo on continuous stock shrinks to the printer's maximum
     // length rather than being cut off.
-    final feedLimit = _feedLimit(geometry);
+    final feedLimit = labelFeedLimit(geometry);
     final feedSide = alongTape ? iw : ih;
     if (feedSide * scale > feedLimit) scale = feedLimit / feedSide;
     final drawW = math.max(1, (iw * scale).round());

@@ -12,11 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/label_printer_screen.dart';
 import 'package:liberated_bread_mobile/services/brother_ql_print_service.dart';
 import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/surface.dart';
@@ -124,9 +126,12 @@ Future<void> _pumpScreen(
   required List<BrotherQlSendResult> results,
   FakeSpecCodec? codec,
 }) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
         specCodecProvider.overrideWithValue(codec ?? _StatusCodec(_ready)),
         brotherQlPrintServiceProvider.overrideWithValue(
           _ScriptedPrinter(results),

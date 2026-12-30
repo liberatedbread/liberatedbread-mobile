@@ -39,6 +39,28 @@ Future<String?> rasterPrintVariantForName({
   deviceName: deviceName,
 );
 
+/// Encode one RGB888 label for a BLE printer, at the darkness and for the
+/// label stock picked from [`RasterPrintDto::density`] and
+/// [`RasterPrintDto::paper_type`]. A choice left out is the printer's own
+/// default, and one the printer does not offer is refused.
+Future<ImageWritePlanDto> encodePrintJob({
+  required String specYaml,
+  required int width,
+  required int height,
+  required List<int> rgb,
+  required int maxPayloadPerWrite,
+  PlatformInt64? density,
+  PlatformInt64? paperType,
+}) => RustLib.instance.api.crateApiPrintApiEncodePrintJob(
+  specYaml: specYaml,
+  width: width,
+  height: height,
+  rgb: rgb,
+  maxPayloadPerWrite: maxPayloadPerWrite,
+  density: density,
+  paperType: paperType,
+);
+
 /// Reduce a composed RGBA canvas (straight alpha) to the black-and-white
 /// RGB888 every raster printer encoder takes, and the preview shows.
 Future<Uint8List> preparePrintRaster({
@@ -497,6 +519,10 @@ class RasterPrintDto {
   /// than let a first print on a reported-only protocol look routine.
   final bool hardwareTested;
 
+  /// The spec's command that ends a job early, when it has one: a job on
+  /// such a printer can be stopped partway through a label.
+  final String? cancelCommand;
+
   const RasterPrintDto({
     this.handler,
     this.transport,
@@ -511,6 +537,7 @@ class RasterPrintDto {
     this.paperType,
     required this.variants,
     required this.hardwareTested,
+    this.cancelCommand,
   });
 
   @override
@@ -527,7 +554,8 @@ class RasterPrintDto {
       density.hashCode ^
       paperType.hashCode ^
       variants.hashCode ^
-      hardwareTested.hashCode;
+      hardwareTested.hashCode ^
+      cancelCommand.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -546,5 +574,6 @@ class RasterPrintDto {
           density == other.density &&
           paperType == other.paperType &&
           variants == other.variants &&
-          hardwareTested == other.hardwareTested;
+          hardwareTested == other.hardwareTested &&
+          cancelCommand == other.cancelCommand;
 }

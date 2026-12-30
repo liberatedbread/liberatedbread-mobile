@@ -22,11 +22,16 @@ abstract class OsPrintService {
     required Future<Uint8List> Function(PdfPageFormat format) build,
   });
 
-  /// The first [maxPages] pages of [pdf] as PNGs at [dpi] — how a PDF gets
-  /// onto a label printer, whose encoder takes pixels.
+  /// How many pages [pdf] has, counting no further than [atMost].
+  Future<int> pdfPageCount(Uint8List pdf, {required int atMost});
+
+  /// [maxPages] pages of [pdf] from [firstPage], counted from 0, as PNGs at
+  /// [dpi] — how a PDF gets onto a label printer, whose encoder takes pixels.
+  /// Not every platform takes a page that is not there: see [pdfPageCount].
   Future<List<Uint8List>> rasterizePdf(
     Uint8List pdf, {
     required int dpi,
+    int firstPage = 0,
     int maxPages = 1,
   });
 }
@@ -40,16 +45,23 @@ class PlatformOsPrintService implements OsPrintService {
     required Future<Uint8List> Function(PdfPageFormat format) build,
   }) => Printing.layoutPdf(name: name, onLayout: build);
 
+  /// The plugin has no page count, only pages: this draws each as small as
+  /// will do. At 1 dpi a narrow label would have no width at all.
+  @override
+  Future<int> pdfPageCount(Uint8List pdf, {required int atMost}) =>
+      Printing.raster(pdf, dpi: 10).take(atMost).length;
+
   @override
   Future<List<Uint8List>> rasterizePdf(
     Uint8List pdf, {
     required int dpi,
+    int firstPage = 0,
     int maxPages = 1,
   }) async {
     final pages = <Uint8List>[];
     await for (final page in Printing.raster(
       pdf,
-      pages: [for (var i = 0; i < maxPages; i++) i],
+      pages: [for (var i = 0; i < maxPages; i++) firstPage + i],
       dpi: dpi.toDouble(),
     )) {
       pages.add(await page.toPng());

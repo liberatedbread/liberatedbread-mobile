@@ -2418,6 +2418,31 @@ class FakeSpecCodec implements SpecCodec {
     return rasterPrintResult;
   }
 
+  /// The darkness and stock each [encodePrintJob] call asked for. The canvas
+  /// is in [encodeImageCalls], as any other frame's.
+  final List<({int? density, int? paperType})> printJobOptions = [];
+
+  @override
+  Future<ImageWritePlanDto> encodePrintJob({
+    required String specYaml,
+    required int width,
+    required int height,
+    required List<int> rgb,
+    required int maxPayloadPerWrite,
+    int? density,
+    int? paperType,
+  }) {
+    printJobOptions.add((density: density, paperType: paperType));
+    return encodeImageFrame(
+      specYaml: specYaml,
+      width: width,
+      height: height,
+      rgb: rgb,
+      frameIndex: 0,
+      maxPayloadPerWrite: maxPayloadPerWrite,
+    );
+  }
+
   /// The variant each [rasterPrintForSpec] call asked for, in order.
   final List<String?> rasterPrintVariants = [];
 
@@ -2496,11 +2521,15 @@ class FakeSpecCodec implements SpecCodec {
     int copies = 1,
   }) async {
     brotherJobCopies.add(copies);
+    brotherJobParams.add(params);
     return Uint8List.fromList([width & 0xFF, height & 0xFF, ...rgb.take(3)]);
   }
 
   /// The `copies` each [renderBrotherQlJob] call asked for.
   final List<int> brotherJobCopies = [];
+
+  /// The `params` each [renderBrotherQlJob] call was given.
+  final List<BrotherQlJobParamsDto> brotherJobParams = [];
 
   /// What [rasterPrintVariantForName] answers; null unless a test sets it.
   String? rasterPrintVariant;

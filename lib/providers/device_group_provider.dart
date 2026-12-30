@@ -13,6 +13,7 @@ import '../services/device_group_store.dart';
 import '../services/group_runner.dart';
 import '../services/health_history_store.dart';
 import '../services/hub_credential_store.dart';
+import '../services/hue_bridge_vocabulary.dart';
 import '../services/reading_history_store.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
@@ -27,6 +28,7 @@ import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'panel_resolution_cache_provider.dart';
 import 'ble_session_provider.dart' show bleSessionVariants, mayNeedBleSession;
+import 'hub_control_provider.dart';
 import 'network_control_provider.dart';
 import 'saved_device_provider.dart';
 import 'saved_network_device_provider.dart';
@@ -674,11 +676,19 @@ final groupMembersProvider = FutureProvider.autoDispose
       };
       final networkIds = <String>[];
       final controlsFutures = <Future<NetworkControls?>?>[];
+      final pairings = <String, Future<HubCredentials?>>{};
       for (final id in request.deviceIds) {
         if (!isNetworkMemberId(id)) continue;
         final device = savedNetworkById[networkDeviceIdOf(id)];
         if (device == null || !isGroupable(device.category)) continue;
         networkIds.add(id);
+        if (advertisedHueBridgeId(device.txt['bridgeid']) case final bridge?) {
+          // A keychain that will not answer is no pairing, and no reason to
+          // lose the rest of the group.
+          pairings[id] = ref
+              .watch(hubCredentialsProvider(bridge).future)
+              .then<HubCredentials?>((found) => found, onError: (_) => null);
+        }
         final parts = parseSpecKey(device.specKey);
         controlsFutures.add(
           parts != null
@@ -737,6 +747,7 @@ final groupMembersProvider = FutureProvider.autoDispose
         // contract), leaving a member whose row and runner both report the
         // honest "no spec matched" rather than dropping the device.
         final controls = await controlsFutures[i];
+        final paired = await pairings[id];
         network.add(
           NetworkGroupMember(
             memberId: id,
@@ -747,6 +758,14 @@ final groupMembersProvider = FutureProvider.autoDispose
             capabilities: controls?.capabilities,
             entities: controls?.entities ?? const [],
             stateProbes: controls?.stateProbes ?? const [],
+            hub: controls?.isHub ?? false
+                ? (
+                    bridgeId: advertisedHueBridgeId(device.txt['bridgeid']),
+                    supplied: paired == null
+                        ? const {}
+                        : HueBridgeVocabulary.suppliedBy(paired),
+                  )
+                : null,
           ),
         );
       }
@@ -767,6 +786,8 @@ final networkGroupRunnerProvider = Provider<NetworkGroupRunner>((ref) {
         () => ref
             .read(deviceCredentialStoreProvider)
             .credentials(device.credentialIdentity),
+    hubClient: ref.watch(hubHttpClientProvider),
+    hubCredentials: ref.watch(hubCredentialStoreProvider),
     recordVariants: (record, variants) => ref
         .read(savedNetworkDevicesProvider.notifier)
         .recordVariants(record.id, variants),

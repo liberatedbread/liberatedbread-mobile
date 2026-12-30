@@ -42,10 +42,11 @@ use super::image_upload::{
     brightness_mask, check_payload, declared_max_chunk_size, is_writable, printhead_row_bytes,
     validate_rgb_canvas,
 };
+use super::raster_print::PrintOptions;
 use super::{chunked_writes, CompletionPoll, EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
 use crate::codec::types::encode_command;
 use crate::error::ProtocolError;
-use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
+use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec, PrintChoice};
 use std::collections::HashMap;
 
 /// `protocol_handler` name this module implements.
@@ -56,6 +57,15 @@ const CMD_GET_STATUS: &str = "get_status";
 const CMD_PRINT_REQUEST: &str = "print_request";
 const CMD_FLUSH: &str = "print_data_flush";
 const CMD_EJECT: &str = "eject_paper";
+
+/// `set_intensity`'s one parameter.
+const PARAM_INTENSITY: &str = "intensity";
+
+/// The intensities either side of the spec's default. The spec names no
+/// steps, so these are ours: "values above 150 risk scorching the paper", and
+/// the dark one keeps well short of that.
+const LIGHT_INTENSITY: i64 = 65;
+const DARK_INTENSITY: i64 = 130;
 
 /// The bulk command, which anchors the bulk channel the way
 /// [`CMD_PRINT_REQUEST`] anchors the command channel. Its bytes are the rows.
@@ -95,6 +105,24 @@ const STATUS_POLL_INTERVAL_MS: u32 = 500;
 const LINES_PER_SECOND: u32 = 15;
 const COMPLETE_MARGIN_MS: u32 = 30_000;
 
+/// The darkness this printer can be asked for: light, the spec's own default
+/// and dark. `None` when the spec gives no default between the two.
+pub fn density_choice(spec: &DeviceSpec) -> Option<PrintChoice> {
+    let normal = spec
+        .services
+        .iter()
+        .flat_map(|s| &s.characteristics)
+        .find_map(|c| c.commands.as_ref()?.get(CMD_SET_INTENSITY))?
+        .parameters
+        .as_ref()?
+        .params
+        .get(PARAM_INTENSITY)?
+        .default? as i64;
+    (LIGHT_INTENSITY < normal && normal < DARK_INTENSITY).then(|| {
+        PrintChoice::darkness([LIGHT_INTENSITY, normal, DARK_INTENSITY], CMD_SET_INTENSITY)
+    })
+}
+
 /// Encode one RGB888 canvas as a complete print job. The printer keeps no image
 /// state between jobs, so `frame_index` changes nothing.
 pub fn encode_print_job(
@@ -104,6 +132,25 @@ pub fn encode_print_job(
     height: u32,
     _frame_index: u32,
     max_payload_per_write: usize,
+) -> Result<EncodedFrame, ProtocolError> {
+    encode_with_options(
+        spec,
+        rgb,
+        width,
+        height,
+        max_payload_per_write,
+        PrintOptions::default(),
+    )
+}
+
+/// [`encode_print_job`] with the darkness and label stock the user picked.
+pub fn encode_with_options(
+    spec: &DeviceSpec,
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    max_payload_per_write: usize,
+    options: PrintOptions,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
     check_payload(max_payload_per_write)?;
@@ -139,7 +186,8 @@ pub fn encode_print_job(
         })
     };
 
-    writes.push(command(CMD_SET_INTENSITY, &[])?);
+    let intensity = options.density.map(|v| (PARAM_INTENSITY, v as f64));
+    writes.push(command(CMD_SET_INTENSITY, intensity.as_slice())?);
     let print_request = writes.len();
     writes.push(command(
         CMD_PRINT_REQUEST,

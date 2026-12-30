@@ -38,7 +38,10 @@ String? _objects(_Ask ask) => switch (ask.path) {
     '{"9001":"Blind","9019":1,"5750":7,"3":{"9":87},'
         '"15015":[{"5536":25.0}]}',
   '15004' => '[131073]',
-  '15004/131073' => '{"9001":"Living room","5850":1,"5851":254}',
+  '15004/131073' => '{"9001":"Living room","5850":1,"5851":254,"9039":7}',
+  '15005/131073' => '[7,8,9]',
+  '15005/131073/7' => '{"9001":"Relax"}',
+  '15005/131073/9' => '{"9003":9}',
   _ => null,
 };
 
@@ -48,7 +51,12 @@ class _Gateway {
   final int port;
   final asked = <_Ask>[];
 
-  _Gateway(this._openssl, this.port, String? Function(_Ask ask) answer) {
+  _Gateway(
+    this._openssl,
+    this.port,
+    String? Function(_Ask ask) answer,
+    String? silentOn,
+  ) {
     unawaited(_openssl.stderr.drain<void>());
     // Confirmable requests come one at a time, so a chunk is a message.
     _openssl.stdout.listen((data) {
@@ -72,6 +80,7 @@ class _Gateway {
         body: at < data.length ? utf8.decode(data.sublist(at + 1)) : '',
       );
       asked.add(ask);
+      if (ask.path == silentOn) return;
       final body = answer(ask);
       _openssl.stdin.add([
         // An acknowledgement carrying the answer, on the same id and token.
@@ -90,8 +99,9 @@ class _Gateway {
 
   static Future<_Gateway> start(
     String key,
-    String? Function(_Ask ask) answer,
-  ) async {
+    String? Function(_Ask ask) answer, {
+    String? silentOn,
+  }) async {
     final probe = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = probe.port;
     probe.close();
@@ -100,7 +110,7 @@ class _Gateway {
       ...['-psk', utf8.encode(key).map(_hex).join()],
       ...['-accept', '127.0.0.1:$port'],
     ]);
-    final gateway = _Gateway(process, port, answer);
+    final gateway = _Gateway(process, port, answer, silentOn);
     addTearDown(process.kill);
     // Nothing says when it listens, and the client sends its hello again.
     await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -181,6 +191,28 @@ Future<void> main() async {
         ('Living room', TradfriItemKind.group),
       ]);
       expect(items[1].percentOpen, 75);
+      expect(items.last.currentScene, 7);
+    });
+
+    test('lists a group\'s scenes, named or not', () async {
+      final gateway = await _Gateway.start(_issued, _objects);
+      final client = clientFor(gateway.port);
+      // 8 was removed between the list and the read.
+      expect(await client.scenes('127.0.0.1', _held, 131073), [
+        (id: 7, name: 'Relax'),
+        (id: 9, name: null),
+      ]);
+      expect(await client.scenes('127.0.0.1', _held, 5), isEmpty);
+      await client.send(
+        '127.0.0.1',
+        _held,
+        specYaml: specYaml,
+        commandName: 'group_activate_scene',
+        id: 131073,
+        values: const {'scene_id': '7'},
+      );
+      expect(gateway.asked.last.path, '15004/131073');
+      expect(jsonDecode(gateway.asked.last.body), {'5850': 1, '9039': 7});
     });
 
     test('sends the spec\'s write, and says a refusal', () async {
@@ -234,6 +266,39 @@ Future<void> main() async {
           {'5709': 41942, '5710': 21627},
         ],
       });
+    });
+
+    test('opens for new accessories and restarts, and nothing else', () async {
+      // A gateway that restarts may be gone before it has answered.
+      final gateway = await _Gateway.start(
+        _issued,
+        (_) => '',
+        silentOn: '15011/9030',
+      );
+      final client = TradfriClient(
+        port: gateway.port,
+        timeout: const Duration(seconds: 2),
+      );
+      addTearDown(client.close);
+      Future<void> act(
+        String command, {
+        Map<String, String> values = const {},
+        bool endsSession = false,
+      }) => client.gatewayAction(
+        '127.0.0.1',
+        _held,
+        specYaml: specYaml,
+        commandName: command,
+        values: values,
+        endsSession: endsSession,
+      );
+      await expectLater(
+        act('factory_reset', endsSession: true),
+        throwsA(isA<LanSessionException>()),
+      );
+      expect(gateway.asked, isEmpty);
+      await act('reboot_gateway', endsSession: true);
+      expect(gateway.asked.single.method, 2);
     });
 
     test('a key the gateway does not know says to pair again', () async {
