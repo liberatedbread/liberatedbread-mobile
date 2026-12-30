@@ -865,8 +865,8 @@ Items marked *confirm* were not read on Google's own pages for the audit of
       the youngest that fits). Never a group under 13: the app is not
       directed at children and has an ad.
 - [ ] **Health apps declaration**: fill it in. It is required for every
-      app, on every track, whether or not it has health features (Google's
-      help answer 14738291, read 2026-12-30), and this app has them: it
+      app on a closed, open or production track, whether or not it has
+      health features (Google's help answer 14738291, read 2026-12-30), and this app has them: it
       reads blood pressure cuffs, pulse oximeters, glucose meters,
       thermometers, scales and heart-rate straps over the standard Bluetooth
       profiles, keeps blood-pressure and oximeter history on the phone, and
