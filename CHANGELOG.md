@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Open a radio backup as a plan.** The Radio tab lists the copies read off
+  your radios and opens one, or a backup file, as a new channel plan without
+  the radio. Not yet tried on real hardware.
 - **Import a CHIRP CSV.** Bring a channel list saved by CHIRP in as a new plan,
   or into one you have. Rows the app cannot hold are left out, each with the
   reason.

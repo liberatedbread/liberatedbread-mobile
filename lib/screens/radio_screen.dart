@@ -22,6 +22,7 @@ import '../widgets/name_prompt_dialog.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import 'channel_plan_screen.dart';
 import 'chirp_import.dart';
+import 'radio_backups_screen.dart';
 import 'radio_source_settings_screen.dart';
 import 'radio_suggestion_screen.dart';
 
@@ -73,6 +74,17 @@ class RadioScreen extends ConsumerWidget {
             if (!cablesHere) const _NoCablesNote(),
             const Divider(height: 24),
             _SuggestTile(profile: profile),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('Radio backups'),
+              subtitle: const Text('Open what was read off a radio as a plan.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const RadioBackupsScreen(),
+                ),
+              ),
+            ),
             const Divider(height: 24),
             _PlansHeader(profile: profile),
             if (plans.isEmpty)

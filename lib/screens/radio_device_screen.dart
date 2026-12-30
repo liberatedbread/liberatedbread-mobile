@@ -19,7 +19,7 @@ import '../models/radio_band_limits.dart';
 import '../models/radio_profile.dart';
 import '../models/radio_target.dart';
 import '../providers/channel_plan_provider.dart';
-import '../providers/file_share_provider.dart';
+import '../providers/radio_backup_provider.dart';
 import '../providers/radio_profile_provider.dart';
 import '../providers/radio_programmer_provider.dart';
 import '../providers/saved_radio_provider.dart';
@@ -27,35 +27,15 @@ import '../providers/svc_report_provider.dart';
 import '../services/baofeng_ble_programmer.dart' show RadioWritePreflight;
 import '../services/codeplug_backup_store.dart';
 import '../services/radio_programmer.dart';
-import '../src/rust/api/radio_api.dart' as rust;
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
+import '../widgets/saved_record_actions.dart';
+import '../widgets/share_backup_button.dart';
 import '../widgets/snack.dart';
 import '../widgets/tx_unlock_dialog.dart';
-import '../widgets/saved_record_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'channel_plan_screen.dart';
-
-/// Whether a live radio reporting the firmware in [image] may be programmed
-/// as [modelId]: false when the firmware string names another model.
-typedef BackupFirmwareCheck =
-    Future<bool> Function(String modelId, Uint8List image);
-
-/// The firmware check [RadioDeviceScreen] uses to find backups saved under
-/// a model the image turned out not to be. Overridden in widget tests,
-/// whose fake-async zone never completes a native call.
-final backupFirmwareCheckProvider = Provider<BackupFirmwareCheck>(
-  (ref) => (modelId, image) async {
-    try {
-      final firmware = await rust.uv5RFirmware(image: image);
-      await rust.uv5RCheckFirmware(modelId: modelId, firmware: firmware);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  },
-);
 
 /// A radio, opened from the Nearby list, Saved devices or the USB tab.
 ///
@@ -414,7 +394,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
             kept.length == 1
                 ? '${kept.single.limits.label}: '
                       '${whoseOriginalLimits(kept.single, profile)}, read '
-                      '${_when(kept.single.readAt)}.'
+                      '${localDateAndTime(kept.single.readAt)}.'
                 : '${kept.length} different sets are kept. You choose which '
                       'was this radio\'s.',
           ),
@@ -658,37 +638,19 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       start: 'Reading the radio…',
       body: (programmer) async {
         final (codeplug, _) = await _readAndSave(programmer, profile, backups);
-        final decoded = await decoder.decode(codeplug, profile);
-        final fixed = profile.fixedChannels;
-        if (decoded.channels.isEmpty) {
-          return [
-            'This radio has no channels programmed',
-            if (fixed > 0) ' past its own fixed $fixed',
-            ', so no plan was made. What it does hold was saved as a backup.',
-          ].join();
-        }
-        final plan = await plans.create(
-          name: 'From $_name',
-          radioProfileId: profile.id,
-        );
-        await plans.replaceChannels(
-          plan.id,
-          decoded.channels,
+        final (:plan, :message) = await planFromCodeplug(
+          decoder: decoder,
+          plans: plans,
+          codeplug: codeplug,
           profile: profile,
+          name: 'From $_name',
+          source: 'This radio',
         );
+        if (plan == null) {
+          return '$message What it does hold was saved as a backup.';
+        }
         _readPlanId = plan.id;
-        final n = decoded.channels.length;
-        return [
-          '$n ${n == 1 ? 'channel' : 'channels'} read into "${plan.name}".',
-          if (fixed > 0)
-            'Channels 1-$fixed are the radio\'s own fixed channels: they are '
-                'left out of the plan, and a write leaves them as they are.',
-          if (decoded.hadGaps)
-            'The radio had empty slots between channels. A plan numbers '
-                'its channels from ${profile.firstPlanSlot}, so those gaps '
-                'were closed up — writing '
-                'this plan back would move the channels after them.',
-        ].join(' ');
+        return message;
       },
     );
   }
@@ -776,7 +738,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
             for (final backup in mine)
               ListTile(
                 leading: const Icon(Icons.history),
-                title: Text(_when(backup.takenAt)),
+                title: Text(localDateAndTime(backup.takenAt)),
                 subtitle: Text(
                   backup.modelId == profile.id
                       ? backup.displayName
@@ -787,27 +749,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
                 // The only way a backup leaves the app on iPhone: without it
                 // the factory image taken before a write dies with the app.
                 trailing: ref.watch(hasShareSheetProvider)
-                    ? Builder(
-                        builder: (buttonContext) => IconButton(
-                          tooltip: 'Share backup',
-                          icon: const Icon(Icons.ios_share),
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            try {
-                              await ref.read(shareCodeplugBackupProvider)(
-                                backup,
-                                origin: shareOriginOf(buttonContext),
-                              );
-                            } on Object catch (e) {
-                              messenger.sayError(
-                                e,
-                                fallback: 'Could not share that backup.',
-                                context: 'radio backup share',
-                              );
-                            }
-                          },
-                        ),
-                      )
+                    ? ShareBackupButton(backup)
                     : null,
                 onTap: () => Navigator.of(context).pop(backup),
               ),
@@ -827,7 +769,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       title: 'Restore to $_name?',
       message: [
         'Everything on the radio is replaced with the copy saved '
-            '${_when(chosen.takenAt)}: channels, settings, all of it. Make '
+            '${localDateAndTime(chosen.takenAt)}: channels, settings, all of it. Make '
             'sure the copy is this radio\'s: this app cannot tell one '
             '${profile.displayName} from another.',
         if (seesLimits)
@@ -905,7 +847,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
           ),
         );
         return [
-          'Backup from ${_when(chosen.takenAt)} restored.',
+          'Backup from ${localDateAndTime(chosen.takenAt)} restored.',
           ?settled.said,
           if (current.isBlank)
             'The radio read as blank, so there was nothing to save first.'
@@ -1118,15 +1060,10 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     BackupFirmwareCheck fitsFirmware,
   ) async {
     final tagged = radioProfileById(backup.modelId);
-    if (tagged == null ||
-        tagged.programmingFamily != ProgrammingFamily.serialUv5r ||
-        profile.programmingFamily != ProgrammingFamily.serialUv5r) {
-      return false;
-    }
+    if (tagged == null || !couldBeMistagged(tagged, profile)) return false;
     try {
       final image = (await backups.load(backup)).image;
-      return !await fitsFirmware(tagged.id, image) &&
-          await fitsFirmware(profile.id, image);
+      return await isMistagged(image, tagged, profile, fitsFirmware);
     } on Exception catch (error) {
       // One unreadable file hides that backup, not the whole list. An Error
       // is a bug, not an unreadable file, and is not swallowed.
@@ -1295,7 +1232,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
               leading: const Icon(Icons.lock_outline),
               title: Text(each.limits.label),
               subtitle: Text(
-                'Read ${_when(each.readAt)}: '
+                'Read ${localDateAndTime(each.readAt)}: '
                 '${whoseOriginalLimits(each, profile)}.',
               ),
               onTap: () => Navigator.of(context).pop(each),
@@ -1459,7 +1396,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     final backup = _writingOver;
     final which = backup == null
         ? null
-        : '${backup.displayName}, saved ${_when(backup.takenAt)}, under '
+        : '${backup.displayName}, saved ${localDateAndTime(backup.takenAt)}, under '
               '"Restore a backup"';
     final copy = which == null
         ? null
@@ -1511,11 +1448,6 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
 
   void _onProgress(RadioProgressEvent event) {
     if (mounted) setState(() => _progress = event);
-  }
-
-  static String _when(DateTime at) {
-    final local = at.toLocal();
-    return '${isoDate(local)} ${clockTime(local, seconds: false)}';
   }
 }
 

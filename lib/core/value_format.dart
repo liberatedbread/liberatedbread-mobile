@@ -249,6 +249,12 @@ String clockTime(DateTime when, {bool seconds = true}) =>
     '${twoDigits(when.hour)}:${twoDigits(when.minute)}'
     '${seconds ? ':${twoDigits(when.second)}' : ''}';
 
+/// [when] as `2026-08-01 14:05`, on this device's clock.
+String localDateAndTime(DateTime when) {
+  final local = when.toLocal();
+  return '${isoDate(local)} ${clockTime(local, seconds: false)}';
+}
+
 /// [mm] to a hundredth, without zeros that say nothing: 3, 2.5, 0.25.
 String formatMm(double mm) =>
     '${(mm * 100).round() / 100}'.replaceFirst(RegExp(r'\.0$'), '');
