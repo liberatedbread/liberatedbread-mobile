@@ -85,7 +85,9 @@ PhoneMusicTarget? phoneMusicTarget(
       'brightness',
       'level',
     };
-    if (action.userParams.every(known.contains)) {
+    // An x and y cannot say how bright, which is what swells with the sound.
+    if (action.userParams.every(known.contains) &&
+        !action.userParams.contains('x')) {
       return PhoneMusicTarget(
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,

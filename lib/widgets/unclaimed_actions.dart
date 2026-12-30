@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
 import '../services/spec_codec.dart';
+import 'filter_menu.dart';
 import 'small_spinner.dart';
 
 /// One resolved action as [UnclaimedActions] needs to know it: its role, and
@@ -24,6 +25,9 @@ class UnclaimedAction {
   /// The choices the spec lists for the value, where it lists any.
   final List<({double value, String label})> choices;
 
+  /// Which of [choices] the device says it is on, where it says.
+  final double? current;
+
   const UnclaimedAction({
     required this.role,
     required this.takesValue,
@@ -31,6 +35,7 @@ class UnclaimedAction {
     this.max,
     this.unit,
     this.choices = const [],
+    this.current,
   });
 
   /// A Bluetooth action. Its bounds are the encoder's raw numbers, so no unit
@@ -47,11 +52,17 @@ class UnclaimedAction {
 
   /// A network action. [options] is the entity's own list, which belongs to
   /// whichever of its actions is a picker, unless the action has its own.
+  /// [effects] is what the device itself calls its effects, for a spec that
+  /// can only say they are numbered; [effect] is the one it is on.
   factory UnclaimedAction.network(
     NetworkActionDto action, {
     List<NetworkOptionDto> options = const [],
+    List<({double value, String label})> effects = const [],
+    double? effect,
   }) {
     final single = action.userParams.length == 1;
+    final listed = action.choices.isEmpty ? options : action.choices;
+    final isEffect = action.role == 'set_effect';
     return UnclaimedAction(
       role: action.role,
       takesValue: action.userParams.isNotEmpty,
@@ -60,11 +71,12 @@ class UnclaimedAction {
       unit: displayUnit(action.unit),
       choices: [
         if (single && _pickerRoles.contains(action.role))
-          for (final option
-              in action.choices.isEmpty ? options : action.choices)
+          for (final option in listed)
             if (double.tryParse(option.raw) case final value?)
-              (value: value, label: option.label),
+              (value: value, label: humanizeName(option.label)),
+        if (single && isEffect && listed.isEmpty) ...effects,
       ],
+      current: isEffect ? effect : null,
     );
   }
 
@@ -227,9 +239,8 @@ class UnclaimedActions extends StatelessWidget {
 /// The control for one valued action: the listed choices as a menu, or a
 /// slider over the declared range.
 ///
-/// Nothing is selected until the user picks: no reading says where the device
-/// stands on a role its card did not know, so a position here would be made
-/// up.
+/// Nothing is selected until the user picks, unless a reading says where the
+/// device stands: a position here would be made up.
 class _ValuedAction extends StatefulWidget {
   final UnclaimedAction action;
 
@@ -244,6 +255,13 @@ class _ValuedAction extends StatefulWidget {
 
 class _ValuedActionState extends State<_ValuedAction> {
   double? _picked;
+
+  @override
+  void didUpdateWidget(_ValuedAction old) {
+    super.didUpdateWidget(old);
+    // The device has moved on from what was picked here, or got there.
+    if (old.action.current != widget.action.current) _picked = null;
+  }
 
   Future<void> _pick(double value) async {
     final before = _picked;
@@ -261,20 +279,30 @@ class _ValuedActionState extends State<_ValuedAction> {
     final label = UnclaimedActions.labelFor(action.role);
     final enabled = widget.onSend != null;
     final text = Theme.of(context).textTheme;
+    if (action.choices.length > FilterMenu.longList) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: FilterMenu(
+          label: label,
+          value: _picked ?? action.current,
+          choices: action.choices,
+          onPick: enabled ? (value) => unawaited(_pick(value)) : null,
+        ),
+      );
+    }
     if (action.choices.isNotEmpty) {
+      final value = _picked ?? action.current;
       return Row(
         children: [
           Expanded(child: Text(label, style: text.bodyMedium)),
           DropdownButton<double>(
             hint: const Text('Choose'),
-            value: action.choices.any((c) => c.value == _picked)
-                ? _picked
-                : null,
+            value: action.choices.any((c) => c.value == value) ? value : null,
             items: [
               for (final choice in action.choices)
                 DropdownMenuItem(
                   value: choice.value,
-                  child: Text(humanizeName(choice.label)),
+                  child: Text(choice.label),
                 ),
             ],
             onChanged: enabled

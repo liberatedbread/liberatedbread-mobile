@@ -31,6 +31,7 @@ import '../services/json_fields.dart';
 import '../services/mqtt_session.dart' show MqttMessage;
 import '../services/kasa_control_service.dart';
 import '../services/lan_session.dart';
+import '../services/light_effect_list.dart';
 import '../services/network_command_sender.dart';
 import '../services/popled_udp_image_link.dart';
 import '../services/plain_lan_control_service.dart';
@@ -882,6 +883,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       if (mounted) setState(() => _loading = false);
       _startStatePoll();
       unawaited(_refreshQuerySources());
+      unawaited(_fetchEffects());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1994,6 +1996,31 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     if (mounted) setState(() {});
   }
 
+  /// What the device calls its effects, for a light whose spec can only say
+  /// they are numbered. Asked for once a load and not with every poll: these
+  /// are small controllers.
+  List<({double value, String label})> _effects = const [];
+
+  Future<void> _fetchEffects() async {
+    final unnamed = _entities.any(
+      (e) =>
+          e.platform == 'light' &&
+          e.options.isEmpty &&
+          e.actions.any(
+            (a) => a.role == 'set_effect' && a.max == null && a.choices.isEmpty,
+          ),
+    );
+    if (!unnamed) return;
+    final names = await fetchEffectNames(
+      codec: ref.read(specCodecProvider),
+      specYaml: widget.controls.specYaml,
+      sender: _sender,
+    );
+    if (names != null && mounted) {
+      setState(() => _effects = effectChoices(names));
+    }
+  }
+
   /// Send one action, with its read-back values fetched fresh first.
   ///
   /// Every failure is caught and reported here, so the answer is the only way a
@@ -2679,6 +2706,8 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // `color_temperature`, Yeelight's `color_temp`.
           initialColorTemperature:
               (roles['color_temperature'] ?? roles['color_temp'])?.number,
+          effects: _effects,
+          initialEffect: roles['effect']?.number,
           supportsSegments:
               widget.device.txt['support']?.contains('set_segment_rgb') ??
               false,

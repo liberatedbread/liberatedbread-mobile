@@ -486,6 +486,9 @@ class FakeSpecCodec implements SpecCodec {
         );
   }
 
+  /// The options of the last [encodeImageFrame].
+  Map<String, int>? encodeImageOptions;
+
   @override
   Future<ImageWritePlanDto> encodeImageFrame({
     required String specYaml,
@@ -494,7 +497,9 @@ class FakeSpecCodec implements SpecCodec {
     required List<int> rgb,
     required int frameIndex,
     required int maxPayloadPerWrite,
+    Map<String, int> options = const {},
   }) async {
+    encodeImageOptions = options;
     encodeImageCalls.add((
       specYaml: specYaml,
       width: width,

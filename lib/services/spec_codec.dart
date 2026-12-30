@@ -45,6 +45,7 @@ export '../src/rust/api/device_api.dart'
         FormatFieldDto,
         DecodedValueDto,
         ImageUploadDto,
+        UploadOptionDto,
         PanelProbeDto,
         PanelResolutionDto,
         ImageWriteDto,
@@ -354,6 +355,7 @@ abstract class SpecCodec {
   /// [rgb] is row-major, `width * height * 3` bytes. [frameIndex] sequences
   /// consecutive frames of an animation, and [maxPayloadPerWrite] is the
   /// usable bytes per BLE write (ATT MTU - 3; 20 when the MTU is unknown).
+  /// [options] is what was chosen of [ImageUploadDto.uploadOptions].
   Future<ImageWritePlanDto> encodeImageFrame({
     required String specYaml,
     required int width,
@@ -361,6 +363,7 @@ abstract class SpecCodec {
     required List<int> rgb,
     required int frameIndex,
     required int maxPayloadPerWrite,
+    Map<String, int> options = const {},
   });
 
   /// A looping animation as one upload the device then plays by itself, for a

@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/widgets/entity_sensor_card.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../helpers/host_rust_lib.dart';
+import '../helpers/until.dart';
 
 const _envSensing = '0000181a-0000-1000-8000-00805f9b34fb';
 const _tempChar = '00002a6e-0000-1000-8000-00805f9b34fb';
@@ -40,26 +41,19 @@ const _tempChar = '00002a6e-0000-1000-8000-00805f9b34fb';
 Future<void> _pumpUntilFound(
   WidgetTester tester,
   Widget widget,
-  Finder target, {
-  Duration timeout = const Duration(seconds: 10),
-}) async {
+  Finder target,
+) async {
   await tester.runAsync(() async {
     await tester.pumpWidget(widget);
   });
-  final deadline = DateTime.now().add(timeout);
-  while (target.evaluate().isEmpty) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail(
-        '$target did not appear within ${timeout.inSeconds}s. The card is '
-        'showing: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}',
-      );
-    }
-    // Real time for the isolate, then a frame for whatever it completed.
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
-    await tester.pump();
-  }
+  await pumpUntilTrue(
+    tester,
+    () => target.evaluate().isNotEmpty,
+    what: '$target',
+    describe: () =>
+        'the card is showing '
+        '${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}',
+  );
 }
 
 void main() {

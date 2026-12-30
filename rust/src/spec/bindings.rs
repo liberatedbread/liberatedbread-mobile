@@ -175,7 +175,7 @@ const SET_BRIGHTNESS: RoleSpec = RoleSpec {
 const SET_COLOR: RoleSpec = RoleSpec {
     role: "set_color",
     aliases: &["set_color"],
-    fallback_exact: &["set_color", "set_rgb_color"],
+    fallback_exact: &["set_color", "set_rgb_color", "set_color_xy"],
     fallback_suffixes: &[],
     // Ember's `set_led_color` packs brightness into the same write, so the
     // color role may carry the brightness value along.
@@ -187,6 +187,10 @@ const SET_COLOR: RoleSpec = RoleSpec {
 /// How a light that thinks in hues spells a colour, where most take three
 /// channels. Hue and saturation must both be there; `value` is how bright.
 const HUE_PARAMS: &[&str] = &["hue", "saturation", "value"];
+
+/// And how one that thinks in CIE 1931 chromaticity does. Both must be there.
+/// Neither says how bright, so brightness stays a command of its own.
+const XY_PARAMS: &[&str] = &["x", "y"];
 
 /// A role a spec must OPT INTO by binding it in an entity's `commands:` map —
 /// no name inference. Every role below is this shape: they were added after
@@ -483,6 +487,10 @@ fn resolve_bound_value<'a>(
             .or_else(|| {
                 (role == SET_VALUE_ROLE && fixed.is_empty())
                     .then(|| qualify_read_back(entity, service, characteristic, name, command))?
+            })
+            .or_else(|| {
+                (role == SET_EFFECT.role && fixed.is_empty())
+                    .then(|| qualify_effect(service, characteristic, name, command))?
             });
         Some(action)
     })
@@ -540,6 +548,59 @@ fn qualify_defaulted<'a>(
         min: declared.min,
         max: declared.max,
         fixed_values: fixed.to_vec(),
+        needs_current: false,
+    })
+}
+
+/// An effect that goes out with something else to choose: Happy Lighting's
+/// `set_mode` (`mode`, `speed`), an SP6xxE's `mode` and `effect`.
+///
+/// Two values are ambiguous for a role with one control. An effect has a card
+/// that draws a picker and a slider for each of the rest, so all that has to be
+/// known is how far each goes: whole numbers, with bounds or a list, as sent.
+fn qualify_effect<'a>(
+    service: &'a Service,
+    characteristic: &'a Characteristic,
+    name: &'a str,
+    command: &'a Command,
+) -> Option<ResolvedAction<'a>> {
+    if command.advanced
+        || unsupported_write_kind(characteristic, command).is_some()
+        || !is_writable(characteristic)
+    {
+        return None;
+    }
+    let params = &command.parameters.as_ref()?.params;
+    let mut open: Vec<&str> = Vec::new();
+    for element in command.template.as_ref()? {
+        let TemplateElement::Param(param) = element else {
+            continue;
+        };
+        let declared = params.get(param.as_str())?;
+        if !declared.is_user_settable() || open.contains(&param.as_str()) {
+            continue;
+        }
+        let bounded = matches!((declared.min, declared.max), (Some(min), Some(max)) if min < max)
+            || declared.allowed.as_ref().is_some_and(|a| !a.is_empty());
+        if !bounded
+            || declared.value_type.integer_range().is_none()
+            || declared.value_type == ValueType::Float32
+            || declared.scale.is_some()
+            || declared.value_offset.is_some()
+        {
+            return None;
+        }
+        open.push(param);
+    }
+    (open.len() > 1).then_some(ResolvedAction {
+        role: SET_EFFECT.role,
+        service,
+        characteristic,
+        command_name: Some(name),
+        user_params: open,
+        min: None,
+        max: None,
+        fixed_values: Vec::new(),
         needs_current: false,
     })
 }
@@ -1204,7 +1265,16 @@ fn qualify<'a>(
             .iter()
             .any(|e| matches!(e, TemplateElement::Param(name) if name == wanted))
     };
-    let by_hue = role.role == SET_COLOR.role && takes("hue") && takes("saturation");
+    // The colour's other spellings, each whole or not at all.
+    let spelled: &[&str] = if role.role != SET_COLOR.role {
+        &[]
+    } else if takes("hue") && takes("saturation") {
+        HUE_PARAMS
+    } else if XY_PARAMS.iter().all(|p| takes(p)) {
+        XY_PARAMS
+    } else {
+        &[]
+    };
     for element in template {
         let TemplateElement::Param(param_name) = element else {
             continue;
@@ -1215,8 +1285,7 @@ fn qualify<'a>(
         if fixed.iter().any(|(name, _)| name == param_name) {
             continue;
         }
-        if role.user_params.contains(&param_name.as_str())
-            || (by_hue && HUE_PARAMS.contains(&param_name.as_str()))
+        if role.user_params.contains(&param_name.as_str()) || spelled.contains(&param_name.as_str())
         {
             user_params.push(param_name);
             continue;
@@ -1236,7 +1305,7 @@ fn qualify<'a>(
     }
 
     for required in role.required_user_params {
-        if !by_hue && !user_params.contains(required) {
+        if spelled.is_empty() && !user_params.contains(required) {
             return None;
         }
     }
@@ -2636,6 +2705,69 @@ entities:
         actions.iter().map(|a| a.role).collect()
     }
 
+    /// An effect picked together with something else, which the light's card
+    /// draws, and the two shapes no card could.
+    #[test]
+    fn an_effect_may_bring_its_other_settings() {
+        let resolved = |template: &str, parameters: &str| {
+            let spec = spec_with(
+                r#"
+  - name: Strip
+    platform: light
+    commands:
+      set_effect: set_mode
+"#,
+                &format!(
+                    r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Control
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Write
+        properties: [write]
+        commands:
+          set_mode:
+            description: An effect
+            template: [187, {template}]
+            parameters:
+{parameters}
+"#
+                ),
+            );
+            actions_for(&spec)
+                .iter()
+                .map(|a| (a.role, a.user_params.join(","), a.min, a.max))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            resolved(
+                r#""{mode}", "{pad}", "{speed}""#,
+                "              mode: {type: uint8, min: 0, max: 255}
+              pad: {type: uint8, default: 0}
+              speed: {type: uint8, min: 0, max: 255}"
+            ),
+            [("set_effect", "mode,speed".to_string(), None, None)]
+        );
+        for rest in [
+            "{type: uint8}",
+            "{type: bytes, max_length: 4}",
+            "{type: float32, min: 0, max: 1}",
+            "{type: uint8, min: 0, max: 100, scale: 0.1}",
+        ] {
+            assert_eq!(
+                resolved(
+                    r#""{mode}", "{rest}""#,
+                    &format!(
+                        "              mode: {{type: uint8, min: 0, max: 255}}
+              rest: {rest}"
+                    )
+                ),
+                [],
+                "{rest}"
+            );
+        }
+    }
+
     /// example-bulb's shape: explicit role map, fixed on/off, parameterized
     /// brightness and color.
     #[test]
@@ -3328,6 +3460,46 @@ entities:
             ["hue", "saturation", "value"]
         );
         assert!(resolved(r#"[1, "{hue}"]"#).is_empty());
+    }
+
+    /// A Hue bulb takes CIE x and y, under a name nothing binds. Half a colour
+    /// is still none.
+    #[test]
+    fn color_command_may_take_xy_without_a_binding() {
+        let resolved = |template: &str| {
+            let spec = spec_with(
+                r#"
+  - name: Light
+    platform: light
+"#,
+                &format!(
+                    r#"
+  - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+    name: Light
+    characteristics:
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: Colour
+        properties: [write]
+        commands:
+          set_color_xy:
+            description: Set the colour
+            template: {template}
+            parameters:
+              x: {{type: uint16, min: 0, max: 65535}}
+              y: {{type: uint16, min: 0, max: 65535}}
+"#
+                ),
+            );
+            actions_for(&spec)
+                .iter()
+                .map(|a| (a.role, a.user_params.join(",")))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            resolved(r#"["{x}", "{y}"]"#),
+            [("set_color", "x,y".to_string())]
+        );
+        assert!(resolved(r#"["{x}"]"#).is_empty());
     }
 
     // ── set_value (number / climate setpoints) ─────────────────────────────

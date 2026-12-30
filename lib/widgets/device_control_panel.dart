@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/light_modes.dart';
 import '../core/device_category.dart';
 import '../core/hex.dart';
+import '../core/plain_commands.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/health_measurement_plan.dart';
 import '../providers/ble_session_provider.dart';
@@ -45,6 +47,7 @@ import 'standard_treadmill_card.dart';
 import 'switch_control_card.dart';
 import 'treadmill_control_card.dart';
 import 'typed_characteristic_widget.dart';
+import 'typed_command_widget.dart';
 import '../core/mono_text.dart';
 import 'phone_music_card.dart';
 import 'print/print_label_entry.dart';
@@ -405,6 +408,11 @@ class DeviceControlPanel extends ConsumerWidget {
     // Matched by the characteristics the light binds, against what was
     // discovered — the same test that let the entity through above — so the
     // spec's service spelling never has to agree with the peripheral's.
+    //
+    // Only where light is what the thing is for. A mug or a toy has a light
+    // too, beside its settings, and those are judged command by command below.
+    final lightsFirst =
+        category == DeviceCategory.light || category == DeviceCategory.display;
     final lightChars = <String>{
       for (final control in listedControls)
         if (control.entity.platform == 'light') ...[
@@ -414,9 +422,11 @@ class DeviceControlPanel extends ConsumerWidget {
             normalizeUuid(state),
         ],
     };
-    bool drawnByLightCard(BleDiscoveredService service) => service
-        .characteristics
-        .any((c) => lightChars.contains(normalizeUuid(c.uuid)));
+    bool drawnByLightCard(BleDiscoveredService service) =>
+        lightsFirst &&
+        service.characteristics.any(
+          (c) => lightChars.contains(normalizeUuid(c.uuid)),
+        );
 
     // And for any device, a service that is nothing but readings already on
     // screen: a light's Battery Service drew "Battery 85 %" a second time,
@@ -518,6 +528,41 @@ class DeviceControlPanel extends ConsumerWidget {
         for (var i = 0; i < services.length; i++)
           if (foldedService(services[i]) || !describedBySpec(services[i])) i,
     };
+    // What went under Advanced with them that somebody would look for: a
+    // thermometer's units, a cuff's clock. A light's are named one by one in
+    // [lightModesOf], which leaves the rest out on purpose; a lock's stay
+    // where it takes a decision to reach them.
+    final more =
+        <({String serviceUuid, CharacteristicDto char, Set<String> names})>[];
+    if (match != null &&
+        !sessionClosed &&
+        !lightsFirst &&
+        category != DeviceCategory.lock) {
+      final seenCommands = <String>{};
+      final now = clock.now();
+      for (final i in advancedPositions) {
+        for (final char in services[i].characteristics) {
+          final uuid = normalizeUuid(char.uuid);
+          if (healthPlan?.handledCharacteristicUuids.contains(uuid) ?? false) {
+            continue;
+          }
+          final specChar = specCharFor(services[i], char);
+          final names = {
+            for (final command in specChar?.commands ?? const <CommandDto>[])
+              if (isPlainCommand(command, now) &&
+                  !cardCommands.contains('$uuid|${command.name}') &&
+                  seenCommands.add('$uuid|${command.name}'))
+                command.name,
+          };
+          if (names.isEmpty) continue;
+          more.add((
+            serviceUuid: services[i].uuid,
+            char: specChar!,
+            names: names,
+          ));
+        }
+      }
+    }
     // ...but only when that leaves something on screen. A matched spec whose
     // entities resolved nothing on this unit has only its GATT tree to show,
     // and hiding it would leave a header and one closed row.
@@ -580,6 +625,10 @@ class DeviceControlPanel extends ConsumerWidget {
         current: match == null ? null : specKeyFor(match.spec),
       ),
     );
+    final discovered = {
+      for (final service in services)
+        for (final char in service.characteristics) normalizeUuid(char.uuid),
+    };
     final leading = <Widget>[
       if (header != null)
         KeyedSubtree(key: const ValueKey('connected-header'), child: header),
@@ -733,14 +782,17 @@ class DeviceControlPanel extends ConsumerWidget {
           controls: listedControls,
           specYaml: match!.yaml,
           spec: match.spec,
+          discovered: discovered,
           category: category,
         ),
       // Only where light is what the thing is for: a mug has a coloured light
       // too, and a thermostat has a clock.
-      if (match != null &&
-          (category == DeviceCategory.light ||
-              category == DeviceCategory.display)) ...[
-        if (lightModesOf(match.spec, match.spec.entities.where(forThisDevice))
+      if (match != null && lightsFirst) ...[
+        if (lightModesOf(
+              match.spec,
+              match.spec.entities.where(forThisDevice),
+              discovered: discovered,
+            )
             case final modes when modes.isNotEmpty)
           LightModesCard(
             key: const ValueKey('light-modes-card'),
@@ -766,6 +818,34 @@ class DeviceControlPanel extends ConsumerWidget {
           deviceId: deviceId,
           readings: readings,
           specYaml: match!.yaml,
+        ),
+      if (groupAdvanced && more.isNotEmpty)
+        Card(
+          key: const ValueKey('more-commands'),
+          margin: _listCardMargin,
+          child: ExpansionTile(
+            key: const PageStorageKey('more-commands-tile'),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: const Icon(Icons.tune),
+            title: Text(
+              category == DeviceCategory.sensor ? 'Settings' : 'More commands',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            children: [
+              for (final (:serviceUuid, :char, :names) in more)
+                TypedCommandWidget(
+                  deviceId: deviceId,
+                  serviceUuid: serviceUuid,
+                  specYaml: match.yaml,
+                  specChar: char,
+                  excludedCommands: {
+                    for (final command in char.commands)
+                      if (!names.contains(command.name)) command.name,
+                  },
+                ),
+            ],
+          ),
         ),
       if (match != null && recordedEntity(match.spec) != null)
         ReadingHistoryCard(
@@ -1406,6 +1486,9 @@ class _ControlsSection extends StatefulWidget {
   /// brightness unit.
   final DeviceSpecDto spec;
 
+  /// The characteristics this unit has, however its spec's family is made.
+  final Set<String> discovered;
+
   /// The matched spec's device class, for the controls whose meaning depends
   /// on it — a lock's switch is its bolt.
   final DeviceCategory? category;
@@ -1416,6 +1499,7 @@ class _ControlsSection extends StatefulWidget {
     required this.controls,
     required this.specYaml,
     required this.spec,
+    required this.discovered,
     this.category,
   });
 
@@ -1465,6 +1549,7 @@ class _ControlsSectionState extends State<_ControlsSection>
                 entity: control.entity,
                 specYaml: specYaml,
                 spec: spec,
+                discovered: widget.discovered,
               ),
               'number' || 'climate' => SetpointControlCard(
                 deviceId: deviceId,
@@ -1480,6 +1565,7 @@ class _ControlsSectionState extends State<_ControlsSection>
                 // Every momentary action on a lock asks first: BioKey's
                 // Unlock is a `button`, and it opened on one tap.
                 isLock: category == DeviceCategory.lock,
+                spec: spec,
               ),
               _ => SwitchControlCard(
                 deviceId: deviceId,

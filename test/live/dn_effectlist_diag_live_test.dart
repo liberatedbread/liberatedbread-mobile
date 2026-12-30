@@ -14,6 +14,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_blue_plus_linux/flutter_blue_plus_linux.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/hex.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart'
@@ -25,9 +26,6 @@ import 'dn_live_harness.dart';
 
 const _w = 20;
 const _h = 20;
-
-String _hex(List<int> b) =>
-    b.map((x) => x.toRadixString(16).padLeft(2, '0')).join('');
 
 void main() {
   test(
@@ -111,7 +109,7 @@ void main() {
         final notifs = <String>[];
         final sub = ble
             .subscribeCharacteristic(deviceId, ddpService, ddpNotify)
-            .listen((b) => notifs.add(_hex(b)));
+            .listen((b) => notifs.add(bytesToHex(b, separator: '')));
         final el = await codec.encodeCommand(
           specYaml: specYaml,
           charUuid: ddpWrite,

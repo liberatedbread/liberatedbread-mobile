@@ -242,6 +242,7 @@ pub struct DeviceSpecDto {
 /// `crate::protocol`. The UI renders the full editor when [`Self::encodable`]
 /// and an honest "not wired up yet" state otherwise, so new specs light up by
 /// data alone once their handler lands.
+#[flutter_rust_bridge::frb]
 #[derive(Debug, Clone)]
 pub struct ImageUploadDto {
     /// The spec's `protocol_handler` name, e.g. `daniao_ddp`.
@@ -267,6 +268,42 @@ pub struct ImageUploadDto {
     /// Fastest supported frame flip in milliseconds, when the spec knows it.
     pub min_frame_interval_ms: Option<u32>,
     pub default_frame_interval_ms: Option<u32>,
+    /// What [`encode_image_frame_with_options`] can be told about a picture,
+    /// for a device whose pictures carry settings. Empty for the rest.
+    #[frb(default = "const []")]
+    pub upload_options: Vec<UploadOptionDto>,
+    /// The most one-bit pixel data a picture may take, where there are
+    /// `upload_options`: how long a scrolling message can be.
+    pub max_bitmap_bytes: Option<u32>,
+}
+
+/// One setting that travels with a picture, such as how a badge moves it.
+#[derive(Debug, Clone)]
+pub struct UploadOptionDto {
+    pub name: String,
+    /// What to call it on screen.
+    pub label: String,
+    pub allowed: Vec<i32>,
+    /// One for each of `allowed`.
+    pub labels: Vec<String>,
+    pub default_value: i32,
+    /// The values under which a picture wider than the panel scrolls through
+    /// it instead of being cut off.
+    pub wide: Vec<i32>,
+}
+
+impl From<crate::protocol::UploadOption> for UploadOptionDto {
+    fn from(o: crate::protocol::UploadOption) -> Self {
+        let narrow = |values: Vec<i64>| values.into_iter().map(|v| v as i32).collect();
+        Self {
+            name: o.name.to_string(),
+            label: o.label.to_string(),
+            allowed: narrow(o.allowed),
+            labels: o.labels,
+            default_value: o.default as i32,
+            wide: narrow(o.wide),
+        }
+    }
 }
 
 /// A panel's real pixel resolution, resolved from the device's advertisement.
@@ -1315,6 +1352,7 @@ fn image_upload_dto(spec: &DeviceSpec) -> Option<ImageUploadDto> {
     let encodable = handler
         .as_deref()
         .is_some_and(|name| crate::protocol::image_upload_handler(name).is_some());
+    let options = crate::protocol::image_upload_handler_of(spec).and_then(|h| h.options);
     Some(ImageUploadDto {
         handler,
         encodable,
@@ -1328,6 +1366,10 @@ fn image_upload_dto(spec: &DeviceSpec) -> Option<ImageUploadDto> {
         max_frames: feature.max_frames,
         min_frame_interval_ms: feature.min_frame_interval_ms,
         default_frame_interval_ms: feature.default_frame_interval_ms,
+        upload_options: options
+            .map(|o| (o.list)(spec).into_iter().map(Into::into).collect())
+            .unwrap_or_default(),
+        max_bitmap_bytes: options.map(|o| (o.max_bitmap_bytes)(spec) as u32),
     })
 }
 
@@ -6855,6 +6897,54 @@ pub fn encode_image_frame(
         max_payload_per_write as usize,
     )?;
     image_plan_dto(&spec, frame, frame_index)
+}
+
+/// [`encode_image_frame`] for one picture with settings of its own: `options`
+/// holds values for any of [`ImageUploadDto::upload_options`], and the rest
+/// keep their defaults.
+pub fn encode_image_frame_with_options(
+    spec_yaml: String,
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+    max_payload_per_write: u32,
+    options: HashMap<String, i32>,
+) -> anyhow::Result<ImageWritePlanDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let handler = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.options);
+    let Some(handler) = handler else {
+        return Err(crate::error::ProtocolError::ImageUploadUnsupported {
+            reason: "this device's pictures take no settings".to_string(),
+        }
+        .into());
+    };
+    let known = (handler.list)(&spec);
+    for (name, value) in &options {
+        if !known
+            .iter()
+            .any(|o| o.name == name && o.allowed.contains(&i64::from(*value)))
+        {
+            return Err(crate::error::ProtocolError::ParameterValueInvalid {
+                name: name.clone(),
+                value: value.to_string(),
+                reason: "not one of the choices".to_string(),
+            }
+            .into());
+        }
+    }
+    let chosen = options
+        .into_iter()
+        .map(|(name, value)| (name, i64::from(value)))
+        .collect();
+    let frame = (handler.encode)(
+        &spec,
+        &rgb,
+        width,
+        height,
+        max_payload_per_write as usize,
+        &chosen,
+    )?;
+    image_plan_dto(&spec, frame, 0)
 }
 
 /// Encode a looping animation as ONE upload the device then plays by itself,

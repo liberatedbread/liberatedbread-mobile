@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:convert';
 
 import '../core/device_category.dart';
 import '../core/error_text.dart';
@@ -17,6 +16,7 @@ import '../widgets/led_image_widget.dart' show maxInitialFixedCanvas;
 import 'ble_connect_within.dart';
 import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
+import 'light_effect_list.dart';
 import 'network_command_sender.dart';
 import 'panel_size_query.dart';
 import 'saved_network_device_store.dart';
@@ -1082,7 +1082,12 @@ class NetworkGroupRunner {
       var effectsMissing = 0;
       for (final effect in plan.rainbowEffects) {
         if (stop.stopped) break;
-        final index = await _rainbowIndex(specYaml, sender);
+        final names = await fetchEffectNames(
+          codec: _codec,
+          specYaml: specYaml,
+          sender: sender,
+        );
+        final index = names == null ? null : rainbowEffectIndex(names);
         if (index == null) {
           effectsMissing++;
           continue;
@@ -1338,32 +1343,6 @@ class NetworkGroupRunner {
       await sender.close();
     }
   }
-
-  /// Ask the device which of its effects is the rainbow. Numbered by the build
-  /// it runs, so never assumed; a device that will not say gets no effect.
-  Future<int?> _rainbowIndex(
-    String specYaml,
-    NetworkCommandSender sender,
-  ) async {
-    try {
-      final request = await _codec.renderNetworkHttpStateRequest(
-        specYaml: specYaml,
-        stateCommand: _effectListPath,
-        values: await sender.currentCredentials(),
-      );
-      final names = jsonDecode(await sender.sendHttpRequest(request));
-      return names is List
-          ? rainbowEffectIndex([for (final n in names) '$n'])
-          : null;
-    } catch (e) {
-      Log.net.debug('could not list effects: $e');
-      return null;
-    }
-  }
-
-  /// Where the one catalogue device with an effect list keeps it (WLED). An
-  /// action declares what it writes and not where its choices are listed.
-  static const _effectListPath = '/json/eff';
 
   bool _needsDescription(GroupNetworkPlan plan) {
     // Asked of the sender, which owns the list. This was a fourth copy of it

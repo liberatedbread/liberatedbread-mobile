@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
+import '../core/gatt_read_policy.dart';
 import '../core/sensor_reading_level.dart';
 import '../providers/entity_poll_provider.dart';
 import '../services/spec_codec.dart';
@@ -35,9 +36,10 @@ import 'entity_value.dart';
 /// The read/notify/decode plumbing lives in [EntityValueBuilder], shared with
 /// the control cards; this widget owns only the sensor presentation.
 ///
-/// A reading the device has to be asked for ([EntityDto.poll]) carries a
-/// refresh button where a streaming one carries the "updates live" mark: it
-/// does NOT update by itself, and the way to get a newer value is to ask.
+/// A reading the device has to be asked for ([EntityDto.poll]), or that is
+/// only ever read, carries a refresh button where a streaming one carries the
+/// "updates live" mark: it does NOT update by itself, and the way to get a
+/// newer value is to ask.
 class EntitySensorCard extends ConsumerWidget {
   final String deviceId;
   final String serviceUuid;
@@ -86,8 +88,20 @@ class EntitySensorCard extends ConsumerWidget {
     // The reply lands on the characteristic the builder below is already
     // subscribed to, so asking is all a refresh has to do. A request that
     // fails leaves the reading on screen as it was; the next one may land.
+    final stateChar = entity.stateCharacteristic;
     final VoidCallback? refresh = poll == null
-        ? null
+        ? stateChar == null ||
+                  entity.canNotify ||
+                  !entity.hasFormat ||
+                  !allowsAutomaticGattRead(stateChar)
+              ? null
+              : () => ref
+                    .read(
+                      readingRefreshProvider(
+                        readingRefreshKey(deviceId, serviceUuid, stateChar),
+                      ).notifier,
+                    )
+                    .wrote()
         : () => unawaited(
             ref
                 .read(entityPollProvider)
@@ -105,9 +119,8 @@ class EntitySensorCard extends ConsumerWidget {
     );
   }
 
-  /// What sits in the corner of the card: a way to ask again for a polled
-  /// reading, the "updates live" mark for one that streams, nothing for one
-  /// that is read once.
+  /// What sits in the corner of the card: a way to ask again for a reading
+  /// that is polled or read once, the "updates live" mark for one that streams.
   Widget? _freshness(
     ColorScheme scheme,
     VoidCallback? refresh, {
@@ -121,7 +134,7 @@ class EntitySensorCard extends ConsumerWidget {
         color: scheme.onSurfaceVariant,
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       );
     }
     if (entity.canNotify) return _liveBolt(scheme, size: size);

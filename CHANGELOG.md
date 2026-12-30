@@ -32,6 +32,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bluetooth lights that take a colour, and iPixel panels. The sound is not
   recorded or sent anywhere, and it stops when you leave the app. The light
   swells rather than flashes.
+- **More buttons for Bluetooth LED lights and panels**: brighter, dimmer, faster
+  and slower on the SP105E, next and previous effect, play and pause, invert,
+  and a panel's torch. Not yet tried on real hardware.
+- **Set a device's clock from the phone in one tap**, for blood pressure cuffs,
+  radon meters, radiator valves and others whose clock had to be dialled in
+  field by field. Not yet tried on real hardware.
+- **Settings that were hidden under Advanced.** A thermometer's units or a radon
+  meter's alarm now have a card of their own, and the settings of a mug or a toy
+  that also has a light are back in sight. Not yet tried on real hardware.
+- **Set a blind part way** on SOMA and AM43 blind motors, which only offered
+  open, stop and close until they had said where they were. Not yet tried on
+  real hardware.
+- **Warm to cool white, in kelvin**, on Philips Hue, Casambi and GE Cync
+  Bluetooth lights. It was an unlabelled slider of the device's own numbers. Not
+  yet tried on real hardware.
+- **Type a number that has no upper limit**, such as an Anova cooker's timer,
+  which moved one minute per tap. Not yet tried on real hardware.
+- **Effects on Happy Lighting strips and BanlanX SP6xxE controllers**, with
+  their speed or mode beside them. Not yet tried on real hardware.
+- **A refresh button on readings the device does not send by itself**, such as
+  a battery level. They kept their first value until you reconnected. Not yet
+  tried on real hardware.
+- **A colour for Philips Hue bulbs over Bluetooth.** They could only be dimmed
+  and warmed. Not yet tried on real hardware.
+- **The other colours of a light or mask**: text and background on LED masks and
+  glasses, one colour across an iDotMatrix, the second and third colours of a
+  motorcycle strip. Philips Hue's Bluetooth effects have names. Not yet tried on
+  real hardware.
+- **WLED's effects by name**, read from the controller, with a box to search
+  them. The app had no control for them. Not yet tried on real hardware.
+- **A colour for IKEA TRADFRI colour bulbs**, which turns the bulb on if it is
+  off. Not yet tried on real hardware.
+- **Movement, speed, brightness, blink and border on LED name badges.** A
+  message longer than the badge scrolls whole, and the badge's rows can be set.
+  Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

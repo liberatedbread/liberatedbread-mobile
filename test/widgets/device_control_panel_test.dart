@@ -1611,6 +1611,152 @@ void main() {
       expect(find.byType(TypedCharacteristicWidget), findsOneWidget);
     });
 
+    CommandDto command(String name, {bool advanced = false}) => CommandDto(
+      name: name,
+      description: 'About $name',
+      parameters: const [],
+      isFixed: true,
+      isEncodable: true,
+      advanced: advanced,
+    );
+
+    /// A device of [category] whose one service carries [commands].
+    DeviceSpecDto oneService(
+      String category, {
+      required List<CommandDto> commands,
+      required List<EntityDto> entities,
+    }) => testDeviceSpec(
+      deviceName: 'Example Thing',
+      manufacturer: 'Acme Corp',
+      manufacturerStatus: 'active',
+      category: category,
+      serviceUuids: const [lightSvc],
+      entities: entities,
+      services: [
+        ServiceDto(
+          uuid: lightSvc,
+          name: 'Control Service',
+          characteristics: [
+            CharacteristicDto(
+              uuid: lightChar,
+              name: 'Command',
+              canRead: true,
+              canWrite: true,
+              canNotify: false,
+              commands: commands,
+              formatFields: const [],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    const temperature = EntityDto(
+      name: 'Temperature',
+      variants: [],
+      platform: 'sensor',
+      stateCharacteristic: lightChar,
+      canNotify: false,
+      hasFormat: true,
+      onWhenNonzero: false,
+      options: [],
+      actions: [],
+    );
+    const more = ValueKey('more-commands');
+
+    testWidgets('a mug with a light keeps its settings in sight', (
+      tester,
+    ) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'appliance',
+          entities: const [bulb],
+          commands: [command('power_on'), command('set_celsius')],
+        ),
+      );
+      expect(find.text('Set celsius'), findsWidgets);
+      expect(find.byKey(more), findsNothing);
+    });
+
+    testWidgets('a sensor offers its settings, folded, and only those', (
+      tester,
+    ) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'sensor',
+          entities: const [temperature],
+          commands: [
+            command('set_fahrenheit'),
+            command('get_battery'),
+            command('delete_measurements'),
+            command('factory_reset'),
+            command('set_calibration', advanced: true),
+          ],
+        ),
+        // The same service twice, as some devices have it.
+        discovered: [services.first, services.first],
+      );
+      expect(find.text('Set fahrenheit'), findsNothing);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      Finder inCard(String text) =>
+          find.descendant(of: find.byKey(more), matching: find.text(text));
+      expect(inCard('About set_fahrenheit'), findsOneWidget);
+      for (final other in [
+        'get_battery',
+        'delete_measurements',
+        'factory_reset',
+        'set_calibration',
+      ]) {
+        expect(inCard('About $other'), findsNothing, reason: other);
+      }
+    });
+
+    testWidgets('no card for a sensor that can only be asked', (tester) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'sensor',
+          entities: const [temperature],
+          commands: [command('get_battery'), command('query_status')],
+        ),
+      );
+      expect(find.byKey(more), findsNothing);
+    });
+
+    for (final (category, shown) in [('appliance', true), ('lock', false)]) {
+      testWidgets('what a reading hides is offered on: $category = $shown', (
+        tester,
+      ) async {
+        await pumpLight(
+          tester,
+          spec: oneService(
+            category,
+            entities: const [temperature],
+            commands: [command('set_volume_low')],
+          ),
+        );
+        expect(find.byKey(more), shown ? findsOneWidget : findsNothing);
+      });
+    }
+
+    testWidgets("a light's leftover commands stay under Advanced", (
+      tester,
+    ) async {
+      await pumpLight(
+        tester,
+        spec: oneService(
+          'light',
+          entities: const [bulb],
+          commands: [command('power_on'), command('set_chip_order')],
+        ),
+      );
+      expect(find.byKey(more), findsNothing);
+      expect(find.text('Control Service'), findsNothing);
+    });
+
     testWidgets('a service whose every characteristic is an on-screen '
         'reading starts folded', (tester) async {
       // The Battery Service repeated the Readings card's "Battery 85 %" as
@@ -1640,6 +1786,11 @@ void main() {
 
       expect(find.byType(EntitySensorCard), findsOneWidget);
       await _toggleAdvanced(tester);
+      await tester.scrollUntilVisible(
+        find.text('Battery Service'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Battery Service'), findsOneWidget);
       expect(find.byType(RawCharacteristicWidget), findsNothing);
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/light_color_params.dart';
 import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../services/lan_session.dart';
@@ -17,6 +18,7 @@ import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
+import '../widgets/light_swatches.dart';
 
 /// The lights, outlets, blinds and groups behind an IKEA TRÅDFRI gateway.
 ///
@@ -56,6 +58,10 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
 
   /// A blind's slider while it is dragged, and until it is read again.
   final Map<int, double> _dragged = {};
+
+  /// The colour last picked for a light. What it reads back is not the colour
+  /// that was sent, so nothing else is marked.
+  final Map<int, Color> _colors = {};
   Timer? _poll;
   bool _loading = true;
   bool _reading = false;
@@ -189,11 +195,24 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
   (bool, int) _keyOf(TradfriItemDto item) =>
       (item.kind == TradfriItemKind.group, item.id);
 
-  Future<void> _send(
+  Future<bool> _send(
     TradfriItemDto item,
     NetworkActionDto action, [
     double? value,
-  ]) async {
+  ]) {
+    final param = action.userParams.firstOrNull;
+    return _sendCommand(item, action.commandName, {
+      if (param != null && value != null) param: '${value.round()}',
+    });
+  }
+
+  /// Whether the gateway took it. A failure is on the screen by then.
+  Future<bool> _sendCommand(
+    TradfriItemDto item,
+    String command,
+    Map<String, String> values,
+  ) async {
+    var sent = false;
     final key = _keyOf(item);
     setState(() {
       _sending.add(key);
@@ -201,15 +220,15 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       _error = null;
     });
     try {
-      final param = action.userParams.firstOrNull;
       await _gateway.send(
         widget.device.host,
         _held,
         specYaml: widget.controls.specYaml,
-        commandName: action.commandName,
+        commandName: command,
         id: item.id,
-        values: {if (param != null && value != null) param: '${value.round()}'},
+        values: values,
       );
+      sent = true;
     } catch (e) {
       _dragged.remove(item.id);
       _failed(e, 'The gateway did not take that. Try again.');
@@ -217,6 +236,22 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       if (mounted) setState(() => _sending.remove(key));
     }
     if (mounted && !_needsPairing) unawaited(_quietly());
+    return sent;
+  }
+
+  /// The spec's own write for a colour, which no entity binds: it takes two
+  /// values where a role takes one.
+  static const _setColor = 'light_set_color_xy';
+
+  /// A bulb that is off takes no colour, so it is turned on first.
+  Future<void> _paint(TradfriItemDto item, Color color) async {
+    setState(() => _colors[item.id] = color);
+    final on = _action(item, 'turn_on');
+    if (item.isOn != true && on != null && !await _send(item, on)) return;
+    if (!mounted) return;
+    final (:x, :y) = cieXy(color);
+    String raw(double part) => '${(part * 65535).round()}';
+    await _sendCommand(item, _setColor, {'x': raw(x), 'y': raw(y)});
   }
 
   /// A blind moves something a person or a pet may be at.
@@ -412,6 +447,33 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
             max: max,
             reading: item.mireds!.toDouble(),
             onChangeEnd: (value) => unawaited(_send(item, warmth, value)),
+          ),
+        if (item.hasColour)
+          Semantics(
+            container: true,
+            label: '${item.name} colour',
+            explicitChildNodes: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 8),
+                LightSwatchGrid(
+                  selected: switch (_colors[item.id]) {
+                    final Color color => nearestLightSwatch(color),
+                    null => null,
+                  },
+                  enabled: !busy,
+                  onPick: (color) => unawaited(_paint(item, color)),
+                ),
+                CustomColorButton(
+                  current: _colors[item.id],
+                  enabled: !busy,
+                  onPick: (color) {
+                    if (mounted) unawaited(_paint(item, color));
+                  },
+                ),
+              ],
+            ),
           ),
       ],
     );

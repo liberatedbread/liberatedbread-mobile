@@ -313,4 +313,68 @@ void main() {
     expect(find.byTooltip('Updates live'), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsNothing);
   });
+
+  group('a reading that is only ever read', () {
+    const readOnly = BleDiscoveredService(
+      uuid: _svc,
+      characteristics: [
+        BleDiscoveredCharacteristic(
+          uuid: _stateChar,
+          canRead: true,
+          canWrite: false,
+          canNotify: false,
+        ),
+      ],
+    );
+    EntityDto entity(String name) => EntityDto(
+      options: const [],
+      name: name,
+      platform: 'sensor',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: true,
+      valueField: 'battery_level',
+      onWhenNonzero: false,
+      actions: const [],
+      variants: const [],
+    );
+    Widget card(String name) => EntitySensorCard(
+      deviceId: 'd',
+      serviceUuid: _svc,
+      entity: entity(name),
+      specYaml: 'y',
+    );
+
+    testWidgets('is read again on a tap, by every tile that shows it, and '
+        'never by itself', (tester) async {
+      final ble = FakeBleService(servicesToReturn: const [readOnly]);
+      await tester.pumpWidget(
+        _host(ble, FakeSpecCodec(decoded: _decoded), [
+          card('Battery'),
+          card('Charger'),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 5));
+      expect(ble.reads, hasLength(2));
+
+      await tester.tap(find.byTooltip('Refresh Battery'));
+      await tester.pumpAndSettle();
+      expect(ble.reads, hasLength(4));
+      expect(ble.writes, isEmpty);
+    });
+
+    testWidgets('keeps its value when reading it again fails', (tester) async {
+      final ble = FakeBleService(servicesToReturn: const [readOnly]);
+      await tester.pumpWidget(
+        _host(ble, FakeSpecCodec(decoded: _decoded), [card('Battery')]),
+      );
+      await tester.pumpAndSettle();
+      ble.readError = StateError('gone');
+      await tester.tap(find.byTooltip('Refresh Battery'));
+      await tester.pumpAndSettle();
+      expect(ble.reads, hasLength(2));
+      expect(find.text('80'), findsOneWidget);
+    });
+  });
 }

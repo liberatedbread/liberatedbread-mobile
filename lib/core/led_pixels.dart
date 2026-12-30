@@ -293,6 +293,52 @@ Future<Uint8List> _paintFrame(
   }
 }
 
+TextPainter _textPainter(
+  String text, {
+  required double size,
+  required Color color,
+  double? wrapAt,
+}) => TextPainter(
+  text: TextSpan(
+    text: text,
+    style: TextStyle(
+      fontSize: size,
+      height: 1.0,
+      color: color,
+      fontWeight: FontWeight.w700,
+    ),
+  ),
+  textDirection: TextDirection.ltr,
+  textAlign: TextAlign.center,
+  maxLines: wrapAt == null ? 1 : null,
+)..layout(maxWidth: wrapAt ?? double.infinity);
+
+/// [text] on one line as long as it needs, for a panel that scrolls a wide
+/// picture by itself. A whole number of bytes wide at one bit a pixel. Null
+/// when that is more than [maxWidth].
+Future<({int width, Uint8List rgb})?> textStrip(
+  String text, {
+  required int height,
+  required Color color,
+  required int maxWidth,
+}) async {
+  final painter = _textPainter(text, size: height.toDouble(), color: color);
+  try {
+    final width = (painter.width / 8).ceil() * 8;
+    if (width > maxWidth) return null;
+    return (
+      width: width,
+      rgb: await _paintFrame(
+        width,
+        height,
+        (c) => painter.paint(c, Offset(0, (height - painter.height) / 2)),
+      ),
+    );
+  } finally {
+    painter.dispose();
+  }
+}
+
 /// [text] as frames for the panel. When [scroll] is false it is one frame, the
 /// type shrunk until the whole message fits. When true it is a loop that moves
 /// right to left, leaving the panel before it comes round again, and stepping
@@ -306,20 +352,12 @@ Future<List<Uint8List>> textFrames(
   required bool scroll,
   required int maxFrames,
 }) async {
-  TextPainter layout(double size) => TextPainter(
-    text: TextSpan(
-      text: text,
-      style: TextStyle(
-        fontSize: size,
-        height: 1.0,
-        color: color,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-    textAlign: TextAlign.center,
-    maxLines: scroll ? 1 : null,
-  )..layout(maxWidth: scroll ? double.infinity : width.toDouble());
+  TextPainter layout(double size) => _textPainter(
+    text,
+    size: size,
+    color: color,
+    wrapAt: scroll ? null : width.toDouble(),
+  );
 
   // A still is wrapped, and shrunk until every word fits whole.
   var size = height.toDouble();

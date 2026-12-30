@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_play_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -1242,6 +1242,25 @@ Future<ImageWritePlanDto> encodeImageFrame({
   rgb: rgb,
   frameIndex: frameIndex,
   maxPayloadPerWrite: maxPayloadPerWrite,
+);
+
+/// [`encode_image_frame`] for one picture with settings of its own: `options`
+/// holds values for any of [`ImageUploadDto::upload_options`], and the rest
+/// keep their defaults.
+Future<ImageWritePlanDto> encodeImageFrameWithOptions({
+  required String specYaml,
+  required int width,
+  required int height,
+  required List<int> rgb,
+  required int maxPayloadPerWrite,
+  required Map<String, int> options,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeImageFrameWithOptions(
+  specYaml: specYaml,
+  width: width,
+  height: height,
+  rgb: rgb,
+  maxPayloadPerWrite: maxPayloadPerWrite,
+  options: options,
 );
 
 /// Encode a looping animation as ONE upload the device then plays by itself,
@@ -3603,6 +3622,14 @@ class ImageUploadDto {
   final int? minFrameIntervalMs;
   final int? defaultFrameIntervalMs;
 
+  /// What [`encode_image_frame_with_options`] can be told about a picture,
+  /// for a device whose pictures carry settings. Empty for the rest.
+  final List<UploadOptionDto> uploadOptions;
+
+  /// The most one-bit pixel data a picture may take, where there are
+  /// `upload_options`: how long a scrolling message can be.
+  final int? maxBitmapBytes;
+
   const ImageUploadDto({
     this.handler,
     required this.encodable,
@@ -3615,6 +3642,8 @@ class ImageUploadDto {
     this.maxFrames,
     this.minFrameIntervalMs,
     this.defaultFrameIntervalMs,
+    this.uploadOptions = const [],
+    this.maxBitmapBytes,
   });
 
   @override
@@ -3629,7 +3658,9 @@ class ImageUploadDto {
       animatedUpload.hashCode ^
       maxFrames.hashCode ^
       minFrameIntervalMs.hashCode ^
-      defaultFrameIntervalMs.hashCode;
+      defaultFrameIntervalMs.hashCode ^
+      uploadOptions.hashCode ^
+      maxBitmapBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3646,7 +3677,9 @@ class ImageUploadDto {
           animatedUpload == other.animatedUpload &&
           maxFrames == other.maxFrames &&
           minFrameIntervalMs == other.minFrameIntervalMs &&
-          defaultFrameIntervalMs == other.defaultFrameIntervalMs;
+          defaultFrameIntervalMs == other.defaultFrameIntervalMs &&
+          uploadOptions == other.uploadOptions &&
+          maxBitmapBytes == other.maxBitmapBytes;
 }
 
 /// One BLE write of an image frame: the bytes and the characteristic they go
@@ -7163,6 +7196,53 @@ class UnpairDto {
           clears == other.clears &&
           procedures == other.procedures &&
           notes == other.notes;
+}
+
+/// One setting that travels with a picture, such as how a badge moves it.
+class UploadOptionDto {
+  final String name;
+
+  /// What to call it on screen.
+  final String label;
+  final Int32List allowed;
+
+  /// One for each of `allowed`.
+  final List<String> labels;
+  final int defaultValue;
+
+  /// The values under which a picture wider than the panel scrolls through
+  /// it instead of being cut off.
+  final Int32List wide;
+
+  const UploadOptionDto({
+    required this.name,
+    required this.label,
+    required this.allowed,
+    required this.labels,
+    required this.defaultValue,
+    required this.wide,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      label.hashCode ^
+      allowed.hashCode ^
+      labels.hashCode ^
+      defaultValue.hashCode ^
+      wide.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UploadOptionDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          label == other.label &&
+          allowed == other.allowed &&
+          labels == other.labels &&
+          defaultValue == other.defaultValue &&
+          wide == other.wide;
 }
 
 /// One frame shape, and — for a socket the device hands out at runtime —

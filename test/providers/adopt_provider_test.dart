@@ -197,8 +197,9 @@ void main() {
     // The rule itself: the LIFX conversation only for a spec that names the
     // LIFX handler, however many specs share its transport.
     for (final device in devices) {
-      if (device.family != AdoptFamily.lifx) continue;
+      if (device.profile.methodType != 'softap_udp') continue;
       final spec = await codec.loadDeviceSpec(device.specYaml);
+      expect(device.family, AdoptFamily.lifx, reason: spec.deviceName);
       expect(
         spec.protocolHandler,
         AdoptFamily.lifxProtocolHandler,

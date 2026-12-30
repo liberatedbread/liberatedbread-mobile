@@ -25,7 +25,7 @@ class FakeBleService implements BleService, BleConnectCanceller {
   /// Thrown by [connect]. Mutable for the same reason as [scanError].
   Object? connectError;
   final Object? discoverError;
-  final Object? readError;
+  Object? readError;
 
   /// Stream returned by [subscribeCharacteristic]; defaults to an empty stream.
   final Stream<List<int>>? notifyStream;

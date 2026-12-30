@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/lan_session.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:liberated_bread_mobile/services/tradfri_control_service.dart';
+import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
 import 'package:liberated_bread_mobile/services/tuya_control_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/lan_crypto_api.dart';
 import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
@@ -91,6 +92,9 @@ class _FakeGateway implements TradfriGateway {
   final sent = <(String, int, Map<String, String>)>[];
   bool refuse = false;
 
+  /// Turns the first light into a colour bulb.
+  bool colour = false;
+
   @override
   Future<Map<String, String>> enrol(String host, String code) async => {
     TradfriCredentials.identity: 'app',
@@ -108,11 +112,13 @@ class _FakeGateway implements TradfriGateway {
       int? brightness,
       int? mireds,
       int? percentOpen,
+      bool colour = false,
     }) => TradfriItemDto(
       id: id,
       name: name,
       kind: kind,
       reachable: true,
+      hasColour: colour,
       isOn: isOn,
       brightness: brightness,
       mireds: mireds,
@@ -120,7 +126,14 @@ class _FakeGateway implements TradfriGateway {
       model: '',
     );
     return Future.value([
-      item(1, 'Hall', TradfriItemKind.light, isOn: false, brightness: 9),
+      item(
+        1,
+        'Hall',
+        TradfriItemKind.light,
+        isOn: false,
+        brightness: 9,
+        colour: colour,
+      ),
       item(2, 'Lamp', TradfriItemKind.light, isOn: true, mireds: 300),
       item(3, 'Plug', TradfriItemKind.outlet, isOn: false),
       item(4, 'Blind', TradfriItemKind.blind, percentOpen: 75),
@@ -372,6 +385,39 @@ Future<void> main() async {
         expect(gateway.sent.last.$2, id);
       }
       await close(tester);
+    });
+
+    testWidgets('a colour bulb is turned on, then painted', (tester) async {
+      for (final colour in [false, true]) {
+        final gateway = _FakeGateway()..colour = colour;
+        await open(
+          tester,
+          'ikea-tradfri-gateway.yaml',
+          (controls) =>
+              TradfriGatewayScreen(device: _device, controls: controls),
+          held: const {
+            TradfriCredentials.identity: 'app',
+            TradfriCredentials.key: 'issued',
+          },
+          overrides: [
+            tradfriGatewayFactoryProvider.overrideWithValue(() => gateway),
+          ],
+        );
+        // Only on the bulb that has one.
+        expect(
+          find.byType(LightSwatchGrid),
+          colour ? findsOneWidget : findsNothing,
+        );
+        if (colour) {
+          await tap(tester, find.bySemanticsLabel('Red'));
+          final [on, paint] = gateway.sent;
+          expect((on.$1, on.$2), ('light_turn_on', 1));
+          expect((paint.$1, paint.$2), ('light_set_color_xy', 1));
+          expect(int.parse(paint.$3['x']!) / 65535, closeTo(0.640, 0.001));
+          expect(int.parse(paint.$3['y']!) / 65535, closeTo(0.330, 0.001));
+        }
+        await close(tester);
+      }
     });
 
     testWidgets('a blind asks before it moves and stops at once', (

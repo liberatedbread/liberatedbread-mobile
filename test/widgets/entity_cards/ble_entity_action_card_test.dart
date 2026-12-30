@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/widgets/entity_cards/ble_entity_action_ca
 import '../../fakes/fake_ble_service.dart';
 import '../../fakes/fake_spec_codec.dart';
 import '../../helpers/announcements.dart';
+import '../../helpers/spec_dtos.dart';
 import '../../helpers/status_beside_card.dart';
 
 const _cmdChar = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -48,6 +49,7 @@ Widget _wrap(
   String? stateServiceUuid,
   bool isLock = false,
   String? statusServiceUuid,
+  DeviceSpecDto? spec,
 }) => ProviderScope(
   overrides: [
     bleServiceProvider.overrideWithValue(ble),
@@ -62,6 +64,7 @@ Widget _wrap(
           entity: entity,
           specYaml: 'y',
           isLock: isLock,
+          spec: spec,
         ),
         statusServiceUuid,
       ),
@@ -400,6 +403,81 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(codec.encodeCalls.single.commandName, 'feed_open');
+  });
+
+  testWidgets('a cover that never says where it is can still be sent half '
+      'way', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Shade',
+      platform: 'cover',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _action('open_cover', 'open'),
+        _action(
+          'set_cover_position',
+          'set_position',
+          userParams: const ['position'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: const [],
+    );
+    final spec = testDeviceSpec(
+      deviceName: 'Shade',
+      manufacturer: 'Acme',
+      manufacturerStatus: 'active',
+      services: const [
+        ServiceDto(
+          uuid: _cmdService,
+          name: 'Control',
+          characteristics: [
+            CharacteristicDto(
+              uuid: _cmdChar,
+              name: 'Command',
+              canRead: false,
+              canWrite: true,
+              canNotify: false,
+              commands: [
+                CommandDto(
+                  name: 'set_position',
+                  description: '',
+                  parameters: [
+                    ParameterDto(
+                      name: 'position',
+                      valueType: 'uint8',
+                      min: 0,
+                      max: 100,
+                      description: 'Target percent closed',
+                      userSettable: true,
+                    ),
+                  ],
+                  isFixed: false,
+                  isEncodable: true,
+                  advanced: false,
+                ),
+              ],
+              formatFields: [],
+            ),
+          ],
+        ),
+      ],
+    );
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(
+      _wrap(entity, codec: codec, ble: FakeBleService(), spec: spec),
+    );
+    // It does not claim to know: no number until one is picked.
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('0 is open, 100 is closed.'), findsOneWidget);
+
+    await tester.tap(find.byType(Slider));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.commandName, 'set_position');
+    expect(codec.encodeCalls.single.params, {'position': 50.0});
   });
 
   testWidgets('a cover slider follows the finger and sends once on release', (

@@ -70,6 +70,23 @@ const lotusSceneNames = <int, String>{
   156: 'Big Bang',
 };
 
+/// Philips Hue's effects over Bluetooth. 4 to 8 are nothing anybody has named.
+const hueEffectNames = <int, String>{
+  0: 'None',
+  1: 'Candle',
+  2: 'Fireplace',
+  3: 'Prism',
+  9: 'Sunrise',
+  10: 'Sparkle',
+  11: 'Opal',
+  12: 'Glisten',
+  13: 'Sunset',
+  14: 'Underwater',
+  15: 'Cosmos',
+  16: 'Sunbeam',
+  17: 'Enchant',
+};
+
 const shiningMaskModeNames = <int, String>{
   0: 'Off',
   1: 'Steady',
