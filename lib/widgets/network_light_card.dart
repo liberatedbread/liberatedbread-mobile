@@ -13,6 +13,7 @@ import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
 import 'announce.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'light_swatches.dart';
 import 'unclaimed_actions.dart';
 
@@ -677,22 +678,16 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
           children: [
             Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: shownOn == true
-                        ? _color.withValues(alpha: 0.25)
-                        : scheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: Icon(
-                    shownOn == true ? Icons.lightbulb : Icons.lightbulb_outline,
-                    color: shownOn == true
-                        ? scheme.primary
-                        : scheme.onSecondaryContainer,
-                    size: 22,
-                  ),
+                EntityIconTile(
+                  icon: shownOn == true
+                      ? Icons.lightbulb
+                      : Icons.lightbulb_outline,
+                  background: shownOn == true
+                      ? _color.withValues(alpha: 0.25)
+                      : scheme.secondaryContainer,
+                  foreground: shownOn == true
+                      ? scheme.primary
+                      : scheme.onSecondaryContainer,
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -701,17 +696,10 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                     children: [
                       // A heading, so a screen reader can jump from one
                       // control card to the next.
-                      Semantics(
+                      EntityCardTitle(
+                        widget.entity.name,
+                        maxLines: 3,
                         container: true,
-                        header: true,
-                        child: Text(
-                          widget.entity.name,
-                          style: text.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
                       ),
                       const SizedBox(height: 2),
                       _statusLine(shownOn, scheme, text, hasToggle: hasToggle),
@@ -786,85 +774,57 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
               ),
             if (_hasBrightness) ...[
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(
-                    Icons.brightness_6,
-                    size: 18,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      semanticFormatterCallback: (v) =>
-                          'Brightness ${v.round()}',
-                      min: _brightnessMin,
-                      max: _brightnessMax,
-                      value: _brightness.clamp(_brightnessMin, _brightnessMax),
-                      label: '${_brightness.round()}',
-                      onChanged: _sending
-                          ? null
-                          : (v) => setState(() => _brightness = v),
-                      onChangeEnd: _sending ? null : (_) => _commitBrightness(),
-                    ),
-                  ),
-                  Text(
-                    '${_brightness.round()}',
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              LightSliderRow(
+                icon: lightBrightnessIcon,
+                valueLabel: '${_brightness.round()}',
+                slider: Slider(
+                  semanticFormatterCallback: (v) => 'Brightness ${v.round()}',
+                  min: _brightnessMin,
+                  max: _brightnessMax,
+                  value: _brightness.clamp(_brightnessMin, _brightnessMax),
+                  label: '${_brightness.round()}',
+                  onChanged: _sending
+                      ? null
+                      : (v) => setState(() => _brightness = v),
+                  onChangeEnd: _sending ? null : (_) => _commitBrightness(),
+                ),
               ),
             ],
             if (_setColorTemperature != null) ...[
               const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(
-                    Icons.thermostat,
-                    size: 18,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      min: _colorTemperatureMin,
-                      max: _colorTemperatureMax,
-                      value: _colorTemperatureValue,
-                      semanticFormatterCallback: (v) =>
-                          _colorTemperature == null
-                          ? 'Colour temperature not set'
-                          : 'Colour temperature ${_formatColorTemperature(v, spoken: true)}',
-                      label: _colorTemperature == null
-                          ? null
-                          : _formatColorTemperature(_colorTemperatureValue),
-                      onChanged: _sending
-                          ? null
-                          : (v) => setState(() => _colorTemperature = v),
-                      // The released value itself, which is never null and
-                      // is what the drag's last onChanged already set.
-                      onChangeEnd: _sending
-                          ? null
-                          : (v) {
-                              setState(() => _colorTemperature = v);
-                              _send('set_color_temperature', {
-                                'kelvin': v.roundToDouble(),
-                                if (_hasBrightness)
-                                  'brightness': _brightness.roundToDouble(),
-                              });
-                            },
-                    ),
-                  ),
-                  Text(
-                    // The '—' a treadmill with no target shows, said aloud
-                    // above as "not set".
-                    _colorTemperature == null
-                        ? '—'
-                        : _formatColorTemperature(_colorTemperatureValue),
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              LightSliderRow(
+                icon: Icons.thermostat,
+                // The '—' a treadmill with no target shows; the slider says
+                // it aloud as "not set".
+                valueLabel: _colorTemperature == null
+                    ? '—'
+                    : _formatColorTemperature(_colorTemperatureValue),
+                slider: Slider(
+                  min: _colorTemperatureMin,
+                  max: _colorTemperatureMax,
+                  value: _colorTemperatureValue,
+                  semanticFormatterCallback: (v) => _colorTemperature == null
+                      ? 'Colour temperature not set'
+                      : 'Colour temperature ${_formatColorTemperature(v, spoken: true)}',
+                  label: _colorTemperature == null
+                      ? null
+                      : _formatColorTemperature(_colorTemperatureValue),
+                  onChanged: _sending
+                      ? null
+                      : (v) => setState(() => _colorTemperature = v),
+                  // The released value itself, which is never null and
+                  // is what the drag's last onChanged already set.
+                  onChangeEnd: _sending
+                      ? null
+                      : (v) {
+                          setState(() => _colorTemperature = v);
+                          _send('set_color_temperature', {
+                            'kelvin': v.roundToDouble(),
+                            if (_hasBrightness)
+                              'brightness': _brightness.roundToDouble(),
+                          });
+                        },
+                ),
               ),
             ],
             if (_carriesRgb(_setZoneColor) && _zoneColors.length > 1) ...[

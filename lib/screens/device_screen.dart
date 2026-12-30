@@ -31,6 +31,7 @@ import '../services/saved_device_store.dart';
 import '../services/external_accessory_spp_service.dart'
     show externalAccessoryIdPrefix;
 import '../widgets/announce.dart';
+import '../widgets/entity_cards/entity_card_chrome.dart';
 import 'relink_device_screen.dart';
 import '../providers/scan_match_provider.dart';
 import '../providers/spec_choice_provider.dart';
@@ -1921,11 +1922,7 @@ class _ConnectedHeader extends StatelessWidget {
           ? const EdgeInsets.fromLTRB(8, 4, 8, 4)
           : const EdgeInsets.fromLTRB(16, 12, 16, 4),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

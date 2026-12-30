@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/material.dart';
 
+import 'light_swatches.dart';
 import 'small_spinner.dart';
 
 /// One light behind a hub: its owner-given name, an on/off switch, and a
@@ -152,38 +153,24 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
             ),
             if (widget.onBrightness != null) ...[
               const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(
-                    Icons.brightness_6,
-                    size: 18,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      semanticFormatterCallback: (v) =>
-                          '${widget.label} brightness ${v.round()}',
-                      min: widget.brightnessMin,
-                      max: widget.brightnessMax,
-                      value: _sliderValue,
-                      label: '${_sliderValue.round()}',
-                      onChanged: widget.busy
-                          ? null
-                          : (value) => setState(() => _dragging = value),
-                      onChangeEnd: widget.busy
-                          ? null
-                          : (value) => widget.onBrightness?.call(
-                              value.roundToDouble(),
-                            ),
-                    ),
-                  ),
-                  Text(
-                    '${_sliderValue.round()}',
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              LightSliderRow(
+                icon: lightBrightnessIcon,
+                valueLabel: '${_sliderValue.round()}',
+                slider: Slider(
+                  semanticFormatterCallback: (v) =>
+                      '${widget.label} brightness ${v.round()}',
+                  min: widget.brightnessMin,
+                  max: widget.brightnessMax,
+                  value: _sliderValue,
+                  label: '${_sliderValue.round()}',
+                  onChanged: widget.busy
+                      ? null
+                      : (value) => setState(() => _dragging = value),
+                  onChangeEnd: widget.busy
+                      ? null
+                      : (value) =>
+                            widget.onBrightness?.call(value.roundToDouble()),
+                ),
               ),
             ],
           ],

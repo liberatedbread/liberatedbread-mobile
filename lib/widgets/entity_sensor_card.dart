@@ -9,6 +9,7 @@ import '../core/entity_icon.dart';
 import '../core/sensor_reading_level.dart';
 import '../providers/entity_poll_provider.dart';
 import '../services/spec_codec.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_cards/sensor_level_chip.dart';
 import 'entity_value.dart';
 
@@ -139,7 +140,7 @@ class EntitySensorCard extends ConsumerWidget {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: _cardDecoration(scheme),
+      decoration: entityCardDecoration(scheme),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -201,7 +202,7 @@ class EntitySensorCard extends ConsumerWidget {
 
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration(scheme),
+      decoration: entityCardDecoration(scheme),
       // `spaceBetween` rather than a Spacer: when the grid stretches the
       // tiles of a row to one height it pins the verdict chip to the foot so
       // chips line up across the row, and in an unbounded column (a lone
@@ -248,12 +249,6 @@ class EntitySensorCard extends ConsumerWidget {
       ),
     );
   }
-
-  BoxDecoration _cardDecoration(ColorScheme scheme) => BoxDecoration(
-    color: scheme.surfaceContainerLow,
-    borderRadius: BorderRadius.circular(18),
-    border: Border.all(color: scheme.outlineVariant),
-  );
 
   Widget _iconBox(
     ColorScheme scheme, {

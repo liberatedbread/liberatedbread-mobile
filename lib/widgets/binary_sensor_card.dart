@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/spec_codec.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
 
 /// How much a binary sensor's "on" state wants the user's attention.
@@ -160,37 +161,25 @@ class BinarySensorCard extends StatelessWidget {
 
         return Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
+          decoration: entityCardDecoration(scheme),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
+              EntityIconTile(
                 // An alarm is drawn on the error container, so it is not
                 // told apart from a healthy tile by icon shape alone.
-                decoration: BoxDecoration(
-                  color: alarm
-                      ? scheme.errorContainer
-                      : scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  active
-                      ? switch (wording.onTone) {
-                          BinarySensorTone.alarm => Icons.warning_amber_rounded,
-                          BinarySensorTone.positive => Icons.check_circle,
-                          BinarySensorTone.neutral => Icons.circle,
-                        }
-                      : Icons.circle_outlined,
-                  color: active
-                      ? (alarm ? scheme.error : scheme.primary)
-                      : scheme.onSecondaryContainer,
-                  size: 22,
-                ),
+                icon: active
+                    ? switch (wording.onTone) {
+                        BinarySensorTone.alarm => Icons.warning_amber_rounded,
+                        BinarySensorTone.positive => Icons.check_circle,
+                        BinarySensorTone.neutral => Icons.circle,
+                      }
+                    : Icons.circle_outlined,
+                background: alarm
+                    ? scheme.errorContainer
+                    : scheme.secondaryContainer,
+                foreground: active
+                    ? (alarm ? scheme.error : scheme.primary)
+                    : scheme.onSecondaryContainer,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -199,19 +188,7 @@ class BinarySensorCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              entity.name,
-                              style: text.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
+                        Expanded(child: EntityCardTitle(entity.name)),
                         // Not a lightning bolt: beside a battery or a
                         // charging base that reads as "charging".
                         if (entity.canNotify)

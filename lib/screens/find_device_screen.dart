@@ -15,6 +15,8 @@ import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/ble_service.dart';
 import '../widgets/announce.dart';
+import '../widgets/entity_cards/entity_card_chrome.dart';
+import '../widgets/snack.dart';
 
 /// Hot/cold locator for a connected device: polls the connection's RSSI once
 /// a second, shows a distance guess with the raw readings behind it, and —
@@ -688,11 +690,7 @@ class _SignalDetailsCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

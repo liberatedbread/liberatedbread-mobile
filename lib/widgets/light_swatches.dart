@@ -244,3 +244,43 @@ class CustomColorButton extends StatelessWidget {
         : null,
   );
 }
+
+/// The brightness slider's icon on every light card. A sun, which is what
+/// brightness looks like everywhere else on the phone; the half-shaded disc
+/// read as "contrast" or "dark mode".
+const lightBrightnessIcon = Icons.wb_sunny_outlined;
+
+/// The frame of a light card's slider row: what the slider sets on the left,
+/// its current value on the right.
+///
+/// Only the frame is shared. Each card builds its own [slider], because what
+/// a drag commits — and what a screen reader is told — differs per card.
+class LightSliderRow extends StatelessWidget {
+  final IconData icon;
+  final String valueLabel;
+  final Widget slider;
+
+  const LightSliderRow({
+    super.key,
+    required this.icon,
+    required this.valueLabel,
+    required this.slider,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+        Expanded(child: slider),
+        Text(
+          valueLabel,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+}

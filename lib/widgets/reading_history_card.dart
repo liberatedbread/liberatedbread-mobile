@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/reading_history_provider.dart';
 import '../services/reading_history_store.dart';
 import 'confirm_dialog.dart';
+import 'entity_cards/entity_card_chrome.dart';
 
 /// The measurements the app has kept for one device, newest first, from this
 /// connection and earlier ones. Draws nothing until there is one.
@@ -45,11 +46,7 @@ class _ReadingHistoryCardState extends ConsumerState<ReadingHistoryCard> {
     return Container(
       margin: const EdgeInsets.fromLTRB(8, 0, 8, 16),
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

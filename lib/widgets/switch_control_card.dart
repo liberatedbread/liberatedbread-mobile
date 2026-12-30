@@ -11,6 +11,7 @@ import 'announce.dart';
 import 'decoded_value_widget.dart';
 import 'ask_first.dart';
 import 'confirm_dialog.dart';
+import 'entity_cards/entity_card_chrome.dart';
 import 'entity_value.dart';
 import 'unclaimed_actions.dart';
 import '../core/entity_action_params.dart';
@@ -276,55 +277,32 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  widget.isLock
-                      ? switch (shownOn) {
-                          true => Icons.lock,
-                          false => Icons.lock_open,
-                          null => Icons.lock_outline,
-                        }
-                      : shownOn == true
-                      ? Icons.toggle_on
-                      : Icons.toggle_off_outlined,
-                  color: shownOn == true
-                      ? scheme.primary
-                      : scheme.onSecondaryContainer,
-                  size: 22,
-                ),
+              EntityIconTile(
+                icon: widget.isLock
+                    ? switch (shownOn) {
+                        true => Icons.lock,
+                        false => Icons.lock_open,
+                        null => Icons.lock_outline,
+                      }
+                    : shownOn == true
+                    ? Icons.toggle_on
+                    : Icons.toggle_off_outlined,
+                foreground: shownOn == true
+                    ? scheme.primary
+                    : scheme.onSecondaryContainer,
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    EntityCardTitle(widget.entity.name),
                     const SizedBox(height: 2),
                     _stateLine(value, shownOn, scheme, text),
                   ],

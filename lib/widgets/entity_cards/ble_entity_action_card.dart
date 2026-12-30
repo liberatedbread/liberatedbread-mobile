@@ -16,6 +16,7 @@ import '../decoded_value_widget.dart';
 import '../entity_value.dart';
 import '../unclaimed_actions.dart';
 import '../../core/entity_action_params.dart';
+import 'entity_card_chrome.dart';
 
 /// The BLE control card for the platforms the unified role table added:
 /// `button`, `select`, `fan` and `cover`.
@@ -289,45 +290,19 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: entityCardDecoration(scheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  entityIcon(widget.entity),
-                  color: scheme.onSecondaryContainer,
-                  size: 22,
-                ),
-              ),
+              EntityIconTile(icon: entityIcon(widget.entity)),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    EntityCardTitle(widget.entity.name),
                     const SizedBox(height: 2),
                     _stateLine(value, scheme, text),
                   ],
