@@ -10,6 +10,7 @@ import '../services/eufy_cloud_service.dart';
 import '../services/uv/e1_link.dart';
 import '../widgets/cloud_sign_in_form.dart';
 import '../widgets/copyable_field.dart';
+import '../widgets/error_card.dart';
 
 /// Sign in to eufyMake and keep every printer's local keys.
 ///
@@ -89,7 +90,6 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
     ref.watch(eufyCloudServiceProvider);
     final saved = _saved;
     final error = _error;
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('eufyMake sign-in')),
       body: SafeArea(
@@ -97,16 +97,7 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (error != null) ...[
-              Card(
-                color: scheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    error,
-                    style: TextStyle(color: scheme.onErrorContainer),
-                  ),
-                ),
-              ),
+              ErrorCard(message: error),
               const SizedBox(height: 16),
             ],
             if (saved == null)
