@@ -34,9 +34,10 @@ import '../services/saved_radio_store.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/print/printer_picker_sheet.dart';
-import 'device_screen.dart';
 import '../widgets/snack.dart';
+import 'device_screen.dart';
 import 'network_controls_launcher.dart';
 import 'radio_device_screen.dart';
 import 'roomba_identity.dart';
@@ -436,7 +437,14 @@ class SavedDevicesScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: saved.isEmpty && savedNetwork.isEmpty && savedRadios.isEmpty
-            ? const _EmptyState()
+            ? const EmptyState(
+                icon: Icons.memory,
+                title: 'No saved devices yet',
+                body:
+                    'Connect to a device or a radio from the Nearby tab and '
+                    'it will show up here, ready to reconnect without '
+                    'scanning again.',
+              )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
@@ -685,43 +693,6 @@ class _NetworkSavedTile extends ConsumerWidget {
     await navigator.push<void>(
       MaterialPageRoute(
         builder: (_) => RoombaTransportScreen(credentials: stored),
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.memory, size: 48, color: scheme.onSurfaceVariant),
-            const SizedBox(height: 16),
-            Text(
-              'No saved devices yet',
-              textAlign: TextAlign.center,
-              style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Connect to a device or a radio from the Nearby tab and it '
-              'will show up here, ready to reconnect without scanning again.',
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
