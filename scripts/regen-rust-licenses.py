@@ -20,7 +20,9 @@ own crate is left out because it is the app's licence.
 
 Texts: every LICENSE* / LICENCE* / COPYING* / NOTICE* / UNLICENSE file in each
 crate's published source, verbatim. Identical texts are merged, so one Apache
-2.0 body is listed once under every crate that ships it.
+2.0 body is listed once under every crate that ships it. The one exception is
+ELECTED below: a crate that offers the GPL as one of two licences is listed
+under the other one, which is the one the app takes it under.
 
 Usage:
     python3 scripts/regen-rust-licenses.py           # rewrite the asset
@@ -71,6 +73,15 @@ SUPPLEMENTS: dict[tuple[str, str], list[str]] = {
     ],
 }
 
+# Crates offered under "X OR Y" where one of the two is a copyleft licence the
+# app does not take them under. Only the named file is listed, so the licence
+# page does not show GPL text for code the app uses under MIT. Keyed by name
+# alone: the election outlives a version bump, and build() stops if the crate
+# no longer offers a choice or no longer ships the file.
+ELECTED: dict[str, str] = {
+    "unescaper": "LICENSE-MIT",  # MIT OR GPL-3.0-only: used under MIT
+}
+
 
 def cargo(*args: str) -> str:
     return subprocess.run(
@@ -114,6 +125,14 @@ def build() -> dict:
         files = sorted(
             p for p in src.iterdir() if p.is_file() and LICENSE_FILE.match(p.name)
         )
+        elected = ELECTED.get(pkg["name"])
+        if elected is not None:
+            if " OR " not in (pkg.get("license") or ""):
+                sys.exit(f"{label} is in ELECTED but offers no choice of "
+                         f"licence: {pkg.get('license')!r}")
+            files = [p for p in files if p.name == elected]
+            if not files:
+                sys.exit(f"{label} is in ELECTED but ships no {elected}")
         texts = [read(p) for p in files]
         for extra in SUPPLEMENTS.get((pkg["name"], pkg["version"]), []):
             path = src / extra[6:] if extra.startswith("crate:") else ROOT / extra

@@ -81,7 +81,8 @@ rendering the HTTP/SOAP requests that drive Wi-Fi/LAN devices.
 - YAML-driven device specs for custom IoT protocols
 - Spec-driven typed device controls (buttons, sliders, decoded values —
   generated straight from the YAML)
-- Downloadable remote spec packs — new device support without an app update
+- Downloadable remote spec packs — more device definitions, as data read by
+  the built-in engine
 - Find Device view — hot/cold locator with live signal strength, a rough
   distance guess, and one-tap beep/flash buttons on devices that support them
 - Home Assistant companion mode (forward BLE sensor readings to HA)

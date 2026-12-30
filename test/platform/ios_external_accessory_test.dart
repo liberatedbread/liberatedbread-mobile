@@ -4,30 +4,106 @@
 // The iOS half of Bluetooth Classic: an ExternalAccessory byte pipe for
 // Apple-certified printers. The Swift is not compiled by any host test, so
 // this pins the contract ExternalAccessoryLink (Dart) relies on — the
-// channel, its methods and error codes, and the Info.plist key without
+// channel, its methods and error codes — and the Info.plist key without
 // which iOS opens no session at all.
+//
+// That key is deliberately absent for now: declaring Brother's protocol
+// needs a Brother-issued PPID in the App Review notes, and there is none
+// yet. The first group pins the absent state as a whole (no key, a comment
+// that says why and how to restore it, a Dart flag that agrees, a handler
+// that is not started). When the PPID arrives, turn that group round with
+// the plist; the rest of the file already describes the handler that comes
+// back.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
 import 'package:liberated_bread_mobile/services/external_accessory_spp_service.dart';
 
 void main() {
+  // ExternalAccessoryLink sets a channel handler when it is made.
+  TestWidgetsFlutterBinding.ensureInitialized();
   final swift = File('ios/Runner/AppDelegate.swift').readAsStringSync();
   final plist = File('ios/Runner/Info.plist').readAsStringSync();
 
-  test('Info.plist declares exactly the protocol string Dart asks for', () {
-    final block = RegExp(
-      r'<key>UISupportedExternalAccessoryProtocols</key>\s*<array>(.*?)</array>',
-      dotAll: true,
-    ).firstMatch(plist);
-    expect(block, isNotNull, reason: 'iOS opens no EASession without the key');
-    final declared = RegExp(
-      r'<string>([^<]+)</string>',
-    ).allMatches(block!.group(1)!).map((m) => m.group(1)).toList();
-    // One string, and it is the one the service opens. A string added here
-    // without a driver behind it is an App Review question with no answer.
-    expect(declared, [brotherAccessoryProtocol]);
-    expect(brotherAccessoryProtocol, 'com.brother.ptcbp');
+  group('Brother\'s accessory protocol is not declared without a PPID', () {
+    // The comment that stands in for the key quotes it, so look at the
+    // plist with its comments taken out.
+    final comments = RegExp(r'<!--.*?-->', dotAll: true);
+    final live = plist.replaceAll(comments, '');
+    final explanation = comments
+        .allMatches(plist)
+        .map((m) => m.group(0)!.replaceAll(RegExp(r'\s+'), ' '))
+        .where((c) => c.contains('UISupportedExternalAccessoryProtocols'))
+        .toList();
+
+    test('Info.plist has no UISupportedExternalAccessoryProtocols key', () {
+      expect(
+        live,
+        isNot(contains('UISupportedExternalAccessoryProtocols')),
+        reason:
+            'App Review holds an app that declares an MFi protocol until '
+            'its notes carry the accessory maker\'s PPID. Put the key back '
+            'only with the PPID in hand, and flip brotherAccessoryDeclared '
+            'and this group in the same commit.',
+      );
+      expect(live, isNot(contains(brotherAccessoryProtocol)));
+      expect(brotherAccessoryProtocol, 'com.brother.ptcbp');
+    });
+
+    test('a comment in its place says why, and how to bring it back', () {
+      expect(explanation, hasLength(1));
+      final comment = explanation.single;
+      expect(comment, contains('NOT declared'));
+      expect(comment, contains('We do not have a PPID yet'));
+      // The steps: apply to Brother, the review notes, the key itself with
+      // the one string the service opens, and the Dart flag and this test.
+      expect(comment, contains('Brother\'s MFi approval portal'));
+      expect(comment, contains('ca.pigscanfly.liberatedbread'));
+      expect(comment, contains('App Review Information, Notes'));
+      expect(
+        comment,
+        contains(
+          '<key>UISupportedExternalAccessoryProtocols</key> <array> '
+          '<string>$brotherAccessoryProtocol</string> </array>',
+        ),
+      );
+      expect(comment, contains('brotherAccessoryDeclared'));
+      expect(
+        comment,
+        contains('test/platform/ios_external_accessory_test.dart'),
+      );
+    });
+
+    test('Dart agrees: an iPhone is told, and is not handed the pipe', () {
+      expect(brotherAccessoryDeclared, isFalse);
+      final service = ClassicSppService.ios();
+      expect(service, isNot(isA<ExternalAccessorySppService>()));
+      expect(classicSppUnavailableReason(service), brotherClassicNotOnIos);
+      // The words are for an iPhone's screen: no other platform in them
+      // (Guideline 2.3.10), and what is missing named plainly.
+      expect(brotherClassicNotOnIos, contains('not available on iPhone'));
+      expect(
+        brotherClassicNotOnIos,
+        isNot(matches(RegExp('Android|Linux|Windows|macOS'))),
+      );
+      // And the pipe is still what comes back with the key.
+      expect(
+        ClassicSppService.ios(declared: true),
+        isA<ExternalAccessorySppService>(),
+      );
+    });
+
+    test('the handler is not started when no protocol is declared', () {
+      expect(
+        swift.replaceAll(RegExp(r'\s+'), ' '),
+        contains(
+          'if !ExternalAccessoryHandler.declaredProtocols.isEmpty, '
+          'let registrar = engineBridge.pluginRegistry.registrar( '
+          'forPlugin: "ExternalAccessoryHandler")',
+        ),
+      );
+    });
   });
 
   test('the handler is registered and held for the app\'s lifetime', () {

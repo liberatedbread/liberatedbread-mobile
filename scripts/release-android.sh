@@ -114,7 +114,7 @@ platform_preflight() {
 platform_gates() {
   checklist \
     "The Android upload keystore is backed up off this machine" \
-    "Play Console's listing, Data safety, ads, location declaration and content rating are complete (docs/RELEASE.md 'Google Play, the first time')"
+    "Play Console's listing, Health apps declaration, Data safety, ads, location declaration, content rating and its other App content forms are complete (docs/RELEASE.md 'Google Play, the first time')"
 }
 
 # RELEASE_DEVICE_TEST_ARGS (release-lib.sh): no printing suite, and no

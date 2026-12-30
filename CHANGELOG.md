@@ -212,6 +212,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
+- **Brother's Bluetooth Classic label printers are not offered on iPhone and
+  iPad for now.** The "Bluetooth label printers" card on the Nearby tab says
+  so, where it used to open a list of accessories. An iPhone opens such a
+  printer only to an app that Brother has signed off, which this one does not
+  have yet. Android and Linux are unchanged.
 - **"Turn all on" and "Turn all off" ask first when a group is more than
   lights, screens and speakers.** The question names each of the others and what
   it would switch: a slow cooker, or whatever a smart plug powers. Nothing is
@@ -379,6 +384,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ITMS-90683, on 0.0.4). A library the app uses for "Suggest channels near me"
   could also ask for your location in the background. The app never did, and
   that code is now left out of the iPhone build altogether.
+- **Saving an exported print file to Photos no longer closes the app** on an
+  iPhone or iPad. "Save Image" in the share sheet had no permission text.
+- **On Android, a file shared to the app is read only when the sharing app
+  hands it over.** A share that named a file path instead is now refused.
 
 ## [0.0.4] - 2026-12-22
 

@@ -38,7 +38,9 @@ abstract interface class ClassicSppService {
   factory ClassicSppService.system(ClassicLinkService links) {
     // iOS has no RFCOMM socket; what it has is ExternalAccessory, for the
     // printers that are Apple-certified. See ExternalAccessorySppService.
-    if (Platform.isIOS) return ExternalAccessorySppService();
+    // That needs their protocol declared in Info.plist, which it is not
+    // until Brother issues a PPID: until then an iPhone is told why.
+    if (Platform.isIOS) return ClassicSppService.ios();
     if (Platform.isAndroid) {
       return LinkClassicSppService(links);
     }
@@ -57,10 +59,24 @@ abstract interface class ClassicSppService {
     return LinkClassicSppService(links, pair: pairing.pair);
   }
 
+  /// An iPhone's or iPad's: the certified-accessory pipe when Info.plist
+  /// declares Brother's protocol ([declared], which follows
+  /// [brotherAccessoryDeclared]), and otherwise one that answers with
+  /// [brotherClassicNotOnIos].
+  factory ClassicSppService.ios({bool declared = brotherAccessoryDeclared}) =>
+      declared
+      ? ExternalAccessorySppService()
+      : const ClassicSppService.unavailable(brotherClassicNotOnIos);
+
   /// Answers everything it is asked with [why] it cannot.
   const factory ClassicSppService.unavailable(String why) =
       _UnavailableClassicSppService;
 }
+
+/// Why [service] can do nothing, when it is one made by
+/// [ClassicSppService.unavailable]; null for one that works.
+String? classicSppUnavailableReason(ClassicSppService service) =>
+    service is _UnavailableClassicSppService ? service.why : null;
 
 class ClassicSppException implements UserFacingException {
   @override

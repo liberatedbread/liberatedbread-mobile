@@ -390,6 +390,39 @@ expect "store_notes_text: Markdown to plain text" "$notes_want" \
   "$(store_notes_text <<<"$notes_in" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
 expect "char_count: characters, not bytes" 3 "$(printf '•é!\n' | char_count)"
 
+notes_say_untried <<<$'• A sign shows seven colours. Not\n  yet tried on real hardware.' &&
+  pass "notes_say_untried: across a wrapped line" || fail "notes_say_untried: across a wrapped line"
+notes_say_untried <<<"• Most have not been tried on real hardware." &&
+  pass "notes_say_untried: 'not been tried'" || fail "notes_say_untried: 'not been tried'"
+notes_say_untried <<<"• Untested on the Pro model." &&
+  pass "notes_say_untried: 'untested'" || fail "notes_say_untried: 'untested'"
+notes_say_untried <<<"• A preview of the label; tried and true fixes." &&
+  fail "notes_say_untried: ordinary feature text" || pass "notes_say_untried: ordinary feature text"
+
+# store_notes itself, on notes that are already there: no git, no CHANGELOG.
+notes_home="$TMP/notes"
+mkdir -p "$notes_home"
+printf '• New panels. Not yet tried on real hardware.\n' >"$notes_home/notes-play.txt"
+printf '• New panels.\n' >"$notes_home/notes-appstore.txt"
+notes_run() { # notes_run STORE STDIN — store_notes' messages, then STORE_NOTES
+  (RELEASE_HOME="$notes_home" VERSION=1.0.0 EDITOR="" VISUAL=""
+   store_notes "$1" 500 <<<"$2" 2>&1 && echo "NOTES=$STORE_NOTES")
+}
+got="$(notes_run play "")"
+[[ "$got" == *"untried or untested"*"Press Enter"*"NOTES=$notes_home/notes-play.txt" ]] &&
+  pass "store_notes: untried wording warns and waits" ||
+  fail "store_notes: untried wording warns and waits: $got"
+expect "store_notes: untried wording is pointed out once, not in a loop" 1 \
+  "$(grep -c "untried or untested" <<<"$got")"
+got="$(notes_run play "q")"
+[[ "$got" == *"untried or untested"* && "$got" != *"NOTES="* ]] &&
+  pass "store_notes: q at the warning stops the run" ||
+  fail "store_notes: q at the warning stops the run: $got"
+got="$(notes_run appstore "")"
+[[ "$got" != *"untried"* && "$got" != *"Press Enter"* && "$got" == *"NOTES="* ]] &&
+  pass "store_notes: clean notes are not held up" ||
+  fail "store_notes: clean notes are not held up: $got"
+
 # ── the shared record ────────────────────────────────────────────────────────
 
 printf '# header\nVERSION=1.0.0\nCI_DONE_SHA=aaa\nANDROID_ARTIFACT=/a.aab\n' >"$TMP/local.txt"

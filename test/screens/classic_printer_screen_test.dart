@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
 import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
+import 'package:liberated_bread_mobile/services/external_accessory_spp_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -161,6 +162,50 @@ void main() {
       },
     );
   }
+
+  testWidgets('with no accessory protocol declared, a Classic printer\'s page '
+      'says it is not available on iPhone and offers no pairing', (
+    tester,
+  ) async {
+    // A printer saved by a build that declared Brother's protocol, opened
+    // in one that does not (no PPID yet): ClassicSppService.system's answer
+    // on iOS is the service that can only say why.
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final ble = FakeBleService();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(ble),
+          classicSppServiceProvider.overrideWithValue(
+            ClassicSppService.ios(declared: false),
+          ),
+          classicLinkServiceProvider.overrideWithValue(FakeClassicLinks()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          specCodecProvider.overrideWithValue(_Codec(matches: true)),
+          deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+        ],
+        child: MaterialApp(
+          home: DeviceScreen(
+            device: IoTDevice(
+              id: 'ea:SERIAL3',
+              name: 'QL-1110NWB0000',
+              rssi: 0,
+              isConnectable: true,
+              discoveredAt: DateTime(2026),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Bluetooth Classic printer'), findsOneWidget);
+    expect(find.text(brotherClassicNotOnIos), findsOneWidget);
+    expect(find.text('Pair & verify'), findsNothing);
+    expect(find.text('Connect & check'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
+  });
 
   testWidgets('an accessory that is no printer this app knows says so, and '
       'Retry does not try GATT', (tester) async {

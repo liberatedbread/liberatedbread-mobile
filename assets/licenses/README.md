@@ -27,7 +27,10 @@ left out, and so are proc-macros, which run inside the compiler and are not
 linked in. The app's own crate is left out too: its licence is the app's.
 Every `LICENSE*`/`LICENCE*`/`COPYING*`/`NOTICE*`/`UNLICENSE` file a crate
 publishes is copied verbatim. For a dual-licensed crate that means both texts,
-which does not change the licence the app uses it under. Identical texts are
+which does not change the licence the app uses it under. The exception is a
+crate whose other licence is the GPL: `ELECTED` in the generator names the
+file the app takes it under (`unescaper`, MIT OR GPL-3.0-only, under MIT), and
+only that text is listed. Identical texts are
 merged into one entry. Crates published without a licence file get theirs
 from `scripts/rust-licenses/`, keyed to the exact version. Generation fails
 for any crate that ends up with no text.

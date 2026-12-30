@@ -33,8 +33,6 @@ import '../widgets/black_hat_icon.dart';
 import '../widgets/device_list_tile.dart';
 import '../providers/classic_printer_provider.dart'
     show classicSppServiceProvider;
-import '../services/external_accessory_spp_service.dart'
-    show ExternalAccessorySppService;
 import '../widgets/certified_accessories_card.dart';
 import '../widgets/pair_new_device_card.dart';
 import '../widgets/radar_scanner.dart';
@@ -1450,9 +1448,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           ),
         ],
         // iOS only (the card is empty elsewhere): Bluetooth Classic printers
-        // never show in a scan there, so this is their way in.
-        if (ref.watch(classicSppServiceProvider)
-            is ExternalAccessorySppService) ...[
+        // never show in a scan there, so this is their way in, or where it
+        // says that there is none yet.
+        if (CertifiedAccessoriesCard.shownFor(
+          ref.watch(classicSppServiceProvider),
+        )) ...[
           const SizedBox(height: 28),
           CertifiedAccessoriesCard(
             onOpen: (device) =>

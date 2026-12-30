@@ -738,8 +738,9 @@ class _AboutPacks extends StatelessWidget {
         expandedAlignment: Alignment.centerLeft,
         children: [
           Text(
-            'A pack is a set of device definitions installed from a URL, so '
-            'support for new devices arrives without an app update. The URL '
+            'A pack is a set of device definitions installed from a URL: '
+            'data files that describe how a device identifies itself and '
+            'which messages it understands. The URL '
             'points at a JSON manifest listing the definition files to '
             'download. A pack can also replace a built-in device '
             'definition, including how the app connects to that device; '

@@ -87,8 +87,7 @@ abstract interface class ClassicLinkService {
     return ClassicLinkService.unavailable(
       Platform.isIOS
           ? 'This uses a Bluetooth Classic serial connection, which iOS only '
-                'gives apps for Apple-certified accessories. It works from '
-                'Android and Linux.'
+                'gives apps for Apple-certified accessories.'
           : 'This uses a Bluetooth Classic serial connection, which the app '
                 'can only open on Android and Linux.',
     );

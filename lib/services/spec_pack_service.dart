@@ -22,7 +22,9 @@ import 'ws_control_service.dart'
     show wsAcceptsAnyCertificate, wsCredentialAliasPlaceholder;
 
 /// Downloads and caches a "pack" of device-spec YAML files described by a remote
-/// JSON manifest, so new device support can ship without an app-store update.
+/// JSON manifest. A spec is declarative data that the built-in engine reads:
+/// how a device identifies itself and which messages it understands. It holds
+/// no code, and adds nothing the app was not built to do.
 ///
 /// The manifest URL points at JSON of the shape
 /// `{"name": str, "version": str, "specs": ["bulb.yaml", ...]}` where each entry

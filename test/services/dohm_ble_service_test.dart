@@ -62,20 +62,36 @@ void main() {
       .expand((e) => [...e.actions, ?e.poll])
       .firstWhere((a) => a.commandName == command);
 
+  /// The bytes of a command. This crosses into Rust, so it finishes in its
+  /// own time and not in any number of turns of the event queue.
+  Future<List<int>> wire(
+    String command, [
+    Map<String, double> values = const {},
+  ]) => RealSpecCodec().encodeCommand(
+    specYaml: yaml,
+    serviceUuid: action(command).serviceUuid,
+    charUuid: action(command).characteristicUuid,
+    commandName: command,
+    params: {
+      ...action(command).fixedParams,
+      if (values.isNotEmpty)
+        action(command).userParams.single: values.values.single,
+    },
+  );
+
+  Future<void> write(List<int> bytes) =>
+      ble.writeCharacteristic('d', _svc, _char, bytes);
+
   Future<void> send(String command, [Map<String, double> values = const {}]) =>
-      RealSpecCodec()
-          .encodeCommand(
-            specYaml: yaml,
-            serviceUuid: action(command).serviceUuid,
-            charUuid: action(command).characteristicUuid,
-            commandName: command,
-            params: {
-              ...action(command).fixedParams,
-              if (values.isNotEmpty)
-                action(command).userParams.single: values.values.single,
-            },
-          )
-          .then((bytes) => ble.writeCharacteristic('d', _svc, _char, bytes));
+      wire(command, values).then(write);
+
+  /// Until the machine has been sent [line]. A test whose point is the order
+  /// of things must not guess how long the first of them takes.
+  Future<void> untilSent(String line) async {
+    while (!sent().contains(line)) {
+      await pumpEventQueue();
+    }
+  }
 
   test('the spec and the layer mean the same characteristic', () {
     if (!rustReady) return;
@@ -162,12 +178,17 @@ void main() {
     await send('power_on');
     radio.writes.clear();
     replies.remove(r's,00532A$');
-    final reading = send('get_speed');
-    final louder = send('set_speed', {'speed': 9});
+    // Encoded first, so that the three are handed over in this order and
+    // nothing but the queue decides which goes out when.
+    final getSpeed = await wire('get_speed');
+    final setSpeed = await wire('set_speed', {'speed': 9});
+    final powerOff = await wire('power_off');
+    final reading = write(getSpeed);
+    final louder = write(setSpeed);
     unawaited(reading.catchError((Object _) {}));
     unawaited(louder.catchError((Object _) {}));
-    await pumpEventQueue();
-    await send('power_off');
+    await untilSent(r's,00532A$');
+    await write(powerOff);
     expect(sent(), [r's,00532A$', r'M,00532A,0$']);
     await expectLater(louder, throwsA(isA<DeviceReplyException>()));
     await expectLater(reading, throwsA(isA<DeviceReplyException>()));
@@ -179,12 +200,14 @@ void main() {
       if (!rustReady) return;
       bePatient();
       replies.remove(r'm,00532A$');
-      final reading = send('get_power');
+      final reading = write(await wire('get_power'));
       final dropped = expectLater(
         reading,
         throwsA(isA<BleLinkDroppedException>()),
       );
-      await pumpEventQueue();
+      // The drop must find the question already asked: one that goes out
+      // after it would only time out.
+      await untilSent(r'm,00532A$');
       radio.drop();
       await dropped;
       radio.writes.clear();

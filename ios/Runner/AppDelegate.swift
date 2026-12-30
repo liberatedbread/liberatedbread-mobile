@@ -23,8 +23,14 @@ import UIKit
       registrar.addSceneDelegate(handler)
       shareIn = handler
     }
-    if let registrar = engineBridge.pluginRegistry.registrar(
-      forPlugin: "ExternalAccessoryHandler")
+    // Only when Info.plist declares an accessory protocol. It declares none
+    // until Brother issues a PPID (see the comment there), and with none iOS
+    // would open no session: the handler is then not started, so nothing in
+    // the running app touches EAAccessoryManager. Dart does not call the
+    // channel either (ClassicSppService.ios).
+    if !ExternalAccessoryHandler.declaredProtocols.isEmpty,
+      let registrar = engineBridge.pluginRegistry.registrar(
+        forPlugin: "ExternalAccessoryHandler")
     {
       externalAccessory = ExternalAccessoryHandler(messenger: registrar.messenger())
     }
@@ -177,8 +183,9 @@ final class ExternalAccessoryHandler: NSObject, FlutterPlugin, StreamDelegate {
   static func register(with registrar: FlutterPluginRegistrar) {}
 
   /// The protocol strings Info.plist declares. iOS reports an accessory's
-  /// full list, but opens a session only for one that is declared.
-  private static var declaredProtocols: [String] {
+  /// full list, but opens a session only for one that is declared. Read by
+  /// AppDelegate too, which does not start the handler when there are none.
+  fileprivate static var declaredProtocols: [String] {
     return Bundle.main.object(forInfoDictionaryKey: "UISupportedExternalAccessoryProtocols")
       as? [String] ?? []
   }
