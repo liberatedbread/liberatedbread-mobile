@@ -14,15 +14,15 @@ import 'spec_codec.dart';
 /// The transport half of a LOY SPACE / popled.cn LED panel over Wi-Fi: its
 /// `aa 55` frames in UDP datagrams to port 9090 (led-space.yaml).
 ///
-/// The Rust codec owns every byte — the frame, the outer length prefix the
-/// spec gives each datagram, the 180-byte split, the reading of replies — so
-/// this owns the socket, the sequence number and the waiting. Every frame is
-/// acknowledged by the panel and the next waits for it, the way the BLE
-/// backpack's frames are.
+/// The Rust codec owns every byte — the frame, one whole and bare in each
+/// datagram as the spec says, and the reading of replies — so this owns the
+/// socket, the sequence number and the waiting. Every frame is acknowledged
+/// by the panel and the next waits for it, the way the BLE backpack's frames
+/// are.
 ///
 /// NOT verified on hardware. The frame and its bodies are the ones a real
-/// backpack accepted over BLE; the UDP wrapping is the spec's word alone, and
-/// on BLE the spec's word about a length prefix turned out wrong.
+/// backpack accepted over BLE; that a datagram is one bare frame is the
+/// spec's reading of the vendor app, not something a panel has confirmed.
 class PopledUdpClient {
   /// `crate::protocol::popled_udp::PORT`, for a device whose spec and
   /// discovery both gave none.

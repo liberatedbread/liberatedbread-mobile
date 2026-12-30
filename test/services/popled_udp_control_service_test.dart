@@ -4,8 +4,8 @@
 // The Wi-Fi popled client against a local fake panel: a real datagram socket
 // on loopback, through the real Rust codec, so the bytes the fake reads are
 // the bytes a panel would. Nothing here has met a Wi-Fi panel; the frame
-// bodies are the ones a BLE backpack accepted, and the UDP wrapping (an outer
-// u16-LE length, 180-byte pieces) is the spec's word, pinned byte for byte in
+// bodies are the ones a BLE backpack accepted, and the UDP wrapping (one bare
+// frame to a datagram) is the spec's word, pinned byte for byte in
 // rust/src/protocol/popled_udp.rs.
 
 import 'dart:io';
@@ -35,14 +35,15 @@ List<int> _frame(int seq, List<int> body) {
   return [...out, sum & 0xFF, sum >> 8];
 }
 
-/// What the spec says a datagram is: a u16-LE length, then that many bytes.
-List<int> _datagram(List<int> bytes) => [
+/// What the spec once said a datagram was, and what a reply is still read
+/// through: a u16-LE length, then that many bytes.
+List<int> _prefixed(List<int> bytes) => [
   bytes.length & 0xFF,
   bytes.length >> 8,
   ...bytes,
 ];
 
-/// A frame the fake panel heard, reassembled from its datagrams.
+/// A frame the fake panel heard: one datagram, whole.
 class _Heard {
   final int seq;
   final List<int> body;
@@ -56,7 +57,6 @@ class _FakePanel {
   final heard = <_Heard>[];
   final datagrams = <List<int>>[];
   List<List<int>> Function(_Heard frame) answer;
-  final _pending = <int>[];
 
   _FakePanel._(this.socket, this.answer) {
     socket.listen((event) {
@@ -64,16 +64,14 @@ class _FakePanel {
       final d = socket.receive();
       if (d == null) return;
       datagrams.add(d.data);
-      // Strip the spec's outer length and reassemble by the frame's own.
-      final length = d.data[0] | d.data[1] << 8;
-      expect(length, d.data.length - 2, reason: 'the outer length is exact');
-      _pending.addAll(d.data.sublist(2));
-      if (_pending.length < 6) return;
-      final whole = 6 + (_pending[4] | _pending[5] << 8);
-      if (_pending.length < whole) return;
-      final bytes = _pending.sublist(0, whole);
-      _pending.removeRange(0, whole);
+      // One datagram is one frame, with nothing in front of it.
+      final bytes = d.data;
       expect(bytes.sublist(0, 4), [0xAA, 0x55, 0xFF, 0xFF]);
+      expect(
+        bytes.length,
+        6 + (bytes[4] | bytes[5] << 8),
+        reason: 'the datagram is exactly the frame',
+      );
       final frame = _Heard(
         bytes[6] | bytes[7] << 8,
         bytes.sublist(8, bytes.length - 2),
@@ -97,7 +95,7 @@ class _FakePanel {
 }
 
 List<List<int>> _ack(_Heard frame, [int status = 0]) => [
-  _datagram(_frame(frame.seq, [0x81, 0x82, status])),
+  _frame(frame.seq, [0x81, 0x82, status]),
 ];
 
 void main() {
@@ -130,15 +128,15 @@ void main() {
 
     expect(panel.heard.map((f) => f.seq), [1, 2]);
     expect(panel.heard.first.body, [0xC1, 0x02, 0x06, 0x02, 0x00, 15]);
-    // The first datagram whole: the bench's BLE frame behind its length.
+    // The first datagram whole: the bench's BLE frame and nothing more.
     expect(panel.datagrams.first, [
-      0x10, 0x00, 0xAA, 0x55, 0xFF, 0xFF, 0x0A, 0x00, 0x01, 0x00, //
+      0xAA, 0x55, 0xFF, 0xFF, 0x0A, 0x00, 0x01, 0x00, //
       0xC1, 0x02, 0x06, 0x02, 0x00, 0x0F, 0xE2, 0x03,
     ]);
     expect(c.nextSeq, 3);
   });
 
-  test('a long frame goes in 180-byte pieces and is taken whole', () async {
+  test('a long frame goes whole, in one datagram', () async {
     if (skip()) return;
     final panel = await _FakePanel.start(_ack);
     addTearDown(panel.close);
@@ -146,7 +144,7 @@ void main() {
     final body = List<int>.generate(400, (i) => i & 0xFF);
     await client().send('127.0.0.1', panel.port, body);
 
-    expect(panel.datagrams.map((d) => d.length), [182, 182, 52]);
+    expect(panel.datagrams.map((d) => d.length), [410]);
     expect(panel.heard.single.body, body);
   });
 
@@ -173,15 +171,15 @@ void main() {
     final panel = await _FakePanel.start(
       (frame) => [
         [0x01, 0x02, 0x03],
-        _datagram([0xAA, 0x55, 0xFF]),
+        [0xAA, 0x55, 0xFF],
         // Another frame's acknowledgement is not this one's.
-        _datagram(_frame(frame.seq + 7, [0x81, 0x82, 0x00])),
+        _frame(frame.seq + 7, [0x81, 0x82, 0x00]),
         // A bad checksum.
-        _datagram([
+        [
           ..._frame(frame.seq, [0x81, 0x82, 0x00]).take(10),
           0,
           0,
-        ]),
+        ],
       ],
     );
     addTearDown(panel.close);
@@ -199,11 +197,11 @@ void main() {
     expect(reply.ackStatus, 0);
   });
 
-  test('a reply without the outer length is read too', () async {
+  test('a reply behind an outer length is read too', () async {
     if (skip()) return;
     final panel = await _FakePanel.start(
       (frame) => [
-        _frame(frame.seq, [0x81, 0x82, 0x00]),
+        _prefixed(_frame(frame.seq, [0x81, 0x82, 0x00])),
       ],
     );
     addTearDown(panel.close);
@@ -235,8 +233,8 @@ void main() {
         ...List.filled(250, 0xEE),
       ]);
       return [
-        _datagram(answer.sublist(0, 180)),
-        _datagram(answer.sublist(180)),
+        _prefixed(answer.sublist(0, 180)),
+        _prefixed(answer.sublist(180)),
       ];
     });
     addTearDown(panel.close);

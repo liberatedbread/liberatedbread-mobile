@@ -1536,18 +1536,20 @@ fn static_ecb_specs_encode_their_spelled_out_plaintext() {
         ]
     );
 
-    // shining-glasses: the mask's key, under the handler it shares with Magic
-    // Display. From openssl.
+    // shining-glasses: the mask's key and, like the mask, a tail of filler
+    // the receiver ignores (`padding: "filler"`), the same every time.
+    let brightness = [("brightness", 0x80 as f64)];
+    let wire = encode("shining-glasses.yaml", "set_brightness", &brightness);
     assert_eq!(
-        encode(
-            "shining-glasses.yaml",
-            "set_brightness",
-            &[("brightness", 0x80 as f64)]
-        ),
-        [
-            0x80, 0x9F, 0x3D, 0xA6, 0x17, 0x71, 0x41, 0x50, 0x1B, 0x24, 0xE3, 0x73, 0x33, 0x50,
-            0x32, 0x55
-        ]
+        wire,
+        encode("shining-glasses.yaml", "set_brightness", &brightness),
+        "the pad must not make the output nondeterministic"
+    );
+    let block = ecb_decrypt(MASK_FAMILY_KEY, &wire);
+    assert_eq!(block[..7], *b"\x06LIGHT\x80");
+    assert!(
+        block[7..].iter().all(|b| *b != 0),
+        "not zeros: {block:02X?}"
     );
 
     // shining-mask: the tail is filler, nonzero, and the same every time.
@@ -5459,7 +5461,7 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
 
     // The LED space panel: the spec prints the frame in its softap method
     // (`aa 55 ff ff 08 00 01 00 c1 03 0a 00 d4 03`) and says a UDP datagram
-    // carries a u16-LE length ahead of it. Built, not copied; its reply is a
+    // is that frame with nothing in front. Built, not copied; its reply is a
     // frame too, read in the core's own `popled` dialect for the keys the
     // spec's `discovery.identity` names. The Aqara hub's prose probe, whose
     // bytes carry this phone's address, stays unsent.
@@ -5467,10 +5469,7 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     assert_eq!(panel.len(), 1);
     assert_eq!(
         panel[0].probe,
-        [
-            0x0E, 0x00, 0xAA, 0x55, 0xFF, 0xFF, 0x08, 0x00, 0x01, 0x00, 0xC1, 0x03, 0x0A, 0x00,
-            0xD4, 0x03
-        ]
+        [0xAA, 0x55, 0xFF, 0xFF, 0x08, 0x00, 0x01, 0x00, 0xC1, 0x03, 0x0A, 0x00, 0xD4, 0x03]
     );
     assert_eq!(panel[0].broadcast_address, "255.255.255.255");
     assert_eq!(panel[0].lan_protocols, ["popled_json"]);

@@ -230,6 +230,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **LED space panels over Wi-Fi are sent each message whole.** The app put a
+  length in front of every message and cut long ones into pieces. The maker's
+  own app does neither. Not yet tried on real hardware.
+- **A Matter device waiting to be added no longer counts as an unexpected
+  service** on a device that announces it beside its own.
 - **Radios: a channel no longer inherits its slot's scramble or
   encryption.** A new or moved channel kept the signalling, PTT ID,
   scramble, AM, encryption and FHSS settings of whatever was in its slot

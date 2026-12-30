@@ -40,6 +40,7 @@ const Set<String> genericMdnsTypes = {
   '_ipp._tcp',
   '_ipps._tcp',
   '_matter._tcp',
+  '_matterc._udp',
   '_meshcop._udp',
   '_pdl-datastream._tcp',
   '_printer._tcp',

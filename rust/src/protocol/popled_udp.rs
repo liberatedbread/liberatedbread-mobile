@@ -9,21 +9,19 @@
 //! What the spec states, and this follows:
 //!
 //! ```text
-//! datagram = len u16le | len bytes of popled frame
+//! datagram = one whole popled frame
 //! ```
 //!
-//! a frame longer than 180 bytes split across several such datagrams ~5 ms
-//! apart; replies decoded through the same frame layer; the wire sequence
-//! starting at 1 and rising by one per command.
+//! with no length in front and no splitting (`datagram_prefix: "none"`,
+//! `frames_per_datagram: 1`); replies decoded through the same frame layer;
+//! the wire sequence starting at 1 and rising by one per command.
 //!
 //! **None of this has been run against a panel.** The frame and its bodies
-//! are the hardware-verified BLE ones; the outer length prefix is the spec's
-//! word and nothing more. On BLE the same specs claimed an outer prefix that
-//! the bench showed the panel does not want (SPECS_TO_FIX.md), so this one is
-//! the first thing to check on hardware. Two details the spec leaves open are
-//! settled here and marked where they are: whether the 180 counts the prefix
-//! (it does not, here), and whether a reply carries the prefix (either is
-//! accepted).
+//! are the hardware-verified BLE ones. The spec once said each datagram
+//! carried a u16-LE length and that long frames were cut into 180-byte
+//! pieces; it now says that length is only how the vendor app's library
+//! hands frames back, dropped before anything is sent, and this follows the
+//! correction. A reply is still read either way: bare, or behind a length.
 //!
 //! Image upload is NOT what the spec describes. The spec's feature says
 //! zlib-compressed BMP inside a `pkts_program` JSON whose TLV layout it never
@@ -45,11 +43,8 @@ pub const TRANSPORT: &str = "udp";
 /// The panel's control and discovery port (`identification.default_port`).
 pub const PORT: u16 = 9090;
 
-/// Bytes of frame per datagram (`writeFscNum` in the spec's words). The
-/// 2-byte prefix comes on top: the spec does not say whether it counts.
-pub const DATAGRAM_CHUNK: usize = 180;
-
-/// The pause between the datagrams of one split frame (~5 ms in the spec).
+/// The pause between two datagrams of one command. A command is one frame
+/// and so one datagram, and this is kept for the caller that paces a list.
 pub const INTER_DATAGRAM_MS: u32 = 5;
 
 /// The sequence number of the first frame a client sends (`sno_base`).
@@ -213,18 +208,10 @@ pub fn render_command(
     crate::codec::types::encode_command(command, &params)
 }
 
-/// The datagrams that carry one frame: the frame split into
-/// [`DATAGRAM_CHUNK`]-byte pieces, each behind its own u16-LE length.
+/// The datagrams that carry one frame: the frame itself, whole, in one
+/// (`frames_per_datagram: 1`, `datagram_prefix: "none"`).
 pub fn datagrams(frame: &[u8]) -> Vec<Vec<u8>> {
-    frame
-        .chunks(DATAGRAM_CHUNK)
-        .map(|piece| {
-            let mut datagram = Vec::with_capacity(piece.len() + 2);
-            datagram.extend_from_slice(&(piece.len() as u16).to_le_bytes());
-            datagram.extend_from_slice(piece);
-            datagram
-        })
-        .collect()
+    vec![frame.to_vec()]
 }
 
 /// [`datagrams`] of the frame around `body` with sequence `seq`.
@@ -238,10 +225,9 @@ pub fn discovery_probe() -> Vec<u8> {
     command_datagrams(FIRST_SEQ, &DEV_INFO_QUERY).concat()
 }
 
-/// One datagram's frame bytes. The spec says a datagram is a length and that
-/// many bytes, and it is read that way when it is; a datagram that does not
-/// carry the prefix is taken whole, since the BLE panel's own replies do not
-/// and the spec gives no capture of a Wi-Fi one.
+/// One datagram's frame bytes. The spec says a datagram is a bare frame, and
+/// it is taken whole when it is; one that carries a u16-LE length of the rest
+/// is read past it, since the spec gives no capture of a Wi-Fi panel's reply.
 fn unwrap_datagram(datagram: &[u8]) -> &[u8] {
     match datagram {
         [lo, hi, rest @ ..] if u16::from_le_bytes([*lo, *hi]) as usize == rest.len() => rest,
@@ -405,47 +391,35 @@ entities:
     }
 
     /// The probe the spec prints in its softap method, byte for byte, from
-    /// the frame builder; then the datagram the spec's framing puts it in.
+    /// the frame builder, and nothing in front of it.
     #[test]
-    fn the_probe_is_the_specs_bytes_behind_its_length() {
+    fn the_probe_is_the_specs_bytes_and_nothing_more() {
         let printed = hex("aa 55 ff ff 08 00 01 00 c1 03 0a 00 d4 03");
         assert_eq!(frame(FIRST_SEQ, &DEV_INFO_QUERY), printed);
-        let mut datagram = vec![0x0E, 0x00];
-        datagram.extend_from_slice(&printed);
-        assert_eq!(discovery_probe(), datagram);
+        assert_eq!(discovery_probe(), printed);
     }
 
     #[test]
-    fn a_long_frame_splits_into_prefixed_180_byte_datagrams() {
+    fn a_long_frame_is_one_bare_datagram() {
         let body = vec![0x5A; 400];
         let whole = frame(7, &body);
-        let parts = command_datagrams(7, &body);
         assert_eq!(whole.len(), 410);
-        assert_eq!(
-            parts.iter().map(Vec::len).collect::<Vec<_>>(),
-            [182, 182, 52]
-        );
-        for part in &parts {
-            let declared = u16::from_le_bytes([part[0], part[1]]) as usize;
-            assert_eq!(declared, part.len() - 2);
-            assert!(declared <= DATAGRAM_CHUNK);
-        }
-        let rebuilt: Vec<u8> = parts.iter().flat_map(|p| p[2..].to_vec()).collect();
-        assert_eq!(rebuilt, whole);
+        assert_eq!(command_datagrams(7, &body), [whole]);
     }
 
-    #[test]
-    fn a_frame_of_exactly_one_chunk_is_one_datagram() {
-        // 170 bytes of body make a 180-byte frame.
-        let parts = command_datagrams(1, &[0u8; 170]);
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0][..2], [180, 0]);
+    /// A reply the way the spec once said a datagram went: a u16-LE length,
+    /// then that many bytes, a long frame cut into 180-byte pieces.
+    fn prefixed(frame: &[u8]) -> Vec<Vec<u8>> {
+        frame
+            .chunks(180)
+            .map(|piece| [&(piece.len() as u16).to_le_bytes()[..], piece].concat())
+            .collect()
     }
 
     #[test]
     fn replies_decode_with_or_without_the_prefix_and_split_across_datagrams() {
         let ack = frame(3, &[0x81, 0x82, 0x00]);
-        let replies = read_replies(&datagrams(&ack));
+        let replies = read_replies(&prefixed(&ack));
         assert_eq!(replies.len(), 1);
         assert_eq!(replies[0].seq, 3);
         assert_eq!(replies[0].ack_status, Some(0));
@@ -454,10 +428,10 @@ entities:
         let bare = read_replies(std::slice::from_ref(&ack));
         assert_eq!(bare[0].ack_status, Some(0));
 
-        let refused = read_replies(&datagrams(&frame(4, &[0x81, 0x82, 0x03])));
+        let refused = read_replies(&prefixed(&frame(4, &[0x81, 0x82, 0x03])));
         assert_eq!(refused[0].ack_status, Some(3));
 
-        // A long answer split the way the spec splits a send.
+        // A long answer split behind lengths.
         let answer = frame(
             1,
             &[
@@ -466,7 +440,7 @@ entities:
             ]
             .concat(),
         );
-        let replies = read_replies(&datagrams(&answer));
+        let replies = read_replies(&prefixed(&answer));
         assert_eq!(replies.len(), 1);
         assert_eq!(replies[0].size, Some((64, 32)));
     }
