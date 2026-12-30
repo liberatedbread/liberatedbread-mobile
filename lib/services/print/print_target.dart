@@ -70,6 +70,12 @@ class PrintFailed extends PrintOutcome {
   const PrintFailed(this.reason);
 }
 
+/// The user stopped it, with [copies] printed in full.
+class PrintCancelled extends PrintOutcome {
+  final int copies;
+  const PrintCancelled(this.copies);
+}
+
 /// What the user picked for a print, where the printer lets them pick.
 @immutable
 class PrintJobOptions {
@@ -105,15 +111,24 @@ abstract class LabelPrintTarget {
   /// where the printer knows it, or prints on plain paper with no labels.
   String? get lengthLabel => null;
 
+  /// Whether a print can be stopped partway through a label.
+  bool get stopsMidCopy => false;
+
+  /// Whether each copy is sent by itself, so that a print can be stopped
+  /// after any of them.
+  bool get stopsBetweenCopies => false;
+
   /// Print [copies] of a black-and-white RGB888 label of [width] x [height]
   /// (the output of [SpecCodec.prepareMonoRaster], at most
-  /// [LabelGeometry.widthDots] wide).
+  /// [LabelGeometry.widthDots] wide). [cancel] stops it, as soon as
+  /// [stopsMidCopy] and [stopsBetweenCopies] allow.
   Future<PrintOutcome> printMono(
     Uint8List rgb,
     int width,
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   });
 }
 
@@ -234,6 +249,7 @@ class BrotherQlTarget extends _BrotherQl {
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   }) async {
     // Pages of one job, not a job each: the printer can refuse a second
     // connection while it is still printing the first label, and a run
@@ -259,6 +275,9 @@ class BrotherQlSppTarget extends _BrotherQl {
 
   @override
   String get id => address;
+
+  @override
+  bool get stopsBetweenCopies => true;
 
   BrotherQlSppTarget({
     required super.codec,
@@ -315,6 +334,7 @@ class BrotherQlSppTarget extends _BrotherQl {
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   }) async {
     final job = await _encode(rgb, width, height);
     if (job == null) return _BrotherQl._notEncoded;
@@ -323,6 +343,7 @@ class BrotherQlSppTarget extends _BrotherQl {
       address,
       job,
       copies: copies,
+      cancel: cancel,
       ending: (frame) async {
         final last = await codec.decodeBrotherQlStatus(reply: frame);
         return (type: last.statusType, errors: last.errors);
@@ -350,10 +371,12 @@ Future<PrintOutcome> _printOverSpp(
   String address,
   Uint8List job, {
   required int copies,
+  required StopSignal? cancel,
   required Future<({int type, List<String> errors})> Function(Uint8List frame)
   ending,
 }) async {
   for (var i = 0; i < copies; i++) {
+    if (cancel?.stopped ?? false) return PrintCancelled(i);
     final List<Uint8List> frames;
     try {
       frames = await spp.sendJob(
@@ -404,6 +427,9 @@ class BrotherPtTarget extends LabelPrintTarget {
 
   @override
   String get id => address;
+
+  @override
+  bool get stopsBetweenCopies => true;
 
   final String specYaml;
   final String? variant;
@@ -495,6 +521,7 @@ class BrotherPtTarget extends LabelPrintTarget {
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   }) async {
     final Uint8List job;
     try {
@@ -515,6 +542,7 @@ class BrotherPtTarget extends LabelPrintTarget {
       address,
       job,
       copies: copies,
+      cancel: cancel,
       ending: (frame) async {
         final last = await codec.decodeBrotherPtStatus(reply: frame);
         return (type: last.statusType, errors: last.errors);
@@ -522,11 +550,6 @@ class BrotherPtTarget extends LabelPrintTarget {
     );
   }
 }
-
-/// The spec commands that end a print job early, tried in order: the MXW01's
-/// `cancel_print`, NIIMBOT's `print_end` ("sent after an error or timeout,
-/// so the job ends either way"). A spec declaring neither gets nothing.
-const _abortCommands = ['cancel_print', 'print_end'];
 
 /// A BLE raster printer the app is connected to (cat printer, Fichero D11):
 /// the label is encoded by the spec's image-upload handler into a GATT
@@ -558,8 +581,18 @@ class BleRasterTarget extends LabelPrintTarget {
   @override
   final PrintChoiceDto? paperTypeChoice;
 
+  /// The spec's command that ends a job early. A printer with none is left to
+  /// finish its label: whether it would take half of one is not known.
+  final String? _cancelCommand;
+
   @override
   String get id => deviceId;
+
+  @override
+  bool get stopsMidCopy => _cancelCommand != null;
+
+  @override
+  bool get stopsBetweenCopies => true;
 
   /// A printer with label stock to choose from takes labels; the others print
   /// on a plain roll, as long as what is on it.
@@ -584,7 +617,8 @@ class BleRasterTarget extends LabelPrintTarget {
          maxLengthDots: raster.maxLengthDots,
        ),
        densityChoice = raster.density,
-       paperTypeChoice = raster.paperType;
+       paperTypeChoice = raster.paperType,
+       _cancelCommand = raster.cancelCommand;
 
   @override
   Future<PrintOutcome> printMono(
@@ -593,6 +627,7 @@ class BleRasterTarget extends LabelPrintTarget {
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   }) async {
     final payload = await writePayloadFor(ble, deviceId);
     final ImageWritePlanDto plan;
@@ -610,11 +645,17 @@ class BleRasterTarget extends LabelPrintTarget {
       Log.ble.warning('print encode failed for $deviceId', error: e);
       return const PrintFailed('Could not encode the label for this printer.');
     }
+    var printed = 0;
     try {
-      for (var i = 0; i < copies; i++) {
-        await _runCopy(plan);
+      for (; printed < copies; printed++) {
+        if (cancel?.stopped ?? false) return PrintCancelled(printed);
+        await _runCopy(plan, stopsMidCopy ? cancel : null);
       }
     } on ImagePlanStoppedException {
+      if (stopsMidCopy && (cancel?.stopped ?? false)) {
+        await _abortJob(plan);
+        return PrintCancelled(printed);
+      }
       Log.ble.warning('printer $deviceId job passed its deadline');
       await _abortJob(plan);
       return const PrintFailed(
@@ -659,10 +700,11 @@ class BleRasterTarget extends LabelPrintTarget {
     return const PrintOk();
   }
 
-  /// One copy, under [jobTimeout] and with every write under [writeTimeout],
+  /// One copy, until [cancel], under [jobTimeout] and with every write under [writeTimeout],
   /// the way a group run bounds an upload.
-  Future<void> _runCopy(ImageWritePlanDto plan) async {
+  Future<void> _runCopy(ImageWritePlanDto plan, StopSignal? cancel) async {
     final stop = StopSignal();
+    unawaited(cancel?.whenStopped.then((_) => stop.stop()));
     final deadline = Timer(jobTimeout, stop.stop);
     try {
       await runImageWritePlan(
@@ -677,36 +719,28 @@ class BleRasterTarget extends LabelPrintTarget {
     }
   }
 
-  /// Best effort: tell a printer whose job failed partway that it is over,
-  /// with the first of [_abortCommands] its spec declares on the plan's
-  /// control channel. A failure here is logged and nothing more; the print
-  /// has already failed and the reason the user sees is that one.
+  /// Best effort: tell a printer whose job ended partway that it is over,
+  /// with [_cancelCommand] on the plan's control channel. A failure here is
+  /// logged and nothing more; the user is told how the print itself ended.
   Future<void> _abortJob(ImageWritePlanDto plan) async {
     final control =
         plan.completionPoll?.request.characteristicUuid ??
         (plan.writes.isEmpty ? null : plan.writes.first.characteristicUuid);
-    if (control == null) return;
-    for (final name in _abortCommands) {
-      final Uint8List bytes;
-      try {
-        bytes = await codec.encodeCommand(
-          specYaml: specYaml,
-          serviceUuid: plan.serviceUuid,
-          charUuid: control,
-          commandName: name,
-          params: const {},
-        );
-      } on Object {
-        continue; // Not this spec's command.
-      }
-      try {
-        await ble
-            .writeCharacteristic(deviceId, plan.serviceUuid, control, bytes)
-            .timeout(writeTimeout);
-      } on Object catch (e) {
-        Log.ble.debug('printer $deviceId: $name not sent: $e');
-      }
-      return;
+    final name = _cancelCommand;
+    if (control == null || name == null) return;
+    try {
+      final bytes = await codec.encodeCommand(
+        specYaml: specYaml,
+        serviceUuid: plan.serviceUuid,
+        charUuid: control,
+        commandName: name,
+        params: const {},
+      );
+      await ble
+          .writeCharacteristic(deviceId, plan.serviceUuid, control, bytes)
+          .timeout(writeTimeout);
+    } on Object catch (e) {
+      Log.ble.debug('printer $deviceId: $name not sent: $e');
     }
   }
 
@@ -751,12 +785,19 @@ class ConnectingBleTarget extends LabelPrintTarget {
   String? get lengthLabel => inner.lengthLabel;
 
   @override
+  bool get stopsMidCopy => inner.stopsMidCopy;
+
+  @override
+  bool get stopsBetweenCopies => inner.stopsBetweenCopies;
+
+  @override
   Future<PrintOutcome> printMono(
     Uint8List rgb,
     int width,
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   }) async {
     final ble = inner.ble;
     final id = inner.deviceId;
@@ -778,6 +819,7 @@ class ConnectingBleTarget extends LabelPrintTarget {
         height,
         copies: copies,
         options: options,
+        cancel: cancel,
       );
     } finally {
       if (connected) await ble.disconnect(id).catchError((Object _) {});

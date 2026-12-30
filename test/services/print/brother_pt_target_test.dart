@@ -6,6 +6,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/stop_signal.dart';
 import 'package:liberated_bread_mobile/providers/classic_printer_provider.dart';
 import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
 import 'package:liberated_bread_mobile/services/print/print_target.dart';
@@ -121,6 +122,27 @@ void main() {
     expect(outcome, isA<PrintFailed>());
     expect((outcome as PrintFailed).reason, contains('printer error'));
     expect(spp.jobs, hasLength(1), reason: 'no second copy after a failure');
+  });
+
+  test('a cancel stops a run between two copies', () async {
+    final cancel = StopSignal();
+    final spp = _Spp(
+      statusReply: _frame(),
+      frames: () {
+        cancel.stop();
+        return [_frame(type: 1)];
+      },
+    );
+    final target = await _resolve(FakeSpecCodec(), spp);
+    final outcome = await target.printMono(
+      Uint8List(3),
+      1,
+      1,
+      copies: 5,
+      cancel: cancel,
+    );
+    expect((outcome as PrintCancelled).copies, 1);
+    expect(spp.jobs, hasLength(1));
   });
 
   test('turned off and transport failures come back as results', () async {

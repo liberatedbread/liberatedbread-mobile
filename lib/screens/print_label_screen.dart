@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decimal_input.dart';
 import '../core/log.dart';
+import '../core/stop_signal.dart';
 import '../core/value_format.dart';
 import '../providers/printer_choices_provider.dart';
 import '../providers/spec_codec_provider.dart';
@@ -21,6 +22,7 @@ import '../services/print/print_target.dart';
 import '../services/print/printer_choices_store.dart';
 import '../services/spec_codec.dart';
 import '../widgets/small_spinner.dart';
+import '../widgets/snack.dart';
 
 /// Compose a label — text lines, a date, a QR code, or a photo — and print it
 /// on a label printer, with a preview of exactly the dots that will burn.
@@ -92,6 +94,9 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   _Preview? _preview;
   bool _rendering = false;
   bool _printing = false;
+
+  /// Stops the print under way, where the printer has a way to stop.
+  StopSignal? _cancel;
   String? _error;
 
   Timer? _debounce;
@@ -344,19 +349,25 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     // _printing too: the button is disabled only once the frame rebuilds,
     // and a second tap before that is a second label.
     if (preview == null || !_ready || _printing) return;
+    final target = widget.target;
+    final copies = _copies;
     setState(() {
       _printing = true;
+      _cancel = target.stopsMidCopy || (target.stopsBetweenCopies && copies > 1)
+          ? StopSignal()
+          : null;
       _error = null;
     });
     final messenger = ScaffoldMessenger.of(context);
-    final outcome = await widget.target.printMono(
+    final outcome = await target.printMono(
       preview.rgb,
       preview.width,
       preview.height,
-      copies: _copies,
+      copies: copies,
+      cancel: _cancel,
       options: PrintJobOptions(
-        density: _offered(widget.target.densityChoice, _choices.density),
-        paperType: _offered(widget.target.paperTypeChoice, _choices.paperType),
+        density: _offered(target.densityChoice, _choices.density),
+        paperType: _offered(target.paperTypeChoice, _choices.paperType),
       ),
     );
     if (!mounted) return;
@@ -365,10 +376,12 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       case PrintOk():
         messenger.showSnackBar(
           SnackBar(
-            content: Text(
-              _copies == 1 ? 'Label sent.' : '$_copies labels sent.',
-            ),
+            content: Text(copies == 1 ? 'Label sent.' : '$copies labels sent.'),
           ),
+        );
+      case PrintCancelled(copies: final printed):
+        messenger.say(
+          copies == 1 ? 'Stopped.' : 'Stopped after $printed of $copies.',
         );
       case PrintFailed(:final reason):
         setState(() => _error = reason);
@@ -719,6 +732,20 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
                   : const Icon(Icons.print_outlined),
               label: Text(_printing ? 'Sending…' : 'Print'),
             ),
+            if (_cancel case final cancel? when _printing) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: cancel.stopped ? null : () => setState(cancel.stop),
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: Text(
+                  !cancel.stopped
+                      ? 'Cancel'
+                      : widget.target.stopsMidCopy
+                      ? 'Stopping…'
+                      : 'Stops after this copy',
+                ),
+              ),
+            ],
           ],
         ),
       ),

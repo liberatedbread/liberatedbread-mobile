@@ -3,11 +3,13 @@
 //
 // The label composer: type, preview, print — and the job that reaches the
 // target is exactly the previewed raster at the head's width.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/stop_signal.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/print_label_screen.dart';
@@ -61,10 +63,38 @@ class _RecordingTarget extends LabelPrintTarget {
     int height, {
     int copies = 1,
     PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
   }) async {
     prints.add((width: width, height: height, copies: copies, rgb: rgb));
     this.options.add(options);
     return outcome;
+  }
+}
+
+/// Prints until it is cancelled, one copy down.
+class _SlowTarget extends _RecordingTarget {
+  @override
+  final bool stopsMidCopy;
+  _SlowTarget({required this.stopsMidCopy});
+
+  final finish = Completer<PrintOutcome>();
+
+  @override
+  bool get stopsBetweenCopies => true;
+
+  StopSignal? cancel;
+
+  @override
+  Future<PrintOutcome> printMono(
+    Uint8List rgb,
+    int width,
+    int height, {
+    int copies = 1,
+    PrintJobOptions options = const PrintJobOptions(),
+    StopSignal? cancel,
+  }) {
+    this.cancel = cancel;
+    return finish.future;
   }
 }
 
@@ -498,5 +528,49 @@ void main() {
     await _pump(tester, _NarrowTarget());
     await _settleRender(tester);
     expect(find.text('Automatic, to fit what is on it'), findsNothing);
+  });
+
+  for (final (midCopy, stopping) in [
+    (true, 'Stopping…'),
+    (false, 'Stops after this copy'),
+  ]) {
+    testWidgets('a run of labels can be cancelled ($stopping)', (tester) async {
+      final target = _SlowTarget(stopsMidCopy: midCopy);
+      await _pump(tester, target);
+      await tester.enterText(
+        find.byKey(const ValueKey('label-line-0')),
+        'Oats',
+      );
+      await _settleRender(tester);
+      await tester.tap(find.byTooltip('More copies'));
+      await tester.tap(find.byTooltip('More copies'));
+      await tester.pump();
+      expect(find.text('Cancel'), findsNothing);
+      await _tapPrint(tester);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(target.cancel!.stopped, isTrue);
+      expect(find.text(stopping), findsOneWidget);
+
+      target.finish.complete(const PrintCancelled(1));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Stopped after 1 of 3.'), findsOneWidget);
+      expect(find.text(stopping), findsNothing);
+      expect(find.text('Print'), findsOneWidget);
+    });
+  }
+
+  testWidgets('one copy that cannot be stopped has no Cancel', (tester) async {
+    final target = _SlowTarget(stopsMidCopy: false);
+    await _pump(tester, target);
+    await tester.enterText(find.byKey(const ValueKey('label-line-0')), 'Oats');
+    await _settleRender(tester);
+    await _tapPrint(tester);
+    expect(find.text('Sending…'), findsOneWidget);
+    expect(find.text('Cancel'), findsNothing);
+    target.finish.complete(const PrintOk());
+    await tester.pump();
   });
 }

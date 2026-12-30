@@ -96,8 +96,9 @@ class ImagePlanStoppedException implements Exception {
 /// [stop], when given, is checked before every write: a stopped plan throws
 /// [ImagePlanStoppedException] rather than sending the rest, because a plan
 /// abandoned by its caller and left running would go on to overwrite whatever
-/// was sent next. [writeTimeout] puts a deadline on each write, since a stalled
-/// one would otherwise never reach that check.
+/// was sent next. A stop also ends a wait for a reply, which on a printer can
+/// last as long as the label. [writeTimeout] puts a deadline on each write,
+/// since a stalled one would otherwise never reach that check.
 Future<void> runImageWritePlan(
   BleService ble,
   String deviceId,
@@ -170,7 +171,7 @@ Future<void> _runPlan(
     return;
   }
 
-  final replies = _ReplyBuffer();
+  final replies = _ReplyBuffer(stop);
   final listened = {
     for (final w in plan.replyWaits) w.characteristicUuid,
     if (poll != null) poll.characteristicUuid,
@@ -229,7 +230,7 @@ Future<void> _runPlan(
     for (final s in subscriptions) {
       await s.cancel();
     }
-    replies.close();
+    replies.wake();
   }
 }
 
@@ -426,17 +427,21 @@ bool _carries(List<int> reply, int offset, List<int> bytes) {
 /// notifications at a small MTU, or two in one, so replies are found by
 /// prefix in the concatenation rather than per notification.
 class _ReplyBuffer {
+  final StopSignal? _stop;
   final List<int> _bytes = [];
   Completer<void>? _arrived;
 
-  void add(List<int> chunk) {
-    _bytes.addAll(chunk);
-    final waiting = _arrived;
-    _arrived = null;
-    if (waiting != null && !waiting.isCompleted) waiting.complete();
+  _ReplyBuffer(this._stop) {
+    unawaited(_stop?.whenStopped.then((_) => wake()));
   }
 
-  void close() {
+  void add(List<int> chunk) {
+    _bytes.addAll(chunk);
+    wake();
+  }
+
+  /// Wake whoever is waiting, to look again.
+  void wake() {
     final waiting = _arrived;
     _arrived = null;
     if (waiting != null && !waiting.isCompleted) waiting.complete();
@@ -479,6 +484,7 @@ class _ReplyBuffer {
         _bytes.clear();
         return reply;
       }
+      if (_stop?.stopped ?? false) throw const ImagePlanStoppedException();
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) {
         throw TimeoutException('no reply from the device', timeout);

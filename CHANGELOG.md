@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Say how long your labels are**, and text is centred on the label rather than
   running into the gap after it. Without that a label is as long as what is on
   it, as before. Not yet tried on real hardware.
+- **Cancel a label print**, partway through a label where the printer has a way
+  to stop, and otherwise after the copy it is on. A networked Brother QL is sent
+  every copy at once, so it has no Cancel. Not yet tried on real hardware.
 
 - **Get a Rabbit Air purifier's key by setting it up over Bluetooth.** Wherever
   the app asks for the key it now offers that beside typing in the one from the
