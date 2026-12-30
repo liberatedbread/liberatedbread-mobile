@@ -11,14 +11,8 @@ import 'ble_service_layer.dart';
 
 /// Why a device that needs a session could not be talked to, or did not do
 /// what it was asked.
-class BleSessionException implements UserFacingException {
-  @override
-  final String message;
-
-  const BleSessionException(this.message);
-
-  @override
-  String toString() => message;
+class BleSessionException extends MessageException {
+  const BleSessionException(super.message);
 }
 
 /// Where a device's session stands, for its screen to show.
@@ -140,27 +134,12 @@ class SessionBleService extends BleServiceLayer {
       : super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
 
   @override
-  Future<void> writeCharacteristicPackets(
+  bool handlesWrite(
     String deviceId,
     String serviceUuid,
     String charUuid,
-    List<List<int>> packets, {
-    void Function()? onPacketWritten,
-  }) async {
-    if (!packets.any(isBody)) {
-      return super.writeCharacteristicPackets(
-        deviceId,
-        serviceUuid,
-        charUuid,
-        packets,
-        onPacketWritten: onPacketWritten,
-      );
-    }
-    for (final packet in packets) {
-      await writeCharacteristic(deviceId, serviceUuid, charUuid, packet);
-      onPacketWritten?.call();
-    }
-  }
+    List<List<int>> packets,
+  ) => packets.any(isBody);
 
   @override
   Future<List<int>> readCharacteristic(

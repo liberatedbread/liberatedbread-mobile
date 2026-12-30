@@ -97,27 +97,12 @@ class DohmBleService extends BleServiceLayer {
       : await inner.readCharacteristic(deviceId, serviceUuid, charUuid);
 
   @override
-  Future<void> writeCharacteristicPackets(
+  bool handlesWrite(
     String deviceId,
     String serviceUuid,
     String charUuid,
-    List<List<int>> packets, {
-    void Function()? onPacketWritten,
-  }) async {
-    if (!(_isChannel(serviceUuid, charUuid))) {
-      return super.writeCharacteristicPackets(
-        deviceId,
-        serviceUuid,
-        charUuid,
-        packets,
-        onPacketWritten: onPacketWritten,
-      );
-    }
-    for (final packet in packets) {
-      await writeCharacteristic(deviceId, serviceUuid, charUuid, packet);
-      onPacketWritten?.call();
-    }
-  }
+    List<List<int>> packets,
+  ) => _isChannel(serviceUuid, charUuid);
 
   @override
   Stream<List<int>> subscribeCharacteristic(
