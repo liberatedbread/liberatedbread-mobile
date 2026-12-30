@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/value_format.dart';
+import '../../models/uv_printer.dart';
 import '../../services/uv/uv_printer_controller.dart';
 import 'uv_commands.dart';
 
