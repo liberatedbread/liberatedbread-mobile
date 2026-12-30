@@ -142,7 +142,6 @@ class _Radio extends FakeBleService {
   final StreamController<List<int>> notify;
   final StreamController<BleConnectionState> link;
   bool answers = true;
-  Object? writeError;
 
   _Radio._(this.notify, this.link)
     : super(
@@ -165,7 +164,7 @@ class _Radio extends FakeBleService {
     String charUuid,
     List<int> value,
   ) async {
-    if (writeError case final error?) throw error;
+    // A refused write ([writeError]) throws here, before any answer.
     await super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
     if (answers) notify.add(value);
   }

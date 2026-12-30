@@ -993,14 +993,16 @@ void main() {
       // A write-with-response timeout can still reach the pad. Old code
       // snapped the headline back to '3.0 km/h' over a belt that may be at
       // 5.0, and 'Speed up' then sent 35 — slowing the belt down.
-      final ble = _FlakyWriteBle();
+      // The GATT write itself fails but may still have landed on the pad.
+      // Contrast [_FlakyEncodeCodec], where nothing is sent.
+      final ble = FakeBleService();
       final codec = FakeSpecCodec(encoded: Uint8List.fromList([0xF7, 0xFD]));
       await tester.pumpWidget(_wrap(ble: ble, codec: codec));
 
       await commit(tester, 3.0);
-      ble.failWrites = true;
+      ble.writeError = StateError('GATT write failed');
       await commit(tester, 5.0);
-      ble.failWrites = false;
+      ble.writeError = null;
 
       expect(find.text('3.0 km/h'), findsNothing);
       expect(find.text('5.0 km/h'), findsNothing);
@@ -1269,25 +1271,6 @@ DeviceSpecDto _spedSpec(List<CommandDto> commands) => DeviceSpecDto(
     ),
   ],
 );
-
-/// A BLE fake whose writes throw while [failWrites] is set, for the path
-/// where the GATT write itself fails but may still have landed on the pad
-/// (the card drops its baseline rather than snapping back). Contrast
-/// [_FlakyEncodeCodec], where nothing is sent.
-class _FlakyWriteBle extends FakeBleService {
-  bool failWrites = false;
-
-  @override
-  Future<void> writeCharacteristic(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-    List<int> value,
-  ) async {
-    if (failWrites) throw StateError('GATT write failed');
-    return super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
-  }
-}
 
 /// A codec whose encodes fail while [failEncodes] is set, for the path where
 /// a speed write fails before any byte reaches the BLE stack.

@@ -140,25 +140,6 @@ FakeSpecCodec _codecReading(
   ),
 );
 
-/// A device that answers writes with [error] while it is set, and takes them
-/// otherwise.
-class _AnsweringBle extends FakeBleService {
-  Object? error;
-  _AnsweringBle([this.error]);
-
-  @override
-  Future<void> writeCharacteristic(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-    List<int> value,
-  ) async {
-    final refusal = error;
-    if (refusal != null) throw refusal;
-    return super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
-  }
-}
-
 void main() {
   testWidgets('a setpoint sent from the card re-reads the Status in the '
       'same service', (tester) async {
@@ -568,7 +549,7 @@ void main() {
     // The write itself refused, past the codec: the slider sat at 100 over
     // a device still at 40, as the network screen's did before it learned
     // the same rule.
-    final ble = _AnsweringBle(Exception('GATT_ERROR'));
+    final ble = FakeBleService(writeError: Exception('GATT_ERROR'));
     await tester.pumpWidget(
       _wrap(_heatEntity(), codec: _codecReading(40), ble: ble),
     );
@@ -585,7 +566,9 @@ void main() {
       'sent', (tester) async {
     // A timeout is not a refusal: the device may have taken the value, so
     // drawing the old one back would be the guess in the other direction.
-    final ble = _AnsweringBle(const BleCharacteristicSilentException());
+    final ble = FakeBleService(
+      writeError: const BleCharacteristicSilentException(),
+    );
     await tester.pumpWidget(
       _wrap(_heatEntity(), codec: _codecReading(40), ble: ble),
     );
@@ -629,7 +612,7 @@ void main() {
       setpointStep: 1,
       variants: const [],
     );
-    final ble = _AnsweringBle();
+    final ble = FakeBleService();
     await tester.pumpWidget(_wrap(entity, codec: _codecReading(40), ble: ble));
     await tester.pumpAndSettle();
 
@@ -638,7 +621,7 @@ void main() {
     expect(ble.writes, hasLength(1));
     expect(tester.widget<Slider>(find.byType(Slider)).value, 100);
 
-    ble.error = Exception('GATT_ERROR');
+    ble.writeError = Exception('GATT_ERROR');
     await tester.tap(find.text('Turn on'));
     await tester.pumpAndSettle();
 
@@ -664,7 +647,7 @@ void main() {
       setpointStep: 1,
       variants: const [],
     );
-    final ble = _AnsweringBle();
+    final ble = FakeBleService();
     await tester.pumpWidget(
       _wrap(entity, codec: _codecReading(0), ble: ble, stateServiceUuid: null),
     );
@@ -674,7 +657,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Slider>(find.byType(Slider)).value, 100);
 
-    ble.error = Exception('GATT_ERROR');
+    ble.writeError = Exception('GATT_ERROR');
     await tester.drag(find.byType(Slider), const Offset(-200, 0));
     await tester.pumpAndSettle();
 

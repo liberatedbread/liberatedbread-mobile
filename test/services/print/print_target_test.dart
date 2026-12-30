@@ -29,16 +29,6 @@ const _cat = RasterPrintDto(
   hardwareTested: true,
 );
 
-class _ThrowingBle extends FakeBleService {
-  @override
-  Future<void> writeCharacteristic(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-    List<int> value,
-  ) => Future.error(const SocketException('gone'));
-}
-
 /// An MXW01-shaped printer: every status ask (`22 21 A1`) is answered on the
 /// notify stream with its overall flag set and the "no paper" bit.
 class _OutOfPaperPrinter extends FakeBleService {
@@ -140,7 +130,7 @@ void main() {
     test('a dropped link is a failed print, not an exception', () async {
       final target = BleRasterTarget(
         codec: FakeSpecCodec(),
-        ble: _ThrowingBle(),
+        ble: FakeBleService(writeError: const SocketException('gone')),
         deviceId: 'AA:BB',
         specYaml: 'cat-yaml',
         name: 'Cat printer',
