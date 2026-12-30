@@ -158,6 +158,16 @@ class GroupRunEvent {
     this.detail,
     this.readings = const [],
   });
+
+  /// The member was left alone, and [detail] says why.
+  const GroupRunEvent.skipped(this.deviceId, String this.detail)
+    : status = GroupDeviceStatus.skipped,
+      readings = const [];
+
+  /// The member was tried and it did not work; [detail] says how.
+  const GroupRunEvent.failed(this.deviceId, String this.detail)
+    : status = GroupDeviceStatus.failed,
+      readings = const [];
 }
 
 /// Why a run left a member alone that it was not told it may switch: the device
@@ -268,11 +278,7 @@ class GroupRunner {
 
     for (final (index, member) in members.indexed) {
       if (stop.stopped) {
-        yield GroupRunEvent(
-          deviceId: member.id,
-          status: GroupDeviceStatus.skipped,
-          detail: 'Cancelled',
-        );
+        yield GroupRunEvent.skipped(member.id, 'Cancelled');
         continue;
       }
 
@@ -282,10 +288,9 @@ class GroupRunner {
       // stored match may still resolve one after discovery.
       final knownSpec = member.spec;
       if (op.isCommand && knownSpec != null && !member.specOps.contains(op)) {
-        yield GroupRunEvent(
-          deviceId: member.id,
-          status: GroupDeviceStatus.skipped,
-          detail: "Not supported by this device's spec",
+        yield GroupRunEvent.skipped(
+          member.id,
+          "Not supported by this device's spec",
         );
         continue;
       }
@@ -370,10 +375,9 @@ class GroupRunner {
               )
             : await _runReads(op, member, spec, specYaml, services);
       } catch (e) {
-        result = GroupRunEvent(
-          deviceId: member.id,
-          status: GroupDeviceStatus.failed,
-          detail: friendlyErrorText(
+        result = GroupRunEvent.failed(
+          member.id,
+          friendlyErrorText(
             e,
             context: 'group ${op.name} on ${member.id}',
             fallback: 'Could not reach this device.',
@@ -431,18 +435,10 @@ class GroupRunner {
     required bool confirmed,
   }) async {
     if (spec == null || specYaml == null) {
-      return GroupRunEvent(
-        deviceId: member.id,
-        status: GroupDeviceStatus.skipped,
-        detail: 'No spec matched this device',
-      );
+      return GroupRunEvent.skipped(member.id, 'No spec matched this device');
     }
     if (!confirmed && switchesToConfirm(op, spec).isNotEmpty) {
-      return GroupRunEvent(
-        deviceId: member.id,
-        status: GroupDeviceStatus.skipped,
-        detail: _notConfirmed,
-      );
+      return GroupRunEvent.skipped(member.id, _notConfirmed);
     }
     // Which model this member actually is, judged on what it advertised —
     // the same narrowing the device screen and the treadmill card apply. A
@@ -466,14 +462,9 @@ class GroupRunner {
       // The spec promised the verb but this unit doesn't carry the
       // characteristic (family specs describe bigger variants) — say so
       // rather than silently dropping the device from the group.
-      return GroupRunEvent(
-        deviceId: member.id,
-        status: GroupDeviceStatus.skipped,
-        detail:
-            supportedGroupOps(
-              spec,
-              matchedVariants: matchedVariants,
-            ).contains(op)
+      return GroupRunEvent.skipped(
+        member.id,
+        supportedGroupOps(spec, matchedVariants: matchedVariants).contains(op)
             ? 'Not found on this device'
             : "Not supported by this device's spec",
       );
@@ -551,11 +542,8 @@ class GroupRunner {
     int position,
     StopSignal stop,
   ) async {
-    GroupRunEvent skip(String detail) => GroupRunEvent(
-      deviceId: member.id,
-      status: GroupDeviceStatus.skipped,
-      detail: detail,
-    );
+    GroupRunEvent skip(String detail) =>
+        GroupRunEvent.skipped(member.id, detail);
     if (spec == null || specYaml == null) {
       return skip('No spec matched this device');
     }
@@ -735,18 +723,16 @@ class GroupRunner {
           matchedVariants: matchedVariants,
         );
         if (reads.isEmpty) {
-          return GroupRunEvent(
-            deviceId: member.id,
-            status: GroupDeviceStatus.skipped,
-            detail: 'No battery reading on this device',
+          return GroupRunEvent.skipped(
+            member.id,
+            'No battery reading on this device',
           );
         }
       case GroupOp.readSensors:
         if (spec == null || specYaml == null) {
-          return GroupRunEvent(
-            deviceId: member.id,
-            status: GroupDeviceStatus.skipped,
-            detail: 'No spec matched this device',
+          return GroupRunEvent.skipped(
+            member.id,
+            'No spec matched this device',
           );
         }
         reads = resolveSensorReads(
@@ -755,10 +741,9 @@ class GroupRunner {
           matchedVariants: matchedVariants,
         );
         if (reads.isEmpty) {
-          return GroupRunEvent(
-            deviceId: member.id,
-            status: GroupDeviceStatus.skipped,
-            detail: 'No readable sensors on this device',
+          return GroupRunEvent.skipped(
+            member.id,
+            'No readable sensors on this device',
           );
         }
       default:
@@ -879,13 +864,7 @@ class NetworkGroupRunner {
         final position = firstPosition + next;
         final member = members[next++];
         if (stop.stopped) {
-          controller.add(
-            GroupRunEvent(
-              deviceId: member.memberId,
-              status: GroupDeviceStatus.skipped,
-              detail: 'Cancelled',
-            ),
-          );
+          controller.add(GroupRunEvent.skipped(member.memberId, 'Cancelled'));
           continue;
         }
         live++;
@@ -914,10 +893,9 @@ class NetworkGroupRunner {
 
         final deadline = Timer(memberTimeout, () {
           report(
-            GroupRunEvent(
-              deviceId: member.memberId,
-              status: GroupDeviceStatus.failed,
-              detail: 'The device did not answer in time.',
+            GroupRunEvent.failed(
+              member.memberId,
+              'The device did not answer in time.',
             ),
           );
           memberStop.stop();
@@ -945,10 +923,9 @@ class NetworkGroupRunner {
                   stackTrace: st,
                 );
                 report(
-                  GroupRunEvent(
-                    deviceId: member.memberId,
-                    status: GroupDeviceStatus.failed,
-                    detail: friendlyErrorText(
+                  GroupRunEvent.failed(
+                    member.memberId,
+                    friendlyErrorText(
                       e,
                       fallback: 'Something went wrong driving this device.',
                       log: Log.net,
@@ -989,11 +966,8 @@ class NetworkGroupRunner {
     StopSignal stop, {
     required bool confirmed,
   }) async {
-    GroupRunEvent skip(String detail) => GroupRunEvent(
-      deviceId: member.memberId,
-      status: GroupDeviceStatus.skipped,
-      detail: detail,
-    );
+    GroupRunEvent skip(String detail) =>
+        GroupRunEvent.skipped(member.memberId, detail);
 
     if (!op.isCommand) {
       // Battery/sensor sweeps are BLE ops today; a Wi-Fi member sits those
@@ -1143,22 +1117,19 @@ class NetworkGroupRunner {
       }
 
       if (childrenFailed.firstOrNull case (final error, _)) {
-        return GroupRunEvent(
-          deviceId: member.memberId,
-          status: GroupDeviceStatus.failed,
-          detail:
-              '${childrenFailed.length} of its $childrenTried parts did not '
-              'do this. ${_failureText(error, op, member)}',
+        return GroupRunEvent.failed(
+          member.memberId,
+          '${childrenFailed.length} of its $childrenTried parts did not '
+          'do this. ${_failureText(error, op, member)}',
         );
       }
       // A strip whose rainbow could not be found got, at most, switched on:
       // "1 command sent" would read as the rainbow showing, and "Cancelled"
       // as the user's doing.
       if (effectsMissing > 0) {
-        return GroupRunEvent(
-          deviceId: member.memberId,
-          status: GroupDeviceStatus.failed,
-          detail: 'Could not find a rainbow effect on this device',
+        return GroupRunEvent.failed(
+          member.memberId,
+          'Could not find a rainbow effect on this device',
         );
       }
       if (sent > 0) {
@@ -1176,11 +1147,7 @@ class NetworkGroupRunner {
       if (!stop.stopped) return skip('Not found on this device');
       return skip('Cancelled');
     } catch (e) {
-      return GroupRunEvent(
-        deviceId: member.memberId,
-        status: GroupDeviceStatus.failed,
-        detail: _failureText(e, op, member),
-      );
+      return GroupRunEvent.failed(member.memberId, _failureText(e, op, member));
     } finally {
       await sender.close();
     }
@@ -1334,11 +1301,7 @@ class NetworkGroupRunner {
         Log.net.debug('no panel size from ${device.host}: $e');
       }
       if (stop.stopped) {
-        return GroupRunEvent(
-          deviceId: member.memberId,
-          status: GroupDeviceStatus.skipped,
-          detail: 'Cancelled',
-        );
+        return GroupRunEvent.skipped(member.memberId, 'Cancelled');
       }
       final bodies = await _codec.popledUdpUploadBodies(
         specYaml: specYaml,
