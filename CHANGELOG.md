@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bluetooth lights that take a colour, and iPixel panels. The sound is not
   recorded or sent anywhere, and it stops when you leave the app. The light
   swells rather than flashes.
+- **More buttons for Bluetooth LED lights and panels**: brighter, dimmer, faster
+  and slower on the SP105E, next and previous effect, play and pause, invert,
+  and a panel's torch. Not yet tried on real hardware.
 - **Any colour for a light**, by slider or colour code, beside the swatches.
 - **Hello Fairy lights and SugarFur Light DJ controllers can be given a
   colour.** They had no colour control at all. Not yet tried on real hardware.

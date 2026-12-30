@@ -104,6 +104,26 @@ void main() {
   Widget card(List<LightMode> modes) =>
       LightModesCard(deviceId: 'AA', specYaml: 'yaml', modes: modes);
 
+  testWidgets('step buttons sit side by side', (tester) async {
+    await pump(
+      tester,
+      card([
+        for (final (name, label) in [
+          ('brightness_up', 'Brighter'),
+          ('brightness_down', 'Dimmer'),
+        ])
+          _mode(_command(name), LightModeShape.button, label: label),
+      ]),
+    );
+    expect(
+      tester.getCenter(find.text('Brighter')).dy,
+      tester.getCenter(find.text('Dimmer')).dy,
+    );
+    await tester.tap(find.text('Dimmer'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.commandName, 'brightness_down');
+  });
+
   testWidgets('a scene goes by its name, with its other byte', (tester) async {
     await pump(
       tester,

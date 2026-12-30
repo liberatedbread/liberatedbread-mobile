@@ -178,6 +178,12 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
     _ => humanizeName(p.name),
   };
 
+  /// Side by side, so that Brighter sits next to Dimmer.
+  List<LightMode> _buttons(LightModeGroup group) => [
+    for (final mode in widget.modes)
+      if (mode.group == group && mode.shape == LightModeShape.button) mode,
+  ];
+
   Widget _control(LightMode mode) {
     switch (mode.shape) {
       case LightModeShape.button:
@@ -448,8 +454,18 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
                 childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_buttons(group) case final buttons
+                      when buttons.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [for (final mode in buttons) _control(mode)],
+                      ),
+                    ),
                   for (final mode in widget.modes)
-                    if (mode.group == group)
+                    if (mode.group == group &&
+                        mode.shape != LightModeShape.button)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: _control(mode),

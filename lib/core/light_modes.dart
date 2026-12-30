@@ -96,11 +96,20 @@ const _rules = <String, _Rule>{
   'set_effect_length': (group: LightModeGroup.modes, label: 'Length'),
   'set_effect_direction': (group: LightModeGroup.modes, label: 'Direction'),
   'set_effect_loop': (group: LightModeGroup.modes, label: 'Go through all'),
+  'brightness_up': (group: LightModeGroup.modes, label: 'Brighter'),
+  'brightness_down': (group: LightModeGroup.modes, label: 'Dimmer'),
+  'speed_up': (group: LightModeGroup.modes, label: 'Faster'),
+  'speed_down': (group: LightModeGroup.modes, label: 'Slower'),
+  'auto_cycle': (group: LightModeGroup.modes, label: 'Go through all'),
+  'play_prev': (group: LightModeGroup.modes, label: 'Previous effect'),
+  'play_next': (group: LightModeGroup.modes, label: 'Next effect'),
+  'effect_play': (group: LightModeGroup.modes, label: 'Effect'),
   'set_music_mode': (group: LightModeGroup.music, label: 'Music mode'),
   'set_mic_effect': (group: LightModeGroup.music, label: 'Music mode'),
   'set_mic_eq_mode': (group: LightModeGroup.music, label: 'Music mode'),
   'set_mic_on_off': (group: LightModeGroup.music, label: 'Microphone'),
   'set_mic_sensitivity': (group: LightModeGroup.music, label: 'Sensitivity'),
+  'set_audio_gain': (group: LightModeGroup.music, label: 'Sensitivity'),
   'set_mode_music': (group: LightModeGroup.music, label: 'Follow music'),
   'stop_rhythm': (group: LightModeGroup.music, label: 'Stop following music'),
   'set_rhythm_mode_2': (group: LightModeGroup.music, label: 'Rhythm'),
@@ -116,9 +125,20 @@ const _rules = <String, _Rule>{
     group: LightModeGroup.screen,
     label: 'Scroll right',
   ),
+  'set_mode_scroll_left_linked': (
+    group: LightModeGroup.screen,
+    label: 'Scroll left across panels',
+  ),
+  'set_mode_scroll_right_linked': (
+    group: LightModeGroup.screen,
+    label: 'Scroll right across panels',
+  ),
   'flip_screen': (group: LightModeGroup.screen, label: 'Upside down'),
   'set_rotation': (group: LightModeGroup.screen, label: 'Rotate'),
   'mirror_display': (group: LightModeGroup.screen, label: 'Mirror'),
+  'invert_display': (group: LightModeGroup.screen, label: 'Invert'),
+  'torch_on': (group: LightModeGroup.screen, label: 'Torch on'),
+  'torch_off': (group: LightModeGroup.screen, label: 'Torch off'),
   'set_clock_mode': (group: LightModeGroup.clock, label: 'Show the time'),
   'sync_time': (group: LightModeGroup.clock, label: 'Set the clock'),
   'set_time': (group: LightModeGroup.clock, label: 'Set the clock'),
@@ -128,9 +148,15 @@ const _rules = <String, _Rule>{
   'set_countdown': (group: LightModeGroup.clock, label: 'Turn off after'),
 };
 
+/// Names too short to mean anything but beside the rest of their family.
+const _familyRules = <String, _Rule>{
+  'speed': (group: LightModeGroup.modes, label: 'Speed'),
+  'music': (group: LightModeGroup.music, label: 'Music'),
+};
+
 /// Commands of one spec that covers several controllers start with the
 /// controller's name, as the light's own commands do.
-final _family = RegExp(r'^(sp\d+[a-z]*)_');
+final _family = RegExp(r'^(sp\d+[a-z]*|direct|ledglow_v2)_');
 
 String? _familyOf(String? command) =>
     command == null ? null : _family.firstMatch(command)?.group(1);
@@ -161,7 +187,8 @@ List<LightMode> lightModesOf(DeviceSpecDto spec, Iterable<EntityDto> shown) {
         final name = family == null
             ? command.name
             : command.name.substring(family.length + 1);
-        final rule = _rules[name];
+        final rule =
+            _rules[name] ?? (family == null ? null : _familyRules[name]);
         if (rule == null ||
             !command.isEncodable ||
             command.advanced ||
@@ -289,6 +316,8 @@ const _pickerNames = {
   'color_id',
   'flip',
   'state',
+  'play',
+  'inverted',
 };
 
 /// A control needs to know how far it goes, and that what it shows is what is
