@@ -381,6 +381,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that code is now left out of the iPhone build altogether.
 - **Saving an exported print file to Photos no longer closes the app** on an
   iPhone or iPad. "Save Image" in the share sheet had no permission text.
+- **On Android, a file shared to the app is read only when the sharing app
+  hands it over.** A share that named a file path instead is now refused.
 
 ## [0.0.4] - 2026-12-22
 
