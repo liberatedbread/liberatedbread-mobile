@@ -778,6 +778,11 @@ class DeviceControlPanel extends ConsumerWidget {
           controls: listedControls,
           specYaml: match!.yaml,
           spec: match.spec,
+          discovered: {
+            for (final service in services)
+              for (final char in service.characteristics)
+                normalizeUuid(char.uuid),
+          },
           category: category,
         ),
       // Only where light is what the thing is for: a mug has a coloured light
@@ -1477,6 +1482,9 @@ class _ControlsSection extends StatefulWidget {
   /// brightness unit.
   final DeviceSpecDto spec;
 
+  /// The characteristics this unit has, however its spec's family is made.
+  final Set<String> discovered;
+
   /// The matched spec's device class, for the controls whose meaning depends
   /// on it — a lock's switch is its bolt.
   final DeviceCategory? category;
@@ -1487,6 +1495,7 @@ class _ControlsSection extends StatefulWidget {
     required this.controls,
     required this.specYaml,
     required this.spec,
+    required this.discovered,
     this.category,
   });
 
@@ -1536,6 +1545,7 @@ class _ControlsSectionState extends State<_ControlsSection>
                 entity: control.entity,
                 specYaml: specYaml,
                 spec: spec,
+                discovered: widget.discovered,
               ),
               'number' || 'climate' => SetpointControlCard(
                 deviceId: deviceId,

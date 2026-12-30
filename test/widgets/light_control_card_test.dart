@@ -117,12 +117,54 @@ DeviceSpecDto _specWithBrightnessUnit(
   ],
 );
 
+/// A spec with one command, bound where [_action] points.
+DeviceSpecDto _specWithCommand(String name, List<ParameterDto> parameters) {
+  final base = _specWithBrightnessUnit(null);
+  final service = base.services.single;
+  final char = service.characteristics.single;
+  return testDeviceSpec(
+    deviceName: 'Light',
+    manufacturer: 'Test Co',
+    manufacturerStatus: 'abandoned',
+    serviceUuids: const [_cmdService],
+    defaultPort: null,
+    services: [
+      ServiceDto(
+        uuid: service.uuid,
+        name: service.name,
+        characteristics: [
+          CharacteristicDto(
+            uuid: char.uuid,
+            name: char.name,
+            canRead: false,
+            canWrite: true,
+            canNotify: false,
+            commands: [
+              CommandDto(
+                name: name,
+                description: name,
+                isFixed: false,
+                isEncodable: true,
+                unsupportedEncoding: null,
+                advanced: false,
+                parameters: parameters,
+              ),
+            ],
+            formatFields: const [],
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
 Widget _wrap(
   EntityDto entity, {
   required FakeSpecCodec codec,
   required FakeBleService ble,
   String? stateServiceUuid,
   DeviceSpecDto? spec,
+  Set<String>? discovered,
   double textScale = 1,
   bool enclosed = false,
 }) => ProviderScope(
@@ -148,6 +190,7 @@ Widget _wrap(
                 entity: entity,
                 specYaml: 'y',
                 spec: spec,
+                discovered: discovered,
               ),
             ),
           ),
@@ -890,6 +933,124 @@ void main() {
     expect(find.text('On (sent)'), findsNothing);
   });
 
+  group('the white slider', () {
+    const slider = ValueKey('light-white');
+
+    Future<FakeSpecCodec> pump(
+      WidgetTester tester, {
+      required double min,
+      required double max,
+      double? scale,
+      String? unit,
+      String? description,
+      Set<String>? discovered,
+    }) async {
+      final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+      await tester.pumpWidget(
+        _wrap(
+          EntityDto(
+            options: const [],
+            name: 'Bulb',
+            platform: 'light',
+            canNotify: false,
+            hasFormat: false,
+            onWhenNonzero: false,
+            actions: [
+              _action(
+                'set_color_temperature',
+                'set_white',
+                userParams: const ['white'],
+                min: min,
+                max: max,
+              ),
+            ],
+            variants: const [],
+          ),
+          codec: codec,
+          ble: FakeBleService(),
+          discovered: discovered,
+          spec: _specWithCommand('set_white', [
+            ParameterDto(
+              name: 'white',
+              valueType: 'uint16',
+              min: min,
+              max: max,
+              scale: scale,
+              unit: unit,
+              description: description,
+              userSettable: true,
+            ),
+          ]),
+        ),
+      );
+      return codec;
+    }
+
+    Future<void> dragTo(WidgetTester tester, double dx) async {
+      await tester.drag(find.byKey(slider), Offset(dx, 0));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shows kelvin and sends what the device counts in', (
+      tester,
+    ) async {
+      final codec = await pump(tester, min: 54, max: 130, scale: 50, unit: 'K');
+      expect(find.text('—'), findsOneWidget);
+      await dragTo(tester, 900);
+      expect(find.text('6500 K'), findsOneWidget);
+      await dragTo(tester, -900);
+      expect(find.text('2700 K'), findsOneWidget);
+      expect(codec.encodeCalls.map((c) => c.params['white']), [130, 54]);
+    });
+
+    testWidgets('has warm on the left when more mireds are warmer', (
+      tester,
+    ) async {
+      final codec = await pump(tester, min: 153, max: 500, unit: 'mired');
+      await dragTo(tester, -900);
+      expect(find.text('2000 K'), findsOneWidget);
+      await dragTo(tester, 900);
+      expect(find.text('6536 K'), findsOneWidget);
+      expect(codec.encodeCalls.map((c) => c.params['white']), [500, 153]);
+    });
+
+    testWidgets('shows no number for a scale that is not kelvin', (
+      tester,
+    ) async {
+      final codec = await pump(
+        tester,
+        min: 1,
+        max: 100,
+        description: 'Position on the white range, 1 (warm) to 100 (cool).',
+      );
+      expect(find.text('Warm'), findsOneWidget);
+      await dragTo(tester, 900);
+      expect(codec.encodeCalls.single.params, {'white': 100.0});
+      expect(find.text('100'), findsNothing);
+      expect(find.text('—'), findsNothing);
+    });
+
+    testWidgets('names no warm end where the spec does not', (tester) async {
+      await pump(tester, min: 1, max: 100);
+      expect(find.byKey(slider), findsNothing);
+      expect(find.byType(Slider), findsOneWidget);
+      expect(find.text('Warm'), findsNothing);
+    });
+
+    testWidgets('is not there on a lamp without the characteristic', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        min: 153,
+        max: 500,
+        unit: 'mired',
+        discovered: const {'fff2'},
+      );
+      expect(find.byType(Slider), findsNothing);
+    });
+  });
+
   group('the effect picker', () {
     EntityDto entity(List<String> userParams) => EntityDto(
       options: const [],
@@ -902,45 +1063,8 @@ void main() {
       variants: const [],
     );
 
-    DeviceSpecDto spec(List<ParameterDto> parameters) {
-      final base = _specWithBrightnessUnit(null);
-      final service = base.services.single;
-      final char = service.characteristics.single;
-      return testDeviceSpec(
-        deviceName: 'Shoes',
-        manufacturer: 'Test Co',
-        manufacturerStatus: 'abandoned',
-        serviceUuids: const [_cmdService],
-        defaultPort: null,
-        services: [
-          ServiceDto(
-            uuid: service.uuid,
-            name: service.name,
-            characteristics: [
-              CharacteristicDto(
-                uuid: char.uuid,
-                name: char.name,
-                canRead: false,
-                canWrite: true,
-                canNotify: false,
-                commands: [
-                  CommandDto(
-                    name: 'set_mode',
-                    description: 'Pick an effect',
-                    isFixed: false,
-                    isEncodable: true,
-                    unsupportedEncoding: null,
-                    advanced: false,
-                    parameters: parameters,
-                  ),
-                ],
-                formatFields: const [],
-              ),
-            ],
-          ),
-        ],
-      );
-    }
+    DeviceSpecDto spec(List<ParameterDto> parameters) =>
+        _specWithCommand('set_mode', parameters);
 
     testWidgets('offers the spec\'s named choices and sends the one picked', (
       tester,

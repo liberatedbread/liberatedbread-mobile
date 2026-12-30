@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/light_color_params.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart';
+import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
@@ -20,6 +21,14 @@ import 'entity_value.dart';
 import 'light_swatches.dart';
 import 'unclaimed_actions.dart';
 import '../core/entity_action_params.dart';
+
+typedef _Whites = ({
+  EntityActionDto action,
+  double min,
+  double max,
+  bool lowIsWarm,
+  int Function(double raw)? kelvin,
+});
 
 /// A spec-declared `light` entity as working controls: power, brightness,
 /// color — whichever subset of roles actually resolved to sendable commands.
@@ -45,6 +54,10 @@ class LightControlCard extends ConsumerStatefulWidget {
   /// parameter that declares none.
   final DeviceSpecDto? spec;
 
+  /// The characteristics this device turned out to have, or null when that is
+  /// not to hand. A lamp of a family may have no white to warm.
+  final Set<String>? discovered;
+
   const LightControlCard({
     super.key,
     required this.deviceId,
@@ -52,6 +65,7 @@ class LightControlCard extends ConsumerStatefulWidget {
     required this.entity,
     required this.specYaml,
     this.spec,
+    this.discovered,
   });
 
   @override
@@ -88,6 +102,9 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// parameter name. Each starts at its declared minimum, shown beside it.
   final Map<String, double> _effectExtras = {};
 
+  /// The white last picked here, as the command takes it.
+  double? _white;
+
   EntityActionDto? get _turnOn => _action('turn_on');
   EntityActionDto? get _turnOff => _action('turn_off');
   EntityActionDto? get _setBrightness => _action('set_brightness');
@@ -107,15 +124,69 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     'set_brightness',
     'set_color',
     'set_effect',
+    'set_color_temperature',
   };
 
   /// [_claimedRoles] less what this build could not draw. `set_effect` is
   /// claimed only when [_effect] found a picker for it: an effect command
   /// whose value has no declared choices or bounds stays with
-  /// [UnclaimedActions], which names it instead of guessing a control.
-  Set<String> get _drawnRoles => _effect != null
-      ? _claimedRoles
-      : _claimedRoles.difference({'set_effect'});
+  /// [UnclaimedActions], which names it instead of guessing a control. A
+  /// white whose warm end the spec does not say goes the same way.
+  Set<String> get _drawnRoles => _claimedRoles.difference({
+    if (_effect == null) 'set_effect',
+    if (_whites == null && !_whiteAbsent) 'set_color_temperature',
+  });
+
+  /// Whether this lamp turned out to have nowhere to send a white to.
+  bool get _whiteAbsent {
+    final action = _action('set_color_temperature');
+    final discovered = widget.discovered;
+    return action != null &&
+        discovered != null &&
+        !discovered.contains(normalizeUuid(action.characteristicUuid));
+  }
+
+  /// The range of whites as something to slide along from warm to cool: which
+  /// end of the raw numbers is warm, and what one is in kelvin where the spec
+  /// says. Null when it leaves either open.
+  _Whites? get _whites {
+    final action = _action('set_color_temperature');
+    if (action == null || action.userParams.length != 1 || _whiteAbsent) {
+      return null;
+    }
+    final (min, max) = (action.min?.toDouble(), action.max?.toDouble());
+    if (min == null || max == null || min >= max) return null;
+    final p = _parametersOf(
+      action,
+    )?.where((p) => p.name == action.userParams.single).firstOrNull;
+    if (p == null) return null;
+    double shown(double raw) => displayValueFor(raw, p.scale, p.valueOffset);
+    final kelvin = switch (p.unit?.toLowerCase()) {
+      'k' || 'kelvin' => (double raw) => shown(raw).round(),
+      'mired' || 'mireds' when shown(min) > 0 && shown(max) > 0 =>
+        (double raw) => (1e6 / shown(raw)).round(),
+      _ => null,
+    };
+    final bool lowIsWarm;
+    if (kelvin != null) {
+      lowIsWarm = kelvin(min) < kelvin(max);
+    } else {
+      // Only where it is written beside the number: "1 (warm) to 100 (cool)".
+      bool lowIs(String word) => RegExp(
+        '\\b${min.round()}\\b[^0-9]*$word',
+        caseSensitive: false,
+      ).hasMatch(p.description ?? '');
+      if (lowIs('warm') == lowIs('cool')) return null;
+      lowIsWarm = lowIs('warm');
+    }
+    return (
+      action: action,
+      min: min,
+      max: max,
+      lowIsWarm: lowIsWarm,
+      kelvin: kelvin,
+    );
+  }
 
   /// Parameters this card already supplies from its own controls.
   static const _cardParams = {
@@ -509,6 +580,58 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     );
   }
 
+  /// Warm on the left whichever way the device counts.
+  Widget _whiteRow(_Whites whites, TextTheme text, ColorScheme scheme) {
+    final (:action, :min, :max, :lowIsWarm, :kelvin) = whites;
+    double flip(double v) => lowIsWarm ? v : min + max - v;
+    String said(double raw) => kelvin == null
+        ? '${((flip(raw) - min) / (max - min) * 100).round()}% cool'
+        : '${kelvin(raw)} K';
+    final white = _white;
+    final ends = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    return Column(
+      children: [
+        LightSliderRow(
+          icon: Icons.thermostat,
+          valueLabel: white == null
+              ? '—'
+              : kelvin == null
+              ? ''
+              : said(white),
+          slider: Slider(
+            key: const ValueKey('light-white'),
+            min: min,
+            max: max,
+            value: flip((white ?? flip(min)).clamp(min, max)),
+            semanticFormatterCallback: (v) => _white == null
+                ? 'Colour temperature not set'
+                : 'Colour temperature ${said(flip(v))}',
+            onChanged: _sending
+                ? null
+                : (v) => setState(() => _white = flip(v).roundToDouble()),
+            onChangeEnd: _sending
+                ? null
+                : (v) {
+                    final raw = flip(v).roundToDouble();
+                    setState(() => _white = raw);
+                    _send(action, extra: {action.userParams.single: raw});
+                  },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Warm', style: ends),
+              Text('Cool', style: ends),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTile(BuildContext context, EntityLiveValue? value) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -631,6 +754,10 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 onChangeEnd: _sending ? null : (_) => _onBrightnessCommitted(),
               ),
             ),
+          ],
+          if (_whites case final whites?) ...[
+            const SizedBox(height: 8),
+            _whiteRow(whites, text, scheme),
           ],
           if (_setColor != null) ...[
             const SizedBox(height: 8),
