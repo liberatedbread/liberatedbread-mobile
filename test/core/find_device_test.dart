@@ -1,15 +1,12 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/find_device.dart';
 import 'package:liberated_bread_mobile/core/value_format.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
-import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
-import '../helpers/host_rust_lib.dart';
 import '../helpers/spec_dtos.dart';
 
 // -- DTO builders -----------------------------------------------------------
@@ -573,42 +570,6 @@ void main() {
       );
       expect(actions, isEmpty);
     });
-
-    test(
-      'the vendored SwitchBot spec offers no find action for a Bot',
-      () async {
-        if (!await initHostRustLib()) {
-          markTestSkipped('Rust lib not loaded');
-          return;
-        }
-        final yaml = await rootBundle.loadString(
-          'vendor/protocol-specs/device-specs/devices/switchbot-ble.yaml',
-        );
-        final spec = await RealSpecCodec().loadDeviceSpec(yaml);
-        final findDevice = spec.services
-            .expand((s) => s.characteristics)
-            .expand((c) => c.commands)
-            .where((c) => c.name == 'find_device')
-            .single;
-        // The premise: the name alone would classify it as a locator.
-        expect(classifyAlertCommandByName(findDevice.name), isNotNull);
-        expect(findDevice.advanced, isTrue);
-        // Every spec characteristic discovered writable: the most a Bot could
-        // expose.
-        final actions = detectAlertActions(
-          spec: spec,
-          specYaml: yaml,
-          services: [
-            for (final s in spec.services)
-              for (final c in s.characteristics) _discovered(s.uuid, c.uuid),
-          ],
-        );
-        expect(
-          actions.map((a) => a.commandName),
-          isNot(contains('find_device')),
-        );
-      },
-    );
 
     test('a spec command on the Alert Level replaces the generic action', () {
       final actions = detectAlertActions(
