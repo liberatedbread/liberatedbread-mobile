@@ -2500,11 +2500,15 @@ class FakeSpecCodec implements SpecCodec {
     int copies = 1,
   }) async {
     brotherJobCopies.add(copies);
+    brotherJobParams.add(params);
     return Uint8List.fromList([width & 0xFF, height & 0xFF, ...rgb.take(3)]);
   }
 
   /// The `copies` each [renderBrotherQlJob] call asked for.
   final List<int> brotherJobCopies = [];
+
+  /// The `params` each [renderBrotherQlJob] call was given.
+  final List<BrotherQlJobParamsDto> brotherJobParams = [];
 
   /// What [rasterPrintVariantForName] answers; null unless a test sets it.
   String? rasterPrintVariant;

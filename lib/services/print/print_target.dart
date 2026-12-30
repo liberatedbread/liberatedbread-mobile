@@ -86,7 +86,11 @@ class PrintJobOptions {
   /// One of [LabelPrintTarget.paperTypeChoice]'s values, likewise.
   final int? paperType;
 
-  const PrintJobOptions({this.density, this.paperType});
+  /// Whether each copy is cut off, where [LabelPrintTarget.canChooseCut]; one
+  /// strip, cut at its end, when not.
+  final bool cutEach;
+
+  const PrintJobOptions({this.density, this.paperType, this.cutEach = true});
 }
 
 /// A printer the label composer can print to.
@@ -106,6 +110,9 @@ abstract class LabelPrintTarget {
 
   /// The kinds of label stock it can be told of; null when it takes none.
   PrintChoiceDto? get paperTypeChoice => null;
+
+  /// Whether a run of copies can be left as one uncut strip.
+  bool get canChooseCut => false;
 
   /// What to call the length of a label, where the user may fix one; null
   /// where the printer knows it, or prints on plain paper with no labels.
@@ -172,11 +179,17 @@ abstract class _BrotherQl extends LabelPrintTarget {
     int width,
     int height, {
     int copies = 1,
+    bool cutEach = true,
   }) async {
     try {
       return await codec.renderBrotherQlJob(
         specYaml: specYaml,
-        params: params,
+        params: BrotherQlJobParamsDto(
+          mediaWidthMm: params.mediaWidthMm,
+          mediaLengthMm: params.mediaLengthMm,
+          mediaDieCut: params.mediaDieCut,
+          autoCut: cutEach,
+        ),
         rgb: rgb,
         width: width,
         height: height,
@@ -200,6 +213,10 @@ class BrotherQlTarget extends _BrotherQl {
 
   @override
   String get id => host;
+
+  /// Die-cut labels are apart already. Off, the job still cuts at its end.
+  @override
+  bool get canChooseCut => !params.mediaDieCut;
 
   BrotherQlTarget({
     required super.codec,
@@ -254,7 +271,13 @@ class BrotherQlTarget extends _BrotherQl {
     // Pages of one job, not a job each: the printer can refuse a second
     // connection while it is still printing the first label, and a run
     // that stopped there had no way to say how many had come out.
-    final job = await _encode(rgb, width, height, copies: copies);
+    final job = await _encode(
+      rgb,
+      width,
+      height,
+      copies: copies,
+      cutEach: options.cutEach,
+    );
     if (job == null) return _BrotherQl._notEncoded;
     final result = await transport.send(host, port, job);
     if (result case BrotherQlSendFailed(:final reason)) {

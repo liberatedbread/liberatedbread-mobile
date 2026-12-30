@@ -47,6 +47,9 @@ class _RecordingTarget extends LabelPrintTarget {
   String? lengthLabel;
 
   @override
+  bool canChooseCut = false;
+
+  @override
   String get id => 'AA:BB';
 
   @override
@@ -572,5 +575,31 @@ void main() {
     expect(find.text('Cancel'), findsNothing);
     target.finish.complete(const PrintOk());
     await tester.pump();
+  });
+
+  testWidgets('a run of copies can be left uncut, where the printer can', (
+    tester,
+  ) async {
+    final target = _RecordingTarget()..canChooseCut = true;
+    await _pump(tester, target);
+    await tester.enterText(find.byKey(const ValueKey('label-line-0')), 'Oats');
+    await _settleRender(tester);
+    expect(find.text('Cut between labels'), findsNothing, reason: 'one copy');
+
+    await tester.tap(find.byTooltip('More copies'));
+    await tester.pump();
+    await _tapPrint(tester);
+    expect(target.options.last.cutEach, isTrue);
+    await tester.tap(find.text('Cut between labels'));
+    await _tapPrint(tester);
+    expect(target.options.last.cutEach, isFalse);
+  });
+
+  testWidgets('a printer that always cuts is not asked', (tester) async {
+    await _pump(tester, _RecordingTarget());
+    await _settleRender(tester);
+    await tester.tap(find.byTooltip('More copies'));
+    await tester.pump();
+    expect(find.text('Cut between labels'), findsNothing);
   });
 }

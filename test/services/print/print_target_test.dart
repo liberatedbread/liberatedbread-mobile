@@ -428,6 +428,39 @@ void main() {
       expect(codec.brotherJobCopies, [3]);
     });
 
+    test('a strip is asked for uncut, where the roll can be one', () async {
+      BrotherQlTarget target(FakeSpecCodec codec, {bool dieCut = false}) =>
+          BrotherQlTarget(
+            codec: codec,
+            transport: _RecordingBrother(),
+            specYaml: 'brother-yaml',
+            host: '192.168.1.50',
+            port: 9100,
+            params: BrotherQlJobParamsDto(
+              mediaWidthMm: 62,
+              mediaLengthMm: dieCut ? 29 : 0,
+              mediaDieCut: dieCut,
+              autoCut: true,
+            ),
+            name: 'QL',
+            canvas: canvas,
+          );
+      final codec = FakeSpecCodec();
+      for (final cutEach in [true, false]) {
+        await target(codec).printMono(
+          Uint8List(696 * 3),
+          696,
+          1,
+          copies: 3,
+          options: PrintJobOptions(cutEach: cutEach),
+        );
+        expect(codec.brotherJobParams.last.autoCut, cutEach);
+        expect(codec.brotherJobParams.last.mediaWidthMm, 62);
+      }
+      expect(target(codec).canChooseCut, isTrue);
+      expect(target(codec, dieCut: true).canChooseCut, isFalse);
+    });
+
     test('a refused send stops and reports why', () async {
       final transport = _RecordingBrother(
         const BrotherQlSendFailed('Could not reach the printer.'),

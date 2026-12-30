@@ -83,6 +83,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   late final TextEditingController _qr;
   bool _withDate = false;
   int _copies = 1;
+  bool _cutEach = true;
 
   /// How this printer is set; kept for the next label.
   late PrinterChoices _choices;
@@ -368,6 +369,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
       options: PrintJobOptions(
         density: _offered(target.densityChoice, _choices.density),
         paperType: _offered(target.paperTypeChoice, _choices.paperType),
+        cutEach: _cutEach,
       ),
     );
     if (!mounted) return;
@@ -715,6 +717,14 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
                 ),
               ],
             ),
+            if (widget.target.canChooseCut && _copies > 1)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Cut between labels'),
+                subtitle: const Text('Off prints one strip, cut at the end'),
+                value: _cutEach,
+                onChanged: (v) => setState(() => _cutEach = v),
+              ),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
