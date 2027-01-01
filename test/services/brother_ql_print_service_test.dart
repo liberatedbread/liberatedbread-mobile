@@ -164,6 +164,48 @@ void main() {
     expect((result as BrotherQlSendOk).statusReply, isNull);
   });
 
+  test(
+    'a long job is sent for as long as the printer keeps taking it',
+    () async {
+      // It takes the job as it prints it: slowly, and never stopping.
+      final slow = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(slow.close);
+      var taken = 0;
+      final done = Completer<void>();
+      slow.listen((socket) async {
+        await for (final chunk in socket) {
+          taken += chunk.length;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        done.complete();
+      });
+      final job = Uint8List(24 * 1024 * 1024);
+      final result = await const BrotherQlPrintService(
+        writeTimeout: Duration(milliseconds: 500),
+      ).send(slow.address.address, slow.port, job);
+      expect(result, isA<BrotherQlSendOk>());
+      await done.future.timeout(const Duration(seconds: 30));
+      expect(taken, job.length);
+    },
+  );
+
+  test('a printer that stops taking the job is a failure', () async {
+    final stuck = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(stuck.close);
+    stuck.listen((socket) => socket.listen((_) {}).pause());
+    final result = await const BrotherQlPrintService(
+      writeTimeout: Duration(milliseconds: 500),
+    ).send(stuck.address.address, stuck.port, Uint8List(24 * 1024 * 1024));
+    expect(
+      result,
+      isA<BrotherQlSendFailed>().having(
+        (r) => r.reason,
+        'reason',
+        contains('stopped accepting'),
+      ),
+    );
+  });
+
   test('a refused connection is a typed failure, not a throw', () async {
     final port = server.port; // capture before closing (port throws after)
     await server.close(); // nothing is listening on that port now
