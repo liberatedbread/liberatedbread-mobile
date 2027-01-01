@@ -188,7 +188,9 @@ class _FeedSession {
     required this.fetchTimeout,
     required this.reconnectDelay,
     required this.sink,
-  });
+  }) {
+    _http.connectionTimeout = connectTimeout;
+  }
 
   Future<void> start() async {
     // Both URLs are checked before anything is opened, and a refusal of
@@ -316,6 +318,8 @@ class _FeedSession {
       final sep = _pollUrl.contains('?') ? '&' : '?';
       final url = '$_pollUrl${sep}ts=$ts';
       req = await _http.getUrl(Uri.parse(url)).timeout(fetchTimeout);
+      // The address was checked to be the device's; a redirect is not.
+      req.followRedirects = false;
       final resp = await req.close().timeout(fetchTimeout);
       if (resp.statusCode != 200) {
         // Drain the body or dart:io keeps the connection out of the pool — a

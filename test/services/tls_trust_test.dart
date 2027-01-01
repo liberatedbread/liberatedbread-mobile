@@ -362,6 +362,14 @@ void main() {
     );
   });
 
+  test('a refusal is found whichever case the host is spelled in', () {
+    final evaluate = evaluatorFor(TlsPolicy.standard);
+    expect(evaluate(_FakeCert('unchained'), 'Envoy.local', 443), isFalse);
+    expect(trust.refusalReason('envoy.local'), TlsRefusal.unverifiableChain);
+    trust.clearRefusal('ENVOY.LOCAL');
+    expect(trust.refused('Envoy.local'), isFalse);
+  });
+
   test('a refused certificate is distinguishable from an absent device', () {
     // `badCertificateCallback` returns a bool, so the handshake failure that
     // follows carries no reason and reads exactly like a device switched off.

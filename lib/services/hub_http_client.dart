@@ -10,6 +10,7 @@ import 'package:http/io_client.dart';
 
 import '../core/local_network.dart';
 import '../core/log.dart';
+import 'bounded_http.dart';
 import 'hub_credential_store.dart';
 import 'spec_codec.dart' show HttpRequestDto;
 
@@ -65,6 +66,10 @@ class HubHttpClient {
   final int httpPort;
 
   static const timeout = Duration(seconds: 10);
+
+  /// Largest reply body this client will buffer. A bridge's answers are a
+  /// few KB; a host that keeps sending past this is not a bridge we can drive.
+  static const maxResponseBytes = 512 * 1024;
 
   HubHttpClient({
     required this._credentials,
@@ -306,27 +311,37 @@ class HubHttpClient {
     // Content-Type and nothing on the wire. The renderer returns "" rather
     // than null for that case — the DTO body is a plain String.
     final hasBody = request.body.isNotEmpty;
-    final headers = hasBody
-        ? const {'Content-Type': 'application/json'}
-        : const <String, String>{};
+    const methods = {'GET', 'POST', 'PUT', 'DELETE'};
+    if (!methods.contains(request.method)) {
+      throw HubTransportException('unsupported method ${request.method}');
+    }
+    final abort = Completer<void>();
+    final outgoing =
+        http.AbortableRequest(request.method, uri, abortTrigger: abort.future)
+          // Nothing meant for the bridge may be sent on to another host.
+          ..followRedirects = false;
+    if (hasBody) {
+      outgoing.headers['Content-Type'] = 'application/json';
+      outgoing.body = request.body;
+    }
 
     late final http.Response response;
     try {
-      response = switch (request.method) {
-        'GET' => await client.get(uri).timeout(timeout),
-        'POST' =>
-          await client
-              .post(uri, headers: headers, body: hasBody ? request.body : null)
-              .timeout(timeout),
-        'PUT' =>
-          await client
-              .put(uri, headers: headers, body: hasBody ? request.body : null)
-              .timeout(timeout),
-        'DELETE' => await client.delete(uri).timeout(timeout),
-        _ => throw HubTransportException(
-          'unsupported method ${request.method}',
+      response = await sendBounded(
+        client,
+        outgoing,
+        abort,
+        timeout: timeout,
+        maxBytes: maxResponseBytes,
+        tooLarge: () => HubTransportException(
+          '${request.method} to $host sent more than $maxResponseBytes bytes; '
+          'refusing to buffer further',
         ),
-      };
+        timedOut: () => HubUnreachableException(
+          '${request.method} to $host got no answer over $scheme within '
+          '${timeout.inSeconds}s',
+        ),
+      );
     } on SocketException {
       // package:http's socket failures implement SocketException and keep
       // their osError, which is what tells a refused connect from the rest.

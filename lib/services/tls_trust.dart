@@ -211,14 +211,19 @@ class TlsTrust {
   /// tells the user to unlock the phone and try again.
   bool isUnreadable(String identity) => _unreadable.contains(identity);
 
+  /// The key [host] is recorded under. `dart:io` hands the certificate
+  /// callback the lowercased URI host while callers pass whatever discovery
+  /// recorded ("LGwebOSTV.local"), so both sides have to agree on one casing.
+  static String _hostKey(String host) => host.toLowerCase();
+
   /// Whether the last handshake with [host] was refused BY THIS POLICY rather
   /// than by the network.
-  bool refused(String host) => _refused.containsKey(host);
+  bool refused(String host) => _refused.containsKey(_hostKey(host));
 
   /// WHICH refusal the last handshake with [host] was, or null when the
   /// policy did not refuse it. The caller turns this into the one sentence
   /// that names the action the user can take.
-  TlsRefusal? refusalReason(String host) => _refused[host];
+  TlsRefusal? refusalReason(String host) => _refused[_hostKey(host)];
 
   /// Forget [host]'s recorded refusal, before a handshake begins.
   ///
@@ -228,7 +233,7 @@ class TlsTrust {
   /// the PREVIOUS attempt's reason: a locked keychain on attempt one, and on
   /// the retry after unlocking, "unlock the phone and try again" for a
   /// failure unlocking cannot fix. Every connector clears before it opens.
-  void clearRefusal(String host) => _refused.remove(host);
+  void clearRefusal(String host) => _refused.remove(_hostKey(host));
 
   /// Load [identity]'s pin so [evaluator] can answer synchronously. Call
   /// before opening the connection.
@@ -268,7 +273,7 @@ class TlsTrust {
     // Only this device's recorded refusal. `_refused` is host-keyed and this
     // is identity-keyed, so the host is passed when the caller knows it;
     // clearing the whole set was erasing every OTHER device's refusal.
-    if (host != null) _refused.remove(host);
+    if (host != null) _refused.remove(_hostKey(host));
     await _pins.clear(identity);
   }
 
@@ -295,7 +300,7 @@ class TlsTrust {
           // Recorded like any other policy refusal. Without it the caller
           // reports "not reachable — try scanning again", which is advice that
           // cannot help for a failure that is not about reachability.
-          _refused[host] = TlsRefusal.unverifiableChain;
+          _refused[_hostKey(host)] = TlsRefusal.unverifiableChain;
           return false;
         case TlsPolicy.none:
           return true;
@@ -308,12 +313,12 @@ class TlsTrust {
               'stored fingerprint could not be read, so first-contact trust '
               'would overwrite it',
             );
-            _refused[host] = TlsRefusal.pinUnreadable;
+            _refused[_hostKey(host)] = TlsRefusal.pinUnreadable;
             return false;
           }
           final pinned = _known[identity];
           if (pinned == null) {
-            _refused.remove(host);
+            _refused.remove(_hostKey(host));
             // First contact. Trusted, remembered, and the write is fired off
             // rather than awaited — the handshake cannot wait, and a pin that
             // fails to persist costs a re-pin, not a wrong answer.
@@ -329,7 +334,7 @@ class TlsTrust {
             return true;
           }
           if (pinned == fingerprint) {
-            _refused.remove(host);
+            _refused.remove(_hostKey(host));
             return true;
           }
           // A different certificate on a device that already showed us one.
@@ -340,7 +345,7 @@ class TlsTrust {
             'TLS refused for $host:$port: the certificate changed since this '
             'device was first seen. Re-pair it if the device was reset.',
           );
-          _refused[host] = TlsRefusal.certificateChanged;
+          _refused[_hostKey(host)] = TlsRefusal.certificateChanged;
           return false;
         case null:
           return fallback(cert, host, port);

@@ -172,6 +172,50 @@ void main() {
     });
   });
 
+  test('a redirect from the camera is not followed', () async {
+    var targetHits = 0;
+    final target = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => target.close(force: true));
+    target.listen((req) async {
+      targetHits++;
+      req.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType('image', 'jpeg')
+        ..add(jpeg(1));
+      await req.response.close();
+    });
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((req) async {
+      req.response
+        ..statusCode = HttpStatus.found
+        ..headers.set(
+          HttpHeaders.locationHeader,
+          'http://127.0.0.1:${target.port}/x',
+        );
+      await req.response.close();
+    });
+    const service = CameraFeedService();
+    final got = <Uint8List>[];
+    final sub = service
+        .frames(
+          host: '127.0.0.1:${device.port}',
+          stream: const CameraStreamDto(
+            transport: 'mjpeg_snapshot_poll',
+            urlTemplate: 'http://{address}/monitor.jpg',
+            targetFps: 30,
+          ),
+        )
+        .listen(got.add, onError: (_) {});
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(targetHits, 0, reason: 'a redirect must not leave the device');
+      expect(got, isEmpty);
+    } finally {
+      await sub.cancel();
+    }
+  });
+
   group('frames (loopback poll + websocket keepalive)', () {
     late HttpServer server;
     late String host;

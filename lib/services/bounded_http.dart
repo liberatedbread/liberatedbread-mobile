@@ -21,6 +21,11 @@ import 'package:http/http.dart' as http;
 /// the whole exchange and deliberately not `Stream.timeout` on the body,
 /// which never delivers events under flutter_test's fake async.
 ///
+/// A [request] with `followRedirects` off still follows a redirect that stays
+/// on the same scheme, host and port, as dart:io would have: a device may send
+/// a client from one of its own pages to another. One that leaves comes back
+/// as the 3xx it is, so a command or a credential does not go with it.
+///
 /// [tooLarge] and [timedOut] build what is thrown, so each caller keeps its
 /// own exception type and words.
 Future<http.Response> sendBounded(
@@ -33,7 +38,20 @@ Future<http.Response> sendBounded(
   required Object Function() timedOut,
 }) {
   return () async {
-    final streamed = await client.send(request);
+    var streamed = await client.send(request);
+    for (var hop = 0; hop < 5 && !request.followRedirects; hop++) {
+      final next = _sameOriginRedirect(request, streamed);
+      if (next == null) break;
+      await streamed.stream.listen((_) {}).cancel();
+      streamed = await client.send(
+        http.AbortableRequest('GET', next, abortTrigger: abort.future)
+          ..followRedirects = false
+          ..headers.addAll({
+            for (final MapEntry(:key, :value) in request.headers.entries)
+              if (key.toLowerCase() != 'content-type') key: value,
+          }),
+      );
+    }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in streamed.stream) {
       bytes.add(chunk);
@@ -59,4 +77,24 @@ Future<http.Response> sendBounded(
       throw timedOut();
     },
   );
+}
+
+/// Where [response] sends [request] on to, when that is the same origin and
+/// dart:io would follow it: any redirect of a GET, and a 303 after a POST.
+Uri? _sameOriginRedirect(http.Request request, http.StreamedResponse response) {
+  final follows = switch (request.method) {
+    'GET' => const {301, 302, 303, 307, 308},
+    'POST' => const {303},
+    _ => const <int>{},
+  };
+  final location = response.headers['location'];
+  if (!follows.contains(response.statusCode) || location == null) return null;
+  final target = Uri.tryParse(location);
+  if (target == null) return null;
+  final next = request.url.resolveUri(target);
+  return next.scheme == request.url.scheme &&
+          next.host == request.url.host &&
+          next.port == request.url.port
+      ? next
+      : null;
 }

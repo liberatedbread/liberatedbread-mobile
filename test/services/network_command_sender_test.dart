@@ -1615,6 +1615,39 @@ void main() {
       );
     });
 
+    test('a key issued after the sender closed is still saved', () async {
+      final issued = <String>[];
+      final saving = Completer<void>();
+      final connecting = Completer<WsSocket>();
+      final asked = Completer<void>();
+      final s = sender(
+        withCodec: wsCodec,
+        onCredentialIssued: (name, value) async {
+          issued.add(value);
+          saving.complete();
+        },
+        wsConnect: (url, headers) {
+          asked.complete();
+          return connecting.future;
+        },
+      );
+      final sent = expectLater(
+        s.sendAction(
+          action('press', 'press_power', transport: 'websocket'),
+          {},
+        ),
+        throwsA(isA<WsConnectionException>()),
+      );
+      await asked.future;
+      await s.close();
+      scheduleMicrotask(() => tv.send('{"data":{"token":"issued-1"}}'));
+      connecting.complete(tv);
+      await sent;
+      await saving.future;
+      expect(issued, ['issued-1']);
+      expect(tv.written, isEmpty, reason: 'the press itself is not sent');
+    });
+
     /// A locked keystore costs the NEXT open its token — never this press
     /// its session, and never the zone its stability.
     test('a failing save is logged, not fatal to the session', () async {
