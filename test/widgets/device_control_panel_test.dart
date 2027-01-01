@@ -13,6 +13,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_description_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/number_registry.dart';
 import 'package:liberated_bread_mobile/services/spec_choice_store.dart';
@@ -600,6 +601,115 @@ void main() {
       expect(store.load(), {'AA:BB': 'Brand B Lights|Vendor B'});
     },
   );
+
+  testWidgets('a new spec does not inherit the previous card\'s sent state', (
+    tester,
+  ) async {
+    EntityDto plug(String command) => EntityDto(
+      options: const [],
+      name: 'Plug',
+      platform: 'switch',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        EntityActionDto(
+          fixedParams: const {},
+          role: 'turn_on',
+          serviceUuid: _tieSvcUuid,
+          characteristicUuid: _tieCharUuid,
+          commandName: command,
+          userParams: const [],
+        ),
+        EntityActionDto(
+          fixedParams: const {},
+          role: 'turn_off',
+          serviceUuid: _tieSvcUuid,
+          characteristicUuid: _tieCharUuid,
+          commandName: command,
+          userParams: const [],
+        ),
+      ],
+      variants: const [],
+    );
+    DeviceSpecDto spec(String brand, String command) => testDeviceSpec(
+      deviceName: brand,
+      manufacturer: 'Vendor',
+      manufacturerStatus: 'active',
+      defaultPort: null,
+      serviceUuids: const [_tieSvcUuid],
+      entities: [plug(command)],
+      services: const [
+        ServiceDto(
+          uuid: _tieSvcUuid,
+          name: 'Control',
+          characteristics: [
+            CharacteristicDto(
+              uuid: _tieCharUuid,
+              name: 'Command',
+              canRead: false,
+              canWrite: true,
+              canNotify: false,
+              commands: [],
+              formatFields: [],
+            ),
+          ],
+        ),
+      ],
+    );
+    final brandA = spec('Brand A Lights', 'power_a');
+    final brandB = spec('Brand B Lights', 'power_b');
+    final codec = FakeSpecCodec(
+      specByYaml: {'yaml-a': brandA, 'yaml-b': brandB},
+      matches: [
+        MatchResult(
+          spec: brandA,
+          matchedByNamePrefix: false,
+          matchedServiceUuids: const [_tieSvcUuid],
+          confidence: MatchConfidence.strong,
+        ),
+        MatchResult(
+          spec: brandB,
+          matchedByNamePrefix: false,
+          matchedServiceUuids: const [_tieSvcUuid],
+          confidence: MatchConfidence.strong,
+        ),
+      ],
+      encoded: Uint8List.fromList([1, 1]),
+    );
+    await tester.pumpWidget(
+      await _wrap(
+        const DeviceControlPanel(
+          deviceId: 'AA:BB',
+          deviceName: 'Mystery',
+          services: _tieServices,
+        ),
+        ble: FakeBleService(),
+        codec: codec,
+        specs: const {'a.yaml': 'yaml-a', 'b.yaml': 'yaml-b'},
+        initialPrefs: {
+          'spec_choices_v1': jsonEncode({'AA:BB': 'Brand A Lights|Vendor'}),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('On'));
+    await tester.pumpAndSettle();
+    expect(find.text('On (sent)'), findsOneWidget);
+
+    // Straight from one type to the other, as the type picker does it.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DeviceControlPanel)),
+    );
+    await container
+        .read(specChoicesProvider.notifier)
+        .choose('AA:BB', 'Brand B Lights|Vendor');
+    await tester.pumpAndSettle();
+    expect(find.text('Brand B Lights'), findsOneWidget);
+
+    expect(find.text('On (sent)'), findsNothing);
+    expect(find.text('State unknown — commands send blind'), findsOneWidget);
+  });
 
   testWidgets('an automatic match names the spec and its device type', (
     tester,

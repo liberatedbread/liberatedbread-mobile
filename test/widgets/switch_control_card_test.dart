@@ -656,4 +656,46 @@ void main() {
     expect(find.textContaining('format block'), findsNothing);
     expect(find.textContaining('spec'), findsNothing);
   });
+
+  testWidgets('a refused unclaimed value lets go of it', (tester) async {
+    const entity = EntityDto(
+      options: [],
+      name: 'Plug',
+      platform: 'switch',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        EntityActionDto(
+          fixedParams: {},
+          role: 'set_level',
+          serviceUuid: _cmdService,
+          characteristicUuid: _cmdChar,
+          commandName: 'set_level',
+          userParams: ['level'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encodeError: StateError('refused')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(50);
+    await tester.pump();
+    slider.onChangeEnd!(50);
+    await tester.pumpAndSettle();
+
+    expect(find.text('—'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+  });
 }

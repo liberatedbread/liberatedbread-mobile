@@ -93,6 +93,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   bool _touchedColor = false;
   bool _seeded = false;
 
+  /// The values before the current drag or tap, to put back when the write
+  /// is refused.
+  bool _brightnessEditing = false;
+  double? _brightnessBeforeEdit;
+  bool _touchedBrightnessBeforeEdit = false;
+  bool _whiteEditing = false;
+  double? _whiteBeforeEdit;
+
   /// The effect last picked here, as the value the command takes. Null until
   /// the user picks one: no spec reports which effect is running, so the
   /// picker opens on its hint rather than on a first entry nobody chose.
@@ -464,15 +472,16 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// its other knobs. Nothing goes out before an effect has been picked, and
   /// a mode where it asks for one: a speed slider moved first has no effect to
   /// apply to, and which effect a number is can depend on the mode.
-  void _sendEffect() {
+  Future<bool> _sendEffect() async {
     final effect = _effect;
     final value = _effectValue;
     if (effect == null ||
         value == null ||
         effect.modes.any((m) => _effectExtras[m.param] == null)) {
-      return;
+      // Nothing was sent yet: keep the pick waiting for the other knob.
+      return true;
     }
-    _send(
+    return _send(
       effect.action,
       extra: {
         effect.param: value,
@@ -482,7 +491,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     );
   }
 
-  Future<void> _send(
+  /// False when it is known not to have been taken.
+  Future<bool> _send(
     EntityActionDto action, {
     bool? assumeOn,
     Map<String, double> extra = const {},
@@ -491,7 +501,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     // a light role always names one. Guarding rather than asserting keeps a
     // malformed remote spec from crashing the panel.
     final commandName = action.commandName;
-    if (commandName == null) return;
+    if (commandName == null) return false;
     setState(() {
       _sending = true;
       _sendingRole = action.role;
@@ -508,14 +518,15 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         params: action.withFixed({..._paramsFor(action), ...extra}),
         stateServiceUuid: widget.stateServiceUuid,
       );
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         _sending = false;
         _sendingRole = null;
         if (assumeOn != null) _assumedOn = assumeOn;
       });
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final text = friendlyErrorText(
         e,
         context: 'send ${action.commandName}',
@@ -529,6 +540,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         if (assumeOn != null) _assumedOn = null;
       });
       sayFailure(context, text);
+      return writeOutcomeUnknown(e);
     }
   }
 
@@ -536,17 +548,31 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// resolved, else by re-sending the color command that carries it — but
   /// only once a color is known, since sending a made-up color to change
   /// brightness would visibly repaint the device.
-  void _onBrightnessCommitted() {
+  Future<void> _onBrightnessCommitted() async {
+    final before = _brightnessBeforeEdit;
+    final beforeTouched = _touchedBrightnessBeforeEdit;
+    final edited = _brightnessEditing;
+    _brightnessEditing = false;
+    _brightnessBeforeEdit = null;
     final dedicated = _setBrightness;
+    final bool sent;
     if (dedicated != null) {
-      _send(dedicated);
-      return;
+      sent = await _send(dedicated);
+    } else {
+      final color = _setColor;
+      // With no colour known it waits, as chosen, to go out with the first.
+      if (color == null ||
+          _color == null ||
+          !(color.userParams.contains('brightness') || _colorValue != null)) {
+        return;
+      }
+      sent = await _send(color);
     }
-    final color = _setColor;
-    if (color != null &&
-        (color.userParams.contains('brightness') || _colorValue != null) &&
-        _color != null) {
-      _send(color);
+    if (!sent && mounted && edited) {
+      setState(() {
+        _brightness = before;
+        _touchedBrightness = beforeTouched;
+      });
     }
   }
 
@@ -557,16 +583,16 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// No power assumption is passed. A `toggle` names no destination — its new
   /// position is only knowable from the next decode, and assuming one would
   /// paint a state the device may never have reached.
-  Future<void> _sendRole(String role) async {
+  Future<bool> _sendRole(String role) async {
     final action = _action(role);
-    if (action == null) return;
+    if (action == null) return false;
     // An unclaimed role promises nothing about the resulting position —
     // `toggle` inverts whatever the device holds — so an assumption left by an
     // earlier On/Off tap would keep the card reading "On (sent)" for a light
     // this send may have just turned off. A write-only light never produces
     // the live decode that would clear it. Same clearing the switch card does.
     setState(() => _assumedOn = null);
-    await _send(action);
+    return _send(action);
   }
 
   /// Seed control positions from the first live decode, and let a newer
@@ -643,13 +669,32 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 : 'Colour temperature ${said(flip(v))}',
             onChanged: _sending
                 ? null
-                : (v) => setState(() => _white = flip(v).roundToDouble()),
-            onChangeEnd: _sending
-                ? null
                 : (v) {
                     final raw = flip(v).roundToDouble();
+                    setState(() {
+                      if (!_whiteEditing) {
+                        _whiteEditing = true;
+                        _whiteBeforeEdit = _white;
+                      }
+                      _white = raw;
+                    });
+                  },
+            onChangeEnd: _sending
+                ? null
+                : (v) async {
+                    final raw = flip(v).roundToDouble();
+                    final before = _whiteBeforeEdit;
+                    final edited = _whiteEditing;
+                    _whiteEditing = false;
+                    _whiteBeforeEdit = null;
                     setState(() => _white = raw);
-                    _send(action, extra: {action.userParams.single: raw});
+                    final sent = await _send(
+                      action,
+                      extra: {action.userParams.single: raw},
+                    );
+                    if (!sent && mounted && edited) {
+                      setState(() => _white = before);
+                    }
                   },
           ),
         ),
@@ -783,6 +828,11 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 onChanged: _sending
                     ? null
                     : (v) => setState(() {
+                        if (!_brightnessEditing) {
+                          _brightnessEditing = true;
+                          _brightnessBeforeEdit = _brightness;
+                          _touchedBrightnessBeforeEdit = _touchedBrightness;
+                        }
                         _touchedBrightness = true;
                         _brightness = v;
                       }),
@@ -799,12 +849,20 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             LightColorPicker(
               current: _color,
               enabled: !_sending,
-              onPick: (picked) {
+              onPick: (picked) async {
+                final beforeColor = _color;
+                final beforeTouched = _touchedColor;
                 setState(() {
                   _touchedColor = true;
                   _color = picked;
                 });
-                _send(_setColor!);
+                final sent = await _send(_setColor!);
+                if (!sent && mounted) {
+                  setState(() {
+                    _color = beforeColor;
+                    _touchedColor = beforeTouched;
+                  });
+                }
               },
             ),
           ],
@@ -817,9 +875,12 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
               choices: effect.choices,
               onPick: _sending
                   ? null
-                  : (picked) {
+                  : (picked) async {
+                      final before = _effectValue;
                       setState(() => _effectValue = picked);
-                      _sendEffect();
+                      if (!await _sendEffect() && mounted) {
+                        setState(() => _effectValue = before);
+                      }
                     },
             ),
             for (final (:param, :choices) in effect.modes) ...[
@@ -831,9 +892,19 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 choices: choices,
                 onPick: _sending
                     ? null
-                    : (picked) {
+                    : (picked) async {
+                        final before = _effectExtras[param];
+                        final hadBefore = _effectExtras.containsKey(param);
                         setState(() => _effectExtras[param] = picked);
-                        _sendEffect();
+                        if (!await _sendEffect() && mounted) {
+                          setState(() {
+                            if (hadBefore) {
+                              _effectExtras[param] = before!;
+                            } else {
+                              _effectExtras.remove(param);
+                            }
+                          });
+                        }
                       },
               ),
             ],
@@ -882,13 +953,13 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             UnclaimedActions(
               actions: _resolvedActions,
               claimed: _drawnRoles,
-              onSend: _sendRole,
+              onSend: (role) async {
+                await _sendRole(role);
+              },
               onSendValue: (role, value) async {
                 final action = _action(role);
-                if (action != null) {
-                  await _send(action, extra: {action.userParams.single: value});
-                }
-                return null;
+                if (action == null) return false;
+                return _send(action, extra: {action.userParams.single: value});
               },
               sendingRole: _sendingRole,
               enabled: !_sending,

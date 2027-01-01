@@ -540,6 +540,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       if (cached != null && fits(cached.width, cached.height)) res = cached;
     }
     // 3. DeviceInfo query over BLE.
+    if (!mounted) return;
     if (res == null) {
       final info = await _queryDeviceInfoResolution();
       if (info != null && fits(info.width, info.height)) {
@@ -589,7 +590,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       widget.deviceId,
       widget.specYaml,
     );
-    if (asked != null) return asked;
+    if (asked != null || !mounted) return asked;
     if (widget.storedUpload == null) return null;
     // A no-BLE encode of the blank default canvas, purely to learn the DDP
     // service + notify + write characteristics from the spec.
@@ -607,7 +608,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     );
     final notifyChar = probe.responseCharacteristicUuid;
     final writeChar = probe.playWrite?.characteristicUuid;
-    if (notifyChar == null || writeChar == null) return null;
+    if (notifyChar == null || writeChar == null || !mounted) return null;
 
     // The device pushes its info ONCE on connect — before this editor mounted —
     // so start from what the BLE layer already buffered on that characteristic,
@@ -622,6 +623,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     final sub = ble
         .subscribeCharacteristic(widget.deviceId, probe.serviceUuid, notifyChar)
         .listen(collected.add);
+    final previous = _probeSub;
+    _probeSub = sub;
+    unawaited(previous?.cancel() ?? Future<void>.value());
     try {
       final cmd = await codec.encodeCommand(
         specYaml: widget.specYaml,
@@ -640,7 +644,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       // A device that does not answer just leaves the canvas at its default.
     } finally {
       await sub.cancel();
+      if (identical(_probeSub, sub)) _probeSub = null;
     }
+    if (!mounted) return null;
     final info = await codec.deviceInfoResolution(notifications: collected);
     return info == null ? null : (width: info.width, height: info.height);
   }
@@ -734,6 +740,8 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     _effectListTimer?.cancel();
     unawaited(_effectListSub?.cancel() ?? Future<void>.value());
     _effectListSub = null;
+    unawaited(_probeSub?.cancel() ?? Future<void>.value());
+    _probeSub = null;
     _streaming = false;
     _streamEpoch++;
     super.dispose();
@@ -743,6 +751,10 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   /// timer, held so [dispose] can end them. Null whenever none is running.
   StreamSubscription<List<int>>? _effectListSub;
   Timer? _effectListTimer;
+
+  /// The DeviceInfo probe's notify subscription, held for the same reason:
+  /// a panel closed while it waits must not leave the CCCD enabled behind it.
+  StreamSubscription<List<int>>? _probeSub;
 
   /// Drive the on-device cycle in-app: step [cids]/[slots] with `play_effect`
   /// every [frameMs] (floored to [_minDeviceCycleMs]) so the panel animates
@@ -1115,6 +1127,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       _streaming = false;
       _streamEpoch++;
       _stopPreview();
+      _stopDeviceCycle();
     });
     await _sendTail;
     try {
@@ -1359,6 +1372,8 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       // this reset.
       _streamEpoch++;
       _frameSequence = 0;
+      // A saved loop still cycling would play over this picture.
+      _stopDeviceCycle();
     });
     try {
       await _enqueueSend(_current, await _resolvePayloadPerWrite());

@@ -100,6 +100,7 @@ class TypedCommandWidget extends StatelessWidget {
           const SizedBox(height: 8),
           for (final command in ordinary)
             _CommandControl(
+              key: _keyOf(command),
               deviceId: deviceId,
               serviceUuid: serviceUuid,
               specYaml: specYaml,
@@ -123,6 +124,7 @@ class TypedCommandWidget extends StatelessWidget {
               children: [
                 for (final command in advanced)
                   _CommandControl(
+                    key: _keyOf(command),
                     deviceId: deviceId,
                     serviceUuid: serviceUuid,
                     specYaml: specYaml,
@@ -137,6 +139,11 @@ class TypedCommandWidget extends StatelessWidget {
       ),
     );
   }
+
+  /// What was chosen for one command must not be sent as another's when the
+  /// spec changes underneath.
+  Key _keyOf(CommandDto command) =>
+      ValueKey((deviceId, specYaml, serviceUuid, specChar.uuid, command.name));
 
   /// Commands the spec documents but this build cannot send. Shown as a muted
   /// line rather than dropped silently, so a spec author can tell "not
@@ -180,6 +187,7 @@ class _CommandControl extends ConsumerStatefulWidget {
   final CommandSender? sender;
 
   const _CommandControl({
+    super.key,
     required this.deviceId,
     required this.serviceUuid,
     required this.specYaml,

@@ -481,6 +481,27 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
   /// gate, so each command asks once.
   final Set<String> _advancedAcked = {};
 
+  @override
+  void didUpdateWidget(TreadmillControlCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A new device or a spec chosen underneath is a different belt with a
+    // different range: the old speed target must not become its stepper
+    // baseline, and a completion from the old session must not touch it.
+    if (oldWidget.deviceId == widget.deviceId &&
+        oldWidget.specYaml == widget.specYaml) {
+      return;
+    }
+    _speedEpoch++;
+    _sendTicket++;
+    _speedDisplay = null;
+    _speedTarget = null;
+    _sending = null;
+    _status = null;
+    _failed = false;
+    _stopInFlight = false;
+    _advancedAcked.clear();
+  }
+
   /// Returns how far the write got; failures are reported on the status
   /// line and in a snackbar, never thrown.
   Future<_SendOutcome> _send({
@@ -489,6 +510,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
     required String commandName,
     required Map<String, double> params,
     required String label,
+    bool isStop = false,
   }) async {
     // A Stop overlapping a stalled ordinary write makes two sends share
     // [_sending]; only the newest owns it. Without the ticket, the stalled
@@ -513,15 +535,27 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
         charUuid: charUuid,
         commandName: commandName,
         params: params,
-        onEncoded: () => attempted = true,
+        onEncoded: () {
+          // Encodes run side by side: a speed whose bytes are ready only
+          // after Stop was pressed must not follow it to the belt.
+          if (!isStop && ticket != _sendTicket) {
+            throw StateError('superseded by a newer command');
+          }
+          attempted = true;
+        },
       );
       if (mounted) {
-        setState(() {
-          if (_sendTicket == ticket) _sending = null;
-          _status = 'Sent $label';
-          _failed = false;
-        });
-        showSnack(context, 'Sent $label');
+        // A Stop overlapping a stalled write is the newest send and owns the
+        // status line: the older write finishing later must not replace the
+        // stop's result with its own.
+        if (_sendTicket == ticket) {
+          setState(() {
+            _sending = null;
+            _status = 'Sent $label';
+            _failed = false;
+          });
+          showSnack(context, 'Sent $label');
+        }
       }
       return _SendOutcome.sent;
     } catch (e) {
@@ -535,26 +569,30 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
           context: 'send $commandName',
           fallback: 'The treadmill did not accept that command.',
         );
-        setState(() {
-          if (_sendTicket == ticket) _sending = null;
-          _status = text;
-          _failed = true;
-        });
-        showSnack(context, text);
+        if (_sendTicket == ticket) {
+          setState(() {
+            _sending = null;
+            _status = text;
+            _failed = true;
+          });
+          showSnack(context, text);
+        }
       }
       return attempted ? _SendOutcome.uncertain : _SendOutcome.notSent;
     }
   }
 
-  Future<_SendOutcome> _sendVerb(_ResolvedVerb verb) => _send(
-    serviceUuid: verb.serviceUuid,
-    charUuid: verb.charUuid,
-    commandName: verb.command.name,
-    params: verb.params,
-    label: humanizeName(
-      verb.params.isEmpty ? verb.command.name : _verbLabel(verb),
-    ),
-  );
+  Future<_SendOutcome> _sendVerb(_ResolvedVerb verb, {bool isStop = false}) =>
+      _send(
+        isStop: isStop,
+        serviceUuid: verb.serviceUuid,
+        charUuid: verb.charUuid,
+        commandName: verb.command.name,
+        params: verb.params,
+        label: humanizeName(
+          verb.params.isEmpty ? verb.command.name : _verbLabel(verb),
+        ),
+      );
 
   /// Show the spec's advanced-command warning once per command, mirroring
   /// TypedCommandWidget. Returns whether to proceed. Stop never routes
@@ -630,7 +668,7 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
     _dropSpeedBaseline();
     setState(() => _stopInFlight = true);
     try {
-      await _sendVerb(verb);
+      await _sendVerb(verb, isStop: true);
     } finally {
       if (mounted) setState(() => _stopInFlight = false);
     }

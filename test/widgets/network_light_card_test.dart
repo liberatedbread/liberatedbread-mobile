@@ -495,6 +495,7 @@ void main() {
       List<NetworkActionDto> actions, {
       bool? initialOn,
       double? initialBrightness,
+      bool delivered = true,
     }) async {
       final sent = <String>[];
       await tester.pumpWidget(
@@ -525,7 +526,7 @@ void main() {
                   // screen's reading does not move.
                   sendAction: (action, values) async {
                     sent.add(action.commandName);
-                    return true;
+                    return delivered;
                   },
                 ),
               ),
@@ -578,6 +579,83 @@ void main() {
       await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+
+    testWidgets('a refused brightness with no reading goes back too', (
+      tester,
+    ) async {
+      await pump(tester, [
+        generic('set_brightness', ['brightness']),
+      ], delivered: false);
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect(slider.value, 100);
+      slider.onChanged!(30);
+      await tester.pump();
+      tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(30);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 100);
+    });
+
+    testWidgets('a refused colour temperature goes back to unset', (
+      tester,
+    ) async {
+      await pump(tester, [
+        const NetworkActionDto(
+          role: 'set_color_temperature',
+          commandName: 'set_color_temperature',
+          transport: 'http',
+          userParams: ['ct'],
+          readBack: [],
+          credentials: [],
+          instanceParams: [],
+          min: 143,
+          max: 344,
+          unit: 'mired',
+        ),
+      ], delivered: false);
+      final slider = tester.widget<Slider>(
+        find.byWidgetPredicate((w) => w is Slider && w.max == 344),
+      );
+      slider.onChanged!(200);
+      await tester.pump();
+      tester
+          .widget<Slider>(
+            find.byWidgetPredicate((w) => w is Slider && w.max == 344),
+          )
+          .onChangeEnd!(200);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Slider>(
+              find.byWidgetPredicate((w) => w is Slider && w.max == 344),
+            )
+            .value,
+        143,
+      );
+      expect(find.text('—'), findsOneWidget);
+    });
+
+    testWidgets('a refused colour does not stay marked as picked', (
+      tester,
+    ) async {
+      await pump(tester, [
+        generic('set_color', ['red', 'green', 'blue']),
+      ], delivered: false);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is SwatchButton && w.color.toARGB32() == 0xFFFF0000,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widgetList<SwatchButton>(find.byType(SwatchButton))
+            .where((s) => s.selected),
+        isEmpty,
+      );
     });
   });
 
