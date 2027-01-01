@@ -92,7 +92,14 @@ check_rust_lib() {
   done
 }
 
-has_symbol_nm()    { nm -gU "$1" 2>/dev/null | grep -q "$2"; }
+has_symbol_nm() {
+  # Capture first: `nm ... | grep -q` under pipefail dies of SIGPIPE once
+  # grep finds the symbol in the large symbol table, reading a linked library
+  # as one that does not export it.
+  local syms
+  syms="$(nm -gU "$1" 2>/dev/null || true)"
+  grep -q "$2" <<<"$syms"
+}
 has_symbol_bytes() { grep -a -q "$2" "$1"; }
 
 log "Verifying $BUNDLE ($PLATFORM)"

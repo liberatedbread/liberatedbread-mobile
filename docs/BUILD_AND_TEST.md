@@ -88,6 +88,8 @@ sudo apt-get update && sudo apt-get install -y --no-install-recommends \
 | `liblzma-dev` | Needed transitively to link against GTK |
 | `libsecret-1-dev` | `flutter_secure_storage_linux` — Home Assistant token storage |
 | `libjsoncpp-dev` | Pulled in by the CMake/plugin toolchain |
+| `dbus` | The private D-Bus daemon the virtual BlueZ integration tests run against |
+| `python3-dbus-next` | The emulated BlueZ peripheral (`scripts/ble_virtual_peripheral.py`) |
 | `xvfb` | Virtual X server, for running without a display |
 
 The first Linux build also needs network access: the `printing` plugin's CMake
@@ -1021,8 +1023,9 @@ flutter run --dart-define=LIBERATED_BREAD_MOCK=true
 
 Android, iOS and Linux are the targets this app is built around. macOS and
 Windows are here for one job: running the app **beside** something else that
-needs that operating system. They are built and launched in CI on every pull
-request and are not released — no signing, notarization, installer or store.
+needs that operating system. Windows is built and launch-smoked in CI on
+path-gated pull requests; macOS is built and smoke-tested only by a manual CI
+dispatch. Neither is released — no signing, notarization, installer or store.
 
 | | macOS | Windows |
 |---|---|---|

@@ -90,8 +90,19 @@ sdk_needs_safe_directory() {
 }
 
 # Return 0 iff version $1 is >= version $2 (dotted numeric).
+# Compared field by field rather than through `sort -V`, which is GNU-only
+# and makes macOS's BSD sort fail this check for every installed Rust.
 version_ge() {
-  [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" == "$2" ]]
+  awk -v a="$1" -v b="$2" '
+    BEGIN {
+      n = split(a, x, "."); m = split(b, y, ".")
+      for (i = 1; i <= n || i <= m; i++) {
+        xi = (i <= n ? x[i] : 0) + 0
+        yi = (i <= m ? y[i] : 0) + 0
+        if (xi != yi) exit !(xi > yi)
+      }
+      exit 0
+    }'
 }
 
 # Extract "MAJOR.MINOR.PATCH" from `rustc --version` output.

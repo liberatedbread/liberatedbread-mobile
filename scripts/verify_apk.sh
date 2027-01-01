@@ -62,8 +62,10 @@ EXPECTED_PACKAGE="ca.pigscanfly.liberatedbread"
 #   ACCESS_FINE_LOCATION   BLE scan on API 30 and below (minSdk is 24)
 #   ACCESS_COARSE_LOCATION without it Android 12+ ignores the FINE request, so
 #                          every scan is denied
+#   ACCESS_WIFI_STATE      the Wi-Fi scan cache / multicast lock's WifiManager
 #   CHANGE_WIFI_MULTICAST_STATE
 #                          the multicast lock; without it mDNS finds nothing
+#   RECORD_AUDIO           lights that follow the music in the room
 #   BLUETOOTH, BLUETOOTH_ADMIN
 #                          scan/connect on API 24-30, where they are the only
 #                          grant; without them both throw SecurityException
@@ -76,7 +78,9 @@ REQUIRED_PERMISSIONS=(
   "android.permission.BLUETOOTH_CONNECT"
   "android.permission.ACCESS_FINE_LOCATION"
   "android.permission.ACCESS_COARSE_LOCATION"
+  "android.permission.ACCESS_WIFI_STATE"
   "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+  "android.permission.RECORD_AUDIO"
   "android.permission.BLUETOOTH"
   "android.permission.BLUETOOTH_ADMIN"
 )

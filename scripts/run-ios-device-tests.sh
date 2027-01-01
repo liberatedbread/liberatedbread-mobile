@@ -219,11 +219,17 @@ MULTICAST_KEY="com.apple.developer.networking.multicast"
 # capabilities change, and the question is only whether Apple has granted
 # the capability to this team at all.
 profile_has_multicast() {
-  local p
+  local p decoded
   for p in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.mobileprovision \
            "$HOME/Library/MobileDevice/Provisioning Profiles"/*.mobileprovision; do
     [[ -f "$p" ]] || continue
-    if security cms -D -i "$p" 2>/dev/null | grep -q "$MULTICAST_KEY"; then
+    # Read all of it into a variable rather than piping into grep -q: grep
+    # exits at the first match, security takes SIGPIPE, and pipefail turns a
+    # profile that DOES carry the key into a failed pipeline. Larger ad-hoc
+    # profiles (many device UDIDs) exceed the pipe buffer and would lose the
+    # entitlement detection.
+    decoded="$(security cms -D -i "$p" 2>/dev/null || true)"
+    if grep -q "$MULTICAST_KEY" <<<"$decoded"; then
       return 0
     fi
   done
@@ -617,7 +623,7 @@ run_suite() {
       | grep --line-buffered -E \
           '\[hardware\]|Test Case|Test Suite .*(passed|failed)|error:|\*\* TEST|Executed [0-9]+ test|xcodebuild: error|Failing tests|Testing failed|Unable to|Unlock .* to Continue|destination is not ready' \
       | grep --line-buffered -vE 'DVTDeveloperAccountManager|Xcode-Username' \
-      | sed -u -E 's/^.*Unlock (.*) to Continue.*$/UNLOCK THE PHONE: xcodebuild is waiting until \1 is unlocked (it carries on by itself once it is)./'
+      | sed -E 's/^.*Unlock (.*) to Continue.*$/UNLOCK THE PHONE: xcodebuild is waiting until \1 is unlocked (it carries on by itself once it is)./'
     rc="${PIPESTATUS[0]}"
   } || true
   pkill -P "$watchdog" 2>/dev/null || true

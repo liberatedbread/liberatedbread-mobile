@@ -251,4 +251,32 @@ else
   fail "$ios: Generated.xcconfig is backed up only after the flutter lane returns (line ${backup_line:-none} vs ${flutter_line:-none})"
 fi
 
+# macOS ships BSD sed, which has no -u (GNU's unbuffered flag). It would exit
+# the live xcodebuild output pipeline immediately.
+if grep -qE 'sed[[:space:]]+-u' "$ios"; then
+  fail "$ios uses GNU-only sed -u, which fails on macOS"
+else
+  pass "$ios uses no GNU-only sed -u"
+fi
+
+# profile_has_multicast must not pipe security's plist into grep -q under
+# pipefail: a large profile (an ad-hoc one with many UDIDs) makes security
+# take SIGPIPE after grep's first match, so a profile that carries the
+# multicast entitlement reads as one that does not.
+prof="$(mktemp -d)"
+mkdir -p "$prof/home/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+  "$prof/bin"
+: > "$prof/home/Library/Developer/Xcode/UserData/Provisioning Profiles/test.mobileprovision"
+cat > "$prof/bin/security" <<'STUB'
+#!/usr/bin/env bash
+printf 'com.apple.developer.networking.multicast\n'
+awk 'BEGIN { for (i = 0; i < 40000; i++) print "noise " i }'
+STUB
+chmod +x "$prof/bin/security"
+eval "$(sed -n '/^profile_has_multicast()/,/^}/p' "$ios")"
+( MULTICAST_KEY="com.apple.developer.networking.multicast" \
+  HOME="$prof/home" PATH="$prof/bin:$PATH" profile_has_multicast )
+check_eq "profile_has_multicast sees the entitlement in a large profile" 0 "$?"
+rm -rf "$prof"
+
 selftest_finish run-ios-device-tests

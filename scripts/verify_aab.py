@@ -59,7 +59,9 @@ REQUIRED_PERMISSIONS = [
     "android.permission.BLUETOOTH_CONNECT",
     "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+    "android.permission.RECORD_AUDIO",
     "android.permission.BLUETOOTH",
     "android.permission.BLUETOOTH_ADMIN",
 ]
