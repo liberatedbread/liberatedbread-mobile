@@ -141,7 +141,7 @@ void main() {
   });
 
   test(
-    'PO60 waits for clock ack, pages after 12 records and stops at the end',
+    'PO60 waits for clock ack, pages after 10 records and stops at the end',
     () {
       fakeAsync((async) {
         final notify = StreamController<List<int>>.broadcast();
@@ -160,7 +160,7 @@ void main() {
           const PulseOxHistoryChunkDto(
             consumed: 2,
             sessions: [sessionDto],
-            records: 12,
+            records: 10,
             skipped: 0,
             endOfTransfer: false,
           ),
@@ -331,6 +331,43 @@ void main() {
       expect(session.state.sessions, [sessionDto]);
       expect(session.state.phase, HealthSessionPhase.error);
       expect(session.state.error, timeoutMessage);
+      // Late data does not arm a second timeout that rewrites the reason.
+      async.elapse(const Duration(seconds: 2));
+      expect(session.state.error, timeoutMessage);
+    });
+  });
+
+  test('a sync cut off by the connection keeps saying why it stopped', () {
+    fakeAsync((async) {
+      final notify = StreamController<List<int>>.broadcast();
+      final codec = FakeHealthMeasurementCodec();
+      final session = HealthMeasurementSession(
+        ble: FakeBleService(notifyStream: notify.stream),
+        codec: codec,
+        plan: _plan(HealthMeasurementMode.historySync),
+        deviceId: 'device',
+        specYaml: 'spec',
+        syncTimeout: const Duration(seconds: 2),
+      );
+      addTearDown(() {
+        session.dispose();
+        notify.close();
+      });
+
+      session.start();
+      async.flushMicrotasks();
+      notify.add([0xF3, 0x00]);
+      async.elapse(Duration.zero);
+      expect(session.state.phase, HealthSessionPhase.syncing);
+
+      notify.addError(StateError('connection lost'));
+      async.elapse(Duration.zero);
+      expect(session.state.phase, HealthSessionPhase.error);
+      expect(session.state.error, contains('lost its connection'));
+
+      // The sync timer armed at the start must not replace that reason.
+      async.elapse(const Duration(seconds: 3));
+      expect(session.state.error, contains('lost its connection'));
     });
   });
 
