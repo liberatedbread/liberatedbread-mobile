@@ -133,8 +133,17 @@ fn the_wemo_candidate_sweep_leads_with_the_spec_default_vector() {
 fn the_wemo_ap_list_example_parses_into_the_arguments_connecthomenetwork_wants() {
     let spec: serde_yaml::Value =
         serde_yaml::from_str(&vendored_yaml("wemo-devices.yaml")).unwrap();
-    let example = spec["device"]["setup"]["methods"][0]["payload_formats"]["ApList"]["example"]
-        .as_str()
+    let example = spec["device"]["setup"]["methods"]
+        .as_sequence()
+        .and_then(|methods| {
+            methods.iter().find_map(|method| {
+                method
+                    .get("payload_formats")?
+                    .get("ApList")?
+                    .get("example")?
+                    .as_str()
+            })
+        })
         .expect("the spec carries an ApList example");
 
     let networks = wemo_setup::parse_ap_list(example);
