@@ -715,7 +715,13 @@ const BINARY_REPLIES: &[BinaryReply] = &[
         opening: 0x38,
         closing: Closing::Byte(0x83),
         power: (1, 0x01),
-        fields: &[("brightness", 4), ("red", 10), ("green", 11), ("blue", 12)],
+        fields: &[
+            ("mode", 2),
+            ("brightness", 4),
+            ("red", 10),
+            ("green", 11),
+            ("blue", 12),
+        ],
     },
 ];
 
@@ -1191,5 +1197,13 @@ commands:
         for noise in [&b"not json"[..], b"[1,2]", b""] {
             assert!(!decode_reply(noise).is_reply);
         }
+    }
+
+    #[test]
+    fn an_sp108e_says_which_effect_it_is_running() {
+        let mut frame = [0u8; 17];
+        (frame[0], frame[2], frame[3], frame[16]) = (0x38, 0xCD, 9, 0x83);
+        let reply = decode_binary_reply(&[0x38, 0, 0, 0, 0x10, 0x83], &frame);
+        assert_eq!(reply.fields["mode"], "205");
     }
 }

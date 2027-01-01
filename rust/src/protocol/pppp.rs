@@ -49,6 +49,8 @@ const CHUNK: usize = 1024;
 
 /// How far ahead of the next piece one may arrive and still be kept.
 const AHEAD: u16 = 512;
+/// Total bytes held in the reorder buffer across all channels.
+const MAX_EARLY_BYTES: usize = CHANNELS as usize * CHUNK * AHEAD as usize;
 
 /// A device's id, which reads `ABCDEF-012345-WXYZ`: a prefix, a number and a
 /// check code.
@@ -262,6 +264,7 @@ pub struct Session {
     unacked: BTreeMap<(u8, u16), Vec<u8>>,
     /// Arrived ahead of a piece that has not.
     early: BTreeMap<(u8, u16), Vec<u8>>,
+    early_bytes: usize,
 }
 
 impl Session {
@@ -273,6 +276,7 @@ impl Session {
             incoming: Default::default(),
             unacked: BTreeMap::new(),
             early: BTreeMap::new(),
+            early_bytes: 0,
         }
     }
 
@@ -340,7 +344,12 @@ impl Session {
             }
             (State::Searching, _) => {}
             (_, Packet::Alive) => out.reply = vec![Packet::AliveAck.encode()],
-            (_, Packet::Close) => self.state = State::Closed,
+            (_, Packet::Close) => {
+                self.state = State::Closed;
+                self.unacked.clear();
+                self.early.clear();
+                self.early_bytes = 0;
+            }
             (State::Open, Packet::Ack { channel, indices }) => {
                 for index in indices {
                     self.unacked.remove(&(channel, index));
@@ -363,8 +372,24 @@ impl Session {
         let next = &mut self.incoming[channel as usize];
         let ahead = index.wrapping_sub(*next);
         if ahead < AHEAD {
-            self.early.insert((channel, index), bytes);
+            if ahead == 0 {
+                // The next piece is delivered at once, never left waiting for
+                // room in the buffer it would itself drain.
+                out.data.push((channel, bytes));
+                *next = next.wrapping_add(1);
+            } else {
+                let key = (channel, index);
+                if !self.early.contains_key(&key) {
+                    if self.early_bytes.saturating_add(bytes.len()) > MAX_EARLY_BYTES {
+                        // Not acknowledged, so it comes again once room is made.
+                        return;
+                    }
+                    self.early_bytes += bytes.len();
+                    self.early.insert(key, bytes);
+                }
+            }
             while let Some(bytes) = self.early.remove(&(channel, *next)) {
+                self.early_bytes -= bytes.len();
                 out.data.push((channel, bytes));
                 *next = next.wrapping_add(1);
             }
@@ -383,7 +408,11 @@ impl Session {
 
     /// End the session, with what tells the device so.
     pub fn close(&mut self) -> Vec<Vec<u8>> {
-        match std::mem::replace(&mut self.state, State::Closed) {
+        let was = std::mem::replace(&mut self.state, State::Closed);
+        self.unacked.clear();
+        self.early.clear();
+        self.early_bytes = 0;
+        match was {
             State::Found | State::Open => vec![Packet::Close.encode()],
             State::Searching | State::Closed => vec![],
         }
@@ -509,6 +538,27 @@ mod tests {
         assert_eq!((again.reply, again.data), (vec![ack(0)], vec![]));
         // Too far ahead to be kept, so not to be called received either.
         assert_eq!(session.receive(&data(9000, b"z")), Received::default());
+    }
+
+    #[test]
+    fn the_reorder_buffer_is_bounded_in_bytes() {
+        let mut session = open();
+        let big = vec![0x55; 65_000];
+        let mut kept = 0;
+        for index in 1..AHEAD {
+            let received = session.receive(&data(index, &big));
+            if !received.reply.is_empty() {
+                kept += big.len();
+            }
+        }
+        assert_eq!(session.early_bytes, kept);
+        assert!(kept <= MAX_EARLY_BYTES);
+        assert!(kept + big.len() > MAX_EARLY_BYTES);
+        // The withheld piece still arrives even when it is itself too large
+        // for the space left, and only what was kept follows.
+        let received = session.receive(&data(0, &big));
+        assert_eq!(received.data.len(), 1 + kept / big.len());
+        assert_eq!(session.early_bytes, 0);
     }
 
     #[test]
