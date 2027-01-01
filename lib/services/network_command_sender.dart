@@ -914,10 +914,9 @@ class NetworkCommandSender {
       connect: _wsConnect,
     );
     await session.open();
-    if (_closed) {
-      await session.dispose();
-      throw const WsConnectionException('This device screen has closed.');
-    }
+    // Before the closed check below: a viewer who accepted the prompt and left
+    // the screen has still paired, and would otherwise be prompted again.
+    //
     // Reported after the session is authorised and only when it CHANGED: a
     // pairing that reissued the same key is not news, and a store write per
     // connect is a write per screen open.
@@ -938,6 +937,10 @@ class NetworkCommandSender {
         // The store just changed (or tried to) under the memoized read.
         refreshCredentials();
       }
+    }
+    if (_closed) {
+      await session.dispose();
+      throw const WsConnectionException('This device screen has closed.');
     }
     return _ws = session;
   }
