@@ -17,6 +17,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/small_spinner.dart';
 import '../widgets/tailscale_suggestion_card.dart';
 import '../core/error_text.dart';
+import '../core/web_link.dart';
 
 /// Home Assistant companion-mode setup and status.
 ///
@@ -392,8 +393,13 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
   }
 
   void _openTailscale() {
-    final open = ref.read(urlOpenerProvider);
-    unawaited(open(Uri.parse(AppConstants.tailscaleHaKbUrl)));
+    unawaited(
+      openWebLink(
+        context,
+        AppConstants.tailscaleHaKbUrl,
+        launcher: ref.read(urlOpenerProvider),
+      ),
+    );
   }
 }
 

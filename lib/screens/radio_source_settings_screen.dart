@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/web_link.dart';
 import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/location_provider.dart';
 import '../providers/radio_source_settings_provider.dart';
@@ -346,14 +347,11 @@ class _RadioSourceSettingsScreenState
           'it will be used next time you search.',
   };
 
-  Future<void> _openTokenPage() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final open = ref.read(urlOpenerProvider);
-    final uri = Uri.parse(RepeaterBookClient.tokenRequestUrl);
-    if (!await open(uri)) {
-      messenger.say('Could not open $uri');
-    }
-  }
+  Future<void> _openTokenPage() => openWebLink(
+    context,
+    RepeaterBookClient.tokenRequestUrl,
+    launcher: ref.read(urlOpenerProvider),
+  );
 
   Future<void> _copyUserAgent() async {
     final messenger = ScaffoldMessenger.of(context);

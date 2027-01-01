@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/web_link.dart';
 import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/roomba_provider.dart';
 import '../services/ha_api_client.dart';
@@ -222,9 +223,12 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
     }, null);
   }
 
+  void _open(Uri url) => unawaited(
+    openWebLink(context, url.toString(), launcher: ref.read(urlOpenerProvider)),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final open = ref.read(urlOpenerProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('How to reach this robot')),
       // Landscape is declared for iPhone; an explicitly-padded ListView ignores
@@ -238,12 +242,12 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
               ErrorCard(message: _error!),
               const SizedBox(height: 16),
             ],
-            _haSection(context, open),
+            _haSection(context, _open),
             if (_hasPassword) ...[
               const SizedBox(height: 24),
               _directSection(context),
               const SizedBox(height: 24),
-              _rest980Section(context, open),
+              _rest980Section(context, _open),
             ],
           ],
         ),
@@ -251,7 +255,7 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
     );
   }
 
-  Widget _haSection(BuildContext context, Future<bool> Function(Uri) open) {
+  Widget _haSection(BuildContext context, void Function(Uri) open) {
     final theme = Theme.of(context);
     return Card(
       // Visually first AND visually different: this is the recommendation, not
@@ -366,10 +370,7 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
     );
   }
 
-  Widget _rest980Section(
-    BuildContext context,
-    Future<bool> Function(Uri) open,
-  ) {
+  Widget _rest980Section(BuildContext context, void Function(Uri) open) {
     final theme = Theme.of(context);
     return Card(
       child: Padding(
