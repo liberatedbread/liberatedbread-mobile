@@ -253,6 +253,23 @@ fn generate_reading(fields: &[FormatField], reads: u32) -> Vec<u8> {
         };
         let drift = drift(field, reads);
         let moved = |count: i64| (count as f64 * drift).round() as i64;
+        // A float32 keeps its fraction: a scale of 100 turns an 85% battery
+        // into raw 0.85, not a rounded 1 (which would read back as 100%).
+        if field.field_type == ValueType::Float32 {
+            if let Some((scale, offset)) = transform {
+                let physical = nominal_for(field) * drift;
+                let raw = if scale.is_finite() && scale > 0.0 {
+                    (physical - offset) / scale
+                } else {
+                    physical
+                };
+                let narrowed = raw as f32;
+                if narrowed.is_finite() {
+                    write_float(slice, narrowed, field.is_big_endian());
+                    continue;
+                }
+            }
+        }
         let heuristic: Option<i64> = match (&field.field_type, transform) {
             (ValueType::Bool, _) => Some(1), // default: on
             (
@@ -286,10 +303,7 @@ fn generate_reading(fields: &[FormatField], reads: u32) -> Vec<u8> {
                 None
             }
             (ValueType::Varint, None) | (ValueType::Bytes, _) => None,
-            (ValueType::Float32, Some((scale, offset))) => {
-                Some(raw_for_physical(nominal_for(field) * drift, scale, offset))
-            }
-            (ValueType::Float32, None) => None,
+            (ValueType::Float32, _) => None,
         };
         if let Some(val) = heuristic {
             write_value(slice, val, &field.field_type, field.is_big_endian());
@@ -1320,6 +1334,15 @@ mod tests {
             let seen = readings(&field, 60);
             assert!(seen.iter().all(|v| *v == seen[0]), "{} moved", field.name);
         }
+    }
+
+    #[test]
+    fn a_scaled_float32_keeps_its_fraction() {
+        let mut battery = measured("battery", ValueType::Float32, 4, Some("%"));
+        battery.scale = Some(100.0);
+        let bytes = generate_defaults(std::slice::from_ref(&battery));
+        let raw = f32::from_le_bytes(bytes[..4].try_into().unwrap());
+        assert!((f64::from(raw) * 100.0 - 85.0).abs() < 1e-4, "{raw}");
     }
 
     #[test]

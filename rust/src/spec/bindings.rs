@@ -478,7 +478,7 @@ fn resolve_bound_value<'a>(
             Some(bound) => (bound, Vec::new()),
             None => entity.command_with_values_for_role(alias)?,
         };
-        let (service, characteristic, name, command) = find_command(spec, entity, |n| n == bound)?;
+        let (service, characteristic, name, command) = find_bound_command(spec, entity, bound)?;
         let action = qualify_valued(role, service, characteristic, name, command, &fixed)
             .or_else(|| qualify_defaulted(role, service, characteristic, name, command, &fixed))
             .or_else(|| {
@@ -887,6 +887,19 @@ fn direct_write<'a>(
     let [field] = field.as_slice() else {
         return None;
     };
+    // The value alone must be the characteristic's whole frame: a field
+    // somewhere inside another, or one bit of it, is not a value the device
+    // accepts on its own.
+    if field.offset != 0
+        || field.mask.is_some()
+        || characteristic.format_match.is_some()
+        || field
+            .field_type
+            .fixed_byte_size()
+            .is_some_and(|width| field.length != width)
+    {
+        return None;
+    }
     // The value has to be a number of known width. For an integer type the
     // width's range is a real bound — a uint8 holds 0..=255 and nothing else.
     // A float32's `integer_range` is not: ±2^53 is the parser's cap on the
@@ -1068,7 +1081,7 @@ fn resolve_role<'a>(
             continue;
         };
         if let Some((service, characteristic, name, command)) =
-            find_command(spec, entity, |n| n == bound_name)
+            find_bound_command(spec, entity, bound_name)
         {
             return qualify(role, service, characteristic, name, command, &[]);
         }
@@ -1079,7 +1092,7 @@ fn resolve_role<'a>(
             continue;
         };
         if let Some((service, characteristic, name, command)) =
-            find_command(spec, entity, |n| n == bound_name)
+            find_bound_command(spec, entity, bound_name)
         {
             return qualify(role, service, characteristic, name, command, &values);
         }
@@ -1141,7 +1154,7 @@ pub fn resolve_state_poll<'a>(
     let bound = entity
         .command_for_role("poll")
         .or(entity.state_command.as_deref())?;
-    let (service, characteristic, name, command) = find_command(spec, entity, |n| n == bound)?;
+    let (service, characteristic, name, command) = find_bound_command(spec, entity, bound)?;
     if command.value.is_none() && command.payload_bytes().is_none() {
         return None;
     }
@@ -1163,14 +1176,14 @@ fn resolve_bound_role<'a>(
     for alias in role.aliases {
         if let Some(bound_name) = entity.command_for_role(alias) {
             if let Some((service, characteristic, name, command)) =
-                find_command(spec, entity, |n| n == bound_name)
+                find_bound_command(spec, entity, bound_name)
             {
                 return qualify(role, service, characteristic, name, command, &[]);
             }
         }
         if let Some((bound_name, values)) = entity.command_with_values_for_role(alias) {
             if let Some((service, characteristic, name, command)) =
-                find_command(spec, entity, |n| n == bound_name)
+                find_bound_command(spec, entity, bound_name)
             {
                 return qualify(role, service, characteristic, name, command, &values);
             }
@@ -1206,6 +1219,44 @@ fn find_command<'a>(
         }
     }
     None
+}
+
+/// A command the entity names by binding. Its `command_characteristic` is
+/// looked in first, not only: an Ooler bed's is its setpoint, and the `turn_on`
+/// it binds is on the power characteristic beside it. Past that one, the same
+/// service answers, then the whole spec, and only when the name is on a single
+/// characteristic there: picking among several is a guess about a write.
+fn find_bound_command<'a>(
+    spec: &'a DeviceSpec,
+    entity: &'a Entity,
+    bound: &str,
+) -> Option<(&'a Service, &'a Characteristic, &'a str, &'a Command)> {
+    if let Some(found) = find_command(spec, entity, |n| n == bound) {
+        return Some(found);
+    }
+    let uuid = entity.command_characteristic.as_deref()?;
+    let declaring: Vec<_> = spec
+        .services
+        .iter()
+        .flat_map(|s| s.characteristics.iter().map(move |c| (s, c)))
+        .filter_map(|(s, c)| {
+            let (name, command) = c.commands.as_ref()?.get_key_value(bound)?;
+            Some((s, c, name.as_str(), command))
+        })
+        .collect();
+    let beside: Vec<_> = declaring
+        .iter()
+        .filter(|(s, ..)| {
+            s.characteristics
+                .iter()
+                .any(|c| c.uuid.eq_ignore_ascii_case(uuid))
+        })
+        .collect();
+    match (beside.as_slice(), declaring.as_slice()) {
+        ([only], _) => Some(**only),
+        ([], [only]) => Some(*only),
+        _ => None,
+    }
 }
 
 /// Decide whether `command` can actually serve `role`, and with which UI
@@ -3569,6 +3620,108 @@ entities:
         assert!(actions_for(&spec).is_empty());
     }
 
+    /// A bound role is honoured even when its command sits on another
+    /// characteristic: a climate entity's `command_characteristic` is its
+    /// setpoint, while its on/off bindings name commands on the Power
+    /// characteristic beside it.
+    #[test]
+    fn an_explicit_binding_finds_a_command_on_another_characteristic() {
+        let spec = spec_with(
+            r#"
+  - name: Heater
+    platform: climate
+    state_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_temperature: set_temperature
+      turn_on: turn_on
+      turn_off: turn_off
+"#,
+            r#"
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: Control
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: Power
+        properties: [write]
+        commands:
+          turn_on:
+            description: On
+            value: [1]
+          turn_off:
+            description: Off
+            value: [0]
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: Setpoint
+        properties: [read, write]
+        commands:
+          set_temperature:
+            description: Set
+            template: ["{temperature}"]
+            parameters:
+              temperature: {type: uint8, min: 0, max: 100}
+        format:
+          - offset: 0
+            length: 1
+            name: temperature
+            type: uint8
+"#,
+        );
+        let actions = actions_for(&spec);
+        let on = actions
+            .iter()
+            .find(|a| a.role == "turn_on")
+            .expect("turn_on resolves");
+        assert_eq!(
+            on.characteristic.uuid,
+            "0000ff01-0000-1000-8000-00805f9b34fb"
+        );
+        assert!(actions.iter().any(|a| a.role == "turn_off"));
+        assert!(actions.iter().any(|a| a.role == "set_value"));
+    }
+
+    /// With the bound name on two other characteristics, the one in the
+    /// entity's own service is meant; with both elsewhere, neither is picked.
+    #[test]
+    fn a_bound_command_is_never_picked_from_several() {
+        let power = |id: &str| {
+            format!(
+                r#"      - uuid: "0000{id}-0000-1000-8000-00805f9b34fb"
+        name: Power
+        properties: [write]
+        commands: {{turn_on: {{description: On, value: [1]}}}}
+"#
+            )
+        };
+        let service = |id: &str, characteristics: &str| {
+            format!(
+                "  - uuid: \"0000{id}-0000-1000-8000-00805f9b34fb\"\n    name: S\n    characteristics:\n{characteristics}"
+            )
+        };
+        let setpoint = "      - {uuid: \"0000ff02-0000-1000-8000-00805f9b34fb\", name: Set, properties: [write]}\n";
+        let found = |services: String| {
+            let spec = spec_with(
+                r#"
+  - name: Heater
+    platform: climate
+    command_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    commands: {turn_on: turn_on}
+"#,
+                &services,
+            );
+            actions_for(&spec)
+                .first()
+                .map(|a| a.characteristic.uuid[4..8].to_string())
+        };
+        let other = service("aa00", &power("aa01"));
+        let own = service("ff00", &(power("ff01") + setpoint));
+        assert_eq!(found(other.clone() + &own).as_deref(), Some("ff01"));
+        let third = service("bb00", &power("bb01"));
+        let bare = service("ff00", setpoint);
+        assert_eq!(found(other.clone() + &bare).as_deref(), Some("aa01"));
+        assert_eq!(found(other + &third + &bare), None);
+    }
+
     /// ember's LED shape: the color command packs brightness into the same
     /// write; `brightness` rides along as a user param without its own
     /// `set_brightness` action.
@@ -3794,6 +3947,41 @@ entities:
 "#,
         );
         assert!(actions_for(&spec).is_empty());
+    }
+
+    /// A field that is only part of the value: the number alone would be a
+    /// frame the device does not know.
+    #[test]
+    fn direct_write_requires_the_field_to_be_the_whole_value() {
+        let resolves = |field: &str, more: &str| {
+            let spec = spec_with(
+                r#"
+  - name: Heat Level
+    platform: number
+    command_characteristic: "0000fff7-0000-1000-8000-00805f9b34fb"
+"#,
+                &format!(
+                    r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Heat Service
+    characteristics:
+      - uuid: "0000fff7-0000-1000-8000-00805f9b34fb"
+        name: Heat
+        properties: [read, write]
+        format: [{{length: 1, name: heat, type: uint8, {field}}}]
+        {more}
+"#
+                ),
+            );
+            !actions_for(&spec).is_empty()
+        };
+        assert!(resolves("offset: 0", ""));
+        assert!(!resolves("offset: 2", ""));
+        assert!(!resolves("offset: 0, mask: 15", ""));
+        assert!(!resolves(
+            "offset: 0",
+            "format_match: {offset: 1, value: 65}"
+        ));
     }
 
     /// Without an explicit `command_characteristic` nothing resolves: writing

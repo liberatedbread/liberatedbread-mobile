@@ -17,8 +17,8 @@
 mod common;
 
 use liberated_bread_core::api::device_api::{
-    decode_stored_upload_event, decode_stored_upload_events, encode_stored_image,
-    encode_stored_text,
+    decode_stored_upload_event, decode_stored_upload_events, encode_stored_animation,
+    encode_stored_image, encode_stored_text,
 };
 use liberated_bread_core::protocol::daniao_store::{MAX_LAYER_DIM, MAX_TEXT_WIDTH};
 
@@ -203,6 +203,40 @@ fn fragmented_upload_complete() -> Vec<Vec<u8>> {
             frag
         })
         .collect()
+}
+
+/// The animation container writes its width and height in two bytes each, so
+/// a larger canvas used to wrap into a header the device read as another size.
+#[test]
+fn an_animation_the_header_cannot_describe_is_refused() {
+    let frame = vec![0u8; 65536 * 3];
+    let err = encode_stored_animation(
+        spec_yaml(),
+        None,
+        65536,
+        1,
+        vec![frame],
+        "clip".to_string(),
+        905004,
+        100,
+        0,
+    )
+    .expect_err("65536 px does not fit the u16 width");
+    assert!(err.to_string().contains("animation"), "{err}");
+    assert!(err.to_string().contains("65535"), "{err}");
+    // A canvas inside the limit encodes.
+    assert!(encode_stored_animation(
+        spec_yaml(),
+        None,
+        300,
+        2,
+        vec![vec![0u8; 300 * 2 * 3]],
+        "clip".to_string(),
+        905004,
+        100,
+        0,
+    )
+    .is_ok());
 }
 
 #[test]

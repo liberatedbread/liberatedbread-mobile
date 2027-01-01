@@ -288,11 +288,11 @@ fn brother_placement(
         // The spec's roll table: brother_ql's placement — the printable width
         // sits `right_margin + dead zone` in from the head's right end.
         Some((m, width)) => {
-            let right = m.right_margin_dots.unwrap_or(0) as usize + dead_zone;
+            let right = (m.right_margin_dots.unwrap_or(0) as usize).saturating_add(dead_zone);
             let width = width.min(head_dots.saturating_sub(right)).max(1);
             Ok(BrotherPlacement {
                 head_dots,
-                left: head_dots.saturating_sub(width + right),
+                left: head_dots.saturating_sub(width.saturating_add(right)),
                 width,
                 length: m
                     .print_length_dots
@@ -305,11 +305,15 @@ fn brother_placement(
         // A roll the spec does not list: millimetres to dots, left-aligned,
         // kept off the dead zone — the test label's long-standing arithmetic.
         None => {
-            let width = (params.media_width_mm as usize * dpi as usize * 10 / 254)
+            let dots = |mm: u8| -> usize {
+                let dots = u64::from(mm) * u64::from(dpi) * 10 / 254;
+                usize::try_from(dots).unwrap_or(usize::MAX)
+            };
+            let width = dots(params.media_width_mm)
                 .min(head_dots.saturating_sub(dead_zone))
                 .max(8);
             let length = params.media_die_cut.then(|| {
-                let l = params.media_length_mm as usize * dpi as usize * 10 / 254;
+                let l = dots(params.media_length_mm);
                 (l - l / 8).max(1)
             });
             Ok(BrotherPlacement {
@@ -334,7 +338,7 @@ pub fn brother_ql_label_canvas(
     let p = brother_placement(&spec, &params)?;
     Ok(LabelCanvasDto {
         width_dots: p.width as u32,
-        length_dots: p.length.map(|l| l as u32),
+        length_dots: p.length.map(|l| u32::try_from(l).unwrap_or(u32::MAX)),
         dpi: p.dpi,
         media_name: p.media_name,
     })
@@ -1058,6 +1062,16 @@ features:
                 .expect("a feature with print_geometry");
             edit(feature);
         })
+    }
+
+    #[test]
+    fn an_absurd_dpi_in_a_spec_pack_does_not_overflow_the_canvas() {
+        let yaml = brother_with(|feature| {
+            feature["print_geometry"]["dpi"] = u32::MAX.into();
+        });
+        let canvas = brother_ql_label_canvas(yaml, params(45, 80, true)).unwrap();
+        assert!(canvas.width_dots > 0);
+        assert_eq!(canvas.length_dots, Some(u32::MAX));
     }
 
     #[test]

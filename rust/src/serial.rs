@@ -279,7 +279,13 @@ mod imp {
         Port(Box::new(port))
     }
 
+    /// How long a write may wait for the port to accept bytes. A read leaves
+    /// the shared timeout at the remainder of its own deadline, often a
+    /// millisecond, and the next write then failed partway through.
+    const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
     pub fn write(port: &mut Port, data: &[u8]) -> anyhow::Result<()> {
+        port.0.set_timeout(WRITE_TIMEOUT)?;
         port.0.write_all(data)?;
         port.0.flush()?;
         Ok(())
@@ -572,6 +578,30 @@ mod tests {
         let (got, _radio) = radio.join().unwrap();
         assert_eq!(got, [0x53, 0x00, 0x40, 0x40]);
         close(port).unwrap();
+    }
+
+    /// The port has one timeout for both directions, and a read leaves it at
+    /// whatever was left before its deadline. A write that had to wait longer
+    /// than that for room failed partway through.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_write_waits_for_room_whatever_the_last_read_left() {
+        let (mut radio, port) = pair();
+        assert!(read_exact(port, 1, 1).unwrap().timed_out);
+        let sent: Vec<u8> = (0..64 * 1024).map(|i| (i % 251) as u8).collect();
+        let len = sent.len();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            radio.set_timeout(Duration::from_secs(5)).unwrap();
+            let mut got = vec![0u8; len];
+            let read = radio.read_exact(&mut got);
+            (read.map(|()| got), radio)
+        });
+        let wrote = write(port, &sent);
+        close(port).unwrap();
+        let (got, _radio) = reader.join().unwrap();
+        wrote.unwrap();
+        assert_eq!(got.unwrap(), sent);
     }
 
     #[test]
