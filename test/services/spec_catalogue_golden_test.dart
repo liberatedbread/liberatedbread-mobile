@@ -184,10 +184,23 @@ services: []
         devicesTried++;
         // By its exact name where that is all the spec gives: some need the name
         // and the service both, and an exact name is not one with a serial.
+        // A spec named only by a `contains`/`exact` name matcher (Amazon Halo:
+        // service fe03 shared across Alexa accessories, plus a contains "Halo"
+        // matcher and require_name_and_service) has no prefix and no
+        // local_names, so the old fallback fed it "unit-1" — a name its matcher
+        // rejects — and the spec failed to match itself, though `nameOfUnit`
+        // (and so `wantsUnknownName`) said its name WAS synthesizable. Fall back
+        // to that same matcher value so the two agree; only a name known purely
+        // as a pattern (regex, which nameOfUnit also skips) stays unsynthesizable
+        // and keeps the bare "unit-1".
         final exact = entry.identity.localNames.firstOrNull;
-        final name = prefix == null && exact != null
-            ? exact
-            : '${prefix ?? ''}unit-1';
+        final matched = entry.identity.nameMatchers
+            .where((m) => m.kind != 'regex')
+            .map((m) => m.value)
+            .firstOrNull;
+        final name = prefix != null
+            ? '${prefix}unit-1'
+            : exact ?? matched ?? 'unit-1';
         final a = await handled.matchDevice(
           deviceName: name,
           serviceUuids: uuids,
