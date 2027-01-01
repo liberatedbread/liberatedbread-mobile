@@ -60,7 +60,7 @@ final uvFolderProvider =
                   await getApplicationDocumentsDirectory(),
               name,
             )
-          : passingUvFolder(await getTemporaryDirectory()),
+          : passingUvFolder(await getApplicationCacheDirectory()),
     );
 
 /// When each printer's tasks were last done from here.

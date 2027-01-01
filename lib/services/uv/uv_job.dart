@@ -6,6 +6,7 @@
 
 import 'dart:io';
 
+import '../../core/private_directory.dart';
 import '../../core/value_format.dart';
 import '../../models/uv_printer.dart';
 import 'uv_art_engine.dart';
@@ -87,10 +88,28 @@ Directory keptUvFolder(Directory downloads, String name) {
   return folder..createSync(recursive: true);
 }
 
-/// The folder in [temporary] for files that are only passing through. The last
-/// print's go first: a full bed is over 100 MB.
+/// A private folder in [temporary] for files that are only passing through.
+/// The last print's go first: a full bed is over 100 MB. Created with
+/// `createTemp` so it is 0700 on POSIX and cannot be read by another user on
+/// a shared Linux /tmp.
 Directory passingUvFolder(Directory temporary) {
-  final folder = Directory('${temporary.path}/uv-print');
-  if (folder.existsSync()) folder.deleteSync(recursive: true);
-  return folder..createSync(recursive: true);
+  if (temporary.existsSync()) {
+    for (final entity in temporary.listSync(followLinks: false)) {
+      if (entity is! Directory) continue;
+      final name = entity.uri.pathSegments.lastWhere(
+        (segment) => segment.isNotEmpty,
+        orElse: () => '',
+      );
+      if (name.startsWith('uv-print-')) {
+        try {
+          entity.deleteSync(recursive: true);
+        } catch (_) {
+          // Best effort; the next print tries again.
+        }
+      }
+    }
+  }
+  final folder = temporary.createTempSync('uv-print-');
+  restrictDirectorySync(folder);
+  return folder;
 }

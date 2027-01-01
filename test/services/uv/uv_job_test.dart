@@ -91,6 +91,13 @@ void main() {
     expect(other.existsSync(), isTrue);
   });
 
+  test('a passing folder is private to this user', () {
+    final folder = passingUvFolder(dir);
+    if (!Platform.isWindows) {
+      expect(folder.statSync().mode & 0x1FF, 0x1C0, reason: 'mode 0700');
+    }
+  });
+
   test('any name an image has makes a file name', () {
     expect(uvJobName(layout), 'uv-print');
     String named(String name) {
