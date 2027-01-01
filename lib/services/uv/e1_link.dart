@@ -312,6 +312,7 @@ class E1LocalLink implements E1Link {
         () => _renewing = null,
       ));
     }
+    if (_closed) throw const UvPrinterException('The printer was let go of.');
     final sign = _sign = (_sign + 1) & 0xFF;
     Log.hub.debug(
       'e1: sending locally as $sign: ${describeE1Message(message)}',

@@ -755,6 +755,20 @@ void main() {
       expect(result.sourceFailures.single.kind, SourceFailureKind.network);
     });
 
+    test('a source whose setup cannot be checked is a failure, not an '
+        'exception', () async {
+      final broken = _ThrowingConfiguredSource(id: 'test', displayName: 'Test');
+
+      final result = await service([broken]).suggest(request());
+
+      expect(result.presets, isNotEmpty);
+      expect(result.repeaters, isEmpty);
+      final failure = result.sourceFailures.single;
+      expect(failure.sourceId, 'test');
+      expect(failure.kind, SourceFailureKind.network);
+      expect(failure.message, contains('Could not check Test'));
+    });
+
     test('a fresh search does not claim to be stale', () async {
       final source = FakeRepeaterSource(
         id: 'test',
@@ -852,6 +866,14 @@ void main() {
     expect(result.isEmpty, isFalse);
     expect(const SuggestionResult().isEmpty, isTrue);
   });
+}
+
+/// A source whose credential check throws rather than answering.
+class _ThrowingConfiguredSource extends FakeRepeaterSource {
+  _ThrowingConfiguredSource({required super.id, super.displayName});
+
+  @override
+  Future<bool> isConfigured() async => throw StateError('keychain locked');
 }
 
 /// A source that breaks its contract: it lets a raw exception out of

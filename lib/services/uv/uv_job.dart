@@ -26,7 +26,8 @@ Future<UvPrintJob> renderUvJob(
   // was when asked for.
   final bed = layout.bed;
   final reliefMm = layout.fullScaleMm;
-  final base = '${folder.path}/${uvJobName(layout)}';
+  final name = uvJobName(layout);
+  final base = '${folder.path}/$name';
   final colours = File('$base-colour.png');
   // The scale is in the name because nothing in a PNG can carry it, and the
   // printer's software has to be told.
@@ -50,7 +51,7 @@ Future<UvPrintJob> renderUvJob(
     rethrow;
   }
   return UvPrintJob(
-    name: base.split('/').last,
+    name: name,
     bed: bed,
     xMm: placed.xMm,
     yMm: placed.yMm,

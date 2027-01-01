@@ -652,7 +652,7 @@ class BleRasterTarget extends LabelPrintTarget {
     PrintJobOptions options = const PrintJobOptions(),
     StopSignal? cancel,
   }) async {
-    final payload = await writePayloadFor(ble, deviceId);
+    final payload = await writePayloadFor(ble, deviceId, timeout: writeTimeout);
     final ImageWritePlanDto plan;
     try {
       plan = await codec.encodePrintJob(

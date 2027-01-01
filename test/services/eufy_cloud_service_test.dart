@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -535,6 +536,29 @@ void main() {
             reason: domain,
           );
         }
+      },
+    );
+
+    test(
+      'a TLS handshake that fails is a reachable failure, not raw',
+      () async {
+        final service = EufyCloudService(
+          client: MockClient(
+            (_) async =>
+                throw const HandshakeException('certificate verify failed'),
+          ),
+          seal: _fakeSeal,
+        );
+        await expectLater(
+          service.fetchAccount(email: _account, password: _accountPassword),
+          throwsA(
+            isA<EufyCloudException>().having(
+              (e) => e.message,
+              'message',
+              contains('Could not reach eufyMake'),
+            ),
+          ),
+        );
       },
     );
 

@@ -300,59 +300,65 @@ Future<RenderedLabel> renderPhoto(
   bool alongTape = false,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(encoded);
-  final descriptor = await ui.ImageDescriptor.encoded(buffer);
   try {
-    final iw = descriptor.width;
-    final ih = descriptor.height;
-    final across = geometry.widthDots;
-    final along = geometry.lengthDots;
-    // Design space: the orientation the photo is seen in.
-    final fixedW = alongTape ? along : across;
-    final fixedH = alongTape ? across : along;
-
-    // Scale to fill the fixed cross dimension, then fit the other one when
-    // it is fixed too (die-cut).
-    var scale = alongTape ? across / ih : across / iw;
-    if (fixedW != null && iw * scale > fixedW) scale = fixedW / iw;
-    if (fixedH != null && ih * scale > fixedH) scale = fixedH / ih;
-    // A long photo on continuous stock shrinks to the printer's maximum
-    // length rather than being cut off.
-    final feedLimit = labelFeedLimit(geometry);
-    final feedSide = alongTape ? iw : ih;
-    if (feedSide * scale > feedLimit) scale = feedLimit / feedSide;
-    final drawW = math.max(1, (iw * scale).round());
-    final drawH = math.max(1, (ih * scale).round());
-    final designW = (fixedW ?? drawW).clamp(1, _maxLengthDots).toInt();
-    final designH = (fixedH ?? drawH).clamp(1, _maxLengthDots).toInt();
-
-    // Decode at the size it prints: a 12-megapixel photo is 48 MB of RGBA
-    // that a 384-dot head would throw away.
-    final codec = await descriptor.instantiateCodec(
-      targetWidth: drawW,
-      targetHeight: drawH,
-    );
-    final frame = await codec.getNextFrame();
-    codec.dispose();
-    final photo = frame.image;
-
-    final headW = across;
-    final headH = alongTape ? designW : designH;
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
-      return await _rasterizeHead(
-        headW: headW,
-        headH: headH,
-        alongTape: alongTape,
-        draw: (canvas) => canvas.drawImage(
-          photo,
-          Offset((designW - drawW) / 2, (designH - drawH) / 2),
-          Paint()..filterQuality = FilterQuality.medium,
-        ),
+      final iw = descriptor.width;
+      final ih = descriptor.height;
+      final across = geometry.widthDots;
+      final along = geometry.lengthDots;
+      // Design space: the orientation the photo is seen in.
+      final fixedW = alongTape ? along : across;
+      final fixedH = alongTape ? across : along;
+
+      // Scale to fill the fixed cross dimension, then fit the other one when
+      // it is fixed too (die-cut).
+      var scale = alongTape ? across / ih : across / iw;
+      if (fixedW != null && iw * scale > fixedW) scale = fixedW / iw;
+      if (fixedH != null && ih * scale > fixedH) scale = fixedH / ih;
+      // A long photo on continuous stock shrinks to the printer's maximum
+      // length rather than being cut off.
+      final feedLimit = labelFeedLimit(geometry);
+      final feedSide = alongTape ? iw : ih;
+      if (feedSide * scale > feedLimit) scale = feedLimit / feedSide;
+      final drawW = math.max(1, (iw * scale).round());
+      final drawH = math.max(1, (ih * scale).round());
+      final designW = (fixedW ?? drawW).clamp(1, _maxLengthDots).toInt();
+      final designH = (fixedH ?? drawH).clamp(1, _maxLengthDots).toInt();
+
+      // Decode at the size it prints: a 12-megapixel photo is 48 MB of RGBA
+      // that a 384-dot head would throw away.
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: drawW,
+        targetHeight: drawH,
       );
+      final ui.Image photo;
+      try {
+        photo = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+
+      final headW = across;
+      final headH = alongTape ? designW : designH;
+      try {
+        return await _rasterizeHead(
+          headW: headW,
+          headH: headH,
+          alongTape: alongTape,
+          draw: (canvas) => canvas.drawImage(
+            photo,
+            Offset((designW - drawW) / 2, (designH - drawH) / 2),
+            Paint()..filterQuality = FilterQuality.medium,
+          ),
+        );
+      } finally {
+        photo.dispose();
+      }
     } finally {
-      photo.dispose();
+      descriptor.dispose();
     }
   } finally {
-    descriptor.dispose();
     buffer.dispose();
   }
 }

@@ -300,9 +300,10 @@ class HealthMeasurementSession extends ChangeNotifier {
           return;
         case HealthMeasurementMode.historySync:
           _armSyncTimer(generation);
-          _clockAck = Completer<void>();
+          final ack = _clockAck = Completer<void>();
           await _write('set_datetime', generation, clock: now());
-          await _clockAck!.future.timeout(syncTimeout);
+          if (!_isCurrent(generation)) return;
+          await ack.future.timeout(syncTimeout);
           if (!_isCurrent(generation)) return;
           _historyStarted = true;
           await _write('get_measurements_page', generation, page: 0);
@@ -473,7 +474,11 @@ class HealthMeasurementSession extends ChangeNotifier {
       );
       if (additions.isNotEmpty) _persist();
     }
-    if (chunk.consumed > 0 && !chunk.endOfTransfer) _armSyncTimer(generation);
+    if (chunk.consumed > 0 &&
+        !chunk.endOfTransfer &&
+        _state.phase != HealthSessionPhase.error) {
+      _armSyncTimer(generation);
+    }
     _recordsTowardPage += chunk.records;
     if (chunk.endOfTransfer) {
       _syncComplete = true;
@@ -481,7 +486,8 @@ class HealthMeasurementSession extends ChangeNotifier {
       _update(generation, phase: HealthSessionPhase.ready, error: null);
       return;
     }
-    if (_recordsTowardPage >= 12) {
+    // A page of the PO60's log is 10 records.
+    if (_recordsTowardPage >= 10) {
       _recordsTowardPage = 0;
       await _write('get_measurements_page', generation, page: 1);
     }
@@ -493,6 +499,8 @@ class HealthMeasurementSession extends ChangeNotifier {
     // request at a dead link every second until the panel went away.
     _pollTimer?.cancel();
     _pollTimer = null;
+    _staleTimer?.cancel();
+    _staleTimer = null;
     _saveLiveSummary();
     switch (plan.mode) {
       case HealthMeasurementMode.historySync:
@@ -539,6 +547,8 @@ class HealthMeasurementSession extends ChangeNotifier {
   }
 
   void _fail(String message, int generation) {
+    _syncTimer?.cancel();
+    _syncTimer = null;
     _update(generation, phase: HealthSessionPhase.error, error: message);
   }
 
@@ -589,6 +599,8 @@ class HealthMeasurementSession extends ChangeNotifier {
     _syncComplete = false;
     _recordsTowardPage = 0;
     _historyBuffer = [];
+    final ack = _clockAck;
+    if (ack != null && !ack.isCompleted) ack.complete();
     _clockAck = null;
     await _subscription?.cancel();
     _subscription = null;
