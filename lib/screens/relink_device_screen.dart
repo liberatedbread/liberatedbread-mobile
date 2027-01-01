@@ -287,6 +287,9 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
       });
       return;
     }
+    // Backed out while the move was running: the row moved, but this route is
+    // gone, and popping the navigator now would close whatever is under it.
+    if (!mounted) return;
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
