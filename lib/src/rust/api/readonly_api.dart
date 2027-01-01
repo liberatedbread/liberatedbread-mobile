@@ -280,8 +280,13 @@ Uint8List acpCtrApply({
   data: data,
 );
 
-/// The status, once the decrypted reply body holds its end marker; `None`
-/// while more is needed.
+/// The status, once the whole decrypted reply body is in; `None` while more
+/// is needed.
+///
+/// A reply states its body's length and Adler-32, or states neither (-1) and
+/// streams its elements up to an end marker. The cipher does not notice a
+/// changed byte, so a stated checksum is held to before anything is shown. A
+/// streamed reply has none to hold.
 AcpStatusDto? acpFeedStatus({
   required List<int> header,
   required List<int> body,
