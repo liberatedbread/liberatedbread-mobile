@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/health_measurement_plan.dart';
 import 'package:liberated_bread_mobile/services/health_history_store.dart';
 import 'package:liberated_bread_mobile/services/health_measurement_codec.dart';
@@ -80,6 +81,28 @@ void main() {
     });
     final broken = HealthHistoryStore(await SharedPreferences.getInstance());
     expect(broken.load('cuff').isEmpty, isTrue);
+  });
+
+  test('a corrupt record does not put the health data into the log', () async {
+    const privateValue = 'private-reading-value';
+    SharedPreferences.setMockInitialValues({
+      // Truncated JSON: FormatException quotes the source it choked on.
+      'health_history_v1:cuff':
+          '{"sessions": [{"started_at": "$privateValue", "spo2_min": 95, ',
+    });
+    final broken = HealthHistoryStore(await SharedPreferences.getInstance());
+    Log.reset();
+    final records = Log.captureRecords();
+    addTearDown(() {
+      Log.clearSecrets();
+      Log.reset();
+    });
+
+    expect(broken.load('cuff').isEmpty, isTrue);
+
+    final logged = records.map((r) => r.format()).join('\n');
+    expect(logged, contains('FormatException'));
+    expect(logged, isNot(contains(privateValue)));
   });
 
   test('the same session under a new record index is the same session', () {
