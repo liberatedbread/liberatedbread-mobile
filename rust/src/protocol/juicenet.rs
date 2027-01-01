@@ -33,8 +33,6 @@ pub const DEFAULT_LISTEN_PORT: u16 = 8042;
 /// `protocol_details.crc`'s digit alphabet: 0-9, A-N, Z for 24, P-Y.
 const ALPHABET: &[u8; 35] = b"0123456789ABCDEFGHIJKLMNZPQRSTUVWXY";
 
-const ID_LEN: usize = 28;
-
 /// Longest datagram worth reading as a line. Real ones are under 200 bytes.
 const MAX_LINE: usize = 1024;
 
@@ -206,7 +204,7 @@ fn read_fields(frame: &mut JuiceNetFrameDto, tokens: &[&str], legacy: bool) -> R
 }
 
 fn valid_id(id: &str) -> bool {
-    id.len() == ID_LEN && id.bytes().all(|b| b.is_ascii_digit())
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Read one datagram from the charger. Never an error: what cannot be read
@@ -392,6 +390,18 @@ mod tests {
             parse_datagram(with_newline.as_bytes()).kind,
             JuiceNetFrameKind::Status
         );
+    }
+
+    #[test]
+    fn a_unit_id_need_not_be_28_digits() {
+        let payload = "1234:v09u,S2,A161,V2400";
+        let datagram = format!("{payload}!{}:", hash_text(payload.as_bytes()));
+        let frame = parse_datagram(datagram.as_bytes());
+        assert_eq!(frame.kind, JuiceNetFrameKind::Status, "{:?}", frame.note);
+        assert_eq!(frame.unit_id.as_deref(), Some("1234"));
+        assert_eq!(frame.status_code, Some(2));
+        assert_eq!(frame.current_amps, Some(16.1));
+        assert_eq!(frame.voltage, Some(240.0));
     }
 
     #[test]

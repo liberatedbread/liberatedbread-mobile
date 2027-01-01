@@ -1568,19 +1568,20 @@ fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedVal
                 f.number(name, f64::from(r.uint(2)?) / 100.0, 2);
             }
         }
-        "2ad5" | "2ad6" | "2ad8" => {
+        "2ad5" | "2ad8" => {
             let (names, per_unit) = match def.uuid {
                 "2ad5" => (["lowest_incline", "highest_incline", "incline_step"], 10.0),
-                "2ad6" => (
-                    ["lowest_resistance", "highest_resistance", "resistance_step"],
-                    10.0,
-                ),
                 _ => (["lowest_power", "highest_power", "power_step"], 1.0),
             };
             let places = u32::from(per_unit > 1.0);
             f.number(names[0], f64::from(r.int(2)?) / per_unit, places);
             f.number(names[1], f64::from(r.int(2)?) / per_unit, places);
             f.number(names[2], f64::from(r.uint(2)?) / per_unit, places);
+        }
+        "2ad6" => {
+            for name in ["lowest_resistance", "highest_resistance", "resistance_step"] {
+                f.number(name, f64::from(r.uint(1)?), 0);
+            }
         }
         "2a75" | "2a6e" | "2a6f" | "2a6d" | "2a6c" | "2a76" | "2a77" | "2a7b" | "2a7a" | "2a79"
         | "2a70" | "2a71" | "2a72" | "2a73" | "2afb" | "2b8c" => environmental(def, r, f)?,
@@ -2819,6 +2820,18 @@ mod tests {
         );
         // Answers to being asked for control are not the user's business.
         assert!(decoded("1826", "2ad9", &[], &[0x80, 0x00, 0x01]).is_empty());
+    }
+
+    #[test]
+    fn resistance_range_is_three_unsigned_bytes() {
+        assert_eq!(
+            decoded("1826", "2ad6", &[], &[10, 200, 5]),
+            [
+                "lowest_resistance=10",
+                "highest_resistance=200",
+                "resistance_step=5"
+            ]
+        );
     }
 
     #[test]

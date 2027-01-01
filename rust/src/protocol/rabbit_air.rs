@@ -295,7 +295,11 @@ pub fn time_sync_offset(reply_json: &str, local_now_secs: u32) -> Result<i64, Pr
                 "time-sync reply carries no data.ts: {reply_json}"
             ))
         })?;
-    Ok(device_ts - i64::from(local_now_secs))
+    device_ts
+        .checked_sub(i64::from(local_now_secs))
+        .ok_or_else(|| {
+            ProtocolError::MalformedReply("time-sync data.ts is out of range".to_string())
+        })
 }
 
 #[cfg(test)]
@@ -565,6 +569,7 @@ entities:
     #[test]
     fn time_sync_rejects_errors_and_shapeless_replies() {
         assert!(time_sync_offset(r#"{"id":1,"error":1}"#, 0).is_err());
+        assert!(time_sync_offset(r#"{"data":{"ts":-9223372036854775808}}"#, 1).is_err());
         assert!(time_sync_offset(r#"{"id":1,"data":{}}"#, 0).is_err());
         assert!(time_sync_offset(r#"{"id":1,"data":{"ts":"soon"}}"#, 0).is_err());
         assert!(time_sync_offset("not json", 0).is_err());
