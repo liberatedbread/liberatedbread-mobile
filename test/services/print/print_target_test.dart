@@ -106,6 +106,12 @@ class _SlowBle extends FakeBleService {
   }
 }
 
+/// An MTU query the platform stack never answers.
+class _MuteMtuBle extends FakeBleService {
+  @override
+  Future<int> mtu(String deviceId) => Completer<int>().future;
+}
+
 ImageWriteDto _ctl(int cmd) => ImageWriteDto(
   characteristicUuid: 'ae01',
   bytes: Uint8List.fromList([0x22, 0x21, cmd, 0x00, 0x01, 0x00, 0, 0, 0xFF]),
@@ -320,6 +326,25 @@ void main() {
           .printMono(Uint8List(384 * 3), 384, 1)
           .timeout(const Duration(seconds: 5));
       expect(outcome, isA<PrintFailed>());
+    });
+
+    test('an MTU that never answers does not hold the print', () async {
+      final ble = _MuteMtuBle();
+      final codec = FakeSpecCodec();
+      final target = BleRasterTarget(
+        codec: codec,
+        ble: ble,
+        deviceId: 'AA:BB',
+        specYaml: 'cat-yaml',
+        name: 'Cat printer',
+        raster: _cat,
+        writeTimeout: const Duration(milliseconds: 50),
+      );
+      final outcome = await target
+          .printMono(Uint8List(384 * 3), 384, 1)
+          .timeout(const Duration(seconds: 5));
+      expect(outcome, isA<PrintOk>());
+      expect(codec.encodeImageCalls.single.maxPayloadPerWrite, 20);
     });
 
     test('a job past its deadline is stopped, not left writing', () async {
