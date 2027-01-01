@@ -53,22 +53,33 @@ class HealthHistoryStore {
     final stored = _prefs.getString(_key(deviceId));
     if (stored == null) return const HealthHistory();
     try {
-      final json = jsonDecode(stored) as Map<String, dynamic>;
+      final decoded = jsonDecode(stored);
+      if (decoded is! Map<String, dynamic>) return const HealthHistory();
       return HealthHistory(
-        sessions: [
-          for (final s in json['sessions'] as List? ?? const [])
-            _session(s as Map<String, dynamic>),
-        ],
-        bloodPressureReadings: [
-          for (final r in json['blood_pressure'] as List? ?? const [])
-            _reading(r as Map<String, dynamic>),
-        ],
+        sessions: _records(decoded['sessions'], _session),
+        bloodPressureReadings: _records(decoded['blood_pressure'], _reading),
       );
     } on Object catch (e) {
       // A record this build cannot read is not worth failing the panel for.
       Log.app.warning('ignoring unreadable saved health history', error: e);
       return const HealthHistory();
     }
+  }
+
+  /// Read each record on its own, so one this build cannot read costs only
+  /// itself and not every reading stored beside it.
+  List<T> _records<T>(Object? raw, T Function(Map<String, dynamic>) read) {
+    if (raw is! List) return <T>[];
+    final records = <T>[];
+    for (final entry in raw) {
+      if (entry is! Map<String, dynamic>) continue;
+      try {
+        records.add(read(entry));
+      } on Object catch (e) {
+        Log.app.warning('ignoring unreadable saved health record', error: e);
+      }
+    }
+    return records;
   }
 
   Future<void> save(String deviceId, HealthHistory history) async {

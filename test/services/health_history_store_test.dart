@@ -82,6 +82,19 @@ void main() {
     expect(broken.load('cuff').isEmpty, isTrue);
   });
 
+  test('one unreadable record does not take the others with it', () async {
+    SharedPreferences.setMockInitialValues({
+      'health_history_v1:cuff':
+          '{"sessions": [{"started_at": 7}], '
+          '"blood_pressure": [{"systolic_mmhg": 120, "diastolic_mmhg": 80}, '
+          '{"systolic_mmhg": "bad"}]}',
+    });
+    final store = HealthHistoryStore(await SharedPreferences.getInstance());
+    final loaded = store.load('cuff');
+    expect(loaded.bloodPressureReadings, hasLength(1));
+    expect(loaded.bloodPressureReadings.single.systolicMmhg, 120);
+  });
+
   test('the same session under a new record index is the same session', () {
     expect(
       sameSession(
