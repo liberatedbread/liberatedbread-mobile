@@ -30,6 +30,7 @@ import '../fakes/fake_os_print_service.dart';
 import '../fakes/fake_photo_source.dart';
 import '../fakes/fake_uv_art_engine.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 import '../helpers/test_png.dart';
 import '../helpers/uv_fixtures.dart';
@@ -357,14 +358,17 @@ void main() {
   });
 
   testWidgets('files that cannot be made say what might help', (tester) async {
+    final said = captureAnnouncements(tester);
     final rig = _Rig(tester);
     await rig.pump();
     await rig.addArtwork();
     rig.engine.failure = StateError('too many pixels');
     await tester.tap(find.text('Save print files'));
     await rig.settle();
-    expect(find.textContaining('lower resolution'), findsOneWidget);
+    expect(find.textContaining('lower resolution'), findsWidgets);
     expect(find.textContaining('too many pixels'), findsNothing);
+    expect(said, hasLength(1));
+    expect(said.single, contains('lower resolution'));
     expect(rig.enabled('Save print files'), isTrue);
   });
 
