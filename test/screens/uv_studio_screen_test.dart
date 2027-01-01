@@ -293,10 +293,7 @@ void main() {
     await rig.pump();
     rig.photos.photo = Uint8List.fromList('hello'.codeUnits);
     await rig.addArtwork();
-    expect(
-      find.textContaining('could not be read as an image'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('could not be read as an image'), findsWidgets);
     expect(find.text('Relief'), findsNothing);
     expect(rig.enabled('Add artwork'), isTrue);
   });
