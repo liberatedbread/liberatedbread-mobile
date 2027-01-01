@@ -11,6 +11,7 @@ import '../../core/value_format.dart';
 import '../../models/uv_printer.dart';
 import '../../providers/uv_printer_provider.dart';
 import '../../services/uv/uv_printer_controller.dart';
+import '../announce.dart';
 
 /// Do [ask], and say so if the printer will not. Answers whether it did.
 Future<bool> askUvPrinter(
@@ -28,6 +29,7 @@ Future<bool> askUvPrinter(
       fallback: 'The printer did not do that.',
     );
     messenger.showSnackBar(SnackBar(content: Text(message)));
+    if (context.mounted) announce(context, message, assertive: true);
     return false;
   }
 }
