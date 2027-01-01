@@ -483,7 +483,8 @@ pub(crate) fn valid_timestamp(
         2 => 28,
         _ => return None,
     };
-    if !(1..=days).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+    // Year 0 is the Bluetooth SIG's "year not known".
+    if year <= 0 || !(1..=days).contains(&day) || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
     Some(format!(
@@ -793,6 +794,12 @@ mod tests {
         assert_eq!(all.user_slot, None, "255 is the unknown user");
         assert_eq!(all.irregular_heartbeat, Some(true));
         assert_eq!(all.sufficient_rest, None);
+    }
+
+    #[test]
+    fn a_blood_pressure_timestamp_with_no_year_is_not_a_date() {
+        let reading = qardio_reading("02 78 00 50 00 5f 00 00 00 01 01 00 00 00");
+        assert_eq!(reading.measured_at, None);
     }
 
     #[test]
