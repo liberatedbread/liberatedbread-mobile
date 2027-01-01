@@ -11,6 +11,7 @@ import '../core/light_modes.dart';
 import '../core/phone_clock_params.dart';
 import '../core/value_format.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'decoded_value_widget.dart';
 import 'filter_menu.dart';
 import 'light_swatches.dart';
@@ -84,13 +85,13 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(
-        () => _error = friendlyErrorText(
-          e,
-          context: 'send ${mode.command.name}',
-          fallback: 'The device did not accept that command.',
-        ),
+      final message = friendlyErrorText(
+        e,
+        context: 'send ${mode.command.name}',
+        fallback: 'The device did not accept that command.',
       );
+      setState(() => _error = message);
+      announce(context, message, assertive: true);
     } finally {
       if (mounted) setState(() => _sending = false);
     }

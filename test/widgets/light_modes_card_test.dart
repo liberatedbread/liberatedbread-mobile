@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/widgets/phone_music_card.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 
 ParameterDto _p(
   String name, {
@@ -238,6 +239,7 @@ void main() {
   });
 
   testWidgets('a refused mode says so', (tester) async {
+    final said = captureAnnouncements(tester);
     codec = FakeSpecCodec(encodeError: StateError('no'));
     await pump(
       tester,
@@ -246,6 +248,8 @@ void main() {
     await tester.tap(find.text('Scene'));
     await tester.pumpAndSettle();
     expect(find.textContaining('did not accept'), findsOneWidget);
+    expect(said, hasLength(1));
+    expect(said.single, contains('did not accept'));
   });
 
   group('music by the phone', () {
@@ -325,12 +329,14 @@ void main() {
     });
 
     testWidgets('a refused microphone says why', (tester) async {
+      final said = captureAnnouncements(tester);
       sound.refuse = const MicrophoneException('Not allowed.');
       await pump(tester, music());
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(find.text('Not allowed.'), findsOneWidget);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(said, ['Not allowed.']);
     });
   });
 }
