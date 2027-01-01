@@ -125,12 +125,18 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
   bool _colorKnown = false;
   double _brightness = 255;
 
+  /// The position before the current drag, put back if the write is refused.
+  bool _brightnessEditing = false;
+  double? _brightnessBeforeEdit;
+
   /// Null until a reading or a drag says what it is. It used to start at an
   /// invented 3500 K, clamped into the action's range: an Elgato (143..344
   /// mired) opened at "344 mired" and the screen reader announced that as
   /// the light's setting. Unset, the thumb rests at the bottom and nothing
   /// names that resting place as a temperature.
   double? _colorTemperature;
+  bool _colorTemperatureEditing = false;
+  double? _colorTemperatureBeforeEdit;
   bool _seeded = false;
 
   /// The strip's zones, once a live read reports them. Empty until then; drives
@@ -532,29 +538,29 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
   }
 
   /// Apply the current colour: to the whole strip, or to the selected zone,
-  /// whose chip takes it once the strip has.
-  Future<void> _applyColor() async {
+  /// whose chip takes it once the strip has. Answers whether the light took
+  /// it, so a caller can put back what it showed before a refusal.
+  Future<bool> _applyColor() async {
     final row = _selectedRow;
     final segments = _setSegments;
     if (row != null && segments != null && _rowsReachable) {
-      unawaited(_sendRows(segments, row, _color));
-      return;
+      return _sendRows(segments, row, _color);
     }
     final zone = _selectedZone;
     if (zone != null && _carriesRgb(_setZoneColor)) {
       final params = _colorParams()..['zone'] = zone.toDouble();
       final color = _color;
       final taken = await _send('set_zone_color', params);
-      if (!taken || !mounted || zone >= _zoneColors.length) return;
+      if (!taken || !mounted || zone >= _zoneColors.length) return taken;
       setState(
         () => _zoneColors = [
           for (var i = 0; i < _zoneColors.length; i++)
             i == zone ? color : _zoneColors[i],
         ],
       );
-    } else {
-      await _send('set_color', _colorParams());
+      return true;
     }
+    return _send('set_color', _colorParams());
   }
 
   /// Paint the rows: one request carrying all of them, packed the way a whole
@@ -562,9 +568,9 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
   ///
   /// [row] joins the cached rows only once the lamp has taken it: a refused
   /// colour held there would be restated by the next row edit.
-  Future<void> _sendRows(NetworkActionDto action, int row, Color color) async {
+  Future<bool> _sendRows(NetworkActionDto action, int row, Color color) async {
     final send = widget.sendAction;
-    if (send == null) return;
+    if (send == null) return false;
     final proposed = List<Color>.of(_rowColors)..[row] = color;
     setState(() {
       _sending = true;
@@ -582,14 +588,15 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
       final delivered = await send(action, {
         action.userParams.first: '$colours',
       });
-      if (!mounted) return;
+      if (!mounted) return delivered;
       setState(() {
         _sending = false;
         _sendingRole = null;
         if (delivered) _rowColors.setAll(0, proposed);
       });
+      return delivered;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final text = friendlyErrorText(
         e,
         context: 'send ${action.role}',
@@ -601,6 +608,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
         _errorText = text;
       });
       announce(context, text);
+      return false;
     }
   }
 
@@ -797,7 +805,13 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                   label: '${_brightness.round()}',
                   onChanged: _sending
                       ? null
-                      : (v) => setState(() => _brightness = v),
+                      : (v) => setState(() {
+                          if (!_brightnessEditing) {
+                            _brightnessEditing = true;
+                            _brightnessBeforeEdit = _brightness;
+                          }
+                          _brightness = v;
+                        }),
                   onChangeEnd: _sending ? null : (_) => _commitBrightness(),
                 ),
               ),
@@ -823,18 +837,35 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                       : _formatColorTemperature(_colorTemperatureValue),
                   onChanged: _sending
                       ? null
-                      : (v) => setState(() => _colorTemperature = v),
+                      : (v) => setState(() {
+                          if (!_colorTemperatureEditing) {
+                            _colorTemperatureEditing = true;
+                            _colorTemperatureBeforeEdit = _colorTemperature;
+                          }
+                          _colorTemperature = v;
+                        }),
                   // The released value itself, which is never null and
                   // is what the drag's last onChanged already set.
                   onChangeEnd: _sending
                       ? null
-                      : (v) {
+                      : (v) async {
+                          final before = _colorTemperatureBeforeEdit;
+                          final edited = _colorTemperatureEditing;
+                          _colorTemperatureEditing = false;
+                          _colorTemperatureBeforeEdit = null;
                           setState(() => _colorTemperature = v);
-                          _send('set_color_temperature', {
+                          final sent = await _send('set_color_temperature', {
                             'kelvin': v.roundToDouble(),
                             if (_hasBrightness)
                               'brightness': _brightness.roundToDouble(),
                           });
+                          if (!sent &&
+                              mounted &&
+                              edited &&
+                              (widget.isLifx ||
+                                  widget.initialColorTemperature == null)) {
+                            setState(() => _colorTemperature = before);
+                          }
                         },
                 ),
               ),
@@ -876,12 +907,20 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                 swatches: _swatches,
                 current: _colorKnown ? _color : null,
                 enabled: !_sending,
-                onPick: (picked) {
+                onPick: (picked) async {
+                  final beforeColor = _color;
+                  final beforeKnown = _colorKnown;
                   setState(() {
                     _color = picked;
                     _colorKnown = true;
                   });
-                  unawaited(_applyColor());
+                  final sent = await _applyColor();
+                  if (!sent && mounted) {
+                    setState(() {
+                      _color = beforeColor;
+                      _colorKnown = beforeKnown;
+                    });
+                  }
                 },
               ),
             ],
@@ -919,15 +958,30 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     );
   }
 
-  void _commitBrightness() {
+  Future<void> _commitBrightness() async {
+    final before = _brightnessBeforeEdit;
+    final edited = _brightnessEditing;
+    _brightnessEditing = false;
+    _brightnessBeforeEdit = null;
     final dedicated = _setBrightness;
+    final bool sent;
     if (dedicated != null) {
-      _send('set_brightness', {'brightness': _brightness.roundToDouble()});
-      return;
+      sent = await _send('set_brightness', {
+        'brightness': _brightness.roundToDouble(),
+      });
+    } else {
+      // Brightness rides on the colour command: re-send the current colour
+      // with the new brightness. Scoped to the selected zone when one is
+      // chosen.
+      sent = await _applyColor();
     }
-    // Brightness rides on the colour command: re-send the current colour with
-    // the new brightness. Scoped to the selected zone when one is chosen.
-    unawaited(_applyColor());
+    // A reading, where there is one, has already put it back.
+    if (!sent &&
+        mounted &&
+        edited &&
+        (widget.isLifx || widget.initialBrightness == null)) {
+      setState(() => _brightness = before ?? _brightness);
+    }
   }
 
   /// An "All" chip and one numbered chip each, for a selection the swatches and

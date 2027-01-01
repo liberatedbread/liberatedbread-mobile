@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/color_names.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
 import 'package:liberated_bread_mobile/widgets/filter_menu.dart';
@@ -1353,5 +1354,107 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets('a refused unclaimed value lets go of it', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Strip',
+      platform: 'light',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _action(
+          'set_level',
+          'set_level',
+          userParams: const ['level'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encodeError: StateError('refused')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(50);
+    await tester.pump();
+    slider.onChangeEnd!(50);
+    await tester.pumpAndSettle();
+
+    expect(find.text('—'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+  });
+
+  testWidgets('a refused brightness goes back to what was shown', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        _stripEntity(),
+        codec: FakeSpecCodec(encodeError: StateError('refused')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.value, 100);
+    slider.onChanged!(30);
+    await tester.pump();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(30);
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 100);
+  });
+
+  testWidgets('a refused colour does not stay marked as picked', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        _stripEntity(),
+        codec: FakeSpecCodec(encodeError: StateError('refused')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwatchButton).at(11));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widgetList<SwatchButton>(find.byType(SwatchButton))
+          .where((s) => s.selected),
+      isEmpty,
+    );
+  });
+
+  testWidgets('a brightness the light never answered stays as sent', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        _stripEntity(),
+        codec: FakeSpecCodec(encoded: Uint8List.fromList([1])),
+        ble: FakeBleService(
+          writeError: const BleCharacteristicSilentException(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(30);
+    await tester.pump();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(30);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 30);
   });
 }

@@ -13,7 +13,6 @@ import '../providers/ble_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/temperature_unit_provider.dart';
 import '../core/entity_icon.dart';
-import '../services/ble_service.dart';
 import '../services/spec_codec.dart';
 import 'ask_first.dart';
 import 'decoded_value_widget.dart';
@@ -127,7 +126,9 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   /// [send] encodes as well as writes, inside the guarded section, because a
   /// spec that cannot build the bytes fails the send just as surely as a
   /// refused write, and the user is owed the same message either way.
-  Future<void> _write({
+  ///
+  /// False when it is known not to have been taken.
+  Future<bool> _write({
     required String role,
     required String attempt,
     required String fallback,
@@ -141,13 +142,14 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     final container = ProviderScope.containerOf(context, listen: false);
     try {
       await send(container);
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         _sendingRole = null;
         if (applied != null) _sent = applied;
       });
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final text = friendlyErrorText(e, context: attempt, fallback: fallback);
       setState(() {
         _sendingRole = null;
@@ -161,7 +163,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
         // answered — a timed-out write, or one whose link dropped before the
         // reply, may have been taken after all. The network screen's
         // sliders keep the same rule.
-        if (applied != null && !_outcomeUnknown(e)) {
+        if (applied != null && !writeOutcomeUnknown(e)) {
           _touched = false;
           _pending = _sent;
         }
@@ -169,14 +171,9 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
       ScaffoldMessenger.maybeOf(
         context,
       )?.showSnackBar(SnackBar(content: Text(text)));
+      return writeOutcomeUnknown(e);
     }
   }
-
-  /// Whether [error] leaves it open that the device took the write: it never
-  /// answered, rather than answering no.
-  static bool _outcomeUnknown(Object error) =>
-      error is BleCharacteristicSilentException ||
-      error is BleLinkDroppedException;
 
   /// Sends [value] once its question, if it has one, is answered.
   Future<void> _send(double value) async {
@@ -225,7 +222,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     }
   }
 
-  Future<void> _writeValue(double value) => _write(
+  Future<bool> _writeValue(double value) => _write(
     role: _setpointRole,
     attempt: 'set ${widget.entity.name}',
     fallback: 'The device did not accept that value.',
@@ -282,23 +279,23 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
 
   /// Send an action this card draws no control for, exactly as a spec-driven
   /// command goes out anywhere else in the app.
-  Future<void> _sendRole(String role, {double? value}) async {
+  Future<bool> _sendRole(String role, {double? value}) async {
     final action = _action(role);
     final commandName = action?.commandName;
     // Only a setpoint action can be a bare value write with no command behind
     // it, and a value is the one thing an unclaimed fixed action has no way
     // to supply. Guarding rather than asserting keeps a malformed remote spec
     // from crashing the panel.
-    if (action == null || commandName == null) return;
+    if (action == null || commandName == null) return false;
     var params = value == null
         ? const <String, double>{}
         : {action.userParams.single: value};
     if (action.askFirst != null) {
       final answered = await _answered(action, params);
-      if (answered == null || !mounted) return;
+      if (answered == null || !mounted) return false;
       params = answered;
     }
-    await _write(
+    return _write(
       role: role,
       attempt: 'send $commandName',
       fallback: 'The device did not accept that command.',
@@ -441,7 +438,9 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
           UnclaimedActions(
             actions: _resolvedActions,
             claimed: _claimedRoles,
-            onSend: _sendRole,
+            onSend: (role) async {
+              await _sendRole(role);
+            },
             onSendValue: (role, value) => _sendRole(role, value: value),
             // The only thing this card blocks on is its own write, and
             // `sendingRole` already disables the row for that.
