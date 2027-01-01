@@ -156,7 +156,7 @@ Future<Object?> _verdict(_Network network, {required bool apple}) async {
   );
   try {
     await service
-        .scan(timeout: const Duration(milliseconds: 300))
+        .scan(timeout: const Duration(milliseconds: 600))
         .drain<void>();
     return null;
   } catch (e) {
@@ -199,7 +199,9 @@ Future<List<NetworkDevice>> _scan(_Network network, List<UdpProbeDto> probes) {
     binder: network.bind,
     isApplePlatform: false,
   );
-  return service.scan(timeout: const Duration(milliseconds: 300)).toList();
+  // Long enough for the 250 ms probe resend to fire with margin even on a
+  // loaded CI machine.
+  return service.scan(timeout: const Duration(milliseconds: 600)).toList();
 }
 
 bool _is(InternetAddress a, int p, String address, int port) =>
@@ -414,7 +416,7 @@ void main() {
     );
 
     await service
-        .scan(timeout: const Duration(milliseconds: 300))
+        .scan(timeout: const Duration(milliseconds: 600))
         .drain<void>();
 
     final socket = network.sentTo('255.255.255.255', 4001).single;
