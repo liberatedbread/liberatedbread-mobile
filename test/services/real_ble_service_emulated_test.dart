@@ -444,6 +444,37 @@ void main() {
       );
     });
 
+    test('a stop during setup stops the scan before it starts', () async {
+      // stopScan() used to find nothing to stop while the scan was still in
+      // its permission/adapter-state waits: the setup then went on to start a
+      // native scan nobody owned and left the stream open.
+      ble.add(EmulatedPeripheral.bulb(id: _bulbId));
+      var done = false;
+      final sub = service
+          .scan(timeout: null)
+          .listen((_) {}, onDone: () => done = true);
+      addTearDown(sub.cancel);
+
+      await service.stopScan();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      final starts = ble.platformCalls.where((c) => c == 'startScan').length;
+      final stops = ble.platformCalls.where((c) => c == 'stopScan').length;
+      expect(
+        stops,
+        greaterThanOrEqualTo(starts),
+        reason:
+            'no native scan may start after the stop; '
+            'calls were ${ble.platformCalls}',
+      );
+      expect(
+        done,
+        isTrue,
+        reason:
+            'the stream ends instead of waiting on a scan that will not run',
+      );
+    });
+
     test(
       'a second scan tears the first one down instead of stacking',
       () async {

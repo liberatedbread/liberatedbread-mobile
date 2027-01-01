@@ -615,6 +615,11 @@ class RealBleService
         BleDescriptorReader,
         BleSystemDevices {
   StreamSubscription<List<ScanResult>>? _scanSubscription;
+
+  /// Scans still in setup, before they have a [_scanSubscription] for
+  /// [stopScan] to claim through [_endActiveScan].
+  final Set<Future<void> Function()> _pendingScans = {};
+
   final Map<String, List<BluetoothService>> _servicesCache = {};
   final Map<String, ({int generation, Future<List<BluetoothService>> future})>
   _serviceDiscoveries = {};
@@ -814,6 +819,8 @@ class RealBleService
     // one has nothing to wait on, so without this its stream would stay open
     // (and its refresh timer armed) after the caller asked it to stop.
     Future<void> endScan() async {
+      cancelled = true;
+      _pendingScans.remove(endScan);
       await cancelSub();
       await closeIfOpen();
     }
@@ -835,6 +842,11 @@ class RealBleService
       return true;
     }
 
+    // Registered before setup begins, so a stopScan() landing during the
+    // permission or adapter-state wait still reaches this scan instead of
+    // letting the setup carry on and start a native scan nobody owns.
+    _pendingScans.add(endScan);
+
     () async {
       try {
         final granted = await requestPermissions();
@@ -844,12 +856,14 @@ class RealBleService
           // so the UI can render permission-specific guidance + recovery
           // instead of a generic empty state.
           Log.ble.warning('scan refused: Bluetooth permission not granted');
-          controller.addError(
-            BlePermissionDeniedException.forPlatform(
-              isApple: isApple,
-              permanentlyDenied: _permissionPermanentlyDenied,
-            ),
-          );
+          if (!controller.isClosed) {
+            controller.addError(
+              BlePermissionDeniedException.forPlatform(
+                isApple: isApple,
+                permanentlyDenied: _permissionPermanentlyDenied,
+              ),
+            );
+          }
           await closeIfOpen();
           return;
         }
@@ -868,7 +882,7 @@ class RealBleService
           Log.ble.warning(
             'scan refused: adapter state is ${adapterState.name}',
           );
-          controller.addError(adapterError);
+          if (!controller.isClosed) controller.addError(adapterError);
           await closeIfOpen();
           return;
         }
@@ -944,14 +958,17 @@ class RealBleService
                 // — see ScanResultCoalescer.
                 seenAt: result.timeStamp,
               );
-              if (device != null) controller.add(device);
+              if (device != null && !controller.isClosed) {
+                controller.add(device);
+              }
             }
           },
           onError: (Object error) {
             Log.ble.error('scan stream error', error: error);
-            controller.addError(error);
+            if (!controller.isClosed) controller.addError(error);
           },
         );
+        _pendingScans.remove(endScan);
         _scanSubscription = sub;
         _endActiveScan = endScan;
 
@@ -995,7 +1012,7 @@ class RealBleService
               'continuous scan ended: adapter state is '
               '${state.name}',
             );
-            controller.addError(error);
+            if (!controller.isClosed) controller.addError(error);
             unawaited(endScan());
           });
           // Keeps the platform scan real — see [continuousScanRefresh].
@@ -1074,9 +1091,11 @@ class RealBleService
         await closeIfOpen();
       } catch (e) {
         Log.ble.error('scan failed', error: e);
-        controller.addError(e);
+        if (!controller.isClosed) controller.addError(e);
         await cancelSub();
         await closeIfOpen();
+      } finally {
+        _pendingScans.remove(endScan);
       }
     }();
 
@@ -1161,14 +1180,17 @@ class RealBleService
     final end = _endActiveScan;
     final sub = _scanSubscription;
     _endActiveScan = null;
+    // Scans still in setup have no subscription to claim yet; stop them too,
+    // or their setup carries on after this and starts a scan nobody owns.
+    final pending = _pendingScans.toList();
+    _pendingScans.clear();
+    final stopping = <Future<void>>[
+      if (end != null) end(),
+      for (final stop in pending) stop(),
+    ];
     await FlutterBluePlus.stopScan();
-    if (end != null) {
-      // Closes the claimed scan's stream too, so a continuous scan's consumer
-      // learns it has ended instead of waiting on a stream nothing will ever
-      // feed again.
-      await end();
-      return;
-    }
+    await Future.wait(stopping);
+    if (end != null) return;
     await sub?.cancel();
     if (identical(_scanSubscription, sub)) _scanSubscription = null;
   }
