@@ -27,6 +27,12 @@ pub struct DeviceSpec {
     pub device: DeviceInfo,
     #[serde(default)]
     pub services: Vec<Service>,
+    /// GATT services the CLIENT (phone) serves and the DEVICE uses — the
+    /// reverse of [`Self::services`]. Never looked for on the device or
+    /// written to as device characteristics; kept apart so no consumer can
+    /// mistake them for the device's own.
+    #[serde(default)]
+    pub client_hosted_services: Vec<ClientHostedService>,
     /// Sensor/control entities the spec declares, each binding a human-facing
     /// name and unit to the characteristic that carries its value.
     ///
@@ -2751,6 +2757,45 @@ pub struct Service {
     /// Unknown keys, kept verbatim so the doc comment above is true — the
     /// struct claimed a sweep it did not have, which is how
     /// `services[].initialization` was silently dropped for six devices.
+    #[serde(flatten)]
+    pub extensions: HashMap<String, serde_yaml::Value>,
+}
+
+/// One GATT service the phone hosts for the device (`client_hosted_services`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClientHostedService {
+    pub uuid: String,
+    #[serde(default)]
+    pub name: String,
+    /// `required`, `optional` or `unknown`.
+    #[serde(default)]
+    pub requirement: Option<String>,
+    /// `client_connects`, `device_connects`, `either` or `unknown`.
+    #[serde(default)]
+    pub link: Option<String>,
+    #[serde(default)]
+    pub advertised: Option<bool>,
+    #[serde(default)]
+    pub characteristics: Vec<ClientHostedCharacteristic>,
+    #[serde(default)]
+    pub verification: Option<serde_yaml::Value>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(flatten)]
+    pub extensions: HashMap<String, serde_yaml::Value>,
+}
+
+/// One characteristic on a client-hosted GATT service.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClientHostedCharacteristic {
+    pub uuid: String,
+    #[serde(default)]
+    pub name: String,
+    /// Properties of the client's characteristic (`read`, `write`, `notify`).
+    #[serde(default)]
+    pub properties: Vec<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
     #[serde(flatten)]
     pub extensions: HashMap<String, serde_yaml::Value>,
 }

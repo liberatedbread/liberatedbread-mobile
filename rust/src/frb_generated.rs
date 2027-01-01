@@ -19244,6 +19244,45 @@ impl SseDecode for crate::api::classic_api::ClassicWriteDto {
     }
 }
 
+impl SseDecode for crate::api::device_api::ClientHostedCharacteristicDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_properties = <Vec<String>>::sse_decode(deserializer);
+        let mut var_notes = <Option<String>>::sse_decode(deserializer);
+        return crate::api::device_api::ClientHostedCharacteristicDto {
+            uuid: var_uuid,
+            name: var_name,
+            properties: var_properties,
+            notes: var_notes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::device_api::ClientHostedServiceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_requirement = <Option<String>>::sse_decode(deserializer);
+        let mut var_link = <Option<String>>::sse_decode(deserializer);
+        let mut var_advertised = <Option<bool>>::sse_decode(deserializer);
+        let mut var_characteristics =
+            <Vec<crate::api::device_api::ClientHostedCharacteristicDto>>::sse_decode(deserializer);
+        let mut var_notes = <Option<String>>::sse_decode(deserializer);
+        return crate::api::device_api::ClientHostedServiceDto {
+            uuid: var_uuid,
+            name: var_name,
+            requirement: var_requirement,
+            link: var_link,
+            advertised: var_advertised,
+            characteristics: var_characteristics,
+            notes: var_notes,
+        };
+    }
+}
+
 impl SseDecode for crate::api::radio_api::CodeplugBlockDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -19398,6 +19437,10 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
         let mut var_services = <Vec<crate::api::device_api::ServiceDto>>::sse_decode(deserializer);
         let mut var_localAccessStatus = <Option<String>>::sse_decode(deserializer);
         let mut var_localAccessSummary = <Option<String>>::sse_decode(deserializer);
+        let mut var_localAccessSoftware =
+            <Vec<crate::api::device_api::LocalAccessSoftwareDto>>::sse_decode(deserializer);
+        let mut var_clientHostedServices =
+            <Vec<crate::api::device_api::ClientHostedServiceDto>>::sse_decode(deserializer);
         let mut var_protocolHandler = <Option<String>>::sse_decode(deserializer);
         let mut var_entities = <Vec<crate::api::device_api::EntityDto>>::sse_decode(deserializer);
         let mut var_hiddenEntityNames = <Vec<String>>::sse_decode(deserializer);
@@ -19439,6 +19482,8 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
             services: var_services,
             local_access_status: var_localAccessStatus,
             local_access_summary: var_localAccessSummary,
+            local_access_software: var_localAccessSoftware,
+            client_hosted_services: var_clientHostedServices,
             protocol_handler: var_protocolHandler,
             entities: var_entities,
             hidden_entity_names: var_hiddenEntityNames,
@@ -20958,6 +21003,32 @@ impl SseDecode for Vec<crate::api::classic_api::ClassicWriteDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::device_api::ClientHostedCharacteristicDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(
+                <crate::api::device_api::ClientHostedCharacteristicDto>::sse_decode(deserializer),
+            );
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::device_api::ClientHostedServiceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::ClientHostedServiceDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::radio_api::CodeplugBlockDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -21311,6 +21382,18 @@ impl SseDecode for Vec<Vec<u8>> {
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
             ans_.push(<Vec<u8>>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::device_api::LocalAccessSoftwareDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::LocalAccessSoftwareDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -22199,6 +22282,32 @@ impl SseDecode for Vec<crate::api::device_api::WemoConnectAttemptDto> {
             ));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::device_api::LocalAccessSoftwareDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_vendor = <Option<String>>::sse_decode(deserializer);
+        let mut var_url = <Option<String>>::sse_decode(deserializer);
+        let mut var_role = <String>::sse_decode(deserializer);
+        let mut var_language = <Option<String>>::sse_decode(deserializer);
+        let mut var_license = <Option<String>>::sse_decode(deserializer);
+        let mut var_covers = <Option<String>>::sse_decode(deserializer);
+        let mut var_transcribed = <Option<bool>>::sse_decode(deserializer);
+        let mut var_notes = <Option<String>>::sse_decode(deserializer);
+        return crate::api::device_api::LocalAccessSoftwareDto {
+            name: var_name,
+            vendor: var_vendor,
+            url: var_url,
+            role: var_role,
+            language: var_language,
+            license: var_license,
+            covers: var_covers,
+            transcribed: var_transcribed,
+            notes: var_notes,
+        };
     }
 }
 
@@ -29444,6 +29553,55 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::classic_api::ClassicWriteDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::ClientHostedCharacteristicDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.uuid.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.properties.into_into_dart().into_dart(),
+            self.notes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::ClientHostedCharacteristicDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::ClientHostedCharacteristicDto>
+    for crate::api::device_api::ClientHostedCharacteristicDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::ClientHostedCharacteristicDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::ClientHostedServiceDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.uuid.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.requirement.into_into_dart().into_dart(),
+            self.link.into_into_dart().into_dart(),
+            self.advertised.into_into_dart().into_dart(),
+            self.characteristics.into_into_dart().into_dart(),
+            self.notes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::ClientHostedServiceDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::ClientHostedServiceDto>
+    for crate::api::device_api::ClientHostedServiceDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::ClientHostedServiceDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::radio_api::CodeplugBlockDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -29594,6 +29752,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::DeviceSpecDto {
             self.services.into_into_dart().into_dart(),
             self.local_access_status.into_into_dart().into_dart(),
             self.local_access_summary.into_into_dart().into_dart(),
+            self.local_access_software.into_into_dart().into_dart(),
+            self.client_hosted_services.into_into_dart().into_dart(),
             self.protocol_handler.into_into_dart().into_dart(),
             self.entities.into_into_dart().into_dart(),
             self.hidden_entity_names.into_into_dart().into_dart(),
@@ -31044,6 +31204,34 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::LimitlessledFrame
     for crate::api::device_api::LimitlessledFrameDto
 {
     fn into_into_dart(self) -> crate::api::device_api::LimitlessledFrameDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::LocalAccessSoftwareDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.vendor.into_into_dart().into_dart(),
+            self.url.into_into_dart().into_dart(),
+            self.role.into_into_dart().into_dart(),
+            self.language.into_into_dart().into_dart(),
+            self.license.into_into_dart().into_dart(),
+            self.covers.into_into_dart().into_dart(),
+            self.transcribed.into_into_dart().into_dart(),
+            self.notes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::LocalAccessSoftwareDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::LocalAccessSoftwareDto>
+    for crate::api::device_api::LocalAccessSoftwareDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::LocalAccessSoftwareDto {
         self
     }
 }
@@ -35414,6 +35602,32 @@ impl SseEncode for crate::api::classic_api::ClassicWriteDto {
     }
 }
 
+impl SseEncode for crate::api::device_api::ClientHostedCharacteristicDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.uuid, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <Vec<String>>::sse_encode(self.properties, serializer);
+        <Option<String>>::sse_encode(self.notes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::device_api::ClientHostedServiceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.uuid, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <Option<String>>::sse_encode(self.requirement, serializer);
+        <Option<String>>::sse_encode(self.link, serializer);
+        <Option<bool>>::sse_encode(self.advertised, serializer);
+        <Vec<crate::api::device_api::ClientHostedCharacteristicDto>>::sse_encode(
+            self.characteristics,
+            serializer,
+        );
+        <Option<String>>::sse_encode(self.notes, serializer);
+    }
+}
+
 impl SseEncode for crate::api::radio_api::CodeplugBlockDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -35530,6 +35744,14 @@ impl SseEncode for crate::api::device_api::DeviceSpecDto {
         <Vec<crate::api::device_api::ServiceDto>>::sse_encode(self.services, serializer);
         <Option<String>>::sse_encode(self.local_access_status, serializer);
         <Option<String>>::sse_encode(self.local_access_summary, serializer);
+        <Vec<crate::api::device_api::LocalAccessSoftwareDto>>::sse_encode(
+            self.local_access_software,
+            serializer,
+        );
+        <Vec<crate::api::device_api::ClientHostedServiceDto>>::sse_encode(
+            self.client_hosted_services,
+            serializer,
+        );
         <Option<String>>::sse_encode(self.protocol_handler, serializer);
         <Vec<crate::api::device_api::EntityDto>>::sse_encode(self.entities, serializer);
         <Vec<String>>::sse_encode(self.hidden_entity_names, serializer);
@@ -36598,6 +36820,26 @@ impl SseEncode for Vec<crate::api::classic_api::ClassicWriteDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::device_api::ClientHostedCharacteristicDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::ClientHostedCharacteristicDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::device_api::ClientHostedServiceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::ClientHostedServiceDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::radio_api::CodeplugBlockDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -36854,6 +37096,16 @@ impl SseEncode for Vec<Vec<u8>> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <Vec<u8>>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::device_api::LocalAccessSoftwareDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::LocalAccessSoftwareDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -37505,6 +37757,21 @@ impl SseEncode for Vec<crate::api::device_api::WemoConnectAttemptDto> {
         for item in self {
             <crate::api::device_api::WemoConnectAttemptDto>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::device_api::LocalAccessSoftwareDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <Option<String>>::sse_encode(self.vendor, serializer);
+        <Option<String>>::sse_encode(self.url, serializer);
+        <String>::sse_encode(self.role, serializer);
+        <Option<String>>::sse_encode(self.language, serializer);
+        <Option<String>>::sse_encode(self.license, serializer);
+        <Option<String>>::sse_encode(self.covers, serializer);
+        <Option<bool>>::sse_encode(self.transcribed, serializer);
+        <Option<String>>::sse_encode(self.notes, serializer);
     }
 }
 

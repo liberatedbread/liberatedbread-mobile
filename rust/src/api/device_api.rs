@@ -81,6 +81,44 @@ impl From<&SafetyAdvisory> for SafetyAdvisoryDto {
     }
 }
 
+/// One entry of a spec's `local_access.software`: known third-party software
+/// that provides or restores local control.
+#[derive(Debug, Clone)]
+pub struct LocalAccessSoftwareDto {
+    pub name: String,
+    pub vendor: Option<String>,
+    pub url: Option<String>,
+    /// `controller`, `bridge_daemon`, `credential_tool` or
+    /// `reference_implementation`.
+    pub role: String,
+    pub language: Option<String>,
+    pub license: Option<String>,
+    pub covers: Option<String>,
+    pub transcribed: Option<bool>,
+    pub notes: Option<String>,
+}
+
+/// One GATT service the phone hosts for the device.
+#[derive(Debug, Clone)]
+pub struct ClientHostedServiceDto {
+    pub uuid: String,
+    pub name: String,
+    pub requirement: Option<String>,
+    pub link: Option<String>,
+    pub advertised: Option<bool>,
+    pub characteristics: Vec<ClientHostedCharacteristicDto>,
+    pub notes: Option<String>,
+}
+
+/// One characteristic on a client-hosted GATT service.
+#[derive(Debug, Clone)]
+pub struct ClientHostedCharacteristicDto {
+    pub uuid: String,
+    pub name: String,
+    pub properties: Vec<String>,
+    pub notes: Option<String>,
+}
+
 /// A parsed device specification, ready for use by the Flutter app.
 // `#[frb]` on the struct is what lets the field-level `frb(default)` below
 // exist: the attribute macro strips its own field attributes.
@@ -207,6 +245,15 @@ pub struct DeviceSpecDto {
     /// The spec's own sentence or two on what that status means for this
     /// device — what works, what does not, what it would take.
     pub local_access_summary: Option<String>,
+    /// Third-party software the spec names as providing or restoring local
+    /// control (`local_access.software`) — a controller library, bridge
+    /// daemon, credential tool or reference implementation.
+    #[frb(default = "const []")]
+    pub local_access_software: Vec<LocalAccessSoftwareDto>,
+    /// GATT services the phone hosts for the device (`client_hosted_services`).
+    /// Never part of the device's own [`Self::services`].
+    #[frb(default = "const []")]
+    pub client_hosted_services: Vec<ClientHostedServiceDto>,
     /// Named consumer-side protocol handler (`daniao_ddp`, `rabbit_air`,
     /// `roomba_mqtt`, …), when the spec declares one. Surfaced so Dart can
     /// select a spec by the handler it implements instead of matching
@@ -1691,6 +1738,29 @@ impl From<&DeviceSpec> for DeviceSpecDto {
             services: services_dto(spec),
             local_access_status: local_access_text(spec, "status"),
             local_access_summary: local_access_text(spec, "summary"),
+            local_access_software: local_access_software(spec),
+            client_hosted_services: spec
+                .client_hosted_services
+                .iter()
+                .map(|s| ClientHostedServiceDto {
+                    uuid: s.uuid.clone(),
+                    name: s.name.clone(),
+                    requirement: s.requirement.clone(),
+                    link: s.link.clone(),
+                    advertised: s.advertised,
+                    characteristics: s
+                        .characteristics
+                        .iter()
+                        .map(|c| ClientHostedCharacteristicDto {
+                            uuid: c.uuid.clone(),
+                            name: c.name.clone(),
+                            properties: c.properties.clone(),
+                            notes: c.notes.clone(),
+                        })
+                        .collect(),
+                    notes: s.notes.clone(),
+                })
+                .collect(),
             protocol_handler: spec.protocol_handler.clone(),
             entities,
             hidden_entity_names,
@@ -1726,6 +1796,44 @@ fn local_access_text(spec: &DeviceSpec, key: &str) -> Option<String> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_string)
+}
+
+/// The spec's `local_access.software` entries, trimmed. An entry without a
+/// name and role is not usable and is left out rather than failing the spec.
+fn local_access_software(spec: &DeviceSpec) -> Vec<LocalAccessSoftwareDto> {
+    let Some(entries) = spec
+        .extensions
+        .get("local_access")
+        .and_then(|v| v.get("software"))
+        .and_then(|v| v.as_sequence())
+    else {
+        return Vec::new();
+    };
+    let text = |item: &serde_yaml::Value, key: &str| -> Option<String> {
+        item.get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    entries
+        .iter()
+        .filter_map(|item| {
+            let name = text(item, "name")?;
+            let role = text(item, "role")?;
+            Some(LocalAccessSoftwareDto {
+                name,
+                vendor: text(item, "vendor"),
+                url: text(item, "url"),
+                role,
+                language: text(item, "language"),
+                license: text(item, "license"),
+                covers: text(item, "covers"),
+                transcribed: item.get("transcribed").and_then(|v| v.as_bool()),
+                notes: text(item, "notes"),
+            })
+        })
+        .collect()
 }
 
 /// Build the DTO for one entity, or `None` when neither its state nor any
@@ -9200,6 +9308,66 @@ services:
         // parameters carry no transform/auto metadata.
         assert!(!cmd_char.commands[0].advanced);
         assert_eq!(cmd_char.commands[0].advanced_reason, None);
+    }
+
+    #[test]
+    fn local_access_software_and_client_hosted_services_cross_the_dto() {
+        let yaml = r#"
+device:
+  name: "Hosted Test"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  protocol: "ble"
+  integration: "identify_only"
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Device Service"
+    characteristics: []
+local_access:
+  status: "native"
+  summary: "Driven by community software."
+  software:
+    - name: "smartthings-local"
+      vendor: "Community"
+      url: "https://github.com/QuiteYellow/SmartThings-Local"
+      role: "controller"
+      language: "Python"
+      license: "MIT"
+      covers: "OCF over DTLS"
+      transcribed: false
+      notes: "Protocol library."
+client_hosted_services:
+  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
+    name: "Current Time Service (on the phone)"
+    requirement: "optional"
+    link: "client_connects"
+    advertised: true
+    characteristics:
+      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
+        name: "Current Time"
+        properties: ["read"]
+        notes: "Read by the device."
+"#;
+        let dto = load_device_spec(yaml.into()).unwrap();
+        assert_eq!(dto.local_access_status.as_deref(), Some("native"));
+        assert_eq!(dto.local_access_software.len(), 1);
+        let software = &dto.local_access_software[0];
+        assert_eq!(software.name, "smartthings-local");
+        assert_eq!(software.role, "controller");
+        assert_eq!(software.language.as_deref(), Some("Python"));
+        assert_eq!(software.transcribed, Some(false));
+        assert_eq!(software.notes.as_deref(), Some("Protocol library."));
+
+        // The phone-hosted service is described for the setup surface but is
+        // never one of the device's own GATT services.
+        assert_eq!(dto.client_hosted_services.len(), 1);
+        assert_eq!(
+            dto.client_hosted_services[0].requirement.as_deref(),
+            Some("optional")
+        );
+        assert_eq!(dto.client_hosted_services[0].characteristics.len(), 1);
+        assert_eq!(dto.services.len(), 1);
+        assert_eq!(dto.services[0].uuid, "0000fff0-0000-1000-8000-00805f9b34fb");
     }
 
     /// The new parameter/command semantics must cross the DTO boundary

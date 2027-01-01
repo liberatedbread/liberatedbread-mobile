@@ -818,6 +818,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassicWriteDto dco_decode_classic_write_dto(dynamic raw);
 
   @protected
+  ClientHostedCharacteristicDto dco_decode_client_hosted_characteristic_dto(
+    dynamic raw,
+  );
+
+  @protected
+  ClientHostedServiceDto dco_decode_client_hosted_service_dto(dynamic raw);
+
+  @protected
   CodeplugBlockDto dco_decode_codeplug_block_dto(dynamic raw);
 
   @protected
@@ -1123,6 +1131,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ClassicWriteDto> dco_decode_list_classic_write_dto(dynamic raw);
 
   @protected
+  List<ClientHostedCharacteristicDto>
+  dco_decode_list_client_hosted_characteristic_dto(dynamic raw);
+
+  @protected
+  List<ClientHostedServiceDto> dco_decode_list_client_hosted_service_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<CodeplugBlockDto> dco_decode_list_codeplug_block_dto(dynamic raw);
 
   @protected
@@ -1209,6 +1226,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<LocalAccessSoftwareDto> dco_decode_list_local_access_software_dto(
+    dynamic raw,
+  );
 
   @protected
   List<MacPrefixDto> dco_decode_list_mac_prefix_dto(dynamic raw);
@@ -1438,6 +1460,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<WemoConnectAttemptDto> dco_decode_list_wemo_connect_attempt_dto(
     dynamic raw,
   );
+
+  @protected
+  LocalAccessSoftwareDto dco_decode_local_access_software_dto(dynamic raw);
 
   @protected
   MacPrefixConfidence dco_decode_mac_prefix_confidence(dynamic raw);
@@ -3004,6 +3029,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassicWriteDto sse_decode_classic_write_dto(SseDeserializer deserializer);
 
   @protected
+  ClientHostedCharacteristicDto sse_decode_client_hosted_characteristic_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClientHostedServiceDto sse_decode_client_hosted_service_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CodeplugBlockDto sse_decode_codeplug_block_dto(SseDeserializer deserializer);
 
   @protected
@@ -3401,6 +3436,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ClientHostedCharacteristicDto>
+  sse_decode_list_client_hosted_characteristic_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClientHostedServiceDto> sse_decode_list_client_hosted_service_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CodeplugBlockDto> sse_decode_list_codeplug_block_dto(
     SseDeserializer deserializer,
   );
@@ -3523,6 +3569,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LocalAccessSoftwareDto> sse_decode_list_local_access_software_dto(
     SseDeserializer deserializer,
   );
 
@@ -3834,6 +3885,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<WemoConnectAttemptDto> sse_decode_list_wemo_connect_attempt_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LocalAccessSoftwareDto sse_decode_local_access_software_dto(
     SseDeserializer deserializer,
   );
 
@@ -5814,6 +5870,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_client_hosted_characteristic_dto(
+    ClientHostedCharacteristicDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_client_hosted_service_dto(
+    ClientHostedServiceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_codeplug_block_dto(
     CodeplugBlockDto self,
     SseSerializer serializer,
@@ -6354,6 +6422,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_client_hosted_characteristic_dto(
+    List<ClientHostedCharacteristicDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_client_hosted_service_dto(
+    List<ClientHostedServiceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_codeplug_block_dto(
     List<CodeplugBlockDto> self,
     SseSerializer serializer,
@@ -6506,6 +6586,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_list_prim_u_8_strict(
     List<Uint8List> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_local_access_software_dto(
+    List<LocalAccessSoftwareDto> self,
     SseSerializer serializer,
   );
 
@@ -6902,6 +6988,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_wemo_connect_attempt_dto(
     List<WemoConnectAttemptDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_local_access_software_dto(
+    LocalAccessSoftwareDto self,
     SseSerializer serializer,
   );
 
