@@ -330,6 +330,34 @@ void main() {
     expect(sessions, hasLength(2));
   });
 
+  test(
+    'reset while the details are being read does not open with them',
+    () async {
+      final gate = Completer<void>();
+      ble = SessionBleService(
+        radio,
+        configOf: (_) async {
+          await gate.future;
+          return config;
+        },
+        open: (_, _) {
+          final session = _Script();
+          sessions.add(session);
+          return session;
+        },
+      );
+      final starting = ble.start('d');
+      await Future<void>.delayed(Duration.zero);
+      ble.reset('d');
+      gate.complete();
+      await expectLater(starting, throwsA(isA<BleSessionException>()));
+      expect(sessions, isEmpty);
+
+      await ble.start('d');
+      expect(sessions, hasLength(1));
+    },
+  );
+
   group('the real Rust', () {
     useHostRustLib();
 

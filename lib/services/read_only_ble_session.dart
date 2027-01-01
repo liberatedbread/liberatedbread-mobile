@@ -56,6 +56,7 @@ class ReadOnlyBleSession {
     /// handler refuses a model it can tell only once connected.
     Future<String?> Function(List<BleDiscoveredService> services)? vet,
   }) async {
+    if (_closed) return;
     _connecting = true;
     try {
       await ble.connect(deviceId);

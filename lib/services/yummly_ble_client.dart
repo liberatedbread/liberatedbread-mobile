@@ -191,7 +191,6 @@ class YummlyBleClient extends ReadOnlyBleClient<YummlyReading>
     }
     if (session.isClosed) return;
     _sawValidFrame = true;
-    _answerTimer?.cancel();
     final address = frame.probeAddressReversed;
     if (address != null) _probeAddress = address;
     switch (frame.kind) {
@@ -226,6 +225,9 @@ class YummlyBleClient extends ReadOnlyBleClient<YummlyReading>
       case YummlyFrameKind.other:
         return;
     }
+    // A challenge ping proves the dock is awake but gives the reader nothing
+    // to show, so it does not settle the answer wait.
+    _answerTimer?.cancel();
     emit(_reading);
   }
 

@@ -230,6 +230,10 @@ class _Link {
   Future<rust.BleSession>? _opening;
   String _service = '';
 
+  /// Bumped by [close], so an open that was waiting for the keychain cannot
+  /// install a session after the details it was reading have been reset.
+  int _epoch = 0;
+
   /// Whoever is waiting for a command, by the number Rust gave it.
   final _jobs = <int, Completer<void>>{};
   final _subscriptions = <String, StreamSubscription<List<int>>>{};
@@ -279,7 +283,13 @@ class _Link {
   }
 
   Future<rust.BleSession> _open() async {
+    final epoch = _epoch;
     final config = await layer.configOf(deviceId);
+    if (epoch != _epoch) {
+      throw const BleSessionException(
+        'The device\'s details were changed. Try again.',
+      );
+    }
     if (config == null) {
       throw const BleSessionException(
         'This device only listens to its owner. Enter its details on its '
@@ -308,6 +318,7 @@ class _Link {
 
   /// End the session, telling everyone who is waiting [error].
   void close(Object error, {bool failed = false}) {
+    _epoch++;
     final session = _session;
     _session = null;
     lastState = null;

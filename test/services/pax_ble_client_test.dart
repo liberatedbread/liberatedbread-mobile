@@ -143,7 +143,14 @@ void main() {
   test('a unit that answers garbage is reported, not shown', () async {
     if (skipUnlessRust()) return;
     final unit = _Pax(answers: [List.filled(20, 0xEE), List.filled(3, 1)]);
-    final reader = client(unit);
+    // Long enough for the first decode's trip across the FFI boundary, which
+    // can take longer than a frame's on a cold library.
+    final reader = PaxBleClient(
+      ble: unit,
+      deviceId: 'pax',
+      answerWait: const Duration(seconds: 2),
+      pollEvery: const Duration(hours: 1),
+    );
     await expectLater(
       reader.watch(),
       emitsError(
