@@ -92,8 +92,12 @@ fi
 # scripts/e2e_shot_server.py on the host) and `bluez` (needs the virtual BlueZ
 # stack, which is started separately below).
 has_file_tag() {
-  tr '\n' ' ' < "$1" \
-    | grep -qE "@Tags[[:space:]]*\([[:space:]]*(const[[:space:]]*)?(<[^>]*>[[:space:]]*)?\[[^]]*['\"]$2['\"]"
+  # Fold newlines in a variable, not through a pipe into grep -q: grep exits
+  # at the first match, tr takes SIGPIPE, and pipefail turns a tagged file
+  # into an untagged one once the file is larger than the pipe buffer.
+  local folded
+  folded="$(tr '\n' ' ' < "$1")"
+  grep -qE "@Tags[[:space:]]*\([[:space:]]*(const[[:space:]]*)?(<[^>]*>[[:space:]]*)?\[[^]]*['\"]$2['\"]" <<<"$folded"
 }
 
 if [ -n "${LB_LINUX_TEST_FILES:-}" ]; then
