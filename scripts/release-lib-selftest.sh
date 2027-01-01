@@ -190,6 +190,58 @@ expect "device_preflight: --skip-device-tests skips without asking" "/abc123/no"
 expect "device_preflight: No at the prompt skips" "/abc123/no" "$(preflight_case false n)"
 expect "device_preflight: Yes runs and marks done" "abc123//yes" "$(preflight_case false y)"
 
+# ── resuming a build: only the bytes that passed verification may be reused ──
+
+reuse_artifact_case() { # reuse_artifact_case CONTENT — build_and_verify's status
+  (
+    local dir="$TMP/reuse-$1" sum
+    mkdir -p "$dir"
+    printf 'original\n' >"$dir/app.aab"
+    sum="$(sha256_of "$dir/app.aab")"
+    RECORD="$dir/record.txt" RELEASE_SHA=abc SHORT_SHA=abc
+    PLATFORM=android PLATFORM_KEY=ANDROID PLATFORM_NAME=Android
+    BUILD_NUMBER_KEY=ANDROID_VERSION_CODE ARTIFACT_SHA_KEY=AAB_SHA256
+    AUTO_SKIP=1
+    record RELEASE_SHA abc
+    record BUILD_ANDROID_DONE_SHA abc
+    record ANDROID_VERSION_CODE 42
+    record ANDROID_ARTIFACT "$dir/app.aab"
+    record AAB_SHA256 "$sum"
+    printf '%s\n' "$1" >"$dir/app.aab"
+    # shellcheck disable=SC2329  # called indirectly on a cache miss
+    platform_verify() { :; }
+    build_and_verify >/dev/null 2>&1
+  )
+}
+expect "build resume: an unchanged artifact can be reused" 0 \
+  "$(reuse_artifact_case original; echo $?)"
+expect "build resume: a changed artifact is refused" 1 \
+  "$(reuse_artifact_case tampered; echo $?)"
+
+# Declining publication is a stop, not a request for the manual fallback: the
+# shared publish() would otherwise mark the release done after the fallback's
+# pause. Evaluate the real platform hook, with only its store/API seams stubbed.
+expect "Android publication: No stops before the manual fallback" 0 \
+  "$( (
+    PLATFORM_NAME=Android PLATFORM_KEY=ANDROID BUILD_NUMBER=42 TAG=v1.0.0
+    PLAY_PUBLISH=unused PLAY_CONSOLE_URL=unused PLAY_NOTES_LIMIT=500
+    PLAY_SERVICE_ACCOUNT=unused STORE_NOTES=unused
+    # shellcheck disable=SC2329  # called by the evaluated platform hook
+    store_notes() { :; }
+    # shellcheck disable=SC2329  # called by the evaluated platform hook
+    play_api() { return 0; }
+    eval "$(sed -n '/^platform_publish()/,/^release_main /p' "$ROOT/scripts/release-android.sh" | sed '$d')"
+    platform_publish <<<$'0.2\nn' >/dev/null 2>&1
+  ); echo $?)"
+expect "Apple publication: No stops before the manual fallback" 0 \
+  "$( (
+    VERSION=1.0.0 BUILD_NUMBER=42 TAG=v1.0.0
+    # shellcheck disable=SC2329  # called by the evaluated platform hook
+    version_state() { printf 'PREPARE_FOR_SUBMISSION\n'; }
+    eval "$(sed -n '/^stop_unpublished()/,/^publish_by_hand()/p' "$ROOT/scripts/release-apple.sh" | sed '$d')"
+    publish_through_api <<<n >/dev/null 2>&1
+  ); echo $?)"
+
 # ── require_clean: the generated-bindings hint ───────────────────────────────
 
 # clean_out SETUP — in a throwaway repo holding both generated-binding paths
@@ -270,8 +322,15 @@ gh() {
   case "$1 $2" in
     "pr create") echo https://example.invalid/pr/1 ;;
     "run list") printf '7\tcompleted\thttps://ci.example/7\t%s\n' "${GH_CI_CONCLUSION:-success}" ;;
+    "run view") printf '%s\n' "${GH_CI_BAD_JOBS:-}" ;;
   esac
 }
+
+# ios-build is continue-on-error: its failure leaves the run a "success".
+expect "CI gate: a green run with every job green passes" 0 \
+  "$( (ci_wait_green abc >/dev/null 2>&1); echo $?)"
+expect "CI gate: a green run with a failed iOS job stops" 1 \
+  "$( (GH_CI_BAD_JOBS="iOS build: failure" ci_wait_green abc >/dev/null 2>&1); echo $?)"
 
 # git's v:refname sort ranks v0.1.0-rc1 above v0.1.0; latest_tag_version must not.
 git_q tag v0.1.0-rc1 "$RELEASE_SHA"
@@ -458,6 +517,7 @@ opt() { local i; for ((i = 0; i < ${#args[@]}; i++)); do [[ "${args[i]}" == "$1"
 case "$1 $2" in
   "auth status") exit 0 ;;
   "run list") printf '101\tcompleted\thttps://ci.example/101\tsuccess\n' ;;
+  "run view") echo ;;   # no job that failed
   "release view")
     [[ -d "$GH_STATE/rel/$3" ]] || exit 1
     if opt --json >/dev/null; then echo "https://gh.example/releases/$3"; fi ;;
