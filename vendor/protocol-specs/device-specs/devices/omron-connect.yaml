@@ -26,7 +26,7 @@ device:
     jp.co.omron.healthcare.omron_connect 006.003.00001): the legacy 4x4
     channel UUID set and the unlock characteristic below appear verbatim
     in the app; the app reassembles the split response by computing the
-    channel count as ((length byte - 1) / 16) + 1 across the four TX
+    channel count as ((length byte - 1) / 16) + 1 across the four notify
     channels; the pairing writes (02 || 16x00 expecting an 0x82-leading
     reply, 01 || key expecting 0x81) match the flow below. The app also
     ships per-model EEPROM memory-map configs for 86 model variants
@@ -38,7 +38,24 @@ device:
     of the byte-reversed record, so their offsets are not comparable to
     the forward byte offsets used below.
 
-    Sources (no APK teardown used): userx14/omblepy (Python CLI with a
+    Vendor connect-type classes (reported, from the 86 memory maps; a
+    classification only, on-air differences between classes are not mapped):
+    WLB1.0, 33 maps, 27 of which also list USB (e.g. HEM-7322T, HEM-7280T);
+    WLS3.0, 43 maps (newer blood pressure monitors, e.g. HEM-7340T);
+    WLC3.0, 10 maps (HBF body-composition scales).
+
+    Not on the monitor (reported, app code): the Japanese app contains no
+    BLE firmware update path for these devices. It also hosts a Current
+    Time service and a notification service on the phone itself; neither
+    is a service of the monitor.
+
+    Third-party captures: two public HCI logs of the vendor app syncing
+    real monitors, attached to omblepy issues 57 (HEM-7280T) and 39
+    (HEM-7140T1), were read for this spec. "Seen on air" below means seen
+    in those logs; nothing was replayed here.
+
+    Upstream open-source sources, independent of the app teardown above:
+    userx14/omblepy (Python CLI with a
     per-model support matrix and the message-framing documentation),
     ichernev/omron-rs7-intelli-it (HCI-snoop reverse engineering of the
     RS7 Intelli IT with worked message annotations), eigger/hass-omron
@@ -49,8 +66,12 @@ device:
 
     TRANSPORT — split-channel GATT. Parent service
     ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b carries four write
-    characteristics (device RX channels), four notify characteristics
-    (device TX channels) and one unlock characteristic. Each message is
+    characteristics (client to device: db5b55e0, e0b8a060, 0ae12b00,
+    10e1ba60, in that order), four notify characteristics (device to
+    client: 49123040, 4d0bf320, 5128ce60, 560f1420) and one unlock
+    characteristic (b305b680). An earlier revision of this spec had the
+    two groups the wrong way round; the GATT properties and the traffic
+    seen on air settle it. Each message is
     chopped into 16-byte chunks written in order across the four write
     characteristics; responses arrive likewise split across the four
     notify channels and are reassembled using the message's own length
@@ -64,14 +85,29 @@ device:
       bytes 3-4: EEPROM address (big-endian)
       byte 5:    payload size
       bytes 6..: payload
+      next byte: 0x00 in requests, a result code in responses (0 = ok)
       last byte: XOR checksum — all message bytes including the checksum
                  XOR to 0x00
+    Total length is therefore payload + 8. Seen on air: write request
+    18 01c0 02a4 10 <16 bytes> 00 8e is 16 + 8 = 24 (0x18) bytes; read
+    response 34 8100 0260 2c <44 bytes> 00 e2 is 44 + 8 = 52 (0x34).
     Request types:  0000 start transmission, 0100 EEPROM read,
                     01c0 EEPROM write, 0f00 end transmission.
     Response types: 8000 / 8100 / 81c0 / 8f00 respectively (request type
                     with the high bit set). The 8f00 end response carries
                     a status byte — non-zero is a device error.
     Start-of-session frame: 08 0000 0000 10 00 18. End: 08 0f00 0000 00 00 07.
+    Byte 5 of the start and end frames is a mode, not a size (reported,
+    app code): start 0x10 = read, 0x11 = write (08 0000 0000 11 00 19);
+    end 0x00 = read, 0x01 = write (08 0f00 0000 01 00 06). Seen on air:
+    sessions started with 0x10 and ended with 0x00 accept EEPROM writes
+    too, so the write mode is not required. To end after an error the app
+    sends the end frame with address bytes 2-4 set to ff ff ff
+    (read mode: 08 0f ff ff ff 00 00 f8).
+    The app treats bytes 2-4 as one 20-bit big-endian address, high nibble
+    of byte 2 reserved, with 0xC0 ORed into byte 2 for a write (reported).
+    Below 64 KiB that is the same bytes as the two-byte type plus two-byte
+    address given above.
     Read example (README): request 08 0100 0260 26 00 4d reads 0x26 bytes
     from EEPROM address 0x0260.
 
@@ -80,8 +116,11 @@ device:
     not possible):
       1. Hold the Bluetooth button on the monitor 3-5 s until the display
          shows a blinking "-P-".
-      2. Connect and enable notifications on RX channel 0 — this triggers
-         an SMP security request, i.e. ordinary OS-level BLE bonding.
+      2. Connect. The monitor sends an SMP security request by itself right
+         after the link comes up, before any GATT traffic; let the ordinary
+         OS-level BLE bonding finish before touching GATT. Then enable
+         notifications on 49123040 and on the unlock characteristic
+         b305b680 (its replies are notifications).
       3. Enter key-programming mode: write 02 || 16x00 to the unlock
          characteristic; response starts 8200 on success.
       4. Program a client-chosen 16-byte key: write 00 || key; response
@@ -89,6 +128,9 @@ device:
          not a vendor secret, it is whatever the client chooses.)
       5. Later sessions skip pairing: write 01 || key to the unlock
          characteristic; response 8100 means unlocked.
+    Check the second byte too: a failed key write or unlock keeps the
+    0x80/0x81 lead byte and puts a non-zero reason in the second byte (see
+    the unlock characteristic).
     After unlock: startTransmission (0000) -> EEPROM reads -> optionally
     writes (unread-counter reset, time sync) -> endTransmission (0f00).
 
@@ -151,7 +193,10 @@ device:
     advisory_url: "https://www.manualslib.com/manual/928334/Omron-Hem-7322.html"
 
   identification:
-    local_name_prefixes: ["HEM-"]
+    # The two captured monitors advertise BLESmart_... (HEM-7140T1) and
+    # BLEsmart_... (HEM-7280T); their HEM-... model name is the GAP Device
+    # Name (0x2A00), readable only after connecting.
+    local_name_prefixes: ["HEM-", "BLESmart_", "BLEsmart_"]
     service_uuids:
       - "ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b"
       - "0000fe4a-0000-1000-8000-00805f9b34fb"
@@ -162,7 +207,21 @@ device:
         Discovery matchers used in production by hass-omron's manifest:
         manufacturer id 526 (0x020E), the 128-bit parent service UUID,
         the 16-bit service 0xFE4A, or local name prefix "HEM-". Any one
-        matches; not every model advertises all of them.
+        matches; not every model advertises all of them. Two captured
+        monitors advertise a local name starting "BLESmart_" or "BLEsmart_"
+        instead, and give the HEM model name only as the GAP Device Name
+        after connecting.
+
+        Payload after the two company-id bytes: byte 0 is a type (the app
+        accepts only 0x03, but a HEM-7140T1 sends 0x01 with bytes 1 and 2
+        in the same positions). Byte 1 is flags (reported): bits 0-1
+        number of registered users, bit 2 clock invalid, bit 3 pairing
+        mode, bits 4-5 guidance mode; only bit 3 was ever seen set, on a
+        HEM-7140T1 around its first bonding. Byte 2 is the low byte of the
+        latest record's sequence number (seen on air on the HEM-7140T1),
+        NOT a count of unread records: it does not drop after a sync. The
+        HEM-7140T1 sends two more bytes: byte 3 (0x00) is probably the high
+        byte of that number, byte 4 (0x0e) is unknown.
 
   discovery:
     methods:
@@ -170,7 +229,7 @@ device:
         ble:
           local_name:
             match: "prefix"
-            values: ["HEM-"]
+            values: ["HEM-", "BLESmart_", "BLEsmart_"]
           service_uuids:
             - "ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b"
             - "0000fe4a-0000-1000-8000-00805f9b34fb"
@@ -196,7 +255,8 @@ device:
         verified: false
         description: >
           Hold the monitor's Bluetooth button until "-P-" blinks, connect,
-          bond at OS level (triggered by enabling RX-channel-0 notify),
+          bond at OS level (the monitor sends the security request itself
+          right after connecting), enable notify on 49123040 and b305b680,
           then program a client-chosen 16-byte key through the unlock
           characteristic. Display shows OK when done.
         ble:
@@ -204,13 +264,15 @@ device:
         steps:
           - action: "Hold the Bluetooth button 3-5 s until the display shows a blinking -P-."
             actor: user
-          - action: "Connect; enable notify on RX channel 0 to trigger the SMP security request and complete OS bonding."
+          - action: "Connect and complete OS bonding when the monitor sends its SMP security request; do no GATT work until bonding has finished."
+            actor: client
+          - action: "Enable notify on 49123040-... (notify channel 0), then on the unlock characteristic b305b680-..., which carries the replies below."
             actor: client
           - action: "Write 02 || 16x00 to the unlock characteristic (b305b680-...); expect a response starting 8200 (key-programming mode)."
             actor: client
-          - action: "Write 00 || <16-byte client-chosen key>; expect 8000. The key is now bound to the monitor."
+          - action: "Write 00 || <16-byte client-chosen key>; expect 8000. The key is now bound to the monitor. 80 followed by a non-zero byte is a failure."
             actor: client
-            expect: "Monitor displays OK. Later sessions: write 01 || key, expect 8100, then start transmission (0000) and read EEPROM."
+            expect: "Monitor displays OK. Later sessions: write 01 || key, expect 8100, then enable notify on the other three channels, start transmission (0000) and read EEPROM."
     factory_reset:
       applicable: true
       confidence: medium
@@ -321,15 +383,17 @@ device:
             - action: "Hold the monitor's Bluetooth button for 3-5 seconds."
               actor: "user"
               expect: "The display shows a blinking -P-."
-            - action: "Connect and enable notifications on RX channel 0, which triggers the monitor's SMP security request."
+            - action: "Connect, and complete OS-level bonding when the monitor sends its SMP security request; it does so right after the link comes up."
+              actor: "client"
+            - action: "Enable notifications on 49123040-aee8-11e1-a74d-0002a5d5c51b, then on the unlock characteristic b305b680-aee7-11e1-a730-0002a5d5c51b."
               actor: "client"
             - action: "Program the 16-byte key while the -P- is still blinking; the monitor accepts key programming in no other state."
               actor: "client"
     notes: >
       Two layers, and the order between them is mandatory: OS-level bonding
-      happens first, triggered by the monitor's own security request when the
-      client enables notifications, and only then will it accept the key
-      programming that authorises later sessions. The monitor measures
+      happens first, triggered by the monitor's own security request right
+      after the link comes up (not by enabling notifications), and only then
+      will it accept the key programming that authorises later sessions. The monitor measures
       perfectly well with no pairing at all — only syncing the stored readings
       needs any of this — and the HEM-7380T1 and HEM-7377T1 support readout
       without the key flow entirely.
@@ -349,13 +413,42 @@ device:
     - model: "HEM-7196T (M4/X4 Connect AFib)"
       status: "UNSUPPORTED - encrypted traffic"
       notes: "omblepy: pairing and readout both blocked by encryption not yet reverse engineered."
+    - model: "HEM-7280T"
+      status: "third-party HCI capture of the vendor app read for this spec; not replayed"
+      notes: >
+        Four channels each way under the parent service ecbe3980, with the
+        16-byte key pairing. Settings read at 0x0260, written at 0x0286.
+        Advertises as BLEsmart_....
+    - model: "HEM-7140T1"
+      status: "third-party HCI capture of the vendor app read for this spec; not replayed"
+      notes: >
+        Single-channel model: the characteristics sit under service 0xFE4A,
+        and only b305b680, db5b55e0 (write) and 49123040 (notify) exist.
+        Whole frames of up to 64 bytes travel in one packet, with no
+        16-byte chunking. It never uses the 16-byte key: after bonding and
+        enabling notify on 49123040 and b305b680, each session opens with
+        11 + 4 random bytes + 15 zero bytes on b305b680 (command
+        open_session_keyless), answered 91 00 + the same 4 bytes, and then
+        the normal start transmission frame. Settings read at 0x0260.
+        Advertises as BLESmart_....
+    - model: "HEM-7340T / HEM-7341T (BP7350, BP7350CAN, BP5350)"
+      status: "vendor-app memory-map config and FCC label exhibit only (reported)"
+      notes: >
+        FCC ID Q6ZHEM7340TS covers BP7350 (HEM-7340T-Z), BP7350CAN
+        (HEM-7340T-CA) and BP5350 (HEM-7341T-Z). The app ships maps for the
+        two US (-Z) models only: settings read at 0x0010, written at 0x0054;
+        two users, 60 records each, 16-byte records starting at 0x0098
+        (user 1) and 0x0458 (user 2). Whether it uses one channel or four
+        is unknown.
     - model: "HEM-9601T / HEM-9700T / HEM-8732T / HEM-8733T (plus HBF body-composition, MC-652LC thermometer, HJA-405T activity families)"
       status: "vendor-app memory-map configs only (not in omblepy/hass-omron)"
       notes: >
         The OMRON connect app ships EEPROM memory-map configs for these
         (86 variants total) on the same sync stack; layouts not yet ported
         to an open driver. Note vendor map bit offsets count from the end
-        of the byte-reversed record.
+        of the byte-reversed record. The Japanese app reads the MC-652LC
+        thermometer by sound, through the phone's microphone, although its
+        map also lists BLE and USB.
 
 services:
   - uuid: "ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b"
@@ -366,41 +459,55 @@ services:
       wider channel). Many models also advertise the 16-bit alias
       service 0xFE4A.
     characteristics:
-      - uuid: "49123040-aee8-11e1-a74d-0002a5d5c51b"
-        name: "device_rx_channel_0"
-        properties: ["write"]
-        notes: "Client->device write channel 0. Messages are split into 16-byte chunks written in order across channels 0-3."
-      - uuid: "4d0bf320-aee8-11e1-a0d9-0002a5d5c51b"
-        name: "device_rx_channel_1"
-        properties: ["write"]
-        notes: "Client->device write channel 1."
-      - uuid: "5128ce60-aee8-11e1-b84b-0002a5d5c51b"
-        name: "device_rx_channel_2"
-        properties: ["write"]
-        notes: "Client->device write channel 2."
-      - uuid: "560f1420-aee8-11e1-8184-0002a5d5c51b"
-        name: "device_rx_channel_3"
-        properties: ["write"]
-        notes: "Client->device write channel 3."
       - uuid: "db5b55e0-aee7-11e1-965e-0002a5d5c51b"
-        name: "device_tx_channel_0"
-        properties: ["notify"]
-        notes: "Device->client notify channel 0. Byte 0 of the first chunk is the total response length; reassemble channels 0..ceil(len/16)-1 in order."
+        name: "device_rx_channel_0"
+        properties: ["write", "write_without_response"]
+        notes: >
+          Client->device write channel 0. Messages are split into 16-byte
+          chunks written in order across channels 0-3 (db5b55e0, e0b8a060,
+          0ae12b00, 10e1ba60). The app writes every chunk but the last with
+          response and the last one without (seen on air, HEM-7280T); a
+          single-chunk message is one write without response. An optional
+          "use check" also goes here (reported, app code, off by default):
+          08 01 r0 r1 r2 00 00 checksum, where r0 r1 r2 is a random 20-bit
+          number, big-endian (r0 at most 0x0f); the reply echoes it with
+          0xe7 at byte 6.
       - uuid: "e0b8a060-aee7-11e1-92f4-0002a5d5c51b"
-        name: "device_tx_channel_1"
-        properties: ["notify"]
-        notes: "Device->client notify channel 1."
+        name: "device_rx_channel_1"
+        properties: ["write", "write_without_response"]
+        notes: "Client->device write channel 1."
       - uuid: "0ae12b00-aee8-11e1-a192-0002a5d5c51b"
-        name: "device_tx_channel_2"
-        properties: ["notify"]
-        notes: "Device->client notify channel 2."
+        name: "device_rx_channel_2"
+        properties: ["write", "write_without_response"]
+        notes: "Client->device write channel 2."
       - uuid: "10e1ba60-aee8-11e1-89e5-0002a5d5c51b"
+        name: "device_rx_channel_3"
+        properties: ["write", "write_without_response"]
+        notes: "Client->device write channel 3."
+      - uuid: "49123040-aee8-11e1-a74d-0002a5d5c51b"
+        name: "device_tx_channel_0"
+        properties: ["read", "notify"]
+        notes: >
+          Device->client notify channel 0. Byte 0 of the first chunk is the
+          total response length; reassemble channels 0..ceil(len/16)-1 in
+          order (49123040, 4d0bf320, 5128ce60, 560f1420). Notifications may
+          be zero-padded to 16 bytes, so truncate the reassembled message to
+          the length byte before checking the checksum.
+      - uuid: "4d0bf320-aee8-11e1-a0d9-0002a5d5c51b"
+        name: "device_tx_channel_1"
+        properties: ["read", "notify"]
+        notes: "Device->client notify channel 1."
+      - uuid: "5128ce60-aee8-11e1-b84b-0002a5d5c51b"
+        name: "device_tx_channel_2"
+        properties: ["read", "notify"]
+        notes: "Device->client notify channel 2."
+      - uuid: "560f1420-aee8-11e1-8184-0002a5d5c51b"
         name: "device_tx_channel_3"
-        properties: ["notify"]
+        properties: ["read", "notify"]
         notes: "Device->client notify channel 3."
       - uuid: "b305b680-aee7-11e1-a730-0002a5d5c51b"
         name: "unlock"
-        properties: ["write", "notify"]
+        properties: ["read", "write", "write_without_response", "notify"]
         notes: >
           Pairing/unlock channel. Write 02 || 16x00 to enter
           key-programming mode (response 8200), 00 || <16-byte key> to
@@ -409,9 +516,25 @@ services:
           enter_key_programming then program_key (only while the monitor
           shows the blinking -P-); every later session sends only
           unlock_session, and it must succeed before the start-transmission
-          frame (0000) is written to the RX channels. Not expressed as an
+          frame (0000) is written to db5b55e0. Enable notify here before the
+          first write, since the replies are notifications. Not expressed as an
           `initialization` block because the key bytes are per-client, not
           a fixed sequence.
+
+          Check byte 1 of the 80 and 81 replies, not just byte 0: 0x00 is
+          success, and a failure keeps the same lead byte with a non-zero reason (seen on
+          air: a HEM-7280T answered program_key with 80 01 and the app
+          disconnected; a later attempt got 80 00). Reasons (reported, app
+          code): 1 = not in key-programming mode when programming a key, but
+          key not registered when unlocking a session; 2 = hardware fault;
+          4 = bonding/encryption not finished. The app waits 50 ms before
+          program_key and unlock_session and tries up to 3 times.
+
+          A system command layer shares this characteristic (reported, app
+          code; partial, never seen on air): 0x30 start, 0x31 end and
+          0x33 <type> get, each zero-padded to 20 bytes, and
+          0x34 <type> <length> <up to 16 bytes> set, not padded. Reply byte 1
+          is an error code, 0 = ok. The table of types is unknown.
         commands:
           enter_key_programming:
             description: >
@@ -424,7 +547,9 @@ services:
           program_key:
             description: >
               Program a new client key: 00 followed by the new 16-byte
-              client-chosen key. Response 8000 on success. Second step of
+              client-chosen key. Response 8000 on success; 80 followed by a
+              non-zero byte is a failure (01 = not in key-programming mode,
+              02 = hardware, 04 = bonding unfinished). Second step of
               pairing, after enter_key_programming; the monitor stores only
               one key, so this evicts any previous client.
             template: [0x00, "{key}"]
@@ -439,7 +564,9 @@ services:
           unlock_session:
             description: >
               Unlock a session: 01 followed by the stored 16-byte key.
-              Response 8100 on success; anything else means wrong key.
+              Response 8100 on success; 81 followed by a non-zero byte is a
+              failure (01 = this key is not registered, 02 = hardware,
+              04 = bonding unfinished).
               Required at the start of every session before start
               transmission (0000).
             template: [0x01, "{key}"]
@@ -449,19 +576,44 @@ services:
                 min_length: 16
                 max_length: 16
                 description: "The 16-byte key previously bound via program_key."
+          open_session_keyless:
+            description: >
+              Open a session on a single-channel model that has no client key
+              (HEM-7140T1): 11, 4 random bytes, 15 zero bytes. The reply is
+              91 00 followed by the same 4 bytes, zero-padded. Send it in
+              place of unlock_session, before start transmission (0000).
+            verification: reported
+            notes: >
+              Seen in a third-party capture of the vendor app with a
+              HEM-7140T1; not replayed here and not known for other models.
+            template: [0x11, "{nonce}",
+                       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              nonce:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+                description: "Four random bytes chosen by the client for this session; the reply echoes them."
 
 ble:
   connection_sequence:
     description: >
-      Every session: connect -> (first time: pair + program key as in
-      setup) -> write 01 || key to unlock char, expect 8100 -> enable
-      notify on the four TX channels -> send start transmission
-      (08 0000 0000 10 00 18, expect response type 8000) -> EEPROM reads
+      Every session: connect -> let bonding/encryption finish (the monitor
+      requests it itself) -> enable notify on 49123040, then on the unlock
+      characteristic b305b680 -> key exchange on b305b680: first time enter
+      key-programming mode and program the key as in setup, later write
+      01 || key and expect 8100 -> (the app then disables notify on
+      b305b680) -> enable notify on 4d0bf320, 5128ce60 and 560f1420 -> send start transmission
+      (08 0000 0000 10 00 18 to db5b55e0, expect response type 8000) -> EEPROM reads
       (0100) for settings and record regions -> optional writes (01c0:
       unread-counter reset, time sync) -> end transmission
       (08 0f00 0000 00 00 07, expect 8f00 with status byte 0) ->
       disconnect. Failed transmissions are retried by omblepy up to
-      5 times before aborting.
+      5 times before aborting. The unlock reply is itself a notification,
+      so unlocking before enabling any notify loses it. On the
+      single-channel HEM-7140T1 only 49123040 and b305b680 are enabled, and
+      open_session_keyless replaces the key exchange.
 
 entities:
   - platform: "sensor"

@@ -74,7 +74,9 @@ button-hold procedure. Yellow starts the erase; do not interrupt it casually.
 
 An already connected, bonded and app-authenticated host can instead send the
 advanced `1a 00` protocol reset. Upstream observed the Ring 4 link drop before a
-reply, so silence is not itself a success acknowledgement. Both reset paths
+reply, so silence is not itself a success acknowledgement. The vendor app encodes
+its factory reset as `1a 01 01` and waits up to 360 s for a `1b` reply; whether the
+two forms differ in effect is unknown. Both reset paths
 require resetting the next-sync cursor to zero; the hardware path restarted
 event time near zero upstream, while the protocol path left it running. Resetting
 the cursor must not delete the owner's already-exported archive, which remains
@@ -139,9 +141,16 @@ AES primitive vector.
 | Serial slot | `18 03 08 00 10` | Tag `19`: zero status then data; scrub serials |
 | Hardware slot | `18 03 18 00 10` | Same product-info envelope |
 | Product/design code | `18 03 28 00 09` | Same product-info envelope |
+| Feature status | `2f 02 20 <feature>` | `2f 06 21 <feature> <mode> <status> <state> <subscription>` |
+| Feature latest value | `2f 02 24 <feature>` | `2f <len> 25 <feature> <result> <status> <state> <counter:u16 LE> <data>` |
 | Capabilities page | `2f 02 01 <page>` | Extended tag `02`: page count and feature/value pairs; read all pages |
 
-Battery is app-authenticated on keyed rings. Exact authentication gates for
+Product-information requests are `18 03 <offset:u16 LE> <length:u8>`. The hardware
+ID and serial are ASCII; the product code is binary. Hardware ID prefix `BLB_` is
+the Gen3 family (product-code byte 0 is 1 for Heritage, 6 for Horizon), and `ORE_`
+or `JAD_` is Ring 4.
+
+Battery and the two feature reads are app-authenticated on keyed rings. Exact authentication gates for
 other operations remain firmware-dependent.
 
 ### Firmware-update entry (advanced, bounded)
@@ -152,17 +161,29 @@ A `0f 01 <result>` response carries its result at raw frame offset 2: `0` accept
 mode entry, `1` reports low battery and `2` reports sleep-analysis busy. Acceptance
 does not mean firmware was installed.
 
+The vendor app's "Soft reset" button sends the forced form, `0e 01 ff`, with no
+image afterwards. It is neither a factory reset nor a plain reboot; tapping the
+dock, which is also called a soft reset, only reboots the ring.
+
 The advanced command and result codes are declared, but this spec still does
 not provide a firmware updater. Gen3/Ring 4 images use encrypted
 Infineon/Cypress CYACD2 containers with `@EIV` records and are bundled in the
 vendor app. There is no container signature field; bootloader-side
-plaintext-signature enforcement remains unknown. Transfer commands, update-mode
-identity/layout, normal exit and interrupted-update recovery remain open.
+plaintext-signature enforcement remains unknown.
+
+The app has two update paths. The bootloader path follows `0e` entry: the app scans
+for service `00060000-f8ce-11e4-abf4-0002a5d5c51b` at the ring's normal address. The
+in-protocol path uses tag `2b` on the normal service, without `0e`, when capability
+0 has a value of 4 or higher; its activate step can refuse a downgrade. Complete
+transfer commands, the update-mode name, post-entry timeout, normal exit and
+interrupted-update recovery remain open.
 
 Ten stock ring/charger variants are now preserved, including Cooper 1.0.2 and
 Nomad2 0.5.0. Ring 4 Oreo is 2.7.0 in the public bundle, while the newer 2.11.0
 image remains account-gated. These older images are preservation evidence, not
-recommended downgrades or a demonstrated restore path.
+recommended downgrades or a demonstrated restore path. The Gen3 (3.0.2) and Ring 4
+(2.7.0) images are older than the versions upstream reports, and no known command
+reads the flash back for a backup.
 
 The pinned upstream source revision passed **200 Rust tests and 13 Python
 tests** on synthetic/reference fixtures, with two optional tests ignored for
@@ -172,32 +193,22 @@ ring was exercised here.
 
 ### History synchronization
 
-When the unit establishes the reported app-style route, register history in this
-exact order before requesting events:
+Set the ring clock first. There is one request shape, and reply tag `13`:
 
-| Order | Request | Registration meaning |
-|-------|---------|----------------------|
-| 1 | `16 01 02` | Register the application event stream |
-| 2 | `18 03 14 00 10` | Category `0x14`, mask `0x1000` |
-| 3 | `18 03 18 00 10` | Category `0x18`, mask `0x1000` |
-| 4 | `18 03 28 00 09` | Category `0x28`, mask `0x0900` |
-| 5 | `18 03 34 00 04` | Category `0x34`, mask `0x0400` |
-| 6 | `18 03 04 00 10` | Category `0x04`, mask `0x1000` |
-| 7 | `18 03 08 00 10` | Category `0x08`, mask `0x1000` |
+```text
+12 09 <unix_seconds:u64 LE> <timezone in 30-minute units:int8>
+```
 
-In registration context, `18 03 <category> <flags:u16 LE>` uses an opaque
-category selector and a category-specific enable/filter mask. Individual category
-names and flag bits are not inferred. The `0x18` tag and even complete requests
-can be identical to serial/hardware/product-code reads: dispatch by operation
-context, not tag alone. Those same bytes are product-info slot requests only in
-metadata context.
+Send exact seconds: they date the ring's history. For example, 1700000000 with a
+timezone of +2 half hours is `12 09 00 f1 53 65 00 00 00 00 02`. An earlier version
+of this page listed a second, counter-style shape; it was the same frame misread,
+and using an arbitrary low byte sets the clock up to 255 seconds off.
 
-This reported newer-ring setup is not a universal Gen3/Ring 4 requirement. Use
-the unit's capabilities to select app-style or legacy history. If the sequence or
-extended history is not established, use the unit's established legacy path rather
-than inventing category substitutes. Explicit unsupported extended status permits
-legacy fallback; timeout or malformed registration replies abort setup instead of
-becoming a successful fallback.
+Optionally send `16 01 02` (reply tag `17`) before history requests. It is a
+connection-mode request that lasts for the BLE connection and is reported to
+shorten the connection interval. A refusal costs speed only. The six `18 03`
+requests this page used to call category registrations are ordinary
+product-information reads and subscribe to nothing.
 
 The legacy request is:
 
@@ -211,7 +222,8 @@ Multiple frames can be concatenated in one notification: walk all of them and
 reject a truncated trailing frame.
 
 Extended history is selected only when the unit's capability information
-establishes support. Its request is:
+establishes support. A ring without it answers `2f 02 00 41`; fall back to the
+legacy request. The extended request is:
 
 ```text
 2f 0c 41 <buffer_id = 0> <start_ms:u64 LE> <max_events:u16 LE>

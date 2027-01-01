@@ -33,11 +33,14 @@ Public claims (paraphrased):
   so it survives, frozen at whatever model the oven holds on the cutoff date.
 - June's own documentation states a new or factory-reset oven **requires** a
   Wi-Fi connection and a software download on first boot. This is the brick
-  risk: reset units after 2026-09-22 may not be recoverable.
+  risk: reset units after 2026-09-22 may not be recoverable. In firmware, only
+  builds flagged OTA-only refuse to continue; the dumped Gen 2 images lack the
+  flag, but the outcome of a reset is still unknown. Do not reset.
 - Three hardware generations under FCC grantee 2AJGA. Gen 1/2: NVIDIA Tegra K1,
   2 GB RAM, 8 GB flash. Gen 3 (2020, JCH03): MediaTek MT8385, 2 GB LPDDR4,
-  16 GB soldered eMMC. Firmware "juneOS" is AOSP-derived. Final firmware
-  1.24.1.34 — preserved privately by a former June engineer, never published.
+  16 GB soldered eMMC. Firmware "juneOS" is AOSP-derived. The latest build known
+  to us is 1.24.1.36 (built 2022-09-15, codename `meerkat`, Gen 2); a former June
+  engineer said he preserved 1.24.1.34 privately.
 
 Observed / derived (not by us — see References):
 - `keithah/homebridge-june-oven` contains a clean-room protocol spec verified
@@ -146,12 +149,14 @@ Same engineer, same threads — all first-hand, none independently verified:
 - Wi-Fi:
   - SSID patterns: none — there is no AP-mode provisioning. Wi-Fi credentials
     are typed on the oven's own touchscreen.
-  - mDNS / UPnP: none observed, none documented.
-  - Ports: one unverified community report of an open **TCP 8156** on the oven's
-    LAN interface. Unconfirmed, unidentified service. Treat as a hypothesis to
-    be settled by `nmap -sV` against a real oven, not as a fact.
-- Cloud: discovery is not a scan at all. An owner obtains an 8-digit PIN from
-  the cloud, types it into the oven, and the oven's identity arrives via
+  - mDNS / UPnP: none observed. The Gen 2 firmware has code to register
+    `_june-oven._tcp` (54890) and `_june-oven-pair._tcp` (54891), never seen on air.
+  - DHCP hostname: the firmware sets `June-Oven`; not yet seen in a lease.
+  - Ports: **TCP 8156** was seen open for under a second at boot. Static analysis
+    ties it to a key-check service with no control function.
+- Cloud: discovery was not a scan at all. The cloud issued a 5-digit code, the
+  companion extended it to an 8-digit PIN (two random digits and a Damm check
+  digit), the owner typed that into the oven, and its identity arrived via
   `GET /2/devices/{deviceId}/associated`.
 
 ## Threat model + guardrails
@@ -193,12 +198,13 @@ Only the first needs no hardware. Experiment 4 is new and cheap.
    outranks everything below it: the DNS query log names the update host, which
    no amount of APK analysis can reach, and it is the one item here that becomes
    impossible on 2026-09-22. `docs/devices/june-oven-lan-recon.md` Tier 0.
-6) `python scripts/june_discover.py --address <ip>` — settles the port-8156
-   question and checks whether ADB-over-TCP really is absent. Expected to find
+6) `python scripts/june_discover.py --address <ip>` — checks for open ports and
+   whether ADB-over-TCP really is absent. Expected to find
    nothing; publish the nothing.
 7) Only with a spare oven and a bench: DNS-repoint `messaging.junelife.com` and
    walk the certificate ladder in `docs/devices/june-oven-lan-recon.md` Tier 2.
-   This decides whether any replacement cloud can ever work. **Out of scope for
+   Static analysis of Gen 2 firmware already says it cannot (the oven pins
+   June's certificate keys); this would confirm it on hardware. **Out of scope for
    Liberated Bread**, and — contrary to the research report — it is *not* racing
    the shutdown: you answer the DNS query yourself, so Weber is never in the
    path and the oven only has to keep dialling. Do experiment 5 first; this one
@@ -209,13 +215,12 @@ Only the first needs no hardware. Experiment 4 is new and cheap.
 Almost none — this protocol is documented, not hypothesised. The full wire
 format is in `../JUNE_OVEN_PLAN.md` §3. Genuinely open:
 
-- Does the **oven** pin TLS? (The *app* provably does — three hardcoded SPKI
-  pins. The oven is unmeasured.) Decides whether any replacement cloud is
-  reachable. Experiment 7.
-- What is TCP 8156? Experiment 6.
-- Where does the oven get the time, and what happens to TLS when its clock is
-  wrong after the cloud dies? May gate a replacement cloud independently of
-  pinning. Experiment 5 answers it for free.
+- Does the oven pin TLS on Gen 1 and Gen 3? Gen 2 does, by static analysis of
+  1.24.1.36: June's leaf key or the GoDaddy intermediate or root key, on REST and
+  WebSocket.
+- Where does the oven get the time? It starts at the firmware build date, and one
+  owner logged a DNS query for `time.android.com` at boot, but the time exchange
+  itself has not been captured.
 - Does a powered oven advertise over BLE at all? Expected answer: no. Settled by
   experiment 4; see "Bluetooth: intended, never shipped" above before spending
   any time here.
@@ -227,8 +232,8 @@ format is in `../JUNE_OVEN_PLAN.md` §3. Genuinely open:
   after 2026-09-22.
 
 ## Control surface inventory (what a replacement app must support)
-- **Onboarding/pairing**: generate PIN → display for the user to type on the
-  oven → act as SRP-6a *server* → seal `companion_info` → POST → wait for the
+- **Onboarding/pairing**: request the 5-digit code → build and display the
+  8-digit PIN for the user to type on the oven → wait for the first `10026` → act as SRP-6a *server* → seal `companion_info` → POST → wait for the
   second `10026` (never DELETE early) → resolve `oven_id` via `/associated`.
 - **Core controls (MVP)**: preheat (`11002`, mode + target temp), cancel
   (`11004`), set timer (`11006`), change target (`11005` — rejected mid-cook;
@@ -258,8 +263,9 @@ format is in `../JUNE_OVEN_PLAN.md` §3. Genuinely open:
 - [ ] Oven's DNS query log → the OTA host, unreachable by APK analysis
 - [ ] NTP behaviour and clock source
 - [ ] DHCP hostname / option-55 fingerprint / MAC OUI per generation
-- [ ] Port 8156 identification (`scripts/june_discover.py`)
-- [ ] Oven-side TLS trust behaviour (not deadline-bound — see experiment 7)
+- [x] Port 8156 identification (static analysis: key-check service, no control)
+- [x] Oven-side TLS trust behaviour, Gen 2 (static analysis: pinned); Gen 1 and
+      Gen 3 not examined
 
 ## Spec output (clean-room)
 - `device-specs/devices/june-oven.yaml`

@@ -113,7 +113,7 @@ device:
           current vendor app's connection-setup code.
         softap:
           ssid_prefix: "DYSON-"
-          ssid_examples: ["DYSON-XX-XXXXXXXX-475"]
+          ssid_examples: ["DYSON-XXX-XX-XXXXXXXX-475"]
           open_network: false
           passphrase_source: "Printed on the device sticker and on the spare label supplied in the box."
           port: 1883
@@ -245,13 +245,112 @@ device:
       of stickerless machines should fetch and store it while the account
       API still answers.
 
+  # Two ways to name a machine. The product-type entries come first: the type is
+  # the start of the mDNS instance name and the first level of every topic, and
+  # it alone decides which state keys the machine takes (Link or later
+  # generation, see protocol_details.state_keys). The serial-prefix entries
+  # after them do not say which generation a machine is, so no entity is scoped
+  # to them. Names and generations are reported (libdyson, libpurecool and
+  # static analysis of the vendor app), not checked on hardware.
   variants:
+    - model: "455"
+      name: "Dyson Pure Hot+Cool Link"
+      identification:
+        mdns_instance_pattern: "455_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Link-generation state keys (fmod)."
+        - "Has a heater (hmod, hmax)."
+    - model: "469"
+      name: "Dyson Pure Cool Link Desk"
+      identification:
+        mdns_instance_pattern: "469_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Link-generation state keys (fmod)."
+    - model: "475"
+      name: "Dyson Pure Cool Link"
+      identification:
+        mdns_instance_pattern: "475_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Link-generation state keys (fmod)."
+    - model: "358"
+      name: "Dyson Pure Humidify+Cool"
+      identification:
+        mdns_instance_pattern: "358_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+    - model: "358E"
+      name: "Dyson Purifier Humidify+Cool Formaldehyde (PH04)"
+      identification:
+        mdns_instance_pattern: "358E_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+    - model: "358K"
+      name: "Dyson Humidify+Cool family (358K)"
+      identification:
+        mdns_instance_pattern: "358K_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+        - "Product type found in the vendor app; its retail name is not established."
+    - model: "438"
+      name: "Dyson Pure Cool (TP04)"
+      identification:
+        mdns_instance_pattern: "438_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+    - model: "438E"
+      name: "Dyson Pure Cool Formaldehyde"
+      identification:
+        mdns_instance_pattern: "438E_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+    - model: "438K"
+      name: "Dyson Pure Cool family (438K)"
+      identification:
+        mdns_instance_pattern: "438K_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+        - "Product type found in the vendor app; its retail name is not established."
+    - model: "520"
+      name: "Dyson Pure Cool Desk"
+      identification:
+        mdns_instance_pattern: "520_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+    - model: "527"
+      name: "Dyson Pure Hot+Cool"
+      identification:
+        mdns_instance_pattern: "527_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+        - "Has a heater (hmod, hmax)."
+    - model: "527E"
+      name: "Dyson Pure Hot+Cool (newer)"
+      identification:
+        mdns_instance_pattern: "527E_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+        - "Has a heater (hmod, hmax)."
+    - model: "527K"
+      name: "Dyson Pure Hot+Cool family (527K)"
+      identification:
+        mdns_instance_pattern: "527K_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
+        - "Has a heater (hmod, hmax)."
+        - "Product type found in the vendor app; its retail name is not established."
+    - model: "664"
+      name: "Dyson Purifier Big+Quiet (BP02/BP03/BP04)"
+      identification:
+        mdns_instance_pattern: "664_*._dyson_mqtt._tcp.local."
+      characteristics:
+        - "Later-generation state keys (fpwr and auto)."
     - model: "F3H"
       name: "Dyson Pure Cool"
       identification:
         mdns_instance_pattern: "<productType>_F3H-*._dyson_mqtt._tcp.local."
       characteristics:
         - "Air purifier and fan with local MQTT broker."
+        - "The product type of the F3H unit probed below was not recorded, so its key generation is unknown."
     - model: "PE6"
       name: "Dyson Pure Hot+Cool Link"
       identification:
@@ -301,9 +400,10 @@ mqtt:
   # the spec rather than inferring it from the port number.
   transport_security: "plaintext"
   auth:
-    # A readings-only device: no command names the broker login via a
-    # `credential:` parameter, so declare it here — otherwise the app has no
-    # credentials card and the readings stay unknown. The login is REQUIRED
+    # The commands name only the serial (`credential:username`) and the product
+    # type, because those are in the topic. The password appears in no command,
+    # so the broker login is declared here, with the derivation the client
+    # applies. Readings need the same login. The login is REQUIRED
     # (CONNACK 4 on a bad username/password, verified live 2026-08-14); the
     # client id is arbitrary (the broker accepts any).
     client_id: "generated"
@@ -333,6 +433,39 @@ mqtt_topics:
       wire.
     payload_format:
       encoding: "json"
+      # Message shapes: reported. From published third-party logs of a 438 and
+      # humidifier models, libdyson and static analysis of the vendor app; none
+      # captured from this project's hardware.
+      fields:
+        - name: "msg"
+          type: "string"
+          description: >
+            Message type. CURRENT-STATE: the full state, sent in answer to
+            REQUEST-CURRENT-STATE. STATE-CHANGE: the same keys after a change,
+            each value an [old, new] pair. ENVIRONMENTAL-CURRENT-SENSOR-DATA:
+            sensor readings in `data`. A CURRENT-FAULTS message also exists,
+            but which topic carries it is not established.
+        - name: "time"
+          type: "string"
+          description: "UTC time of the message, e.g. 2026-01-01T12:00:00.000Z."
+        - name: "mode-reason"
+          type: "string"
+          description: "State messages only. What caused the mode: LAPP is the app on the local link, RAPP the app through the cloud; NONE is also seen."
+        - name: "product-state"
+          type: "object"
+          description: >
+            State messages only. State key to value; every value is a string.
+            In CURRENT-STATE a value is a plain string ("ON"); in STATE-CHANGE
+            it is a two-element array ["OFF", "ON"], and the second element is
+            the current value. A client must handle both. Keys are listed in
+            protocol_details.state_keys.
+        - name: "data"
+          type: "object"
+          description: >
+            ENVIRONMENTAL-CURRENT-SENSOR-DATA only. Sensor key to value, every
+            value a string: a zero-padded decimal number, or OFF, INIT or FAIL
+            when there is no reading. Keys are listed in
+            protocol_details.sensor_keys.
   - topic: "{productType}/{serial}/status/connection"
     name: "Connection Status"
     direction: "subscribe"
@@ -367,44 +500,590 @@ mqtt_topics:
   - topic: "{productType}/{serial}/command"
     name: "Command"
     direction: "publish"
-    description: "Command topic for mode, power, fan speed, oscillation, auto mode, and humidifier controls. Messages are a JSON envelope {msg, time, mode-reason, ...}: state changes use msg STATE-SET with a data map of state keys to new values; REQUEST-CURRENT-STATE asks the machine to republish its status."
-    qos: 0
+    description: "Command topic for mode, power, fan speed, oscillation, auto mode, and humidifier controls. Messages are a JSON envelope {msg, time, mode-reason, ...}: state changes use msg STATE-SET with a data map of state keys to new values; REQUEST-CURRENT-STATE asks the machine to republish its status, and REQUEST-PRODUCT-ENVIRONMENT-CURRENT-SENSOR-DATA asks for the sensor readings. Both answers arrive on status/current. See commands."
+    qos: 1
     confidence: "medium"
     confidence_notes: >
-      The STATE-SET envelope is app-derived (vendor app message models),
-      not captured from hardware; the publish QoS is unconfirmed.
+      The STATE-SET envelope is app-derived (vendor app message models) and
+      matches libdyson; it was not captured from hardware. QoS 1 is
+      app-derived too and matches libdyson's STATE-SET. libdyson sends the two
+      requests at QoS 0. Neither was observed on the wire.
     payload_format:
       encoding: "json"
 
+# Every command is one JSON message, sent bare as the MQTT payload, on the one
+# command topic. State changes are
+# STATE-SET with only the keys that change. Two key sets exist: the link_*
+# commands are for product types 455, 469 and 475; the power, auto and speed
+# commands without that prefix are for 358/358E/358K, 438/438E/438K, 520,
+# 527/527E/527K and 664. Night mode and the sleep timer are the same on both.
+# Reported: libdyson and static analysis of the vendor app agree on the keys. No
+# command has been replayed on this project's hardware.
+commands:
+  request_current_state:
+    description: "Ask for the full state. The machine answers with CURRENT-STATE on status/current."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"REQUEST-CURRENT-STATE","time":"{time}"}'
+    parameters:
+      productType: &product_type_param
+        type: "string"
+        source: "credential:productType"
+        description: >
+          The machine's product type, e.g. 438 or 358E: the part of the mDNS
+          instance name before the underscore. It is also the last segment of
+          the setup SSID printed on the sticker.
+      serial: &serial_param
+        type: "string"
+        source: "credential:username"
+        description: >
+          The device serial number, which is also the MQTT username. It is the
+          part of the mDNS instance name after the underscore, and is printed
+          on the machine's sticker.
+      time: &time_param
+        type: "string"
+        required: true
+        description: >
+          The sender's clock in UTC at the moment of sending, as
+          YYYY-MM-DDTHH:MM:SSZ. The client fills this in; it is not a user
+          setting.
+    example_body: '{"msg":"REQUEST-CURRENT-STATE","time":"2026-01-01T12:00:00Z"}'
+    verification: "reported"
+  request_sensor_data:
+    description: "Ask for the sensor readings. The machine answers with ENVIRONMENTAL-CURRENT-SENSOR-DATA on status/current."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"REQUEST-PRODUCT-ENVIRONMENT-CURRENT-SENSOR-DATA","time":"{time}"}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  link_power_on:
+    description: "Link generation: turn the fan on in manual mode. Also how auto mode is left."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fmod":"FAN"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  link_power_off:
+    description: "Link generation: turn the fan off."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fmod":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  link_auto_on:
+    description: "Link generation: turn the fan on in auto mode."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fmod":"AUTO"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  link_set_speed:
+    description: "Link generation: turn the fan on in manual mode at a chosen speed."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fmod":"FAN","fnsp":"{speed}"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+      speed: &speed_param
+        type: "string"
+        required: true
+        enum: ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"]
+        description: "Fan speed 1-10, sent as a four-digit zero-padded string."
+    example_body: '{"msg":"STATE-SET","time":"2026-01-01T12:00:00Z","mode-reason":"LAPP","data":{"fmod":"FAN","fnsp":"0005"}}'
+    verification: "reported"
+  link_oscillation_on:
+    description: "Link generation: start oscillation."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"oson":"ON"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  link_oscillation_off:
+    description: "Link generation: stop oscillation."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"oson":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  power_on:
+    description: "Later generation: turn the fan on."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fpwr":"ON"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  power_off:
+    description: "Later generation: turn the fan off."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fpwr":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  auto_on:
+    description: "Later generation: turn auto mode on."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"auto":"ON"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  auto_off:
+    description: "Later generation: turn auto mode off."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"auto":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  set_speed:
+    description: "Later generation: turn the fan on at a chosen speed."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"fpwr":"ON","fnsp":"{speed}"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+      speed: *speed_param
+    example_body: '{"msg":"STATE-SET","time":"2026-01-01T12:00:00Z","mode-reason":"LAPP","data":{"fpwr":"ON","fnsp":"0005"}}'
+    verification: "reported"
+  set_oscillation:
+    description: "Later generation: start or stop oscillation, using the spelling the machine itself reports."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"oson":"{oscillation}"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+      oscillation:
+        type: "string"
+        required: true
+        enum: ["ON", "OFF", "OION", "OIOF"]
+        description: >
+          Read the current product-state.oson first. If it is OION or OIOF,
+          send OION to start and OIOF to stop. If it is ON or OFF, send ON to
+          start and OFF to stop.
+    notes: >
+      Machines of one product type differ: a 2019 log of a 438 reports OIOF,
+      later ones report ON and OFF. That is why there is no fixed on or off
+      command, and why the fan entity does not bind set_oscillating. The fan
+      should be on first. libdyson also sends fpwr ON and the angle keys
+      (ancp, osal, osau) when it starts oscillation.
+    verification: "reported"
+  night_mode_on:
+    description: "Turn night mode on (both generations)."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"nmod":"ON"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  night_mode_off:
+    description: "Turn night mode off (both generations)."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"nmod":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  set_sleep_timer:
+    description: "Turn the machine off after a number of minutes (both generations)."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"sltm":"{minutes}"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+      minutes:
+        type: "string"
+        required: true
+        min_length: 4
+        max_length: 4
+        description: "Minutes as a four-digit zero-padded string, 0001 to 0540 (the range libdyson accepts)."
+    verification: "reported"
+  sleep_timer_off:
+    description: "Cancel the sleep timer (both generations)."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"sltm":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  heat_on:
+    description: "Turn heating on. Only on machines with a heater: 455, 527, 527E and 527K."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"hmod":"HEAT"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  heat_off:
+    description: "Turn heating off. Only on machines with a heater: 455, 527, 527E and 527K."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"hmod":"OFF"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+    verification: "reported"
+  set_heat_target:
+    description: "Turn heating on with a target temperature. Only on machines with a heater: 455, 527, 527E and 527K."
+    transport: "mqtt"
+    path: "{productType}/{serial}/command"
+    body: '{"msg":"STATE-SET","time":"{time}","mode-reason":"LAPP","data":{"hmod":"HEAT","hmax":"{target}"}}'
+    parameters:
+      productType: *product_type_param
+      serial: *serial_param
+      time: *time_param
+      target:
+        type: "string"
+        required: true
+        min_length: 4
+        max_length: 4
+        description: >
+          Target temperature in kelvin times 10, as four digits. 20 C is
+          293.15 K, sent as 2932. libdyson accepts 274 to 310 K (2740 to 3100).
+    verification: "reported"
+
+# Entities are scoped by product type because the state keys differ between
+# generations. product-state paths come from the state messages and data paths
+# from ENVIRONMENTAL-CURRENT-SENSOR-DATA, all on the one topic. In a STATE-CHANGE
+# message each product-state value is an [old, new] pair: use the second element.
 entities:
   - platform: "fan"
     name: "Purifier Fan"
+    variants: ["455", "469", "475"]
     state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.fmod"
+      on_when: "FAN or AUTO"
+    commands:
+      turn_on: "link_power_on"
+      turn_off: "link_power_off"
     notes: >
-      NO COMMAND BINDINGS, recorded rather than guessed. An earlier revision
-      bound turn_on / turn_off / set_percentage / set_oscillating, all four
-      to the same "{productType}/{serial}/command" MQTT topic — a topic is
-      not a command, and on this device every command is that one topic with
-      the direction living in the STATE-SET payload. Which state keys carry
-      power, speed and oscillation was never recovered, so the four roles
-      were indistinguishable and a consumer could not turn this fan on from
-      the spec alone; the role map was deleted as the honest state rather
-      than left pointing at prose. Do not fill commands in from another
-      Dyson generation: the key names differ across product types. Capture a
-      STATE-SET publish from the app for this productType and add discrete
-      commands whose arguments are already chosen, the way spec-format.md
-      describes — then re-bind the roles to them.
-  - platform: "sensor"
-    name: "Air Quality"
+      Link generation. fmod is power and auto mode in one key, so the fan is on
+      for both FAN and AUTO. The key names differ between generations; choose
+      by the product type, never by the serial prefix. Reported by libdyson and
+      the vendor app; no command has been replayed on hardware. Speed is the
+      Fan Speed select. Oscillation is the Oscillation switch.
+  - platform: "fan"
+    name: "Purifier Fan"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
     state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.fpwr"
+      on_value: "ON"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+    notes: >
+      Later generation. The key names differ between generations; choose by the
+      product type, never by the serial prefix. Reported by libdyson and the
+      vendor app; no command has been replayed on hardware. Speed is the Fan
+      Speed select. Oscillation is not bound because the value to send depends
+      on what the machine reports; see commands.set_oscillation.
+  - platform: "select"
+    name: "Fan Speed"
+    variants: ["455", "469", "475"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "product-state.fnsp"
+      options:
+        "0001": "1"
+        "0002": "2"
+        "0003": "3"
+        "0004": "4"
+        "0005": "5"
+        "0006": "6"
+        "0007": "7"
+        "0008": "8"
+        "0009": "9"
+        "0010": "10"
+    commands:
+      select_option: "link_set_speed"
+    notes: >
+      fnsp reads AUTO while auto mode picks the speed. Choosing a speed also
+      turns the fan on.
+  - platform: "select"
+    name: "Fan Speed"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "product-state.fnsp"
+      options:
+        "0001": "1"
+        "0002": "2"
+        "0003": "3"
+        "0004": "4"
+        "0005": "5"
+        "0006": "6"
+        "0007": "7"
+        "0008": "8"
+        "0009": "9"
+        "0010": "10"
+    commands:
+      select_option: "set_speed"
+    notes: >
+      fnsp reads AUTO while auto mode picks the speed. Choosing a speed also
+      turns the fan on.
+  - platform: "switch"
+    name: "Auto Mode"
+    variants: ["455", "469", "475"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.fmod"
+      on_value: "AUTO"
+    commands:
+      turn_on: "link_auto_on"
+      turn_off: "link_power_on"
+    notes: >
+      Leaving auto mode puts the fan in manual mode (FAN), so it keeps running.
+  - platform: "switch"
+    name: "Auto Mode"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.auto"
+      on_value: "ON"
+    commands:
+      turn_on: "auto_on"
+      turn_off: "auto_off"
+  - platform: "switch"
+    name: "Oscillation"
+    variants: ["455", "469", "475"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.oson"
+      on_value: "ON"
+    commands:
+      turn_on: "link_oscillation_on"
+      turn_off: "link_oscillation_off"
+  - platform: "switch"
+    name: "Night Mode"
+    variants: ["455", "469", "475", "358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.nmod"
+      on_value: "ON"
+    commands:
+      turn_on: "night_mode_on"
+      turn_off: "night_mode_off"
+  - platform: "switch"
+    name: "Heat"
+    variants: ["455", "527", "527E", "527K"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      is_on: "product-state.hmod"
+      on_value: "HEAT"
+    commands:
+      turn_on: "heat_on"
+      turn_off: "heat_off"
+    notes: >
+      The target temperature is commands.set_heat_target; it is read back from
+      product-state.hmax in kelvin times 10.
+  - platform: "sensor"
+    name: "PM2.5"
+    device_class: "pm25"
+    unit: "µg/m³"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.pm25"
+    notes: >
+      Reads OFF, INIT or FAIL when there is no reading.
+  - platform: "sensor"
+    name: "PM10"
+    device_class: "pm10"
+    unit: "µg/m³"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.pm10"
+    notes: >
+      Reads OFF, INIT or FAIL when there is no reading.
+  - platform: "sensor"
+    name: "VOC Level"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.va10"
+    notes: >
+      Reads OFF, INIT or FAIL when there is no reading. No unit: libdyson's
+      comments say micrograms per cubic metre, but the vendor app bounds the
+      value at 0-99.
+  - platform: "sensor"
+    name: "NO2 Level"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.noxl"
+    notes: >
+      Reads OFF, INIT or FAIL when there is no reading. No unit: libdyson's
+      comments say micrograms per cubic metre, but the vendor app bounds the
+      value at 0-99.
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "K"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.tact"
+      scale: 0.1
+    notes: >
+      Kelvin times 10: 2924 is 292.4 K, or 19.25 C. Reads OFF, INIT or FAIL
+      when there is no reading.
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.hact"
+    notes: >
+      Reads OFF, INIT or FAIL when there is no reading.
+  - platform: "sensor"
+    name: "HEPA Filter Life"
+    unit: "%"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "product-state.hflr"
+  - platform: "sensor"
+    name: "Carbon Filter Life"
+    unit: "%"
+    variants: ["358", "358E", "358K", "438", "438E", "438K", "520", "527", "527E", "527K", "664"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "product-state.cflr"
+    notes: >
+      Reads INV on machines with a combined filter; use HEPA Filter Life there.
+  - platform: "sensor"
+    name: "Dust Level"
+    variants: ["455", "469", "475"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.pact"
+    notes: >
+      A level with no unit, 0-9 in the vendor app. Reads OFF, INIT or FAIL when
+      there is no reading.
+  - platform: "sensor"
+    name: "VOC Level"
+    variants: ["455", "469", "475"]
+    state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "data.vact"
+    notes: >
+      A level with no unit, 0-9 in the vendor app. Reads OFF, INIT or FAIL when
+      there is no reading.
   - platform: "sensor"
     name: "Filter Life"
+    unit: "h"
+    variants: ["455", "469", "475"]
     state_topic: "{productType}/{serial}/status/current"
+    state_mapping:
+      value: "product-state.filf"
+    notes: >
+      Hours remaining, not a percentage.
+
+protocol_details:
+  # Reported: libdyson, published third-party logs and static analysis of the
+  # vendor app. Keys marked `link` belong to product types 455, 469 and 475;
+  # `later` to 358/358E/358K, 438/438E/438K, 520, 527/527E/527K and 664.
+  state_keys:
+    verification: "reported"
+    encoding: "Every value is a JSON string. Numbers are decimal and zero-padded to four digits."
+    keys:
+      - {key: "fmod", generation: "link", values: "FAN, AUTO, OFF", meaning: "Power and auto mode together."}
+      - {key: "fpwr", generation: "later", values: "ON, OFF", meaning: "Power."}
+      - {key: "auto", generation: "later", values: "ON, OFF", meaning: "Auto mode."}
+      - {key: "fnsp", generation: "both", values: "0001-0010; AUTO on read", meaning: "Fan speed."}
+      - {key: "oson", generation: "both", values: "link: ON, OFF; later: ON, OFF or OION, OIOF", meaning: "Oscillation. See commands.set_oscillation for which pair to send."}
+      - {key: "nmod", generation: "both", values: "ON, OFF", meaning: "Night mode."}
+      - {key: "sltm", generation: "both", values: "0001-0540 minutes, or OFF", meaning: "Sleep timer. Read back in the data object of the sensor message as well."}
+      - {key: "fdir", generation: "later", values: "ON = front, OFF = back", meaning: "Airflow direction."}
+      - {key: "ancp", generation: "later", values: "CUST = custom range; other presets exist", meaning: "Oscillation range preset."}
+      - {key: "osal", generation: "later", values: "four-digit degrees", meaning: "Lower oscillation angle, used with ancp CUST."}
+      - {key: "osau", generation: "later", values: "four-digit degrees", meaning: "Upper oscillation angle, used with ancp CUST."}
+      - {key: "qtar", generation: "link", values: "0001 (very sensitive) to 0004 (good), or OFF", meaning: "Air quality target."}
+      - {key: "hmod", generation: "both, heaters only", values: "HEAT, OFF", meaning: "Heating."}
+      - {key: "hmax", generation: "both, heaters only", values: "kelvin times 10, 2740-3100", meaning: "Target temperature."}
+      - {key: "filf", generation: "link", values: "hours", meaning: "Filter life remaining. Read-only."}
+      - {key: "hflr", generation: "later", values: "percent", meaning: "HEPA filter life remaining. Read-only."}
+      - {key: "cflr", generation: "later", values: "percent, or INV with a combined filter", meaning: "Carbon filter life remaining. Read-only."}
+      - {key: "rstf", generation: "link", values: "RSTF", meaning: "Write-only. Resets the filter life counter."}
+      - {key: "rscf", generation: "later", values: "RSTF", meaning: "Write-only. Resets the carbon filter life counter."}
+      - {key: "rshf", generation: "later", values: "RSTF", meaning: "Write-only. Resets the HEPA filter life counter."}
+    notes: >
+      Community libraries send rstf to every model. The vendor app uses rstf
+      only for the Link generation and resets the two filters of later machines
+      separately with rscf and rshf, so do not use rstf there.
+  sensor_keys:
+    verification: "reported"
+    encoding: "Strings: zero-padded decimal, or OFF, INIT or FAIL when there is no reading."
+    keys:
+      - {key: "pact", generation: "link", range: "0-9", meaning: "Dust level, no unit."}
+      - {key: "vact", generation: "link", range: "0-9", meaning: "VOC level, no unit."}
+      - {key: "pm25", generation: "later", unit: "µg/m³", meaning: "PM2.5."}
+      - {key: "pm10", generation: "later", unit: "µg/m³", meaning: "PM10."}
+      - {key: "va10", generation: "later", range: "0-99, unit not established", meaning: "VOC level."}
+      - {key: "noxl", generation: "later", range: "0-99, unit not established", meaning: "NO2 level."}
+      - {key: "hcho", generation: "later, formaldehyde models", range: "0-99, unit not established", meaning: "Formaldehyde level."}
+      - {key: "tact", generation: "later", unit: "K", scale: 0.1, meaning: "Temperature. libdyson reads it on Link machines too."}
+      - {key: "hact", generation: "later", unit: "%", meaning: "Relative humidity. libdyson reads it on Link machines too."}
+
+remaining_unknowns:
+  - "No accepted login, STATE-SET or sensor reading has been exercised on this project's hardware."
+  - "The product type, and so the key generation, of the F3H and PE6 units probed here."
+  - "Which topic carries CURRENT-FAULTS."
+  - "The units of va10, noxl and hcho."
 
 helpful_urls:
   - url: "https://www.home-assistant.io/integrations/dyson/"
-    title: "Home Assistant Dyson integration"
-    description: "HA core integration speaking this same local MQTT protocol to Dyson purifiers/fans once device credentials are known."
+    title: "Home Assistant Dyson integration (removed)"
+    description: "Page of the former HA core integration for this local MQTT protocol. Home Assistant removed it in 2024.1; the maintained projects are the libdyson-wg group's libdyson-neon library and ha-dyson custom integration."
   - title: "Dyson Pure Cool tower operating manual (PDF, vendor-hosted)"
     url: "https://www.dyson.com/content/dam/dyson/maintenance/user-guides/en_anz/air-treatment/ANZ_Pure_Cool_Tower_OPMAN.pdf"
     kind: "manual"

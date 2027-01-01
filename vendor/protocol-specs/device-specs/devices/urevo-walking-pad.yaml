@@ -14,6 +14,8 @@
 #   the app's internal names are paraphrased by role rather than quoted.
 #   All frame bytes below come from that disassembly, not from on-device captures:
 #   nothing here is hardware-confirmed yet (no HCI snoop on a real pad).
+#   App version analysed: 3.6.22. The store listed 4.2.0 (2026-09-20) later;
+#   that version has not been analysed.
 
 device:
   name: "UREVO walking pad family (URTM*/SYWP* under-desk treadmills)"
@@ -30,7 +32,9 @@ device:
     UREVO's walking pads / under-desk treadmills (model numbers seen in the
     app: URTM012, URTM018, URTM022, URTM023, URTM024, URTM029, URTM030,
     URTM041, SYWP006; retail families include SpaceWalk, Strol and CyberPad)
-    are controlled over BLE by the official UREVO app. The
+    are controlled over BLE by the official UREVO app. This analysis is of
+    app version 3.6.22; the store listed 4.2.0 (2026-09-20) later, and that
+    version is unanalysed. The
     manufacturer is alive and shipping; this is a cloud-independence spec:
     the app ties account, workout history, OTA and per-model metadata to the
     UREVO cloud (service.urevosports.com), while the control plane is local
@@ -38,38 +42,50 @@ device:
     the treadmill code paths — control appears to be open to any central in
     range, as with other walking-pad brands.
 
+    Model numbers and retail names, from the manuals: URTM018 = Spacewalk 1,
+    URTM022 = SP1 Lite, URTM023 = Strol 1E, URTM026 = SpaceWalk E4W,
+    URTM028 = SpaceWalk E3 (manual incline). URTM026 and URTM028 are retail
+    models only: neither string appears in app 3.6.22. The FCC grantee is
+    Shenzhen Yile Dynamic Technology (grantee code 2A8UT). The 2.4 GHz
+    grants are 2A8UT-URTM018, 2A8UT-URTM01801 (the SP1) and 2A8UT-URTM028.
+    The grants 2A8UT-URTM023 and 2A8UT-URRCS02
+    cover a 433.92 MHz remote control, so they are not evidence of
+    Bluetooth, and they show that the remote is not a BLE device.
+
     The app's BLE layer routes a discovered peripheral to one of several
-    protocol handlers. Three of them cover treadmills; the short names FTMS,
-    FT and UR below are this spec's own labels for the three wire protocols,
-    not the app's:
+    protocol handlers. Two wire protocols cover treadmills; the short names
+    FTMS and UR below are this spec's own labels for them, not the app's.
+    The app checks the advertised name first: a URTM* or SYWP* name always
+    selects UR, even if the pad also advertises 0x1826.
 
     1. FTMS — standard Bluetooth Fitness
        Machine Service 0x1826. Selected when the advertisement carries
-       0x1826. Characteristic set confirmed by the handler's UUID accessors:
+       0x1826 and no name rule matched first. The advertised names of these
+       models are unknown. Characteristic set confirmed by the handler's UUID accessors:
        write 0x2AD9 (Control Point), notify 0x2ACD (Treadmill Data),
        0x2ADA (Fitness Machine Status) and 0x2AD3 (Training Status), plus
        reads of 0x2AD4 (Supported Speed Range) and 0x2AD5 (Supported
        Inclination Range). No vendor pre-amble or private characteristic
        exists in this path — treat it as plain FTMS 1.0.
 
-    2. FT proprietary — private service
-       0xFFF0, write 0xFFF2, notify 0xFFF1. Speaks the Frame-A frame
-       grammar (below) with command class 0x44. Model-specific subclasses
-       exist in the binary (eleven of them, keyed by model) and are
-       selected from per-model config.
+    2. UR proprietary — UREVO's own treadmill protocol, matched by
+       advertised-name prefix URTM* / SYWP* at handler-selection time.
+       Private service 0xFFF0, write 0xFFF2, notify 0xFFF1. Speaks the
+       Frame-A grammar (below) with command class 0x53, plus a second frame
+       family, Frame B, (0x5A 0xA5 header, >= 11 bytes) used at least for
+       the controller version-info query. The exact name URTM018 goes to one
+       handler and every other URTM*/SYWP* name to a second one; the second
+       adds an OTA channel, service 0xFEE0 with write 0xFEE2 and notify
+       0xFEE1, which carries the Frame-B query. Correction: this spec used
+       to say the app holds no UUIDs for this class and that they had to be
+       captured from hardware. It does hold them, as constants in each
+       handler; none has been confirmed on a real pad.
 
-    3. UR proprietary — UREVO's own treadmill protocol, matched by
-       advertised-name prefix URTM* / SYWP* at handler-selection time. Speaks the same Frame-A grammar with
-       command class 0x53, plus a second frame family, Frame B,
-       (0x5A 0xA5 header, >= 11 bytes) used at least for the controller
-       version-info query. NOTA BENE: no GATT service/characteristic UUID
-       constants exist in the binary for this class (verified 2026-08-12 by
-       full string-table enumeration of the snapshot: the only 16-bit GATT
-       UUIDs present are 0x180A, 0x1826, 0x2A23-0x2A29, 0x2ACD/2AD3/2AD4/
-       2AD5/2AD9/2ADA, 0xFEE0-0xFEE2, 0xFFF0-0xFFF2) — the app binds the
-       UR characteristics by GATT enumeration and/or per-model cloud config.
-       The UR service/characteristic UUIDs must be captured
-       from hardware (HCI snoop); do not guess them.
+    Command class 0x44 (with 0x41-0x43) is UREVO's exercise-bike protocol and
+    is out of scope. It uses the same 0xFFF0 service and Frame-A grammar, but
+    the app selects it only for the names TF04-S201-3181 and URSB005 (the
+    Kardio T2S spin bike). An earlier version of this spec listed it as a
+    third treadmill protocol; do not send 0x44 frames to a treadmill.
 
     Relationship to KingSmith WalkingPad (see kingsmith-walkingpad.yaml):
     none at the protocol level. The KingSmith WiLink service 0xFE00, the
@@ -89,10 +105,8 @@ device:
     authentication, so anyone in radio range can issue start/speed commands
     once the frame bytes are confirmed against hardware.
 
-    Cloud dependency: none for control once the GATT endpoints are known.
-    The UR class's reliance on cloud per-model config for
-    endpoint discovery is the one soft spot — capture the endpoints once
-    and the cloud is no longer needed. Cloud surface seen in the binary
+    Cloud dependency: none for control. The GATT endpoints are constants in
+    the app, not cloud configuration. Cloud surface seen in the binary
     (app-side; nothing the pad itself contacts): API hosts
     service.urevosports.com and urevo.urevosports.com (HTTPS), H5 pages on
     h5.urevosports.com, plus two hardcoded plain-HTTP IP endpoints
@@ -107,33 +121,33 @@ device:
     notes: >
       Require a UREVO-family advertised name before selecting this spec.
       Generic FTMS 0x1826 and the widely shared 0xFFF0 service are protocol-
-      routing signals after that family match, never identity evidence.
-      UR-protocol models do not expose their service UUID as a constant in
-      the app; enumerate services after connect. Whether UR-class pads
-      advertise 0xFFF0 (or anything else) is unknown; their service and
-      characteristic UUIDs must come from hardware capture, not from this
-      list.
+      routing signals, never identity evidence.
+      The app checks the name first, so a URTM*/SYWP* pad always uses the UR
+      protocol on service 0xFFF0, whatever it advertises. 0x1826 selects
+      FTMS only for other names, and the names that FTMS-generation models
+      advertise are unknown, so these prefixes will not find them. Within UR,
+      the exact name URTM018 has its own handler (no 0xFEE0 channel); all
+      other URTM*/SYWP* names share a second one. Whether UR pads advertise
+      0xFFF0, or only expose it after connect, is unknown.
   variants:
     - model: "FTMS"
       identification:
         service_uuids:
           - "00001826-0000-1000-8000-00805f9b34fb"
       notes: >
-        Standard Fitness Machine Service generation, selected when the
-        advertisement carries 0x1826 after the UREVO family-name match.
-    - model: "FT"
-      notes: >
-        FT proprietary generation: service 0xFFF0, Frame-A grammar with
-        command class 0x44.
+        Standard Fitness Machine Service generation. The app selects it when
+        the advertisement carries 0x1826 and the name matched no earlier
+        rule, so never for a URTM*/SYWP* name. Which names these models
+        advertise is unknown.
     - model: "UR"
       identification:
         local_name_prefix: "URTM"
       notes: >
         UR proprietary generation, matched by advertised-name prefix at
         handler-selection time. Top-level identification also covers the
-        SYWP* prefix (SYWP006), which belongs to this same family. No GATT
-        service UUID is known for this class (see device notes); endpoints
-        must be enumerated after connect.
+        SYWP* prefix (SYWP006), which belongs to this same family. Service
+        0xFFF0, write 0xFFF2, notify 0xFFF1; every model except URTM018 also
+        has the 0xFEE0 OTA channel in the app's handler.
 
   setup:
     required: false
@@ -149,10 +163,9 @@ device:
       - type: ble_direct
         description: >
           Connect over GATT. FTMS models: standard FTMS flow (subscribe
-          0x2ACD/0x2ADA, write Control Point 0x2AD9). FT models: enable
-          notify on 0xFFF1, write Frame-A frames to 0xFFF2. UR models
-          (URTM*/SYWP*): enumerate services, pick the write + notify
-          characteristic pair, speak Frame-A (class 0x53) frames.
+          0x2ACD/0x2ADA, write Control Point 0x2AD9). UR models
+          (URTM*/SYWP*): enable notify on 0xFFF1, write Frame-A (class 0x53)
+          frames to 0xFFF2, both on service 0xFFF0.
         verified: false
         ble:
           pairing_required: false
@@ -161,9 +174,9 @@ device:
             actor: user
           - action: "Scan for the UREVO family-name prefixes URTM* / SYWP*; do not select this spec from generic 0x1826 or 0xFFF0 advertisements alone."
             actor: client
-          - action: "After that family match, connect and discover services; use 0x1826 to select FTMS, 0xFFF0 for FT, or the enumerated UR endpoints."
+          - action: "Connect and discover services. A URTM*/SYWP* name selects the UR protocol on service 0xFFF0, even if 0x1826 is also present; use FTMS on 0x1826 only for a UREVO pad with another name."
             actor: client
-          - action: "Enable notifications (0x2ACD/0x2ADA on FTMS, 0xFFF1 on FT, enumerated notify char on UR), then write commands (0x2AD9 / 0xFFF2 / enumerated write char)."
+          - action: "Enable notifications (0xFFF1 on UR, 0x2ACD/0x2ADA on FTMS), then write commands (0xFFF2 on UR, 0x2AD9 on FTMS)."
             actor: client
             expect: "Status notifications arrive; speed commands change belt speed. NOT yet confirmed on hardware."
     factory_reset:
@@ -225,7 +238,7 @@ services:
     name: "Fitness Machine Service (FTMS-generation models)"
     notes: >
       Standard Bluetooth FTMS, selected when the advertisement carries
-      0x1826. The full characteristic set below is confirmed by the
+      0x1826 and the name is not URTM*/SYWP*. The full characteristic set below is confirmed by the
       handler's UUID accessors in the app (each UUID string is referenced by
       the accessor for the corresponding characteristic). No vendor
       extension, pre-amble or private characteristic was found in this
@@ -308,19 +321,16 @@ services:
         properties: ["read"]
         notes: "Read by the app's supported-inclination-range routine; relevant on incline-capable models."
 
-  # ------------------------------------------- FT / UR proprietary BLE
+  # ------------------------------------------------ UR proprietary BLE
   - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
-    name: "Proprietary frame service (FT class; UR class endpoint TBD)"
+    name: "Proprietary frame service (UR class)"
     notes: >
       Private 16-bit service 0xFFF0, write 0xFFF2, notify 0xFFF1 — the
-      FT handler's service, write-characteristic and notify-characteristic
-      accessors reference exactly these UUIDs. This is the endpoint for the
-      FT class, which also covers that family's exercise bikes. The UR class
-      (name prefixes URTM*/SYWP*) speaks the SAME frame grammar — identical
-      builder and serialiser code — but no UUID constants
-      exist in the binary for it, so its GATT endpoints must come from
-      hardware capture; the UR command set is documented here because the
-      wire grammar is shared.
+      service, write-characteristic and notify-characteristic accessors of
+      both UR treadmill handlers return exactly these UUIDs. This is the
+      endpoint for all URTM*/SYWP* pads. UREVO's exercise bikes use the same
+      service and frame grammar with command classes 0x41-0x44, so a 0xFFF0
+      service alone does not say which commands apply.
 
       Frame A frame grammar (both directions; recovered from
       the frame builder, the frame factory and the checksum helper):
@@ -329,9 +339,9 @@ services:
 
       - byte 0 = 0x02 (frame start; the frame factory dispatches on
         first == 0x02 AND last == 0x03)
-      - byte 1 = command class (0x44 FT equipment, 0x53 UR treadmill,
-        0x50 config query, 0x51 status query; 0x40 also exists, purpose
-        unidentified)
+      - byte 1 = command class (0x53 UR treadmill, 0x50 config query,
+        0x51 status query, 0x40 treadmill light and switch configuration;
+        0x41-0x44 are exercise-bike classes, out of scope)
       - byte 2 = sub-command / action (optional; absent on the 0x51
         status query)
       - payload = zero or more parameter bytes
@@ -341,7 +351,8 @@ services:
         XOR 0x5A)
       - last byte = 0x03 (frame end)
 
-      A second frame family, Frame B, carries version/OTA traffic. Its
+      A second frame family, Frame B, carries version/OTA traffic. On
+      treadmills the app sends it on the 0xFEE0 service, not here. Its
       full layout is recovered (the builder, serialiser, parser and CRC helper):
 
         5A A5 <f1> <f2> <f3> <cmd> <sub> <len u16-LE> <data...> <crc u16-LE>
@@ -362,16 +373,22 @@ services:
 
       Frame-B response keys seen in the app's response dispatch:
       1001 -> OTA major version (treadmill and massager V2);
-      1002/1003/1004 -> OTA update start / write / exit (massager V2 only —
-      no treadmill OTA-push commands exist in this app version).
+      1002/1003/1004 -> OTA update start / write / exit (only the massager
+      V2 handler has commands for these — no treadmill OTA-push commands
+      exist in this app version).
 
-      Speed/slope encoding: the set-speed-and-slope builder converts the
-      display speed via the app's km/h conversion (slope via the symmetric
-      inverse), which divide by a per-unit factor read from a runtime
-      unit-config map (keys 'kmh' / 'slope', default 1.0 when unset). The
-      absolute speed step (0.1 km/h or otherwise) is therefore not a fixed
-      constant in the binary — read it from the 0x50 speed-config response
-      on hardware.
+      Speed/slope encoding: one byte each, in tenths. The factor is a
+      constant in the app, 0.1 for both, on URTM018 and on every other UR
+      model. The speed is in the unit the pad is set to, km/h or mph: the app
+      sends the displayed number without converting it, and its fallback
+      range is 1.0 to 6.0 for a km/h pad and 0.6 to 4.0 for a mph one. So
+      byte 0x1E is 3.0 km/h on one pad and 3.0 mph (4.8 km/h) on another.
+      Do not label it km/h without knowing which.
+
+      Starting: the app starts a pad that reports standby with
+      ur_training_prepared and sends nothing else to set the belt going. It
+      shows a countdown, asks for the speed range, and waits. Resuming a
+      paused pad is the separate ur_training_continue.
     characteristics:
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "Status / response notifications"
@@ -386,28 +403,47 @@ services:
             51   (no sub) -> status report
             53 01 -> prepared/ready ack   53 02 -> set-speed-and-slope ack
             53 03 -> stop ack             53 04 -> BLE-link state report
-            53 09 -> start ack            53 0A -> pause ack
+            53 09 -> resume ack           53 0A -> pause ack
             50 00 -> version info         50 02 -> speed configuration
             50 03 -> slope configuration
             50 04 -> mileage / odometer
-            53 10 -> dot-matrix screen contents  (UR class only)
-            53 11 -> dot-matrix screen write ack (UR class only)
-            10 01 -> OTA major version            (Frame-B frame)
+            53 10 -> dot-matrix screen contents  (not URTM018)
+            53 11 -> dot-matrix screen write ack (not URTM018)
 
-          The FT and UR treadmill classes share this map: the keys are
-          namespaced per handler but resolve to the same parsers. Keys
+          The two UR treadmill handlers (URTM018, and all other
+          URTM*/SYWP* names) share this map: the keys are namespaced per
+          handler but resolve to the same parsers. The Frame-B key 10 01
+          (OTA major version, not URTM018) is expected on 0xFEE1 instead.
+          Keys
           50 00 (version info), 50 04 (mileage), 53 04 (BLE-link state),
           and the dot-matrix pair have no matching command builder in the
           UR path — either unsolicited / model-specific, or their builders
           are inlined elsewhere; treat as response-only until a sender is
-          confirmed. Per-field offsets inside these responses are not yet
-          recovered — parsing lives in the per-handler parse routine; needs
-          an HCI snoop or further disassembly.
+          confirmed.
 
-          Command class 0x40 (previously "purpose unidentified") is a
-          different product family: keys 4000-4004 map to parsers for
-          light set/get, switch-config get/set and an electrical-usage
-          query — a lighting/electrical accessory, not a treadmill.
+          Two layouts are recovered from the app's parsers, not from a
+          capture. Offsets count from the first byte after the key.
+            50 02  0: fastest speed, 1: slowest speed (tenths)
+            51     0: state, 1: speed (tenths), 2: slope (tenths),
+                   3-4: time, 5-6: distance, 7-8: energy in 0.1 kcal,
+                   9-10: steps (each uint16 little-endian)
+          Distance counts 0.01 km, or 0.001 km on URTM018. The state byte
+          is 0 standby, 1 stopped, 2 starting, 3 running, 4 slowing to a
+          stop, 5 error, 6 locked out, 9 prepared, 10 paused. A report this
+          long has at least 13 bytes after the key; shorter ones carry the
+          state and little else. The other layouts are not recovered.
+
+          Command class 0x40 is the treadmill's light and switch
+          configuration; an earlier version of this spec wrongly gave it to
+          a separate lighting product. The treadmill handlers send sub 0x00
+          (set light; carries r/g/b values below 256), sub 0x02 (get switch
+          configuration, see ur_get_switch_config) and sub 0x03 (set switch
+          configuration: auto-pause, half-screen, light, sound and unit
+          flags). Keys 40 00 to 40 03 map to the matching parsers (40 01 is
+          the light report). The payload layouts of sub 0x00 and sub 0x03
+          are not recovered, so no command is given for them. A 40 04
+          electrical-usage key also exists; which product sends it is not
+          established.
       - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
         name: "Command write"
         properties: ["write", "write_without_response"]
@@ -418,44 +454,74 @@ services:
           command builders — none of it has been
           exercised against real hardware yet.
 
-          The UR class's controller version-info query is a Frame-B frame
-          and is now fully recovered — see ur_get_controller_version below.
-          CRC-16/CCITT-FALSE over the first 9 bytes is 0x6F8C, appended
-          little-endian. The answer is the OTA-major-version report
-          (cmd 0x10 sub 0x01), NOT the Frame-A version info that answers
-          cmd 0x50 sub 0x00.
+          The controller version-info query is a Frame-B frame and does not
+          go here: the app writes it to 0xFEE2. See ur_get_controller_version
+          on service 0xFEE0.
         commands:
-          # ---- FT class (cmd class 0x44) ----
-          ft_prepared:
-            description: "FT class: prepare/ready the belt before a workout."
-            verification: "reported"
-            value: [0x02, 0x44, 0x01, 0x1F, 0x03]
-          ft_stop:
-            description: "FT class: stop the belt."
-            verification: "reported"
-            value: [0x02, 0x44, 0x04, 0x12, 0x03]
           # ---- UR treadmill class (cmd class 0x53) ----
           ur_training_prepared:
-            description: "UR class: enter prepared/ready state."
+            description: >
+              UR class: start the belt from standby. This is the whole of the
+              app's start: no other command follows it. Four uint16
+              little-endian targets end the workout when reached: energy,
+              time, distance, steps. A target of 0 is unset, and the app's
+              plain start leaves all four at 0, which is
+              02 53 01 00 00 00 00 00 00 00 00 0E 03. Each target defaults to
+              0 here, so the command needs no input. The app never sends the
+              payload-less 02 53 01 0E 03 that this spec used to list.
             verification: "reported"
-            value: [0x02, 0x53, 0x01, 0x0E, 0x03]
+            template: [0x02, 0x53, 0x01, "{target_kcal}", "{target_time}", "{target_distance}", "{target_steps}", "{checksum}", 0x03]
+            parameters:
+              target_kcal:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 65535
+                default: 0
+                description: "Target energy in 0.1 kcal; 0 is no target. For URTM018 the app sends its value unscaled."
+              target_time:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 65535
+                default: 0
+                description: "Target time; 0 is no target. For URTM018 the app divides its value by 60 first; for other models it sends the value as is. That suggests minutes on URTM018 and seconds elsewhere, which is an inference, not a recovered unit."
+              target_distance:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 65535
+                default: 0
+                description: "Target distance in 0.01 km; 0 is no target. For URTM018 the app sends its value unscaled."
+              target_steps:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 65535
+                default: 0
+                description: "Target step count; 0 is no target. Earlier versions of this spec called this field a workout mode, which it is not."
+              checksum:
+                type: "uint8"
+                auto: "checksum"
+                checksum_xor: 0x5A
           ur_set_speed_and_slope:
-            description: "UR class: set target belt speed and slope. Speed and slope are integer counts of the device-reported step (see service notes); slope 0 on flat models."
+            description: "UR class: set target belt speed and slope. Both are in tenths; the speed is in the unit the pad is set to, km/h or mph (see service notes). Slope is 0 on flat models."
             verification: "reported"
             template: [0x02, 0x53, 0x02, "{speed}", "{slope}", "{checksum}", 0x03]
             parameters:
               speed:
                 type: "uint8"
+                scale: 0.1
                 min: 0
                 max: 255
-                description: "Target speed in device speed-step counts (display speed / step). Absolute step TBD from the speed-config response."
+                description: "Target speed in tenths of the unit the pad is set to. No unit is declared because a km/h pad and a mph pad read the same byte differently."
               slope:
                 type: "uint8"
                 min: 0
                 max: 255
                 default: 0
                 description: >
-                  Target incline in device slope-step counts; 0 on flat walking
+                  Target incline in tenths of a percent; 0 on flat walking
                   pads. Defaults to 0 so a speed-only client can drive
                   set-speed without owning an incline it does not have.
               checksum:
@@ -476,7 +542,7 @@ services:
             value: [0x02, 0x53, 0x0A, 0x07, 0x03]
           # ---- UR treadmill queries ----
           ur_get_speed_config:
-            description: "UR class: query speed configuration (range/step) — cmd 0x50 sub 0x02. The answer is the speed-configuration report."
+            description: "UR class: query the speed range — cmd 0x50 sub 0x02. The answer is the speed-configuration report."
             verification: "reported"
             value: [0x02, 0x50, 0x02, 0x08, 0x03]
           ur_get_slope_config:
@@ -487,8 +553,44 @@ services:
             description: "UR class: poll current equipment status — cmd 0x51 with NO sub-command byte. The answer is the status report."
             verification: "reported"
             value: [0x02, 0x51, 0x0B, 0x03]
+          ur_get_switch_config:
+            description: "UR class: query the switch configuration (auto-pause, half-screen, light, sound, unit) — cmd 0x40 sub 0x02, no payload. The answer (key 40 02) is one byte of flags. Bit 3 is probably the unit, going by the bit the app uses to change it; the app does not use that bit of the answer, and which value means mph is not known."
+            verification: "reported"
+            value: [0x02, 0x40, 0x02, 0x18, 0x03]
+
+  # ----------------------------------------- UR OTA/version channel
+  - uuid: "0000fee0-0000-1000-8000-00805f9b34fb"
+    name: "OTA / version channel (UR class, except URTM018)"
+    notes: >
+      Second private service in the handler for every URTM*/SYWP* name except
+      URTM018: write 0xFEE2, notify 0xFEE1. It carries Frame-B frames (layout
+      in the 0xFFF0 notes). The URTM018 handler has no such channel, so the
+      app has no route for the version query on that model. The only
+      treadmill command found for it is the version query; no treadmill
+      OTA-push commands exist in app 3.6.22.
+    characteristics:
+      - uuid: "0000fee1-0000-1000-8000-00805f9b34fb"
+        name: "OTA / version notifications"
+        properties: ["notify"]
+        notes: >
+          Expected to carry the Frame-B answer 10 01 (OTA major version) to
+          ur_get_controller_version. That follows from the channel pairing in
+          the app; no answer has been observed.
+      - uuid: "0000fee2-0000-1000-8000-00805f9b34fb"
+        name: "OTA / version write"
+        properties: ["write", "write_without_response"]
+        notes: >
+          Write target for Frame-B frames. The app picks the write type from
+          what the characteristic reports, so check its properties on the
+          pad. An earlier version of this spec put the version query on
+          0xFFF2, which is not where the app sends it. CRC-16/CCITT-FALSE
+          over the first 9 bytes of the query is 0x6F8C, appended
+          little-endian. The answer is the OTA-major-version report (cmd
+          0x10 sub 0x01), NOT the Frame-A version info that answers cmd 0x50
+          sub 0x00.
+        commands:
           ur_get_controller_version:
-            description: "UR class: query controller (OTA-major) version — a Frame-B frame: header fields 01 03 00, cmd 0x10 sub 0x01, data length 0, CRC-16/CCITT-FALSE over bytes 0-8 appended little-endian. The answer is the OTA-major-version report. The massager V2 handler emits the identical frame."
+            description: "UR class except URTM018: query controller (OTA-major) version — a Frame-B frame: header fields 01 03 00, cmd 0x10 sub 0x01, data length 0, CRC-16/CCITT-FALSE over bytes 0-8 appended little-endian. The answer is the OTA-major-version report. The massager V2 handler emits the identical frame."
             verification: "reported"
             value: [0x5A, 0xA5, 0x01, 0x03, 0x00, 0x10, 0x01, 0x00, 0x00, 0x8C, 0x6F]
 
@@ -546,25 +648,12 @@ entities:
       12.0 km/h is a conservative UI clamp; read the FTMS Supported Speed
       Range characteristic 0x2AD4 for the connected model's true
       min/max/step.
-  - platform: "button"
-    name: "Prepare"
-    key: "start"
-    variants: ["FT"]
-    commands:
-      press: "ft_prepared"
-  - platform: "button"
-    name: "Stop"
-    key: "stop"
-    variants: ["FT"]
-    commands:
-      press: "ft_stop"
-  # UR class. The five ur_* verbs were bound to nothing, so a consumer that
+  # UR class. The ur_* verbs were bound to nothing, so a consumer that
   # renders from entities had to carry their names as a fallback list.
-  # Speed is deliberately not bound: ur_set_speed_and_slope takes device
-  # step counts whose absolute step is still TBD (see the command), so a
-  # km/h number entity would send the wrong bytes.
+  # Start sends the four workout targets at their default of 0, as the app's
+  # own plain start does.
   - platform: "button"
-    name: "Prepare"
+    name: "Start"
     key: "start"
     variants: ["UR"]
     commands:
@@ -586,6 +675,20 @@ entities:
     variants: ["UR"]
     commands:
       press: "ur_training_continue"
+  - platform: "number"
+    name: "Target Speed"
+    key: "speed"
+    variants: ["UR"]
+    min: 1.0
+    max: 4.0
+    step: 0.1
+    commands:
+      set_value: "ur_set_speed_and_slope"
+    notes: >
+      No unit, on purpose: the number is what the pad's own display shows, in
+      km/h or mph as the pad is set. 1.0 to 4.0 is inside the app's fallback
+      range for either, so the belt cannot be sent past 4.0 mph (6.4 km/h) by
+      a wrong guess. The pad's own range is in the speed-range answer.
 
 helpful_urls:
   - url: "https://www.urevosports.com/"

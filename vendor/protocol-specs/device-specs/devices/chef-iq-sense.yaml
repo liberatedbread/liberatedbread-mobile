@@ -15,8 +15,12 @@ device:
     Smart thermometer hub (CQ60) with wireless probes and ESP32-WROVER-E chipset.
     DUAL-INTERFACE: it works LOCALLY over BLE (probe data + Wi-Fi provisioning)
     AND has a network component for REMOTE work — once provisioned it joins the
-    LAN (Wi-Fi; the mains-powered base can also sit on wired Ethernet) and
-    connects OUTBOUND to Chef iQ's cloud (AWS IoT MQTT) for remote monitoring.
+    LAN (Wi-Fi) and connects OUTBOUND to Chef iQ's cloud (AWS IoT MQTT) for
+    remote monitoring. The hub is battery powered and recharges over USB; the
+    vendor guide claims at least 15 hours of cooking per charge.
+    MODULE: per Espressif's module manual the ESP32-WROVER-E core is an
+    ESP32-D0WD-V3 with 8 MB PSRAM. That describes the module, not a teardown of
+    this hub.
     DISCOVERY: because that network side is an outbound cloud connection, the
     hub advertises NO local service (no mDNS/SSDP/Bonjour observed), so a passive
     LAN scan cannot find it — it is discovered over BLE (manufacturer ID 0x05CD,
@@ -32,7 +36,7 @@ device:
     with no conversion) and is governed by the writable 9C6FFFC0 Temperature
     Unit characteristic.
     Probe data uses TLV (Tag-Length-Value) binary encoding with typed attribute IDs.
-    Three command channels: thermometer (048A), system (9C6F), FTP/OTA (F640).
+    Three command channels: thermometer (048A), system (9C6F), FTP/file transfer (F640).
     Cloud: api.chefiq.com (REST), graph.chefiq.com (GraphQL), iot.chefiq.com (MQTT).
     The same endpoints also appear verbatim in the app's string resources,
     which additionally name media.chefiq.com,
@@ -40,10 +44,11 @@ device:
     Firmware-update metadata comes from the REST API: GET /check-for-updates
     with an x-api-key header (key embedded in the app; value not reproduced
     here) and query params model_number, manifest_version, generation,
-    hw_version, esp_version, msp_version. The
-    binary itself is delivered to the hub as an ota_server_url pushed over
-    the MQTT 'ota' config key, then transferred device-side; the BLE F640
-    FTP service is the alternative app-driven transfer path.
+    hw_version, esp_version, msp_version. The app then starts a hub update
+    by publishing the V2 cloud command 'ota-update' with the chosen update
+    manifest as its data, and handles no image bytes itself; that the hub
+    downloads the image is an inference. The BLE F640 file-transfer service is
+    not shown to carry firmware (an earlier version of this spec said it did).
     Auth: AWS Cognito. The identity-pool id us-east-1:f95270e2-a024-41dc-bf5e-2d5df159f259
     is a PUBLIC client-side identifier (region:uuid format), NOT a secret credential -- it
     ships in every copy of the app (present both in the Hermes bundle and in
@@ -65,7 +70,9 @@ device:
     minor = byte 1 low nibble, patch = byte 0 high nibble (5.0.0 seen on
     current CQ60). Probe payloads are at most 18 bytes; the hub advertises
     under the same manufacturer ID with a longer (>= 20 B) payload -- a clean
-    programmatic discriminator from probes. Temperature packet (type 0x1),
+    programmatic discriminator from probes. The hub payload (model code,
+    device id, flags) is laid out in protocol_details.hub_advertisement,
+    from the app's parser and not checked on hardware. Temperature packet (type 0x1),
     layouts are selected by exact major: legacy majors 2/3, V2 major 4 and
     V3 major 5; unknown majors fail closed. V3 (verified by the upstream
     parser author against a live CQ60 at 5.0.0) carries ambient [2:4],
@@ -89,9 +96,13 @@ device:
     CQ60 passive decoding), ITSpecialist111 ChefIQ integration,
     formula97/homeassistant-chefiq.
     FCC IDs: hub 2AC7Z-ESP32WROVERE (modular approval, ESP32-WROVER-E);
-    probes 2A2YP-CQ60QPROBE (earlier v1 grant 2A2YP-CQ60PROBE; ISED
+    probes 2A2YP-CQ60QPROBE (CQ60-QPR-01/02/03; earlier v1 grant
+    2A2YP-CQ60PROBE, CQ60-PR-01/02/03/04/05; ISED
     IC 27740-CQ60QPROBE; a 2024-12-18 FCC C2PC adds probe models
     CQ60-PRC-01/02/03/04).
+    OVEN: the vendor also documents pairing a probe directly to an iQ
+    MiniOven: select Probe Cook on the oven, remove the probe from its Smart
+    Hub, let the oven detect it, then tap to connect.
   identification:
     local_name_prefix: "CQ60"
     service_uuids:
@@ -118,6 +129,38 @@ device:
       stable_keys: ["address"]
       display: "local_name"
     static_ip_required: false
+
+  # The twelve hub model strings the vendor app recognises (reported, static
+  # analysis). The digit is the hub's charging-nest form (single, double,
+  # triple, quad), NOT how many probes it may register: the vendor FAQ gives
+  # "up to" three on Gen 2 and four on Gen 3. The generation is the app's own
+  # grouping. Each hub's advertised model code is in
+  # protocol_details.hub_advertisement.model_codes.
+  variants:
+    - model: "CQ60-1-HUB"
+      notes: "Hub generation V1."
+    - model: "CQ60-1B-HUB"
+      notes: "Hub generation V2."
+    - model: "CQ60-2B-HUB"
+      notes: "Hub generation V2."
+    - model: "CQ60-3B-HUB"
+      notes: "Hub generation V2."
+    - model: "CQ60-1C-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-2C-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-3C-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-4C-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-1D-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-2D-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-3D-HUB"
+      notes: "Hub generation V3."
+    - model: "CQ60-4D-HUB"
+      notes: "Hub generation V3."
 
   setup:
     required: true
@@ -169,6 +212,7 @@ device:
             actor: "client"
           - action: "Check registration with the owner or accepted shared account and disconnect other phones/tablets."
             actor: "client"
+            notes: "The app asks the vendor REST API: /devices-status/{device_id}, with the signed-in user's token. A successful bond does not answer this."
             expect: "Owner or accepted shared user continues. Another manager's appliance offers Request Access or an ownership-recovery reset; do not reset by default."
       - type: "ble_provisioning"
         name: "Wi-Fi credentials over the provisioning service"
@@ -183,7 +227,8 @@ device:
           service_uuid: "8a7100fe-babe-b7ae-074f-86d0c0b50089"
           write_characteristic: "8a71ffa3-babe-b7ae-074f-86d0c0b50089"
           read_characteristic: "8a71ffa0-babe-b7ae-074f-86d0c0b50089"
-          pairing_required: false
+          # pairing_required is left out on purpose: the vendor app bonds
+          # first, and whether the hub enforces a bond is unknown.
         steps:
           - action: "Read the network info characteristic to learn the provisioning version and current state."
             actor: "client"
@@ -216,7 +261,10 @@ device:
           Probe registration is not phone-to-probe Bluetooth pairing. Dock
           the probe and use the new-probe prompt or More → Manage Probes;
           the hub reports registration through command 16 and probe attribute
-          24. Do not reset the hub merely to add or replace a probe.
+          24. The app also registers probes with the vendor cloud, through
+          the REST endpoint /probes-register and the V2 device command
+          'register-probe'. Do not reset the hub merely to add or replace a
+          probe.
         steps:
           - action: "Keep the hub powered and put the probe to register in its charging nest."
             actor: "user"
@@ -271,8 +319,11 @@ device:
         - "AWS IoT device identity for cloud MQTT"
       issued_to_client: []
       notes: >
-        BLE writes here are not encrypted or bonded, so the passphrase is
-        exposed to anything sniffing the connection event during provisioning.
+        "plaintext" describes the application layer: the passphrase is in a
+        JSON payload with no known application-layer encryption. The vendor app
+        bonds with the hub first, but the link-layer security is not
+        established, so treat the passphrase as exposed to anything sniffing
+        the connection during provisioning.
         Provision in a quiet RF environment or skip WiFi entirely for local use.
   pairing:
     required: "unknown"
@@ -514,6 +565,10 @@ services:
       - uuid: "9c6ff050-0420-41c1-bd98-7a015c45dc5a"
         name: "Cloud Status"
         properties: ["read", "notify"]
+        notes: >
+          The app treats a value greater than 0 as connected and 0 or below as
+          not connected. That is the app's reading; what individual values mean
+          is not established.
         format:
           # 4-byte signed little-endian integer (SignedInt32). Corrected from the
           # earlier int8/length-4 mismatch. Evidence: docs/devices/chef-iq-sense.md
@@ -777,20 +832,20 @@ services:
             description: "Complete file read"
             value: [3]
           file_write_start:
-            description: "Begin writing a file to device (OTA)"
+            description: "Begin writing a file to device"
             value: [4]
             advanced: true
-            advanced_reason: "Opens the firmware-image write path (the app's alternative OTA transfer). What the device does with a partial or wrong file is not established, so treat a write here as able to leave the hub unusable."
+            advanced_reason: "Starts replacing a file on the hub: the app uses these writes for the hub's configuration and server-certificate files, and warns that its configuration transfer is followed by a factory reset (Wi-Fi, names and probe registrations must be set up again). What a partial or wrong file does is unknown, and no recovery is established beyond the pin-hole reset."
           file_write_transfer:
             description: "Continue writing file data"
             value: [5]
             advanced: true
-            advanced_reason: "Carries firmware-image data on the OTA write path; only meaningful inside a file_write_start/file_write_end session."
+            advanced_reason: "Carries the replacement configuration or server-certificate data; only meaningful inside a file_write_start/file_write_end session. What the hub does with a partial or wrong file is unknown."
           file_write_end:
             description: "Complete file write"
             value: [6]
             advanced: true
-            advanced_reason: "Closes a file write on the OTA path; what the device does with a completed firmware file (and when it reboots) is not established."
+            advanced_reason: "Completes a file replacement. The app warns that its configuration transfer is followed by a factory reset, after which the hub and probes must be set up again; what the hub does with a wrong file is unknown."
 
       - uuid: "f640fff1-6f49-4b5b-9bf8-76b3775d4d01"
         name: "FTP Command Response"
@@ -799,8 +854,8 @@ services:
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["vendor_cloud", "vendor_ble"]
-      transport: ["cloud", "ble"]
+      mechanisms: ["vendor_cloud"]
+      transport: ["cloud"]
       image:
         signing: "unknown"
         source: "vendor_cloud"
@@ -812,32 +867,66 @@ features:
           images, but the image format is not recovered.
       enter:
         how: "in_place"
-        command: "file_write_start"
         notes: >
-          Two paths. Cloud: the vendor pushes an ota_server_url over the
-          MQTT 'ota' config key and the hub fetches and applies the image
-          itself (the app also subscribes to an .../ota-response topic). BLE: the app
-          writes the file over the F640 FTP service with file_write_start
-          (4), file_write_transfer (5) and file_write_end (6) on FTP Command
-          Request, answers on FTP Command Response. Neither path is preceded
-          by a known reboot into a bootloader.
+          The app publishes the V2 cloud command 'ota-update' to the hub, with
+          the selected update manifest as its data, and subscribes to an
+          .../ota-response topic. It never handles the image bytes, so the hub
+          is inferred to download the image itself. No reboot into a
+          bootloader is known to come first.
       dfu_mode:
         notes: >
           The System service reports it in place: Has New Update
           (9c6fff82) and OTA Progress (9c6fff84, percent). Nothing about the
           advertisement in update mode is established.
-      services: ["f64000fd-6f49-4b5b-9bf8-76b3775d4d01"]
       recovery:
         interrupted: "unknown"
       verification: "reported"
       notes: >
         App-derived (static analysis of the Hermes bundle); no update was
-        driven. The FTP chunk layout inside file_write_transfer and the
-        response codes are not recovered. The F640 service is also
-        advertised and used in identification, so it is product identity as
-        well as the update path.
+        driven. The app tracks an update through the vendor REST API: GET, PUT
+        and PATCH /ota-status/{device_id}. The hub's own state has an 'ota'
+        object from which the app reads has_new_update, ota_server_url,
+        last_ota_attempt (a timestamp), last_ota_status and previous_version.
+        The BLE F640 file-transfer service is not a known firmware path: the
+        app's file writer there handles configuration and server-certificate
+        files, and the only use found sends the configuration. Whether the hub
+        would accept firmware there is an open question, and the chunk layout
+        inside file_write_transfer is not recovered.
 
 protocol_details:
+  hub_advertisement:
+    verification: "reported"
+    basis: "Static analysis of the vendor app's advertisement parser; not checked against a hub."
+    manufacturer_id: "0x05CD"
+    offsets: "Into the manufacturer data AFTER the 2-byte company ID; ranges are [start, end), 21 bytes in total."
+    fields:
+      model_code: {range: [0, 4], encoding: "ASCII, case-sensitive; see model_codes"}
+      device_id: {range: [4, 20], encoding: "16 raw bytes"}
+      flags: {range: [20, 21], encoding: "uint8 bit field; see flag_bits"}
+    flag_bits: # 0 = least significant
+      0: "registered"
+      1: "onboarding"
+      2: "pairing disabled"
+      3: "deferred-Wi-Fi onboarding"
+    model_codes:
+      "tUL7": "CQ60-1-HUB"
+      "pApb": "CQ60-1B-HUB"
+      "3mYe": "CQ60-2B-HUB"
+      "g1rK": "CQ60-3B-HUB"
+      "PuNB": "CQ60-1C-HUB"
+      "wfUo": "CQ60-2C-HUB"
+      "rh26": "CQ60-3C-HUB"
+      "Nmga": "CQ60-4C-HUB"
+      "pSTA": "CQ60-1D-HUB"
+      "F3sp": "CQ60-2D-HUB"
+      "gxtv": "CQ60-3D-HUB"
+      "ZLJs": "CQ60-4D-HUB"
+    notes: >
+      The app has a further code, wQy7, for a model string CQ60-4-HUB that is
+      in none of its other hub lists, so it is left unclassified here. The app
+      parses any advertisement named exactly "CQ60" as a probe instead, while
+      a community capture shows a hub under that name. That conflict is
+      unresolved: do not make the name a condition of this layout.
   probe_advertisements:
     verification: "reported"
     version: "major = byte 1 high nibble, minor = byte 1 low nibble, patch = byte 0 high nibble; packet type = byte 0 low nibble. Unknown majors fail closed."
@@ -953,6 +1042,10 @@ helpful_urls:
       Manual for the hub form factor.
 
 remaining_unknowns:
+  - >
+    No hub or probe firmware image has been examined. Whether the hub enables
+    Secure Boot or flash encryption, whether images are signed, and which SoC
+    the probes use are all unknown.
   - >
     The Internal Temperature and Ambient Temperature entities have no format
     block and cannot have one: the Probe Data notify is a sequence of tagged

@@ -4,7 +4,7 @@
 
 device:
   name: "XYAO LED Matrix"
-  manufacturer: "Unknown (sold for use with the XYAO LED app by Smadom)"
+  manufacturer: "Unconfirmed; likely GuangDong Xingyao Photoelectric Technology (publisher of the XYAO LED app)"
   manufacturer_status: "active"
   companion_apps:
     - name: "XYAO LED"
@@ -18,7 +18,9 @@ device:
       This project has not driven one. The wire format is from
       samcgn/xyaoled-control (MIT licence), whose author worked it out from
       captures and uses it on one 64x16 panel. Our own check of the vendor app
-      only confirms that it carries the same three UUIDs.
+      confirms the three UUIDs, their directions (AE01 written without
+      response, AE02 notifying) and the name filter. The frame, handshake and
+      image layouts have not been checked against the app.
   protocol: "ble"
   category: "display"
   category_hierarchy: ["display", "led_matrix"]
@@ -38,8 +40,9 @@ device:
     do nothing.
 
     NOT THE SAME AS other panels that use AE00: that is a stock JieLi service
-    found on many products, where it often carries firmware updates (it does on
-    iLEDColor and iDotMatrix panels). Recognise this one by its name.
+    found on many products. Some only use it for firmware updates; this panel
+    takes its ordinary commands there, and the vendor app sends firmware the
+    same way. Recognise this one by its name.
   identification:
     local_name_prefix: "XyaoLED"
     notes: >
@@ -82,18 +85,35 @@ device:
             request:
               protocol: "ble_gatt"
     factory_reset:
-      applicable: "unknown"
-      confidence: low
-      effect: "No factory reset is known. The clear command empties the screen and the playlist only."
+      applicable: true
+      confidence: "medium"
+      effect: "Restores factory settings and clears the connection password. What else it clears is not recorded."
+      description: >
+        This is the way back in when the connection password is forgotten. The
+        clear command is not a reset: it empties the screen and the playlist
+        only. The vendor app also has a Factory Reset label, but no command for
+        it has been found.
+      procedures:
+        - name: "Power-cycle reset"
+          verified: false
+          basis: "The vendor app's own instructions for a forgotten connection password; not tried by this project."
+          steps:
+            - action: "Switch the panel's power on and off 5 times, leaving it on for no more than 10 seconds each time."
+              actor: "user"
+              expect: "The panel is back at its factory settings and has no connection password."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: "Disconnect the old client and connect the new one."
     credentials:
       wifi_passphrase_protection: "not_applicable"
-      stored_on_device: []
+      stored_on_device: ["Optional 4-digit connection password"]
       issued_to_client: []
-      notes: "The handshake token is the only gate, and an old one is accepted again."
+      notes: >
+        The owner can set a 4-digit connection password in the vendor app, and
+        setting it to 0000 clears it. The app refuses to connect while its own
+        password does not match the panel's. The panel accepts an old handshake
+        again, but that has not been checked on a panel with a password set.
 
   pairing:
     required: false
@@ -146,6 +166,33 @@ services:
         name: "Status"
         properties: ["notify"]
         notes: "Status and acknowledgements; see protocol_details.notifications. Each message ends in a checksum byte."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["jieli_ota"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+        notes: "The image format, where the app gets the image and which versions exist are not established."
+      enter:
+        how: "unknown"
+        notes: "Whether the panel restarts into a loader or takes the image in place is not established."
+      dfu_mode:
+        notes: "No update-mode name, address or advertisement is recorded."
+      recovery:
+        interrupted: "unknown"
+        notes: "The vendor app warns that an interrupted update may leave the panel unable to start. No recovery is recorded."
+      verification: "reported"
+      notes: >
+        The vendor app updates the panel with the JieLi update library, with
+        the library's device authentication switched on. Its packets use the
+        same characteristics as ordinary commands: written to AE01 without
+        response, answered on AE02. AE00 is therefore not a separate update
+        service here. The app says an update takes about a minute and allows
+        only one connected panel while it runs. The update packets are not
+        recorded in this spec.
 
 protocol_details:
   frame:
@@ -211,8 +258,10 @@ remaining_unknowns:
   - "How the handshake token is worked out, and whether a handshake recorded from one panel works on another."
   - "Panels other than 64x16. The status message has a size field, but only one size is on record."
   - "The rest of the status message, including where brightness is."
-  - "Firmware updates. None are recorded for this panel."
-  - "Who makes the panel. No FCC ID or manual was found."
+  - "How the connection password is sent, and whether it affects the handshake token."
+  - "Whether the power-cycle reset also clears the playlist, name or brightness."
+  - "Firmware updates: the image format, where the image comes from, and which versions exist. The vendor app can update the panel; see features."
+  - "Whether the app's publisher also makes the panel. No FCC ID, manual or retail model was found."
 
 helpful_urls:
   - title: "samcgn/xyaoled-control"

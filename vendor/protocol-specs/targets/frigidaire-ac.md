@@ -10,7 +10,7 @@
 ## Known facts (public + observed)
 - Frigidaire is an Electrolux brand; connected appliances use the Electrolux/Frigidaire app platform
 - WiFi-connected window ACs include FHWW series (FHWW082WCE, FHWW102WCE, FHWW152WCE) and Gallery GHWQ series (GHWQ083WC1)
-- WiFi-connected portable ACs include FHPC series (FHPC082AC1) and FHPH series (FHPH132AB1)
+- WiFi-connected portable ACs include the FHPW122AC1 and FHPH132AB1; the FHPC082AC1 has no Wi-Fi per its manual
 - App provides: power on/off, mode selection (cool/eco/fan only), temperature setpoint (60-90°F), fan speed (auto/low/medium/high), timer, sleep mode, filter status
 - Gallery models add Clean Air (ionizer) feature
 - Portable models add Dehumidify mode and drain-full indicator

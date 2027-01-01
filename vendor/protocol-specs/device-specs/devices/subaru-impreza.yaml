@@ -49,8 +49,10 @@ device:
 
     CAN (2008+) — 500 kbps, 11-bit IDs:
       Request/response IDs are per-ECU and listed in the `ecus` block below
-      (engine 0x7E0/0x7E8, transmission 0x7E1/0x7E9, ABS 0x7E3/0x7EB) — the
-      standard ISO 15765-4 diagnostic pairs, response = request + 8. Do NOT
+      (engine 0x7E0/0x7E8, transmission 0x7E1/0x7E9) — the standard
+      ISO 15765-4 diagnostic pairs, response = request + 8. The ABS/VDC pair
+      listed there, 0x7E3/0x7EB, is only inferred from that sequence: no
+      source ties it to this module. Do NOT
       compute them from the K-line dest address: those addresses (0x10, 0x18,
       0x30) are not contiguous, so an earlier "0x7E0 + (dest - 0x10)" formula
       here was wrong — it mapped the transmission onto 0x7E8 (the engine's
@@ -77,20 +79,27 @@ device:
     memaddr and bit attributes.
 
   variants:
-    - model: "Impreza / WRX / STi (2002–2007, 16-bit ECU)"
+    - model: "Impreza / WRX / STi (2002–2007, K-line)"
       identification:
         transport: "iso9141-2"
         baud: 4800
         module_addresses:
           engine: "0x10"
-      notes: "K-line SSM. 5-baud init wakes the ECU. 68HC16Y5 CPU, 192KB ROM."
+      notes: >
+        K-line SSM. 5-baud init wakes the ECU. The CPU does not follow the
+        transport: the SubaruDefs ECU definitions list a 16-bit 68HC16Y5
+        (192 KB ROM) on 2002–2005 cars, and a 32-bit SH7055 (512 KB) or SH7058
+        (1 MB) on some 2004–2005 cars and all listed 2006–2007 cars.
     - model: "Impreza / WRX / STi (2008–2014, 32-bit ECU)"
       identification:
         transport: "iso15765-4"
         bitrate: 500000
         request_id: "0x7E0"
         response_id: "0x7E8"
-      notes: "CAN SSM, 11-bit IDs. SH72531 CPU."
+      notes: >
+        CAN SSM, 11-bit IDs. The SubaruDefs ECU definitions list an SH7058 CPU
+        (1 MB ROM) for 2008–2010 cars and stop there; the CPU of 2011–2014
+        cars is not established.
     - model: "Impreza / WRX / STi / BRZ (2015–2025)"
       identification:
         transport: "iso15765-4"
@@ -111,7 +120,9 @@ device:
     notes: >
       Plug in an adapter, key on, send ECU init, read the response. No
       provisioning, pairing, or credentials. The green diagnostic connectors
-      must be DISCONNECTED for normal reads. Join them for flash writes.
+      must be DISCONNECTED for normal reads. On K-line (2002–2007) cars they
+      are joined for flash writes; 2008+ CAN cars do not need them joined even
+      for flashing.
     methods:
       - type: "wired"
         verified: false
@@ -120,9 +131,10 @@ device:
           is nothing to provision — the link is physical, so access is granted
           by being in the car. The one setup condition that matters is the pair
           of green diagnostic connectors under the dash: leave them
-          DISCONNECTED for reads. Joining them puts the ECU into a mode that
-          accepts flash writes, which is not what you want for reading live
-          data.
+          DISCONNECTED for reads. On K-line (2002–2007) cars, joining them puts
+          the ECU into a mode that accepts flash writes, which is not what you
+          want for reading live data. 2008+ CAN cars do not need them joined
+          even for flashing.
         steps:
           - action: "Locate OBD-II connector under dash, driver's side, above hood release."
             actor: "user"
@@ -166,7 +178,9 @@ device:
       is reflashing, which this spec leaves out: Subaru ECUs require a
       seed/key security exchange before accepting a flash session, and this
       spec records the green test-mode connectors (plus the white pair on
-      2002–2005 cars) as the physical flash-write enable — see obd.test_mode.
+      2002–2005 cars) as the physical flash-write enable on K-line
+      (2002–2007) cars; 2008+ CAN cars do not need the green connectors for
+      flashing — see obd.test_mode.
       Adapter
       Bluetooth pairing, if any, is the adapter's (obd2-bluetooth-adapter.yaml).
 
@@ -206,8 +220,10 @@ obd:
     verification: "reported"
     notes: >
       CAN SSM framing (from RomRaider SSMProtocol.java for iso15765):
-      - Request:  [0x7E, 0x00 + offset, COMMAND, payload...]
-      - Response: [0x7E, 0x80 + offset, RESPONSE_CODE, data...]
+      - Request:  [module's request ID, COMMAND, payload...]
+      - Response: [module's response ID, RESPONSE_CODE, data...]
+      - Take both IDs from the `ecus` block (engine 0x7E0 / 0x7E8); they are
+        not computed from the K-line address.
       - No header bytes, no checksum — CAN handles framing and CRC.
 
       K-line SSM framing (from SSMProtocol.java for iso9141):
@@ -245,14 +261,15 @@ obd:
       writes: false
       verification: "reported"
       notes: >
-        K-line: 0x80 0x10 0xF0 0x01 0xBF 0x40 <cs>
-        CAN:    0x7E 0x00 0xAA
+        K-line: 0x80 0x10 0xF0 0x01 0xBF 0x40
+                Complete packet: the final 0x40 is the checksum.
+        CAN (engine; request ID 0x7E0): 0xAA
 
         K-line response: 0x80 0xF0 0x10 <len> 0xFF <3 unknown> <5 ECU ID bytes> <params_bitmask...> <cs>
-        CAN response:    0x7E 0x80 0xEA <3 unknown> <5 ECU ID bytes> <params_bitmask...>
+        CAN response (engine; ID 0x7E8): 0xEA <3 unknown> <5 ECU ID bytes> <params_bitmask...>
 
-        The ECU ID is 5 bytes starting at offset 3 in the data portion,
-        encoded as hex ASCII. The parameter bitmask starts at offset 8.
+        The ECU ID is 5 raw bytes starting at offset 3 in the data portion,
+        conventionally shown as 10 hex digits. The parameter bitmask starts at offset 8.
         Each bit represents one parameter (ecubyteindex/ecubit in the
         logger XML); if set, the ECU supports that parameter.
 
@@ -265,7 +282,7 @@ obd:
       notes: >
         K-line: 0x80 0x10 0xF0 <len> 0xA8 0x00 <addr1_3bytes> <addr2_3bytes>... <cs>
                 0xA8 0x01 for continuous fast-poll (padding byte = 0x01).
-        CAN:    0x7E 0x00 0xA8 0x00 <addr1_3bytes> <addr2_3bytes>...
+        CAN (engine; request ID 0x7E0): 0xA8 0x00 <addr1_3bytes> <addr2_3bytes>...
 
         Each address is 3 bytes big-endian. The ECU returns all values
         concatenated in the response. The client knows each parameter's
@@ -289,7 +306,7 @@ obd:
       verification: "reported"
       notes: >
         K-line: 0x80 0x10 0xF0 <len> 0xB8 <addr_3bytes> <value> <cs>
-        CAN:    0x7E 0x00 0xB8 <addr_3bytes> <value>
+        CAN (engine; request ID 0x7E0): 0xB8 <addr_3bytes> <value>
 
         Used for: ECU reset (address 0x000060, value 0x40), DTC clear
         (write 0x00 to DTC memory addresses), actuator tests, and tuning
@@ -312,8 +329,8 @@ obd:
       notes: >
         Send WRITE_ADDRESS to 0x000060 with value 0x40.
         K-line: 0x80 0x10 0xF0 0x05 0xB8 0x00 0x00 0x60 0x40 <cs>
-        CAN:    0x7E 0x00 0xB8 0x00 0x00 0x60 0x40
-        Response: 0x7E 0x80 0xF8 0x40
+        CAN (engine; request ID 0x7E0): 0xB8 0x00 0x00 0x60 0x40
+        CAN response (engine; ID 0x7E8): 0xF8 0x40
 
   # ====================================================================
   # SSM Commands — High-Level Operations
@@ -331,12 +348,15 @@ obd:
       writes: false
       verification: "reported"
     - name: "ssm_read_ecu_id"
-      description: "Extract ECU ID (CAL ID / ROM revision) from init response. 5 hex bytes at offset 3."
+      description: "Extract the ECU ID from the init response: 5 raw bytes at offset 3, shown as 10 hex digits."
       command_class: "basic"
       ssm_command: "ECU_INIT"
       writes: false
       verification: "reported"
-      notes: "The CAL ID is the first 5 data bytes after the 3-byte unknown prefix — e.g. 'A2WC522N'."
+      notes: >
+        The ECU ID is the 5 data bytes after the 3-byte unknown prefix. It is
+        not the CAL ID: look it up in the ECU definitions to find that, e.g.
+        ECU ID 3D12594106 = CAL ID A2ZJB11J (2005 Impreza STi).
     - name: "ssm_read_params"
       description: "Read one or more live-data parameters by address."
       command_class: "basic"
@@ -529,7 +549,7 @@ obd:
       source: "P17, ecubyteindex=10, ecubit=7"
       verification: "reported"
 
-    # NOTE: Target Boost is an extended RomRaider logparam (E21), not a standard
+    # NOTE: Target Boost is an extended RomRaider logparam (E6), not a standard
     # SSM parameter. Extended params have no fixed read address -- the address is
     # defined per-ROM in the ECU definition file -- so it cannot be listed here
     # with a `did`. It lives under `extended_parameters` below instead.
@@ -551,12 +571,26 @@ obd:
   # from the matching ECU def rather than from a hardcoded value here.
   # ====================================================================
   extended_parameters:
-    - logparam: "E21"
+    # Raw values are big-endian mmHg absolute; the formula gives psi relative
+    # to sea level (760 mmHg).
+    #
+    # CORRECTION: Target Boost was previously listed here as E21, uint8,
+    # (x * 0.15469416) - 14.6959452. That expression decodes a cell of the
+    # Target Boost table in ROM, not a live value; the table's "E21" tag names
+    # the live reading to overlay on it, which is measured manifold pressure.
+    - logparam: "E6"
       name: "Target Boost"
-      type: "uint8"
-      formula: "(x * 0.15469416) - 14.6959452"
+      type: "uint16"
+      formula: "(x - 760) * 0.01933677"
       unit: "psig"
-      source: "16BITBASE ECU definition"
+      source: "SubaruDefs logger definition, E6 (2-byte, per-ROM address). Other ROMs list Target Boost as E90 (2-byte) or E36 (4-byte float), with the same formula."
+      verification: "reported"
+    - logparam: "E21"
+      name: "Manifold Relative Sea Level Pressure (Direct)"
+      type: "uint16"
+      formula: "(x - 760) * 0.01933677"
+      unit: "psig"
+      source: "SubaruDefs logger definition, E21 (2-byte, per-ROM address)"
       verification: "reported"
 
   # ====================================================================
@@ -601,15 +635,20 @@ obd:
         - "ABS DTCs"
         - "wheel speed sensors"
         - "VDC yaw/lateral-G"
-      verification: "reported"
+      verification: "hypothesis"
+      notes: >
+        The CAN pair 0x7E3/0x7EB is inferred from the sequential 0x7En /
+        0x7En + 8 scheme; no source ties it to the ABS/VDC module. The K-line
+        address 0x30 is better supported: on its own it would be "reported".
 
   # ====================================================================
   # Green Diagnostic Connectors
   # ====================================================================
   # Every OBD-II Subaru has a pair of green single-pin connectors taped
   # together under the dash. When joined, the ECU enters test mode:
-  # CEL flashes, fans cycle, fuel pump primes, and the ECU accepts
-  # flash writes. DISCONNECT for normal driving.
+  # CEL flashes, fans cycle, fuel pump primes, and on K-line (2002–2007)
+  # cars the ECU accepts flash writes. 2008+ CAN cars do not need them
+  # joined for flashing. DISCONNECT for normal driving.
   # ====================================================================
 
   test_mode:
@@ -617,13 +656,16 @@ obd:
       - color: "green"
         pins: 1
         location: "under dash near OBD-II port, taped together"
-        function: "test mode / flash mode enable"
+        function: "test mode; flash-write enable on K-line (2002–2007) cars (2008+ CAN cars do not need it for flashing)"
         verification: "reported"
       - color: "white"
         pins: 2
         location: "under dash near green connectors (2002–2005 only)"
         function: "flash-write enable (must join with green)"
         verification: "reported"
+        notes: >
+          The description, location and years come from community accounts
+          only; no primary source confirms them.
 
 helpful_urls:
   - title: "2018 Subaru Impreza quick guide (PDF, vendor-hosted)"

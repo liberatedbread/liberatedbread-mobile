@@ -587,8 +587,8 @@ mod tests {
     fn a_blood_pressure_record_of_zeros_is_not_a_reading() {
         let spec = beurer_spec();
         let mut record = [
-            0x02, 0x00, 0x78, 0x00, 0x50, 0x00, 0x5D, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x00, 0x48, 2,
-            0, 0x44,
+            0x02, 0x78, 0x00, 0x50, 0x00, 0x5D, 0x00, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x48, 0x00, 2,
+            0x44, 0,
         ];
         record[1..5].fill(0);
         let error = decode_blood_pressure(&spec, BP_CHAR, &record).unwrap_err();
@@ -596,10 +596,10 @@ mod tests {
     }
 
     #[test]
-    fn decodes_beurer_big_endian_sfloat_timestamp_and_flags() {
+    fn decodes_beurer_little_endian_sfloat_timestamp_and_flags() {
         let bytes = [
-            0x02, 0x00, 0x78, 0x00, 0x50, 0x00, 0x5D, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x00, 0x48, 2,
-            0, 0x44,
+            0x02, 0x78, 0x00, 0x50, 0x00, 0x5D, 0x00, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x48, 0x00, 2,
+            0x44, 0,
         ];
         let spec = beurer_spec();
         let reading = decode_blood_pressure(&spec, BP_CHAR, &bytes).unwrap();
@@ -619,8 +619,8 @@ mod tests {
         // Same bytes as the decoded record above, but flags bit 1 clear:
         // bytes 7-13 hold a plausible date that the record does not claim.
         let bytes = [
-            0x00, 0x00, 0x78, 0x00, 0x50, 0x00, 0x5D, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x00, 0x48, 2,
-            0, 0x44,
+            0x00, 0x78, 0x00, 0x50, 0x00, 0x5D, 0x00, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x48, 0x00, 2,
+            0x44, 0,
         ];
         let reading = decode_blood_pressure(&beurer_spec(), BP_CHAR, &bytes).unwrap();
         assert_eq!(reading.systolic_mmhg, 120.0);
@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn converts_kpa_pressures_but_not_pulse() {
         let bytes = [
-            0x03, 0xF0, 0xA0, 0xF0, 0x6B, 0xF0, 0x78, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x00, 0x48, 1,
+            0x03, 0xA0, 0xF0, 0x6B, 0xF0, 0x78, 0xF0, 0xEA, 0x07, 11, 8, 14, 32, 15, 0x48, 0x00, 1,
             0, 0,
         ];
         let reading = decode_blood_pressure(&beurer_spec(), BP_CHAR, &bytes).unwrap();
@@ -745,6 +745,25 @@ mod tests {
     fn qardio_layout_is_told_from_the_fixed_one() {
         assert!(declares_flag_bits(&qardio_spec(), BP_CHAR));
         assert!(!declares_flag_bits(&beurer_spec(), BP_CHAR));
+    }
+
+    #[test]
+    fn a_bm69_record_is_read_by_its_flags() {
+        let spec = parse_or_cached(&vendored_yaml("beurer-bm69-blood-pressure.yaml")).unwrap();
+        let read = |record: &str| match decode_live_sample(&spec, BP_CHAR, &hex(record)).unwrap() {
+            HealthSample::BloodPressure(reading) => reading,
+            other => panic!("{record}: {other:?}"),
+        };
+        let full = read("1e 78 00 50 00 5d 00 ea 07 0b 08 0e 20 0f 48 00 02 04 00");
+        assert_eq!((full.systolic_mmhg, full.diastolic_mmhg), (120.0, 80.0));
+        assert_eq!(full.pulse_bpm, Some(72.0));
+        assert_eq!(full.measured_at.as_deref(), Some("2026-11-08T14:32:15"));
+        assert_eq!(full.user_slot, Some(2));
+        assert_eq!(full.irregular_heartbeat, Some(true));
+        // Without a date, what follows it moves up.
+        let undated = read("04 78 00 50 00 5d 00 48 00");
+        assert_eq!(undated.pulse_bpm, Some(72.0));
+        assert_eq!(undated.measured_at, None);
     }
 
     /// The spec's worked examples (payload_formats.BloodPressureMeasurement).

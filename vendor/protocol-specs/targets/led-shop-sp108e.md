@@ -47,9 +47,10 @@ the app itself rots off modern Android.
   client derives a key byte from the three nonce bytes —
   `key = ((b2 >> 5) & 7) | (b0 & 0x53) | ((b1 << 2) & 0xFD)` — and the device must
   echo it in a fixed position of the reply.
-- **ACK convention:** most set-command replies are a single byte 0x31 ('1').
+- **ACK convention:** a single byte 0x31 ('1') after the busy check, name/password step
+  one, slot delete and streamed rows; the app reads no reply to the other set commands.
 - **State sync:** CMD_SYNC (0x10) returns a 17-byte state block (power, mode, speed,
-  brightness, RGB order, segment counts, adapter RGB, IC model, record count, white
+  brightness, RGB order, pixels per segment, segment count, adapter RGB, IC model, record count, white
   brightness). Full layout in the device spec.
 - **Command sequencing:** the app serializes commands through a queue with a 200 ms
   inter-command delay; most commands are dropped while the device reports "off"
@@ -88,9 +89,9 @@ the app itself rots off modern Android.
 1) **UDP vs TCP 8189** — send the framed GET_DEVICE_NAME over UDP 8189 to a live
    unit. A reply resolves the blacklizard discrepancy and tells clients they can pick
    either transport.
-2) **Sync bytes [8:9]** — determine whether the second big-endian count is
-   LEDs-per-segment vs a secondary segment field (sync bytes [6:7] are the segment
-   count, clamped ≥1). Needs a hardware capture while changing segment settings.
+2) **Count fields** — static analysis gives sync bytes [6:7] as pixels per segment and
+   [8:9] as segment count, both big-endian with 0 read as 1, while the 0x2D/0x2E writes
+   are little-endian. Confirm both byte orders on hardware by changing the settings.
 3) **Custom-effect row format** — CMD_CUSTOM_PREVIEW (0x24) / CMD_CUSTOM_RECODE (0x4C)
    stream up to ~300 rows with a 0x31 ACK each; the per-row byte layout lives in the
    app's UI layer and was not fully traced. Capture one preview and one record of a
@@ -106,7 +107,8 @@ the app itself rots off modern Android.
 - Power toggle (0xAA) + state sync (0x10) to know which way the toggle will go
 - Mode/effect select (0x2C), auto-cycle (0x06), speed (0x03), brightness (0x2A),
   white brightness (0x08), static RGB color (0x22)
-- RGB order (0x3C), LED chipset model (0x1C), pixel count (0x2D), segment count (0x2E)
+- RGB order (0x3C), LED chipset model (0x1C), pixels per segment (0x2D),
+  segment count (0x2E)
 - Device rename (0x14, two-step) for multi-controller setups
 - Custom effects: preview (0x24) and record (0x4C) streaming — MVP can ship without
   this; it is the least-traced part of the protocol

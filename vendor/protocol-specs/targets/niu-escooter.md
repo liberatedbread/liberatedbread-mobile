@@ -19,7 +19,7 @@ dependency accurately and to point at the one experiment that could change the p
 ## Known facts (public + observed)
 - Account host `https://account-fk.niu.com`; API host `https://app-api-fk.niu.com`. Older
   captures show `app-api.niu.com`. Hosts appear region-dependent.
-- Auth: `POST /v3/api/oauth2/token` on the account host → OAuth2 bearer token. Most data
+- Auth: `POST /v3/api/oauth2/token` on the account host → OAuth2 access token (sent in a `token` header, not as a bearer token). Most data
   calls additionally need the scooter serial number (`sn`).
 - Endpoints: `/v5/scooter/list`, `/v5/scooter/motor_data/index_info` (SoC, position,
   odometer), `/v3/motor_data/battery_info`, `/motoinfo/overallTally`, `/v5/track/list/v2`.

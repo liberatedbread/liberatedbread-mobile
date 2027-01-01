@@ -1,4 +1,8 @@
-# Target: Braun Silk-expert Pro 5 (IPL)
+# Target: Braun Skin i-expert (PL7xxx) (IPL)
+
+> The target id/file stem is historical. The connected product is the Braun
+> Skin i-expert (PL7xxx, Type 6036); the app lists the Silk-expert Pro 5
+> (PL5xxx) as a non-connected product, so this protocol is not the Pro 5's.
 
 ## Target metadata
 - target_id: braun-silk-expert-pro5
@@ -17,7 +21,8 @@
 - VERIFIED (static): GET `C0` / SET `C1`+`C2` / EXECUTE `C3` verb framing;
   MTU 515; bonding expected.
 - VERIFIED (static): discovery via manufacturer data — company `0x00DC` (P&G),
-  device type `0x61`.
+  device type `0x61` (the only type the app accepts; taken to be the Skin
+  i-expert, the app's only connected product; not seen on air).
 - Cloud (Cognito + AppSync) only needed for account, Wi-Fi provisioning, and
   the cloud-side flash counter.
 - Full details: research-notes/braun-silk-expert-pro5.md (+ .yaml)

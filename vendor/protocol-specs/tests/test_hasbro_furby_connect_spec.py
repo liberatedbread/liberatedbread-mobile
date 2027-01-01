@@ -75,13 +75,13 @@ def packet_ack(enabled: int) -> bytes:
     return bytes([0x09, enabled, 0x00])
 
 
-def announce_dlc(size: int, slot: int, filename: str) -> bytes:
+def announce_dlc(size: int, file_attribute: int, filename: str) -> bytes:
     name = filename.encode("ascii")
     assert len(name) <= 12
     return (
-        bytes([0x50, 0x00])
-        + size.to_bytes(3, "big")
-        + bytes([slot])
+        bytes([0x50])
+        + size.to_bytes(4, "big")
+        + bytes([file_attribute])
         + name.ljust(12, b"\x00")
         + b"\x00\x00"
     )
@@ -185,7 +185,7 @@ def test_test_vectors_rebuild_from_the_layouts(spec):
     assert hexbytes(vectors["lcd_off"]) == PYFLUFF_PINNED["lcd_off"]
     assert hexbytes(vectors["packet_ack_on"]) == packet_ack(1)
     dlc = vectors["announce_dlc"]
-    built = announce_dlc(dlc["size"], dlc["slot"], dlc["filename"])
+    built = announce_dlc(dlc["size"], dlc["file_attribute"], dlc["filename"])
     assert hexbytes(dlc["hex"]) == built
     assert len(built) == MAX_WRITE
 
@@ -211,7 +211,10 @@ def test_templates_render_to_the_test_vectors(spec):
     dlc = vectors["announce_dlc"]
     filename = dlc["filename"].encode("ascii").ljust(12, b"\x00")
     assert render(
-        command(spec, "announce_dlc_upload"), size=dlc["size"], slot=dlc["slot"], filename=filename
+        command(spec, "announce_dlc_upload"),
+        size=dlc["size"],
+        file_attribute=dlc["file_attribute"],
+        filename=filename,
     ) == hexbytes(dlc["hex"])
 
 
@@ -282,12 +285,85 @@ def test_example_notifications_decode(spec):
     assert formats["FurbyMessage"]["values"][0x18] == "LCD eyes off"
 
 
-def test_sensor_report_is_recognised_but_left_opaque(spec):
-    opcodes = characteristic(spec, GP_LISTEN)["format"][0]["values"]
-    assert "undecoded" in opcodes[0x21]
-    # An invented, all-zero report: classify by opcode and length only.
-    report = bytes([0x21]) + bytes(7)
-    assert report[0] == 0x21 and len(report) == 8
+def decode_sensor_report(spec: dict, frame: bytes) -> dict:
+    """Read a 0x21 frame through the spec's own offsets, masks and types."""
+    char = characteristic(spec, GP_LISTEN)
+    match = char["format_match"]
+    assert frame[match["offset"]] == match["value"] and len(frame) == 8
+    out = {}
+    for field in char["format"][1:]:
+        raw = frame[field["offset"]]
+        if field["type"] == "int8":
+            out[field["name"]] = raw - 256 if raw > 127 else raw
+            continue
+        mask = field["mask"]
+        out[field["name"]] = (raw & mask) >> ((mask & -mask).bit_length() - 1)
+    return out
+
+
+def test_sensor_report_decodes_through_the_masked_fields(spec):
+    char = characteristic(spec, GP_LISTEN)
+    assert char["format_match"]["offset"] == 0 and char["format_match"]["value"] == 0x21
+    assert "SensorReport" in char["format"][0]["values"][0x21]
+
+    # Bytes 1-4 are fully covered, with no bit claimed twice.
+    claimed = {1: 0, 2: 0, 3: 0, 4: 0}
+    for field in char["format"][1:]:
+        if "mask" in field:
+            assert claimed[field["offset"]] & field["mask"] == 0, field["name"]
+            claimed[field["offset"]] |= field["mask"]
+    assert claimed == {1: 0xFF, 2: 0xFF, 3: 0xFF, 4: 0xFF}
+
+    assert not any(decode_sensor_report(spec, bytes([0x21]) + bytes(7)).values())
+
+    # Invented frames, one bit at a time: the bits FurBLE and the vendor app agree on.
+    agreed = {
+        (2, 0x01): "head",
+        (2, 0x02): "tummy",
+        (2, 0x10): "tail",
+        (2, 0x20): "tongue",
+        (2, 0x40): "antenna_forward",
+        (2, 0x80): "antenna_back",
+        (4, 0x01): "upright",
+        (4, 0x02): "upside_down",
+        (4, 0x20): "on_back",
+    }
+    for (offset, bit), name in agreed.items():
+        frame = bytearray([0x21]) + bytes(7)
+        frame[offset] = bit
+        assert {k: v for k, v in decode_sensor_report(spec, bytes(frame)).items() if v} == {name: 1}
+
+    accel = decode_sensor_report(spec, bytes([0x21, 0, 0, 0, 0, 0x7F, 0x80, 0xFF]))
+    assert (accel["accel_1_raw"], accel["accel_2_raw"], accel["accel_3_raw"]) == (127, -128, -1)
+
+
+def test_sensor_report_does_not_pick_a_side(spec):
+    """The two sources name left and right the opposite way round."""
+    fields = {f["name"]: f for f in characteristic(spec, GP_LISTEN)["format"]}
+    for name in ("antenna_sideways", "side_touched", "lying_on_side", "tilted_sideways"):
+        values = fields[name]["values"]
+        assert "left (vendor app), right (FurBLE)" in values[1], name
+        assert "right (vendor app), left (FurBLE)" in values[2], name
+    bound = {(e.get("state_mapping") or {}).get("value") for e in spec["entities"]}
+    assert not bound & {"antenna_sideways", "side_touched", "lying_on_side", "tilted_sideways"}
+
+
+def test_slot_replies_decode(spec):
+    formats = spec["payload_formats"]
+    table = hexbytes(formats["SlotsInfo"]["example"])
+    assert table[0] == 0x72 and len(table) == 9
+    in_use, active = int.from_bytes(table[1:5], "big"), int.from_bytes(table[5:9], "big")
+    assert [n for n in range(32) if in_use >> n & 1] == [2, 13]
+    assert [n for n in range(32) if active >> n & 1] == [2]
+
+    vector = spec["protocol_details"]["test_vectors"]["slot_info"]
+    frame = hexbytes(vector["hex"])
+    assert frame == hexbytes(formats["SlotInfo"]["example"])
+    assert frame[0] == 0x73 and len(frame) == 17
+    assert frame[1] == vector["slot"] == 13
+    assert frame[2:10].decode("ascii") == vector["name"] == "TU002949"
+    assert int.from_bytes(frame[10:13], "big") == vector["length"] == 313690
+    assert int.from_bytes(frame[13:17], "big") == vector["adler32"] == 0x2754EA15
 
 
 def test_dlc_upload_chunking_covers_the_file_exactly():
@@ -296,4 +372,4 @@ def test_dlc_upload_chunking_covers_the_file_exactly():
     assert b"".join(chunks) == data
     assert all(len(c) == MAX_WRITE for c in chunks[:-1]) and 0 < len(chunks[-1]) <= MAX_WRITE
     header = announce_dlc(len(data), 2, "CUSTOM01.DLC")
-    assert int.from_bytes(header[2:5], "big") == len(data)
+    assert int.from_bytes(header[1:5], "big") == len(data)

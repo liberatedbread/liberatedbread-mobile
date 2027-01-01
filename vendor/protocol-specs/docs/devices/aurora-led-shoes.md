@@ -2,7 +2,7 @@
 
 > **Status**: Complete (protocol mapped from app analysis; live capture pending for details)
 > **Protocol**: BLE
-> **Manufacturer**: jtkj (app developer; shoe hardware OEM unknown)
+> **Manufacturer**: jtkj (app developer; shoe hardware OEM unconfirmed — the app's About text credits "HUIZHOU YONGHE")
 > **Manufacturer Status**: Unsupported
 
 ## Overview
@@ -59,7 +59,7 @@ connect.
 | UUID | Name | Description |
 |------|------|-------------|
 | `0000fff0-0000-1000-8000-00805f9b34fb` | Control Service | Sole service |
-| `0000fff1-0000-1000-8000-00805f9b34fb` | Control | Write + notify; all commands and the state reply |
+| `0000fff1-0000-1000-8000-00805f9b34fb` | Control | Write + notify; all commands and the state notification |
 
 Commands are raw opcode-first packets of 1–4 bytes, one write (write-without-response) per
 command. No header, length field, checksum or encryption.
@@ -76,12 +76,14 @@ command. No header, length field, checksum or encryption.
 | Slow color change | `07 04 NN` | NN: 00 blue, 01 green, 02 red, 03 cyan, 04 purple, 05 yellow, 06 white, 20 seven-color, 30 red+green, 40 red+blue, 50 green+blue |
 | Flash | `07 05 NN` | NN: 00 blue, 01 green, 02 red, 03 cyan, 04 purple, 05 yellow, 06 white, 10 seven-color |
 | Shining presets | `07 …` | Ten fixed presets: `07 06 01 00`, `07 01 08`, `07 01 13`, `07 03 01 00`, `07 09 00`, `07 09 01`, `07 0A 01`, `07 0A 02`, `07 01 01`, `07 02 00` — visual semantics unmapped |
-| State query | `F0` | Reply on notify: `F0 FLAG SPEED` (FLAG 00/01 = power, SPEED = speed echo). Defined in the app but only logged — possibly unused |
+| State query | `F0` | Defined in the app (v1.0.1) but never sent by it; whether the shoe answers is unknown. Presumed reply: the `F0 FLAG SPEED` notification below |
 
 ### Notifications
 
-The only device→app frame is the 3-byte `F0 FLAG SPEED` reply to the state query, delivered as
-a notification on `0xFFF1` (enable via CCC `0x2902`; the app does this ~500 ms after connect).
+The only device→app frame the app accepts is the 3-byte `F0 FLAG SPEED`, delivered as a
+notification on `0xFFF1` (enable via CCC `0x2902`; the app does this ~500 ms after connect).
+FLAG is `00`/`01` (presumed power off/on) and SPEED is the speed byte (0–255); the app only logs
+them. Whether the frame answers the `F0` query or arrives unprompted is unknown.
 There is no handshake or authentication sequence — you can write commands immediately after
 connecting.
 
@@ -98,8 +100,8 @@ pipeline — or any other live colour source.
   inverted slider value with a default of 120, but the slider maximum wasn't recoverable from
   the decompiled code. Needs a live capture.
 - Which visual effect each of the ten `07 …` shining presets produces.
-- Whether the `F0` state query is actually sent in normal app use, and whether state
-  notifications also arrive unsolicited.
+- Whether the shoe answers the `F0` state query (the app never sends it), and what triggers the
+  `F0 FLAG SPEED` notification.
 - Full advertised device name (beyond the `FS` prefix) and MAC OUI — needs a hardware scan.
 
 ## Tools Used

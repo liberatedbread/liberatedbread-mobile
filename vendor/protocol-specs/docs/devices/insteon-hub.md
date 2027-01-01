@@ -1,7 +1,7 @@
 # Insteon Hub (2245-222 Hub v2 / 2242-222 Hub v1)
 
 > **Status**: Spec Available (unverified)
-> **Protocol**: LAN (Hub v2: HTTP 25105 with Basic auth; Hub v1: raw modem bytes on TCP 9761)
+> **Protocol**: LAN (Hub v2: HTTP 25105 with Basic auth; Hub v1: raw modem bytes on TCP 9761, plus HTTP with Basic auth)
 > **Manufacturer**: Insteon Technologies (formerly SmartLabs)
 > **Manufacturer Status**: Active. SmartLabs turned the servers off in April 2022; a buyer led by Insteon users revived the company in June 2022, and it still sells the Hub 2 in 2026.
 
@@ -18,7 +18,8 @@ not.
 
 Hub v2 wraps the modem in HTTP. You send a frame as hex in a URL and poll a
 200-character hex ring buffer for the replies. Hub v1 is the same modem as a
-plain binary TCP stream on port 9761.
+plain binary TCP stream on port 9761. Hub v1 also has an HTTP interface with
+the same URLs and a 100-character buffer, described below.
 
 ## Initial Setup
 
@@ -27,7 +28,7 @@ plain binary TCP stream on port 9761.
 | Setup required | Yes. Wire it to Ethernet and read the label credentials (v2) |
 | Method | `wired`; devices are then linked with Set buttons (`button_pairing`) |
 | Discovery | None documented. Find the hub in the router's DHCP list and reserve its address |
-| Credentials | Hub v2: username and password printed on the bottom label, sent as HTTP Basic auth in clear text. Hub v1: none |
+| Credentials | Hub v2: username and password printed on the bottom label, sent as HTTP Basic auth in clear text. Hub v1: none on TCP 9761, Basic auth over HTTP |
 | Passphrase protection | not_applicable (wired) |
 | Confidence | medium |
 
@@ -48,13 +49,25 @@ turns blue. The reset erases links, scenes and schedules.
 | Request | Meaning |
 |---------|---------|
 | `GET /3?<hex frame>=I=3` | Send one modem frame, e.g. `/3?02621A2B3C0F11FF=I=3`. A successful send zeroes the buffer |
-| `GET /buffstatus.xml` | Read the buffer. Its `BS` element holds 200 hex characters of ring, then 2 hex digits for the write position |
+| `GET /buffstatus.xml` | Read the buffer. The reply is `<response><BS>...</BS></response>`, and `BS` holds 200 hex characters of ring, then 2 hex digits for the write position |
 | `GET /1?XB=M=1` | Clear the buffer |
 | `GET /index.htm` | Hub type, firmware and modem address (HTML) |
 
 Poll the buffer about twice a second. To read it, keep a cursor, take
 `ring[cursor:position]`, and handle the wrap at 200. Every reply to a
 command arrives in the buffer, not in the HTTP response.
+
+**Hub v1 HTTP** (reported, not tested on hardware): the 2013 developer guide
+and the 2017 Insteon app both send `/3?`, `/0?`, `/1?XB=M=1` and
+`/buffstatus.xml` to the 2242-222.
+
+- **Port**: 25105 on a hub once set up with the app, probably 80 on one that
+  was not.
+- **Credentials**: the app expects user `admin` and the hub's six-digit
+  Insteon ID as the password, then replaces them with random values kept in
+  the owner's cloud account. An old hub may refuse the default.
+- **Groups**: `/0?<cmd><group>=I=0`, with the group number in decimal.
+  `/0?1101=I=0` turns group 1 on.
 
 **Modem frames** (the same on both hubs):
 

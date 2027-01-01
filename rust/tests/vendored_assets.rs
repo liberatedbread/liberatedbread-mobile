@@ -134,6 +134,37 @@ fn manifest_and_spec_files_agree() {
 /// with the 100 ms delay), so a spec refresh that regresses it to the old
 /// opaque prose — the shape nothing can ever execute — fails here instead of
 /// shipping documentation where data was.
+/// The start frame moves a belt, so the bytes are pinned against the real spec
+/// and not a fixture: every workout target is zero and nothing is asked for.
+#[test]
+fn the_vendored_urevo_pad_starts_and_takes_a_speed() {
+    use liberated_bread_core::api::device_api::encode_command;
+
+    let yaml = vendored_yaml("urevo-walking-pad.yaml");
+    let encode = |command: &str, params: HashMap<String, f64>| {
+        encode_command(
+            Some(yaml.clone()),
+            None,
+            "0000fff2-0000-1000-8000-00805f9b34fb".into(),
+            command.into(),
+            params,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        encode("ur_training_prepared", HashMap::new()),
+        [0x02, 0x53, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x0E, 0x03]
+    );
+    // 3.0 on the pad's display is 30 tenths, and the slope stays flat.
+    assert_eq!(
+        encode(
+            "ur_set_speed_and_slope",
+            HashMap::from([("speed".into(), 30.0)])
+        ),
+        [0x02, 0x53, 0x02, 30, 0, (0x53 + 0x02 + 30) ^ 0x5A, 0x03]
+    );
+}
+
 #[test]
 fn the_vendored_milight_night_mode_carries_structured_frames() {
     let raw = fs::read_to_string(
@@ -1274,6 +1305,13 @@ fn every_offered_static_ecb_command_encodes_to_one_block() {
                         assert!(unsupported_write_kind(characteristic, command).is_some());
                         continue;
                     }
+                    // Nobody types in a frame of music levels: a command that
+                    // takes raw bytes is refused for it, before it is pressed.
+                    if name == "send_rhythm_levels" {
+                        let why = unsupported_write_kind(characteristic, command);
+                        assert!(why.is_some_and(|w| w.contains("bytes")), "{file} {name}");
+                        continue;
+                    }
                     assert_eq!(
                         unsupported_write_kind(characteristic, command),
                         None,
@@ -1311,7 +1349,7 @@ fn seeblue_commands_bind_and_go_out_in_their_envelope() {
     let lights: Vec<_> = dto
         .entities
         .iter()
-        .filter(|e| e.name == "Motorcycle LEDs")
+        .filter(|e| e.platform.as_deref() == Some("light"))
         .collect();
     assert_eq!(lights.len(), 2, "one light per dialect");
     for light in lights {
@@ -4254,7 +4292,7 @@ fn a_scoped_entity_carries_its_variants_across_the_ffi() {
     let lights: Vec<&Vec<String>> = dto
         .entities
         .iter()
-        .filter(|e| e.name == "Motorcycle LEDs")
+        .filter(|e| e.platform.as_deref() == Some("light"))
         .map(|e| &e.variants)
         .collect();
     assert_eq!(
@@ -4264,7 +4302,7 @@ fn a_scoped_entity_carries_its_variants_across_the_ffi() {
     );
     assert_ne!(
         lights[0], lights[1],
-        "the variants are the ONLY thing telling these two apart — they share a name"
+        "the variants are what says which dialect a light speaks"
     );
     assert!(lights.iter().all(|v| !v.is_empty()));
 }

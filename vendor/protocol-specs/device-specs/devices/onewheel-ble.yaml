@@ -4,9 +4,12 @@
 #
 # Sources (all public; clean-room — derived facts only):
 #   - ponewheel/android-ponewheel (OWDevice.java, BluetoothUtilImpl.java, README).
+#   - Vendor Android app com.rideonewheel.onewheel 2.6.85, static analysis:
+#     corroborates the service and characteristic UUIDs; source of the
+#     cloud-answered unlock on firmware >= 4141.
 
 device:
-  name: "Onewheel (V1 / + / XR / Pint / GT)"
+  name: "Onewheel (V1 / + / XR / XR Classic / Pint / Pint X / GT / GT S-Series)"
   manufacturer: "Future Motion"
   manufacturer_status: "active"
   testing:
@@ -14,12 +17,19 @@ device:
     notes: >
       Not driven against hardware by this project. The GATT service and
       per-attribute characteristic UUIDs and the firmware unlock handshake are
-      from ponewheel/android-ponewheel's source.
+      from ponewheel/android-ponewheel's source. Static analysis of the vendor
+      app (2.6.85) corroborates most of the UUIDs and is the source for the
+      cloud-answered unlock on firmware >= 4141.
   protocol: "ble"
   category: "vehicle"
   notes: >
-    The Onewheel self-balancing board (V1, +, XR, Pint, GT) is controlled over
-    BLE with a rich per-attribute GATT (not a UART tunnel). Fully local, no cloud.
+    The Onewheel self-balancing board (V1, +, XR, XR Classic, Pint, Pint X,
+    GT, GT S-Series) is controlled over BLE with a rich per-attribute GATT (not
+    a UART tunnel). Telemetry, settings and shaping travel over local BLE, but
+    the board is not cloud-free (an earlier revision of this spec said it was):
+    the vendor app needs the internet to activate a board, to download firmware
+    and, on board firmware >= 4141, to obtain the telemetry-unlock answer. See
+    the `cloud` block.
     Future Motion is hostile to third-party clients — firmware >= 4034 will not
     stream telemetry until the client answers a keyed challenge — so the community
     pOneWheel app implements the published unlock handshake to keep local control.
@@ -33,14 +43,32 @@ device:
       headroom, f318 hardware revision, f319 lifetime odometer, f31a lifetime Ah,
       f31b battery cells, f31c last error, f3fd custom name.
       f3fe UART read, f3ff UART write — used for the firmware unlock handshake.
+    Also used by the vendor app (2.6.85, static analysis; reported, roles
+    unconfirmed):
+      f304 (notify) signed 16-bit value, used only on newer firmware;
+      f307 (notify) and f308 (read), each decoded as (1800 - raw) / 10 with the
+      displayed sign depending on riding stance, so probably tilt angles;
+      f309 (read) decoded as raw / 10 and ignored on GT-class boards;
+      f31e (subscribed and written) multi-purpose setting/status channel;
+      f31f (read) result of the separate unlock that precedes a firmware update
+      or a service command, not of the telemetry unlock.
 
-    UNLOCK HANDSHAKE (firmware revision >= 4034, from pOneWheel): read a challenge
+    UNLOCK HANDSHAKE (firmware revision >= 4034, from pOneWheel; the vendor app
+    computes the answer locally only below 4141): read a challenge
     from f3fe, take challenge bytes [3..19), append the published static key
     D9255F0F23354E19BA739CCDC4A91765, MD5-hash it, prepend the magic bytes
     43:52:58 ("CRX"), append the digest, compute an XOR checksum over the buffer,
     and write the response to f3ff. Without this, firmware >= 4034 will not stream
     telemetry. (The static key is a hardcoded shared secret published in the
     pOneWheel source — Future Motion's gate is security-through-obscurity.)
+
+    FIRMWARE >= 4141 (vendor app static analysis; reported): the board still
+    sends a 20-byte challenge, but the app does not compute the answer. It sends
+    challenge bytes [3..19) and the board's number to the vendor cloud, receives
+    the answer through a push message and writes it to f3ff. The app stores that
+    answer per board and replays it on later connections, so the internet is
+    needed for the first unlock on a phone rather than for every ride. No local
+    way to compute the answer is known.
 
   openness:
     status: "hostile"
@@ -80,7 +108,8 @@ device:
     notes: >
       Connect over BLE and enable notifications on the desired characteristics;
       for firmware >= 4034 perform the unlock challenge-response before telemetry
-      flows. No pairing PIN. Confidence high on the GATT map (read from source).
+      flows. From firmware 4141 the answer comes from the vendor cloud, not from
+      a local computation. No pairing PIN. Confidence high on the GATT map (read from source).
     methods:
       - type: "ble_direct"
         verified: false
@@ -88,13 +117,14 @@ device:
           Connect, enable notifications on the attribute characteristics, and (on
           firmware >= 4034) run the unlock handshake: read the challenge from
           f3fe, compute the CRX+MD5(challenge+static key) response, and write it
-          to f3ff.
+          to f3ff. The local computation applies below firmware 4141; from 4141
+          a client needs the answer the vendor cloud issued for that board.
         ble:
           pairing_required: false
         steps:
           - action: "Connect to the e659f300 service and enable notifications on the desired attributes."
             actor: "client"
-          - action: "On firmware >= 4034, read the f3fe challenge and write the computed unlock response to f3ff."
+          - action: "On firmware >= 4034, read the f3fe challenge and write the unlock response to f3ff: computed locally below firmware 4141, issued by the vendor cloud from 4141."
             actor: "client"
             expect: "Telemetry begins streaming on the attribute characteristics."
     factory_reset:
@@ -128,11 +158,16 @@ device:
       wifi_passphrase_protection: not_applicable
       stored_on_device:
         - "Board configuration and ride data"
-      issued_to_client: []
+      issued_to_client:
+        - "Per-board telemetry-unlock answer from the vendor cloud (firmware >= 4141 only)"
       notes: >
-        No pairing secret. Firmware >= 4034 gates telemetry behind the unlock
-        challenge-response (a published static-key handshake), not a per-user
-        credential. No Wi-Fi. SAFETY: this commands a self-balancing board — treat
+        No pairing secret. Firmware 4034 up to 4140 gates telemetry behind a
+        challenge-response any client can compute (a published static-key
+        handshake), with no per-user credential and no cloud. From firmware 4141
+        the vendor cloud issues the answer and the vendor app stores it per
+        board. The app's request includes the account ID when the user is signed
+        in and zero otherwise; whether the server insists on an account is not
+        established. Reported from static analysis. No Wi-Fi. SAFETY: this commands a self-balancing board — treat
         all controls as advanced.
 
   pairing:
@@ -142,13 +177,21 @@ device:
     bonding: "none"
     enter_pairing_mode:
       required: false
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close the vendor app (and any smartwatch or second phone using the
+        board) before connecting another client. If the phone holds a stale
+        bond, forget the board in its Bluetooth settings and reconnect.
+      notes: "General BLE advice; not tested against a board."
 services:
   - uuid: "e659f300-ea98-11e3-ac10-0800200c9a66"
     name: "Onewheel service"
     notes: >
       Per-attribute characteristics (e659fXXX-...). Firmware >= 4034 requires the
       unlock handshake on the UART read/write pair (f3fe/f3ff) before telemetry
-      streams. See device.notes for the full attribute map and the handshake.
+      streams; from 4141 the answer comes from the vendor cloud. See device.notes for the full attribute map and the handshake.
     characteristics:
       - uuid: "e659f303-ea98-11e3-ac10-0800200c9a66"
         name: "Battery remaining (%)"
@@ -207,9 +250,10 @@ services:
         name: "UART write (unlock response)"
         properties: ["write"]
         notes: >
-          The unlock response is written here: CRX (43 52 58) + MD5(challenge[3..19)
+          The unlock response is written here. Below firmware 4141 it is CRX (43 52 58) + MD5(challenge[3..19)
           + static key) + XOR checksum. Static key D9255F0F23354E19BA739CCDC4A91765
-          (published in pOneWheel).
+          (published in pOneWheel). From firmware 4141 the vendor app writes an
+          answer issued by the vendor cloud instead (reported).
 
 entities:
   - platform: "sensor"
@@ -232,6 +276,47 @@ entities:
     state_characteristic: "e659f316-ea98-11e3-ac10-0800200c9a66"
     state_mapping:
       value: "battery_voltage"
+
+cloud:
+  required: false
+  vendor_service: "Future Motion / Onewheel app cloud"
+  failure_mode: >
+    Boards on firmware below 4141 keep local telemetry and control. On firmware
+    >= 4141 a phone that has never unlocked the board cannot obtain the unlock
+    answer, so its telemetry stays locked; the vendor app can still replay an
+    answer it stored earlier. Board activation and firmware downloads stop for
+    every model.
+  notes: >
+    Reported from static analysis of the vendor app 2.6.85, not exercised
+    against a board or the service. `required` is false because older firmware
+    works without the cloud; treat a firmware >= 4141 board as needing it once
+    per phone.
+
+remaining_unknowns:
+  - "Whether the vendor cloud answers an unlock request that carries no signed-in account."
+  - "Whether the firmware >= 4141 challenge is constant per board, as the vendor app's replay of a stored answer implies, and whether an answer survives a firmware update."
+  - "The roles of characteristics f304, f307, f308, f309, f31e and f31f."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.rideonewheel.onewheel 2.6.85 (versionCode 268501)"
+      sha256: "7ee37581c37a9550161ecb754f1e5f4fb48a9ef6d066610db84893581ec531f5"
+      obtained_via: "Third-party APK mirror (XAPK bundle), 2026-09"
+      description: >
+        Corroborates the service UUID and the characteristic family, including
+        six characteristics the community map lacks; shows the firmware 4141
+        boundary between the local and cloud-answered unlock; handles Pint X,
+        GT S-Series and XR Classic as distinct models. It does not reference
+        f301, f30d or f3fd.
+    - type: "fcc_filing"
+      artifact: "FCC ID 2BCCX-OWGT, Future Motion (Onewheel GT)"
+      url: "https://fccid.co/fcc/2BCCX-OWGT"
+      description: "Listing only; ties the Onewheel GT to its radio grant. IDs for the other models were not collected."
+    - type: "public_implementation"
+      artifact: "ponewheel/android-ponewheel"
+      url: "https://github.com/ponewheel/android-ponewheel"
+      description: "The per-attribute GATT map, value scaling and the static-key unlock handshake."
 
 helpful_urls:
   - title: "ponewheel/android-ponewheel"

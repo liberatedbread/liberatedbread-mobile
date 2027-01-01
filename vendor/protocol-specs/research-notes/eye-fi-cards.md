@@ -184,7 +184,7 @@ project:
 | X2 5.2010 | Returns existing key | Also reported through `0x01`, unnecessary when direct read works |
 | X2 5.2011 | Returns existing key | Same boundary as 5.2010 |
 | Mobi Pro 5.3008 | Returns existing key | No dump obtained in the reported command/reboot/slot tests |
-| 4.5166 | Not established | Existing-dump extraction and `?` trigger are static-analysis-derived only; no live 4.x card tested |
+| X2 4.5166 | Not established | `attikov/eyefi-uploadkey` reports recovering keys from existing dumps on one card, with one key used for real local uploads; the `?` trigger for a new dump is static-analysis-derived only |
 | 5.0020 | No key/read | Uppercase `O 0xfd` is rejected; no generic key write, dump or owner-selected activation route for a truly keyless board is established |
 
 Do not generalize these results to Pro X2, plain Mobi or any unlisted build.

@@ -65,10 +65,14 @@ device:
                  connect and read live data once on fff2; other values,
                  including observed 0x08, stay advertisement-only. This is a
                  client-routing flag, NOT a hardware-revision indicator.
-    IBS-TH2/P01B ("tps") uses the same 9-byte layout; humidity reads 0 on
-    units without a humidity sensor and the parser only reports it when
-    non-zero. Readings with humidity > 100 % are corrupt packets and
-    should be dropped whole (inkbird-ble issue #141).
+    IBS-TH2/P01B ("tps") uses the same 9-byte layout. Two raw humidity
+    values mean "no humidity sensor": 0x0000 on older firmware and 0xFFFF
+    on P01B firmware 2.3.0 (reported by inkbird-ble 1.7.1). Report no
+    humidity for either, but keep the temperature and battery. Any OTHER
+    humidity above 100 % (raw > 10000) is a corrupt packet and should be
+    dropped whole (inkbird-ble issue #141). Applying the corrupt-packet
+    rule to 0xFFFF would discard every reading from a newer P01B:
+      b8 01 ff ff 00 f4 27 32 08 -> 4.40 °C, battery 50 %, no humidity.
 
     CONNECTED MODE (optional): the same reading can be polled over GATT.
     Service 0000fff0-0000-1000-8000-00805f9b34fb, characteristic
@@ -107,6 +111,7 @@ device:
         count bytes.
       fff9 (write, single byte) — 0x01 = clear logged history,
         0x06 = graceful disconnect request.
+    The full history download order is under ble.connection_sequence.
 
     OTA: the app updates firmware over BLE with PhyPlus SLB/SHB. SHB takes
     Intel HEX (.hex/.hex16), writes 01 02 with response to 5833ff02-… for
@@ -119,6 +124,8 @@ device:
     signatures are enforced, remain unknown. Firmware metadata comes from
     POST https://api-inkbird.com/api/bleDevice/firmware with a JSON body
     {bleDeviceName, bleVersion}; the response carries the download URL.
+    The request does not say which model is asking — see the
+    firmware_update feature before flashing anything it returns.
 
     FAMILY CROSS-REFERENCE: Inkbird ships several incompatible protocols
     under similar names, and 0000fff0 is shared between them:
@@ -129,6 +136,19 @@ device:
         ibbq-meat-thermo (0xfff0 binary GATT protocol, app com.inkbird.ibbtgo).
       - IBT-2X/IBT-4XS/IBBQ-4BW use the 0000ff00 ASCII-hex command protocol
         — see the sibling spec inkbird-bbq-thermometer.
+      - ITH-11-B / ITH-13-B / ITH-21-B thermo-hygrometers also use fff0 but
+        advertise their model name and a longer record: 19 bytes on air, i.e.
+        the two pseudo company-ID bytes plus a 17-byte payload. Not this
+        protocol, and no spec here covers them; do not assume the fff1
+        config or fff6/fff8 history below applies. Reported layout (offsets
+        as above, from the first pseudo company-ID byte): bytes 6-7
+        temperature s16 LE /10 °C, bytes 8-9 humidity s16 LE /10 %, byte 10
+        battery percent, byte 11 display unit, bytes 12-13 alarm bits.
+        49 24 07 11 00 98 d8 00 13 02 64 01 90 04 00 00 00 00 00 ->
+        21.6 °C, 53.1 %, 100 % (ITH-21-B, inkbird-ble test suite).
+      - A unit advertising the name "IBS-Mini" is handled by the vendor app
+        with that same ITH decoder, and the one IBS-Mini firmware image
+        examined has no fff1/fff2/fff8/fff9. It is not this protocol either.
     Discriminate by local name + manufacturer-data length + service UUID,
     never by service UUID alone.
 
@@ -179,7 +199,7 @@ device:
             actor: client
           - action: "Decode temperature (bytes 0-1, s16 LE, /100), humidity (bytes 2-3, u16 LE, /100), battery (byte 7), and onboarding route (byte 8)."
             actor: client
-            expect: "Live readings with every advertisement; humidity above 100% marks a corrupt packet — drop it."
+            expect: "Live readings with every advertisement. Raw humidity 0 or 0xFFFF means no humidity sensor — keep temperature and battery; any other humidity above 100% marks a corrupt packet — drop it."
           - action: "If byte 8 is 0x06, connect and read fff2 once for live data; otherwise remain advertisement-only."
             actor: client
     factory_reset:
@@ -211,17 +231,25 @@ device:
     enter_pairing_mode:
       required: false
   variants:
-    - model: "IBS-TH1"
+    - model: "IBS-TH1 / IBS-TH1 Plus"
       identification:
         local_name_prefix: "sps"
-      notes: "Temperature + humidity + battery in the 9-byte advertisement."
+      notes: >
+        Temperature + humidity + battery in the 9-byte advertisement. Both
+        have a socket for an external temperature probe, and both manuals say
+        the built-in sensor reads only humidity while that probe is plugged
+        in, which is consistent with channel selector 1. Which models send
+        selectors 2 and 3 is not known.
     - model: "IBS-TH2 / IBS-P01B"
       identification:
         local_name_prefix: "tps"
       notes: >
-        Same 9-byte format. Humidity field reads 0 on units without a
-        humidity sensor (the P01B pool thermometer); report humidity only
-        when non-zero (inkbird-ble behaviour).
+        Same 9-byte format. The TH2 has a humidity sensor (its manual
+        specifies 0-99 %RH); the P01B pool thermometer does not, and sends raw
+        humidity 0x0000 or, on firmware 2.3.0, 0xFFFF. Report humidity for
+        any other valid value (inkbird-ble behaviour). Decide from the value,
+        not the name: the vendor apps hide humidity for every "tps" unit, so
+        its absence there does not mean the unit has no sensor.
 
 payload_formats:
   IBS_TH_Advertisement:
@@ -235,7 +263,7 @@ payload_formats:
         description: "Bytes 0-1, signed int16 LE, /100.0 °C. Surfaces to BLE stacks as the manufacturer-data company id."
       - index: 2
         name: "humidity"
-        description: "Bytes 2-3, uint16 LE, /100.0 % RH. Drop the packet if decoded humidity exceeds 100% (corrupt)."
+        description: "Bytes 2-3, uint16 LE, /100.0 % RH. Raw 0x0000 or 0xFFFF = no humidity sensor fitted (keep the rest of the packet). Drop the packet if any other value decodes above 100% (corrupt)."
       - index: 4
         name: "channel_selector"
         description: "Byte 4: channel-layout selector 0-3; decides which bytes carry internal vs external-probe values (see device.notes). Bytes 5-6: secondary channel value, signed int16 LE, /100.0 (external temp or humidity per selector)."
@@ -249,6 +277,9 @@ payload_formats:
     parse_rules:
       - "temperature = s16le(bytes 0-1) / 100.0  -> 0x07FC = 20.44 °C"
       - "humidity = u16le(bytes 2-3) / 100.0     -> 0x12C7 = 48.07 %"
+      - "If raw humidity is 0x0000 or 0xFFFF: no humidity sensor; report temperature and battery only"
+      - "If raw humidity is any other value above 10000 (100 %): corrupt, drop the packet"
+      - "No-humidity vector: b8 01 ff ff 00 f4 27 32 08 -> 4.40 °C, 50 % battery, no humidity (IBS-P01B firmware 2.3.0)"
       - "battery = byte 7                        -> 0x56 = 86 %"
       - "byte 4 = channel selector 0-3; bytes 5-6 = secondary channel value s16le / 100.0 (see device.notes for the per-selector mapping)"
       - "If byte 8 == 0x06 during onboarding, connect and read fff2 once; otherwise keep the advertisement-only route. Do not infer a hardware revision from this byte."
@@ -286,10 +317,11 @@ services:
             endianness: "little"
             scale: 0.01
             unit: "%"
-            no_reading: {values: {0: "not fitted"}}
+            no_reading: {values: {0: "not fitted", 65535: "not fitted"}}
             notes: >
-              Reads 0 on units without a humidity sensor (IBS-TH2/P01B);
-              report only when non-zero.
+              0 on units without a humidity sensor (IBS-P01B; the IBS-TH2 has
+              one). 65535 is inferred: P01B firmware 2.3.0 sends it in the
+              advertisement, but it has not been seen in this read.
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "config"
         properties: ["read", "write"]
@@ -298,7 +330,9 @@ services:
           temp calibration (s16 LE, x0.01 °C), bytes 3-4 external probe
           temp calibration, bytes 5-6 humidity calibration, bytes 7-10
           logging interval (u32 LE seconds), bytes 11/13 ASCII firmware
-          version digits. Writes patch the block in place; bytes 14-15
+          version digits. The app offers these intervals only: 10, 30, 60,
+          120, 300, 600, 1800, 2700, 3600, 4500, 5400 and 7200 s; whether the
+          sensor accepts others is unknown. Writes patch the block in place; bytes 14-15
           carry CRC16 (Modbus poly 0xA001, init 0xFFFF) of bytes 0-13.
       - uuid: "0000fff6-0000-1000-8000-00805f9b34fb"
         name: "history_data"
@@ -319,20 +353,24 @@ services:
         notes: >
           Single-byte history commands: 2 = temperature header,
           1 = temperature content, 7 = temperature CRC; 4 = humidity
-          header, 3 = humidity content, 8 = humidity CRC.
+          header, 3 = humidity content, 8 = humidity CRC. Send them in the
+          order 2, 1, 7, then 4, 3, 8, waiting for each fff6 reply — see
+          ble.connection_sequence.
       - uuid: "0000fff9-0000-1000-8000-00805f9b34fb"
         name: "control"
         properties: ["write"]
         notes: >
           Single-byte control: 0x01 = clear logged history,
-          0x06 = graceful disconnect.
+          0x06 = graceful disconnect: write it, wait 1 s, then drop the
+          connection.
 
   - uuid: "5833ff01-9b8b-5191-6142-22a4536ef123"
     name: "PhyPlus SHB OTA Service"
     notes: >
       SHB update path reported by the app's update implementation. Command
-      writes use response; bulk data uses write-without-response. The stock
-      firmware image also contains these SHB UUIDs. No update was executed.
+      writes use response; bulk data uses write-without-response. A stock
+      firmware image also contains these SHB UUIDs, but it is from an
+      "IBS-Mini", which is not an "sps"/"tps" device. No update was executed.
     characteristics:
       - uuid: "5833ff02-9b8b-5191-6142-22a4536ef123"
         name: "SHB OTA Command"
@@ -384,6 +422,15 @@ ble:
       interval, firmware version); subscribe fff6 and drive fff8 to pull
       the logged history; fff9 clears history or disconnects politely.
 
+      History download, as the vendor app does it (reported): enable fff6
+      notifications; read fff1 for the logging interval; write 2 to fff8 and
+      wait for the 6-byte header; write 1 and collect the content; write 7 and
+      check the CRC. Then repeat with 4, 3 and 8 for humidity; the app skips
+      this half on "tps" units. Skip the content and CRC steps when the header
+      count is 0. The app leaves about 500 ms between steps and gives up after
+      5 s without a frame. To disconnect politely, write 0x06 to fff9 and wait
+      1 s before dropping the connection.
+
 advertising:
   format: "ble_legacy"
   local_name:
@@ -405,7 +452,13 @@ features:
           carries the image's download URL. Local SHB images are Intel HEX;
           raw binary is the SLB input. Signature enforcement is UNKNOWN —
           the app's unused optional AES path is not evidence of unsigned
-          images.
+          images. bleDeviceName is always the literal "engbird", whatever the
+          model, and bleVersion is the installed version. The reply is
+          {"code": 200, "data": {"<version>": "<url>", "dialog": ...}}; the
+          entry whose key is not "dialog" is the offered image. The app asks
+          only when the sensor runs firmware 2.6.0 or later. Because the
+          request carries no model, nothing in it ties the image to the unit:
+          match them by hand before flashing.
       enter:
         how: "command"
         command: "enter_ota_hex"
@@ -425,13 +478,33 @@ features:
           notify fed8). Whether those UUIDs are advertised remains unknown.
           "PPlusOTA" is a generic PhyPlus name: tie it to this sensor only
           after starting an update and matching the expected address.
+          SHB transfer (all integers LE): request MTU 517; write 01 <partition
+          count u8> 00 to ff02; on notify 0081 write 02 <index u8> <flash
+          address u32> <run address u32> <size u32> <CRC u16>, where the CRC
+          is reflected poly 0xA001 with init 0 (not the 0xFFFF used for fff1);
+          on 0084 send the blocks to ff04. 0087 = next block, 0085 = next
+          partition, 0089 = resend the partition record, 0083 = done, then
+          write 04. A run address in 0x11000000-0x1107ffff is also used as the
+          flash address.
+          SLB transfer: every packet starts with a 4-byte header [message
+          number & 0x0f, opcode, (packets - 1) << 4 | packet index, payload
+          length]. 20 asks for the version (reply 21); 22 requests the upgrade
+          with 12 bytes [resource flag, address u32, length u32, CRC u16, 00],
+          CRC poly 0x1021 init 0xFFFF (reply 23); 2f carries data on fed7
+          (reply 24 reports the bytes received); 25 ends it (reply 26, 01 =
+          accepted). Opcodes are hex. All of this is read from the app.
       services:
         - "5833ff01-9b8b-5191-6142-22a4536ef123"
         - "0000feb3-0000-1000-8000-00805f9b34fb"
       recovery:
         interrupted: "unknown"
+        notes: >
+          The app offers to finish an interrupted update when it sees a
+          "PPlusOTA" unit stronger than -80 dBm, and asks the firmware
+          endpoint for it with bleVersion "0.0.1". Whether that recovers the
+          sensor was not tested, and the reply is not model-specific.
       verification: "reported"
-      notes: "App-derived and corroborated by SHB UUIDs in stock firmware; no update or address transition was run against hardware."
+      notes: "App-derived and corroborated by SHB UUIDs in an IBS-Mini stock image; no update or address transition was run against hardware."
 
 entities:
   - platform: "sensor"
@@ -442,7 +515,7 @@ entities:
     name: "Humidity"
     device_class: "humidity"
     unit: "%"
-    notes: "IBS-TH1 only; IBS-TH2/P01B reports 0 when no humidity sensor is fitted — suppress zero."
+    notes: "IBS-TH1 and IBS-TH2 have a humidity sensor; the IBS-P01B does not. Suppress raw 0 and 0xFFFF."
   - platform: "sensor"
     name: "Battery"
     device_class: "battery"

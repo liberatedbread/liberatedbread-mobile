@@ -335,49 +335,54 @@ def extended_request(cursor_ds: int, maximum: int = 4096) -> bytes:
     return b"\x2f\x0c\x41\x00" + struct.pack("<QH", cursor_ds * 100, maximum)
 
 
-def test_event_registration_order_and_product_info_aliases(spec):
-    history = spec["protocol_details"]["history_sync"]
-    registration = history["registration"]
-    sequence = registration["sequence"]
-    assert [item["order"] for item in sequence] == list(range(1, 8))
-    assert [item["request_hex"] for item in sequence] == [
-        "160102",
-        "1803140010",
-        "1803180010",
-        "1803280009",
-        "1803340004",
-        "1803040010",
-        "1803080010",
+def test_clock_sync_connection_mode_and_product_info_reads(spec):
+    details = spec["protocol_details"]
+    history = details["history_sync"]
+    # The six 18 03 requests are offset/length reads, not event registrations.
+    assert "registration" not in history
+    mode = history["connection_mode"]
+    assert mode["request_hex"] == "160102"
+    assert mode["required"] is False
+    assert mode["response_tag"] == 0x17
+
+    clock = history["clock_sync"]
+    assert clock["response_tag"] == 0x13
+    assert [vector["request_hex"] for vector in clock["test_vectors"]] == [
+        "120900f153650000000002",
+        "120900f1536500000000fa",
     ]
-    assert [(item["category"], item["flags"]) for item in sequence[1:]] == [
-        (0x14, 0x1000),
-        (0x18, 0x1000),
-        (0x28, 0x0900),
-        (0x34, 0x0400),
-        (0x04, 0x1000),
-        (0x08, 0x1000),
+    for vector in clock["test_vectors"]:
+        payload = struct.pack("<Qb", vector["unix_seconds"], vector["timezone_half_hours"])
+        assert (b"\x12\x09" + payload).hex() == vector["request_hex"]
+
+    slots = details["metadata"]["product_response"]["slots"]
+    assert [(slot["offset"], slot["length"]) for slot in slots] == [
+        (0x18, 16),
+        (0x28, 9),
+        (0x08, 16),
+        (0x14, 16),
+        (0x34, 4),
+        (0x04, 16),
     ]
-    for item in sequence[1:]:
-        request = bytes.fromhex(item["request_hex"])
-        assert request[:2] == b"\x18\x03"
-        assert request[2] == item["category"]
-        assert int.from_bytes(request[3:5], "little") == item["flags"]
+    for slot in slots:
+        request = b"\x18\x03" + struct.pack("<HB", slot["offset"], slot["length"])
+        assert request.hex() == slot["request_hex"]
 
     commands = spec["services"][0]["characteristics"][0]["commands"]
-    product_requests = {
-        name: bytes(commands[name]["value"])
+    assert {
+        name: bytes(commands[name]["value"]).hex()
         for name in ("get_product_serial", "get_product_hardware", "get_product_code")
+    } == {
+        "get_product_serial": "1803080010",
+        "get_product_hardware": "1803180010",
+        "get_product_code": "1803280009",
     }
-    registration_requests = {bytes.fromhex(item["request_hex"]) for item in sequence[1:]}
-    assert set(product_requests.values()) == {
-        bytes.fromhex("1803080010"),
-        bytes.fromhex("1803180010"),
-        bytes.fromhex("1803280009"),
-    }
-    assert set(product_requests.values()) & registration_requests == set(product_requests.values())
-    assert "operation context" in registration["category_frame"]["product_info_distinction"]
-    assert "legacy" in registration["fallback"]
-    assert "timeout" in registration["fallback"]
+
+
+def test_unsupported_extended_history_reply_selects_legacy(spec):
+    extended = spec["protocol_details"]["history_sync"]["extended"]
+    frames = parse_frames(bytes.fromhex(extended["unsupported_reply"]["response_hex"]))
+    assert frames == [(0x2F, b"\x00\x41")]
 
 
 def test_extended_timestamp_varint_discriminator_and_bounds(spec):
@@ -553,7 +558,9 @@ def test_dfu_entry_command_feature_and_synthetic_results(spec):
     assert commands["enter_dfu"]["value"] != commands["factory_reset"]["value"]
     feature = next(item for item in spec["features"] if item["type"] == "firmware_update")
     dfu = feature["dfu"]
-    assert dfu["mechanisms"] == ["unknown"]
+    assert dfu["mechanisms"] == ["vendor_ble", "custom"]
+    assert dfu["dfu_mode"]["service_uuids"] == ["00060000-f8ce-11e4-abf4-0002a5d5c51b"]
+    assert dfu["dfu_mode"]["address_offset"] == 0
     assert "transport" not in dfu
     assert dfu["enter"] == {"how": "command", "command": "enter_dfu"}
     assert dfu["image"]["signing"] == "unknown"

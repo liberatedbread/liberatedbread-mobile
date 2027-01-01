@@ -64,17 +64,22 @@ All commands are 16-byte fixed-length packets (plaintext, before AES encryption)
 | LEDOFF | `[6, 'L','E','D','O','F','F']` | Turn display OFF |
 | LEDFIRST | `[8, 'L','E','D','F','I','R','S','T']` | Address unit as first of a daisy chain |
 | LEDSECOND | `[9, 'L','E','D','S','E','C','O','N','D']` | Address unit as second of a daisy chain |
-| LIGHT n | `[6, 'L','I','G','H','T', n]` | Set brightness |
+| LIGHT n | `[6, 'L','I','G','H','T', n]` | Set brightness. The app sends 1-100 (its slider's 0 goes out as 1); above 100 is untried |
 | LIGHTON | `[7, 'L','I','G','H','T','O','N']` | Torch/flashlight ON |
 | LIGHTOFF | `[8, 'L','I','G','H','T','O','F','F']` | Torch/flashlight OFF |
-| SPEED n | `[6, 'S','P','E','E','D', n]` | Set animation speed |
+| SPEED n | `[6, 'S','P','E','E','D', n]` | Set animation speed. The app sends 0-100; above 100 is untried |
 | MODE 1 | `[5, 'M','O','D','E', 1]` | Static display |
-| MODE 2 hi lo | `[7, 'M','O','D','E', 2, hi, lo]` | Flash (ms, big-endian) |
-| MODE 3 n | `[6, 'M','O','D','E', 3, n]` | Scroll left |
-| MODE 4 n | `[6, 'M','O','D','E', 4, n]` | Scroll right |
-| MODE 7 | `[5, 'M','O','D','E', 7]` | Rhythm/music mode (level frames go to WRITE3) |
-| MODE 8 n | `[6, 'M','O','D','E', 8, n]` | Daisy-chained scroll right, with speed byte |
-| MODE 9 n | `[6, 'M','O','D','E', 9, n]` | Daisy-chained scroll left, with speed byte |
+| MODE 2 | `[5, 'M','O','D','E', 2]` | Twinkle (flash) |
+| MODE 3 | `[5, 'M','O','D','E', 3]` | Scroll left |
+| MODE 4 | `[5, 'M','O','D','E', 4]` | Scroll right |
+| MODE 5 | `[5, 'M','O','D','E', 5]` | Scroll up |
+| MODE 6 | `[5, 'M','O','D','E', 6]` | Scroll down |
+| MODE 7 | `[5, 'M','O','D','E', 7]` | Snowflake effect |
+| MODE 2 hi lo | `[7, 'M','O','D','E', 2, hi, lo]` | Flash with a big-endian interval, unit unknown (never sent by the app) |
+| MODE 3 n | `[6, 'M','O','D','E', 3, n]` | Scroll left, with speed byte (never sent by the app) |
+| MODE 4 n | `[6, 'M','O','D','E', 4, n]` | Scroll right, with speed byte (never sent by the app) |
+| MODE 8 n | `[6, 'M','O','D','E', 8, n]` | Daisy-chained scroll right, with speed byte (never sent by the app) |
+| MODE 9 n | `[6, 'M','O','D','E', 9, n]` | Daisy-chained scroll left, with speed byte (never sent by the app) |
 | EVERT | `[5, 'E','V','E','R','T']` | Invert/flip display |
 | ANIM n | `[5, 'A','N','I','M', n]` | Select animation frame |
 | TIME h m s | `[7, 'T','I','M','E', h, m, s]` | Set device clock |
@@ -83,6 +88,10 @@ All commands are 16-byte fixed-length packets (plaintext, before AES encryption)
 | CALL s t | `[6, 'C','A','L','L', status, time]` | Phone call notification |
 | SMVEW n | `[6, 'S','M','V','E','W', n]` | DIY sync draw: 1 = enter, 0 = exit, 2 = save-and-exit |
 | STOPR | `[5, 'S','T','O','P','R']` | Stop music/rhythm mode |
+
+The app picks a mode with the bare `MODE n` form and sends the speed separately. A mode button sends `MODE`, `SPEED` and `LIGHT` 50 ms apart; after a text upload the app sends the same three with no added gaps.
+
+`MODE 7` was listed here before as music mode. It is the snowflake effect: no `MODE` command starts music mode, which streams level frames on WRITE3 and is stopped with `STOPR`. The app's "Bold" option is phone-side text rendering, and its "Reversal" button sends `EVERT`.
 
 The sibling Shining Glasses multi-frame `MANY <count> <profile>` … `MANCPOK` transaction does **not** exist in this app (no such command or dispatch code in the decompiled APK). The app picks a built-in animation with `ANIM n`; uploading your own is not established. All command bytes above are verified directly against com.tirohk.magicdisplay 1.5.6 by static analysis of its protocol-agreement class.
 

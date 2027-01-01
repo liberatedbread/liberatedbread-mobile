@@ -10,6 +10,7 @@ SPEC = yaml.safe_load(
     (Path(__file__).parents[1] / "device-specs/devices/oral-b-io-smartbrush.yaml").read_text()
 )
 BRUSH_SERVICE = "a0f0ff00-5047-4d53-8208-4f72616c2d42"
+CONFIG_SERVICE = "a0f0ff20-5047-4d53-8208-4f72616c2d42"
 CHARGER_SERVICE = "a0f03e00-5047-4d53-8208-4f72616c2d42"
 
 
@@ -122,7 +123,7 @@ def test_charger_status_bits_and_passthrough_sequence():
     assert passthrough["payload"] == "uuid_lsb uuid_msb 01 00 on 3C02"
     assert passthrough["success_status_hex"] == "37 c1 01"
     assert "08 ff 01 00" in passthrough["example"]
-    assert len(SPEC["protocol_details"]["charger_bridge"]["native_read_only_commands"]) == 24
+    assert len(SPEC["protocol_details"]["charger_bridge"]["native_read_only_commands"]) == 25
 
 
 def test_diagnostic_widths_and_metadata_versions():
@@ -156,7 +157,7 @@ def test_audit_battery_vectors_and_protocol_6_zero_runtime():
 
 
 def test_rtc_timezone_and_capture_access_properties_use_read_only_ff29():
-    rtc = characteristic(BRUSH_SERVICE, "a0f0ff22-5047-4d53-8208-4f72616c2d42")
+    rtc = characteristic(CONFIG_SERVICE, "a0f0ff22-5047-4d53-8208-4f72616c2d42")
     assert rtc["properties"] == ["read", "write"]
     rtc_field = rtc["format"][0]
     unix_seconds = 1700000000
@@ -164,7 +165,7 @@ def test_rtc_timezone_and_capture_access_properties_use_read_only_ff29():
     wire = raw_seconds.to_bytes(4, "little")
     assert int.from_bytes(wire, "little") + rtc_field["value_offset"] == unix_seconds
 
-    timezone = characteristic(BRUSH_SERVICE, "a0f0ff23-5047-4d53-8208-4f72616c2d42")
+    timezone = characteristic(CONFIG_SERVICE, "a0f0ff23-5047-4d53-8208-4f72616c2d42")
     zone_field = timezone["format"][0]
     assert zone_field["scale"] == 0.25
     assert int.from_bytes(bytes([0x16]), "little", signed=True) * zone_field["scale"] == 5.5
@@ -173,9 +174,9 @@ def test_rtc_timezone_and_capture_access_properties_use_read_only_ff29():
     for short in ("ff04", "ff05", "ff06", "ff07", "ff08", "ff09", "ff0a", "ff0b", "ff0d"):
         char = characteristic(BRUSH_SERVICE, f"a0f0{short}-5047-4d53-8208-4f72616c2d42")
         assert char["properties"] == ["read", "notify"]
-    assert characteristic(BRUSH_SERVICE, "a0f0ff21-5047-4d53-8208-4f72616c2d42")["properties"] == ["read", "write", "notify"]
-    assert characteristic(BRUSH_SERVICE, "a0f0ff2b-5047-4d53-8208-4f72616c2d42")["properties"] == ["read", "write"]
-    assert characteristic(BRUSH_SERVICE, "a0f0ff2d-5047-4d53-8208-4f72616c2d42")["properties"] == ["read", "write"]
+    assert characteristic(CONFIG_SERVICE, "a0f0ff21-5047-4d53-8208-4f72616c2d42")["properties"] == ["read", "write", "notify"]
+    assert characteristic(CONFIG_SERVICE, "a0f0ff2b-5047-4d53-8208-4f72616c2d42")["properties"] == ["read", "write"]
+    assert characteristic(CONFIG_SERVICE, "a0f0ff2d-5047-4d53-8208-4f72616c2d42")["properties"] == ["read", "write"]
     ff29 = characteristic(BRUSH_SERVICE, "a0f0ff29-5047-4d53-8208-4f72616c2d42")
     assert ff29["properties"] == ["read"]
     assert "notification list excludes FF29" in ff29["notes"]

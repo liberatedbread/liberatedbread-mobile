@@ -59,7 +59,7 @@ bytes 2–19 = key-specific payload.
 | `0x0AF0` | Veryfit 2.0 Command Service | Entire app protocol |
 | `0x1530` | Nordic Legacy DFU | OTA via Nordic buttonless DFU (bootloader mode) |
 
-Characteristics of `0x0AF0`: `0x0AF6` normal write, `0x0AF7` normal notify,
+Characteristics of `0x0AF0`: `0x0AF6` normal write, `0x0AF7` normal notify (also readable),
 `0x0AF1` health write, `0x0AF2` health notify. Normal commands go to
 `0x0AF6`/`0x0AF7`; health sync (command ID `0x08`) runs over
 `0x0AF1`/`0x0AF2`.
@@ -122,7 +122,10 @@ frame. This layout is app-backed and `reported`, not hardware-confirmed.
 
 Other command/key tables are documented in the YAML. Health-record layouts,
 notification text encoding and firmware-entry key/payload remain unknown;
-the newer Ksix Compass capture is not evidence for this older ID107 dialect.
+a Ksix Compass capture shows the same `0x0AF0` service and command/key scheme in
+an apparently newer, variable-length frame format. It corroborates the shared
+set-time field order, battery bytes 0–6 (raw voltage probably in millivolts,
+unproven) and the bind ack, but is not proof for ID107-class bands.
 
 ## Tools Used
 

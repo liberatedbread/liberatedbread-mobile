@@ -51,6 +51,18 @@ device:
     the lock rejects the exchange. Motor result is read at response byte[15]
     (0x00 success; 0x1E-0x23 jam/mechanical failure).
 
+    OLDER LOCKS: the vendor app also recognises two earlier lock services,
+    bd4ac610-0b45-11e3-8ffd-0800200c9a66 and
+    e295c550-69d0-11e4-b116-123b93f75cba. See the 0xFE24 service notes for
+    their characteristics. Which models use them is unknown.
+
+    HARDWARE IDS: FCC IDs printed in the August manuals are 2AB6UASL01
+    (ASL-01), 2AB6UASL2 (ASL-02) and 2AB6U-ASL08 (ASL-08). The FCC exhibit
+    listing gives 2AB6UASL05-5G for the August Wi-Fi Smart Lock. These
+    identify hardware only; none of these models has been tested against this
+    protocol. The August Smart Keypad (AK-R1) is a separate BLE peripheral
+    with its own service and is not covered here.
+
   openness:
     status: "hostile"
     reverse_engineered: true
@@ -159,6 +171,14 @@ device:
         A lock previously enrolled in a Z-Wave network should be excluded from
         that network as well; a reset clears the lock's side but not the
         controller's.
+
+        The procedures below are for the named Yale Assure models only. No
+        button or battery reset for the August retrofit locks was found in
+        the text of the August manuals checked (ASL-01, ASL-02, ASL-08 and
+        the Wi-Fi Smart Lock). The vendor app has its own factory reset,
+        which needs a Bluetooth connection to the device and removes all
+        current users' access; which models offer it is unknown (reported
+        from the app's user-facing text, not tested).
       procedures:
         - name: "Assure Lock 2 Key Free Deadbolt: reset tool held for one minute"
           glyph: "generic/pinhole-reset.svg"
@@ -294,6 +314,25 @@ services:
       session key. Operation results arrive at response byte[15]. The generic
       command/entity model has no stateful CBC transform, so this service
       deliberately exposes no executable characteristic commands or entities.
+
+      Older generations (reported, from static analysis of the vendor app):
+      two earlier services have the same write / read / secure-write /
+      secure-read layout. bd4ac610-0b45-11e3-8ffd-0800200c9a66 (2014) uses
+      the same bd4ac611 to bd4ac614 characteristics as 0xFE24 (2017).
+      e295c550-69d0-11e4-b116-123b93f75cba (later in 2014) uses, in the same
+      role order, e295c551-69d0-11e4-b116-123b93f75cba,
+      e295c552-69d0-11e4-b116-123b93f75cba,
+      e295c553-69d0-11e4-b116-123b93f75cba and
+      e295c554-69d0-11e4-b116-123b93f75cba. The app prefers 0xFE24 when
+      present, then e295c550, then bd4ac610. Whether the older services use
+      identical framing is untested, and which models carry them is unknown,
+      so they are not matchers here.
+
+      Firmware update (reported, same source): the service may also carry two
+      optional characteristics, bd4ac615-0b45-11e3-8ffd-0800200c9a66 (update
+      command) and bd4ac616-0b45-11e3-8ffd-0800200c9a66 (update data). Their
+      GATT properties are not established. A lock client should not write to
+      them.
     characteristics:
       - uuid: "bd4ac611-0b45-11e3-8ffd-0800200c9a66"
         name: "Normal operation write"

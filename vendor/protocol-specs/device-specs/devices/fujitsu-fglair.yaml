@@ -12,6 +12,8 @@
 #   - Mmodarre/pyfujitsu (MIT) — earlier cloud client; region hosts.
 #   - Fujitsu General UTY-TFSXW1 / UTY-TFSXZ1 Setting Manual, part 9382758004-03
 #     (setup modes, setup-AP name and PIN, LEDs, the 10 s Setting-button reset).
+#   - Static analysis of the FGLair app 3.4.3 (com.fujitsu.fglair): the setup-AP
+#     HTTP exchange and the AP-WF... setup-AP name form.
 # Every key, random, time and ciphertext in protocol_details.ayla_lan.test_vectors
 # is invented for this document; none comes from a real unit. The vendor app's
 # embedded Ayla application credentials are described by role only.
@@ -113,9 +115,15 @@ device:
     default_scheme: "http"
     ssid_prefix: "AC-UTY-"
     notes: >
-      The adapter's setup AP is named AC-UTY- followed by twelve characters
-      (setting manual; the label on the adapter prints the SSID, MAC and the
-      setup-AP PIN). On the LAN the module advertises nothing that any source
+      The adapter's setup AP is named AC-UTY- followed by twelve characters,
+      the adapter's MAC without separators (setting manual; the label on the
+      adapter prints the SSID, MAC and the setup-AP PIN; Fujitsu's W-LAN
+      adapter manual has the twelve typed in lower case). Type F units
+      (AP-WF1E to AP-WF4E) use a second form, <oem_model>-<MAC>, for example
+      AP-WF1E-XXXXXXXXXXXX, so ssid_prefix does not match them. The second
+      form is from static analysis of the FGLair app (its Wi-Fi scan filter,
+      user instructions and default naming) and is untested on hardware. On
+      the LAN the module advertises nothing that any source
       records: no mDNS, SSDP or answered broadcast. The Ayla model identifier
       (oem_model, e.g. AP-WD1E for a UTY-TFSXW1) is a cloud attribute, not
       something the module announces locally. A unit is identified by its
@@ -135,7 +143,9 @@ device:
       Two stages, both unavoidable for a factory-fresh unit: the FGLair app
       puts the adapter on Wi-Fi and binds it to an Ayla account, then a
       client fetches the unit's LAN key from the Ayla cloud with that
-      account. No source documents provisioning without the app or a way to
+      account. The exchange the app uses on the setup AP is recorded in the
+      softap_http method from static analysis, but nobody is known to have
+      provisioned a unit without the app, and no source documents a way to
       obtain the LAN key without the cloud. After both stages the unit can be
       firewalled off the internet (deiger/AirCon README); a stored key keeps
       working locally. If the FGLair/Ayla service closes, units whose keys
@@ -199,32 +209,95 @@ device:
         verified: false
         description: >
           The setting manual's Manual mode, for a router without WPS: the
-          phone joins the adapter's AC-UTY-... access point using the PIN on
-          the adapter's label, and the app hands the module the home SSID and
-          passphrase. The module-side HTTP exchange the app performs on that
-          AP is not documented by any source read for this spec. Then fetch
-          the LAN key as in the primary method.
+          phone joins the adapter's access point (AC-UTY-..., or AP-WF... on
+          type F units) using the PIN on the adapter's label, and the app
+          hands the module the home SSID and passphrase. The HTTP exchange on
+          that AP is known from static analysis of the vendor app (3.4.3) and
+          is untested on hardware. Then fetch the LAN key as in the primary
+          method.
         stages:
           - type: "softap_http"
             name: "Adapter on Wi-Fi via its setup AP"
             verified: false
-            description: "Vendor app on the adapter's own access point."
+            description: >
+              The app on the adapter's own access point. The client steps are
+              what the app sends, in order. They are written for the plaintext
+              variant; a module that answers the first request with 404 wants
+              the same resources over the encrypted LAN channel
+              (protocol_details.ayla_lan.setup_ap.encrypted_variant). Which
+              variant FGLair adapters use is unknown. Binding the unit to the
+              account is a further cloud call by the app, not described here.
             softap:
               ssid_prefix: "AC-UTY-"
               ssid_examples:
                 - "AC-UTY-XXXXXXXXXXXX"
+                - "AP-WF1E-XXXXXXXXXXXX"
               open_network: false
               passphrase_source: >
                 The PIN printed on the adapter's wireless LAN label (some
                 models have no PIN). Per unit; never record one.
+              # The app's built-in default. After joining, the app replaces it
+              # with the gateway address the AP's DHCP gave it; do the same.
+              gateway_ip: "192.168.0.1"
+              port: 80
             steps:
               - action: "In FGLair, sign in, tap + and choose Manual mode."
                 actor: "user"
-              - action: "Join the AC-UTY-... network shown on the adapter's label, entering the label's PIN as the password (on iOS, from the system Wi-Fi settings)."
+              - action: "Join the AC-UTY-... (type F units: AP-WF...) network shown on the adapter's label, entering the label's PIN as the password (on iOS, from the system Wi-Fi settings)."
                 actor: "user"
+              - action: "Read the module's identity from the AP's DHCP gateway address."
+                actor: "client"
+                request:
+                  protocol: "http"
+                  action: "GET /status.json"
+                expect: "JSON with dsn, model and features (an array of strings). A 404 selects the encrypted variant."
+                notes: "On a normal reply the app also sends PUT /time.json with {\"time\": <Unix time in seconds>} and ignores the result."
+              - action: "Start a scan for access points."
+                actor: "client"
+                request:
+                  protocol: "http"
+                  action: "POST /wifi_scan.json"
+              - action: "Fetch the scan results."
+                actor: "client"
+                request:
+                  protocol: "http"
+                  action: "GET /wifi_scan_results.json"
+                expect: "JSON with wifi_scan.results[], each with ssid, bssid, security (\"None\" for an open network), signal, bars, chan and type."
               - action: "Pick the home 2.4 GHz network in the app, enter its password and tap Connect device."
                 actor: "user"
-                expect: "LED 1 and LED 2 flash twice together and the app reports success."
+              - action: "Hand the module the home network. The arguments are URL-encoded query parameters; there is no body."
+                actor: "client"
+                request:
+                  protocol: "http"
+                  action: "POST /wifi_connect.json"
+                  arguments:
+                    - name: "ssid"
+                      role: "ssid"
+                      type: "string"
+                      required: true
+                      description: "The home network to join."
+                    - name: "key"
+                      role: "passphrase"
+                      type: "string"
+                      required: false
+                      description: "Its passphrase, in the clear in the plaintext variant. Omit for an open network."
+                    - name: "setup_token"
+                      type: "string"
+                      required: false
+                      description: "At most 8 characters, chosen by the client; the app sends 8 random ones and reuses them in the cloud check below."
+                    - name: "location"
+                      type: "string"
+                      required: false
+                      description: "Decimal degrees as \"lat,lon\". The app sends it only with the user's consent."
+              - action: "Only if features listed ap-sta: poll about once a second until the module has joined the home network. Otherwise skip to the cloud check."
+                actor: "client"
+                request:
+                  protocol: "http"
+                  action: "GET /wifi_status.json"
+                expect: "wifi_status.connected_ssid is the home SSID and wifi_status.connect_history[0].error reports no error (0; 20 is still in progress, 6 a wrong key)."
+              - action: "Rejoin the home network and poll the region's Ayla device service with GET /apiv1/devices/connected.json, passing dsn and setup_token as query parameters, until it returns the device."
+                actor: "client"
+                expect: "A device object. LED 1 and LED 2 flash twice together and the app reports success."
                 timeout_seconds: 300
           - type: "cloud_account"
             name: "Fetch the LAN key"
@@ -290,8 +363,10 @@ device:
       issued_to_client:
         - "lanip_key and lanip_key_id, from the Ayla cloud (not from the device)"
       notes: >
-        Whether the app protects the home passphrase on the setup AP is not
-        documented. The LAN key is a per-unit secret: treat it like a password
+        On the setup AP the app sends the home passphrase as a plain HTTP
+        query parameter in one variant, and inside the encrypted LAN channel
+        in the other (static analysis). Which one FGLair adapters use is
+        unknown. The LAN key is a per-unit secret: treat it like a password
         and never publish one.
 
   pairing:
@@ -362,7 +437,7 @@ local_access:
     - "Economy mode"
     - "Room temperature and, on units that report it, outdoor temperature"
   not_covered:
-    - "Wi-Fi provisioning and account binding (FGLair app and cloud only)"
+    - "Wi-Fi provisioning (the setup-AP exchange is recorded but untested) and account binding (cloud only)"
     - "Obtaining the LAN key (cloud only)"
     - "Firmware updates"
   hardware:
@@ -410,6 +485,11 @@ cloud:
       method: "GET"
       name: "LAN key"
       returns: "A lanip object with lanip_key (string) and lanip_key_id (integer): the only input to the local session keys."
+      verification: "reported"
+    - path: "/apiv1/devices/connected.json"
+      method: "GET"
+      name: "Confirm a unit in setup has reached the cloud"
+      returns: "Query parameters dsn and setup_token (the token given to the module on its setup AP). Returns the device object once the module has connected; the app repeats the call until then."
       verification: "reported"
     - path: "/apiv1/dsns/{dsn}/properties.json"
       method: "GET"
@@ -514,7 +594,7 @@ protocol_details:
       request_example: '{"key_exchange": {"ver": 1, "proto": 1, "random_1": "Rnd1ExampleAbCdE", "time_1": 123456789012, "key_id": 4242}}'
       response_example: '{"random_2": "Rnd2ExampleFgHiJ", "time_2": 987654321098}'
       rules:
-        - "Accept only ver 1 and proto 1 with no truthy 'sec' member (deiger answers 400 otherwise)."
+        - "In normal LAN mode accept only ver 1 and proto 1 with no truthy 'sec' member (deiger answers 400 otherwise). A non-empty sec marks the setup-AP RSA variant (setup_ap.encrypted_variant)."
         - "key_id must equal the stored lanip_key_id. If it differs the stored key is stale; deiger answers 404 and the user must fetch the key again."
         - "random_2: 16 random characters from [A-Za-z0-9]. time_2: any non-negative integer below 2^40 (deiger uses a monotonic clock in ns mod 2^40). Both are echoed back as JSON string and number."
         - "The module may repeat the exchange at any time (for example after a module restart or when its key lifetime lapses); re-derive both key sets and restart both CBC chains every time."
@@ -543,6 +623,39 @@ protocol_details:
       envelope: '{"enc": "<Base64 ciphertext>", "sign": "<Base64 HMAC>"}'
       client_to_module: "Encrypt and sign with the client_to_module key set (commands.json responses)."
       module_to_client: "Decrypt and verify with the module_to_client key set (datapoint posts). Reject a bad signature."
+    setup_ap:
+      verification: "reported"
+      basis: "Static analysis of the FGLair app 3.4.3; untested on hardware."
+      variant_selection: >
+        The first request, GET /status.json, decides. A normal reply means
+        plaintext HTTP on port 80 for every setup resource. A 404 means the
+        encrypted variant. Which one FGLair adapters use is unknown. The
+        sequence is in the softap_http setup method.
+      encrypted_variant:
+        local_reg: >
+          As local_registration, plus a member "key" inside local_reg: Base64
+          of a DER SEQUENCE { INTEGER modulus, INTEGER exponent } holding a
+          fresh RSA public key made by the client (1024-bit, exponent 65537).
+        key_exchange: >
+          The module's key_exchange carries a non-empty "sec": Base64 of an
+          RSA ciphertext (PKCS#1 v1.5 padding) made with that public key. The
+          client decrypts it with its private key and answers with random_2
+          and time_2 as usual. key_id is not checked in this variant.
+        session_keys: >
+          The decrypted bytes replace the LAN key in key_derivation;
+          everything else there and in message_encryption is unchanged.
+        commands: >
+          The setup requests are then queued for commands.json in the
+          get_property shape (data.cmds[].cmd), with the same method, with
+          resource set to the bare name including any query string, for
+          example "wifi_scan_results.json", and with uri set to the path on
+          the client's server that the module POSTs the encrypted reply to.
+        reply_uris:
+          "status.json": "/local_lan/status.json"
+          "wifi_scan.json": "/local_lan/wifi_scan.json (the app does not wait for a reply)"
+          "wifi_scan_results.json": "/local_lan/wifi_scan_results.json"
+          "wifi_connect.json": "/local_lan/connect_status"
+          "wifi_status.json": "/local_lan/wifi_status.json"
     plaintext_messages:
       set_property: '{"seq_no": <n>, "data": {"properties": [{"property": {"base_type": "integer", "name": "<property>", "value": <int>, "id": "<8 random [A-Za-z0-9]>"}}]}}'
       get_property: '{"seq_no": <n>, "data": {"cmds": [{"cmd": {"method": "GET", "resource": "property.json?name=<property>", "uri": "/local_lan/property/datapoint.json", "data": "", "cmd_id": <k>}}]}}'
@@ -802,9 +915,10 @@ evidence:
     modules); Mmodarre/pyfujitsu (API module); Benas09/FujitsuAC README; the
     Home Assistant fujitsu_fglair integration page; Ayla's OEM dashboard help
     page on LAN-mode template settings; and Fujitsu's UTY-TFSXW1/UTY-TFSXZ1
-    setting manual. The vendor APK (com.fujitsu.fglair 3.4.2, acquired for
-    the research note) was not decompiled: the open clients already cover the
-    protocol. All facts are derived; no code is transcribed; the app's
+    setting manual. The vendor APK first acquired for the research note
+    (com.fujitsu.fglair 3.4.2) was not decompiled. A later copy, 3.4.3
+    (versionCode 30162), was, and is the source for the setup-AP exchange and
+    the second setup-AP name form. All facts are derived; no code is transcribed; the app's
     embedded Ayla application credentials, which the open clients carry,
     are deliberately not reproduced.
   artifacts:
@@ -836,8 +950,14 @@ evidence:
       artifact: "Fujitsu General UTY-TFSXW1 / UTY-TFSXZ1 Setting Manual, part 9382758004-03"
       url: "https://aclimatconsulting.com/wp-content/uploads/2022/09/uty-tfsxw1_sm_compr.pdf"
       description: "Button (WPS) and Manual (AC-UTY-... AP with label PIN) setup, LED states, the 10 s Setting-button reset, one account per adapter."
+    - type: static_analysis
+      artifact: "FGLair for Android, com.fujitsu.fglair 3.4.3 (versionCode 30162)"
+      description: >
+        The setup-AP request sequence, its plaintext and RSA-keyed variants,
+        and the <oem_model>-<MAC> setup-AP name of type F units.
   open_questions: >
-    The module-side HTTP exchange on the setup AP; whether a reset or account
+    The setup-AP exchange is untested on hardware, and which variant
+    (plaintext or encrypted) FGLair adapters use is unknown; whether a reset or account
     removal rotates the LAN key; Fujitsu's LAN key lifetime and keep-alive
     settings and whether LAN mode survives indefinitely with no cloud; the
     host names the module contacts; whether refresh works over LAN; the
@@ -846,7 +966,7 @@ evidence:
 
 remaining_unknowns:
   - "The LAN key exists only in the Ayla cloud: no source documents any way to obtain it from the module or the app on the LAN. A unit whose key was never fetched cannot be controlled locally once the FGLair service is gone (only the Benas09 replacement adapter remains)."
-  - "Provisioning on the AC-UTY-... setup AP: the HTTP exchange between the app and the module is undocumented, so Wi-Fi setup without the FGLair app is not possible from this spec."
+  - "Provisioning on the setup AP: the HTTP exchange comes from static analysis of the app and is untested on hardware, and which variant FGLair adapters use (plaintext, or encrypted after a 404 on /status.json) is unknown."
   - "Whether a factory reset, account removal or re-provisioning changes lanip_key / lanip_key_id."
   - "How long LAN mode keeps working with the cloud blocked (Ayla's OEM key-lifetime and keep-alive settings for FGLair are unknown); deiger/AirCon users report it works indefinitely."
   - "display_temperature scaling: ayla-iot-unofficial maps raw/100 - 50 °C, deiger/AirCon scales by 0.1. The first matches its 4000-9500 sensed range and is used here."

@@ -36,11 +36,16 @@ device:
     Newer firmware advertises different local names: a real 2025-era IBT-2X-B
     advertises "Inkbird@IBT-2X-B" (ble_monitor issue #1443), which none of the
     classic prefixes match — "Inkbird@" is included in the prefix lists.
+    The app also looks for upper-case "INKBIRD@IBT-26S", "INKBIRD@IBT-26S+"
+    and "INKBIRD@IBT-4XB" (the IBT-4XS), so "INKBIRD@" is listed too. The
+    BG-BT1W ("INKBIRD@BG-BT1W") also matches name and service but is NOT this
+    protocol: the app uses only ff03 on it, for one packed state record, and
+    sends no handshake.
 
     Connection requires a handshake: BG-BT1X uses fixed code fea1b2c3e40000
     (an alternate fixed frame fea1b2c3e4f5f5 is written by the config
-    activity); BBQ-4BW, IBT-4XS, IBT-26S and
-    the 2-probe IBT-2XB use challenge-response (fb000000000000 to ff02,
+    activity); BBQ-4BW, IBT-4XS, IBT-26S,
+    IBT-24S, IBT-4RT and the 2-probe IBT-2XB use challenge-response (fb000000000000 to ff02,
     challenge on ff03 with fb prefix, fc+12-hex response back to ff02).
     The BBQ-4BW verify-code algorithm
     is fully recovered and given in full under the verify_response command
@@ -60,6 +65,9 @@ device:
     on ff02 with temps in 0.1 °C and a different auth (01 fb challenge →
     response = LE16 ms + LE32 unix time + two-stage CRC-8) — recovered by
     paul43210/inkbird-bw-ble (17 captured test vectors in auth/python/auth.py).
+    The CRC mix is the one spelled out for the IBT-4WB below. Vector, from
+    those captures: challenge 2a19e11e78aa answered at unix time 1779980959482
+    ms gives the frame 08 fc e2 01 9f 5a 18 6a 78.
 
     DIALECT WARNING — IBT-4WB: this 4-probe model matches this spec's
     discovery keys (IBT- name prefix, ff00 service) but speaks a different
@@ -68,8 +76,13 @@ device:
     - Auth is timestamp+CRC based: the fb challenge arrives on ff02 (not
       ff03), and the response mixes the challenge with the client's current
       unix-ms clock — LE16 of the ms-within-second, LE32 of the seconds,
-      then CRC-8/DVB-S2 over those 6 bytes; CRC-8/CDMA2000 over the
-      challenge is computed but not sent.
+      then one check byte. The check byte is CRC-8/DVB-S2 (poly 0xD5, init
+      0x00) over 8 bytes: the 6 time bytes, the DVB-S2 CRC of those 6, and
+      the CRC-8/CDMA2000 (poly 0x9B, init 0xFF) of the 6-byte challenge;
+      neither CRC reflects bits or has a final XOR. (An earlier version of
+      this spec said the challenge CRC was unused; that gives a wrong byte.)
+      By this formula the challenge and time in the vector above give the
+      IBT-4WB frame fce2019f5a186a78.
     - The verify frame breaks the universal 14-char rule: the app writes
       "fc" + 14 hex chars (8 bytes, 16 chars total) to ff02.
     - Device status is parsed from ff03 (not ff04) with its own bitfield:
@@ -77,9 +90,9 @@ device:
     - ff01 temps are 8 hex chars (s32 LE) per probe, not 4; the fault
       sentinels are 32-bit (7ffffffe, 7fffffff, 80000001), and byte 16
       (chars 32-33) carries the device ambient temp in °C.
-    IBT-4RT also exists in the app's model list (4 probes); it is treated as protocol-compatible with this spec but has
-    no documented model-specific code path — listed as
-    compatible-but-undocumented.
+    IBT-4RT (4 probes) shares the app's IBT-24S handling: the same fb/fc
+    handshake and ff01 layout as the BBQ-4BW, plus a bulk settings reply on
+    ff07 and per-probe timer alarms in ff04.
 
     Timing and scan behaviour (BBQ-4BW, from the app's handler delays):
     ~500 ms settle after connect before the handshake write, ~120 ms
@@ -99,7 +112,7 @@ device:
     documented in notes and field annotations.
 
   identification:
-    local_name_prefixes: ["BG-BT1X", "IBBQ-4BW", "BBQ-4BW", "IBT-", "Inkbird@"]
+    local_name_prefixes: ["BG-BT1X", "IBBQ-4BW", "BBQ-4BW", "IBT-", "Inkbird@", "INKBIRD@"]
     service_uuids:
       - "0000ff00-0000-1000-8000-00805f9b34fb"
     require_name_and_service: true
@@ -119,6 +132,7 @@ device:
               - "BBQ-4BW"
               - "IBT-"
               - "Inkbird@"
+              - "INKBIRD@"
           service_uuids:
             - "0000ff00-0000-1000-8000-00805f9b34fb"
           require_name_and_service: true
@@ -178,11 +192,12 @@ device:
         not even a battery to pull.
 
         What people reach for a reset to fix is almost always the exclusivity
-        problem instead, and Inkbird are explicit about it: one phone talks to
-        one unit at a time, and a phone that has been paired with a different
-        Inkbird thermometer has to have that record deleted before it will
-        connect to this one. That is recorded in `pairing.exclusivity`, and it
-        is the actual fix.
+        problem instead: the IBT-4XS manual says one phone can connect to
+        only one unit at a time, and that a phone used with a different
+        Inkbird thermometer has to have that earlier record deleted before it
+        will pair with this one. That is a limit on the phone and app (the
+        manual names the older BBQGO app), not a statement about how many
+        clients the thermometer accepts. The fix is in `pairing.exclusivity`.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -206,6 +221,15 @@ device:
     confidence: "medium"
     security_mode: "none"
     bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      recovery: >
+        Close the vendor app, and delete any other Inkbird thermometer's
+        record from it, then connect again.
+      notes: >
+        From the IBT-4XS manual, which limits one phone to one unit at a time.
+        Whether the thermometer refuses a second client while one is connected
+        is not established.
     enter_pairing_mode:
       required: false
   variants:
@@ -240,15 +264,27 @@ device:
     - model: "IBT-24S"
       probes: 4
       wifi: false
+      handshake: "challenge-response"
       ff01_bytes: 10
-      notes: "4-probe variant."
+      notes: >
+        4-probe thermometer. Same fb/fc handshake and ff01 layout (ambient in
+        bytes 8-9) as the BBQ-4BW. Its settings arrive in one bulk reply on
+        0000ff07-0000-1000-8000-00805f9b34fb, starting with byte 03, and ff04
+        bits 20-23 are per-probe timer alarms rather than WiFi status.
 
     - model: "IBT-26S"
       probes: 6
-      wifi: false
+      wifi: true
       handshake: "challenge-response"
       ff01_bytes: 14
-      notes: "6-probe thermometer. ff01 extends as documented, but the ff04 status bitfield differs from the 4-probe layout: single combined fault bit per probe at bits 6-11, WiFi status at bits 36-41 — see the ff04 notes."
+      notes: "6-probe BLE+WiFi (2.4 GHz) thermometer; the app looks for the name INKBIRD@IBT-26S. ff01 extends as documented, but the ff04 status bitfield differs from the 4-probe layout: single combined fault bit per probe at bits 6-11, WiFi status at bits 36-41 — see the ff04 notes."
+
+    - model: "IBT-26S (5 GHz)"
+      probes: 6
+      wifi: true
+      handshake: "challenge-response"
+      ff01_bytes: 14
+      notes: "5 GHz WiFi version of the IBT-26S, listed in the app as IBT-26S(5G); the app looks for the name INKBIRD@IBT-26S+. Same BLE handling as the IBT-26S."
 
     - model: "IBT-6X"
       probes: 6
@@ -267,8 +303,9 @@ device:
     - model: "IBT-4RT"
       probes: 4
       wifi: false
+      handshake: "challenge-response"
       ff01_bytes: 10
-      notes: "Listed in the app's model constants (TYPE_IBT_4RT); presumed compatible with this spec but undocumented — no model-specific parser was found."
+      notes: "4-probe thermometer. The app handles it with the same code as the IBT-24S: fb/fc handshake, bulk settings reply on ff07, and ff04 bits 20-23 as per-probe timer alarms."
 
 services:
   - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
@@ -499,7 +536,8 @@ services:
 
             SCOPE: this layout is 4-probe-specific — it is exactly what
             the app's 4-probe model status parser reads, so it applies to the
-            IBBQ-4BW / BBQ-4BW / IBT-4XS / IBT-24S family only. The IBT-26S
+            IBBQ-4BW / BBQ-4BW / IBT-4XS / IBT-24S / IBT-4RT family only,
+            with the bit 19 and bits 20-25 differences below. The IBT-26S
             uses a different, wider layout (parsed as a long in the app's
             IBT-26S model): probe alert bits 0-5 (probeNum-1),
             a SINGLE combined fault bit per probe at bits 6-11 (probeNum+5)
@@ -507,11 +545,15 @@ services:
             WiFi status at bits 36-41. Do not apply the bitfield below to a
             6-probe unit.
 
-            Bits 16, 17 and 18 are reported specifically by the IBT-4XS
-            status parser as ambient-high alarm, ambient-low alarm and
-            charging. The shorter BBQ-4BW parser does not read them, so do
-            not generalize them to every four-probe model. Bit 19 remains
-            unknown; the earlier backlight label is not established.
+            Bits 16, 17 and 18 (ambient-high alarm, ambient-low alarm,
+            charging) are reported for the BBQ-4BW, IBT-4XS, IBT-24S and
+            IBT-4RT. Bit 19 is reported as backlight-on for the BBQ-4BW only.
+            (An earlier version of this spec said the BBQ-4BW does not use
+            these bits; that was true only of the app's home-screen parser,
+            not of its BBQ-4BW device page.)
+
+            Bits 20-25 are WiFi status on the BBQ-4BW. On the IBT-24S and
+            IBT-4RT, bits 20-23 are instead the timer alarms of probes 1-4.
           bitfield:
             - bit: 0
               name: "probe_1_alarm"
@@ -551,19 +593,19 @@ services:
               name: "probe_4_sensor_fault"
             - bit: 16
               name: "device_temp_alarm_high"
-              description: "REPORTED for IBT-4XS only: device ambient temperature high alarm; not read by the shorter BBQ-4BW parser."
+              description: "REPORTED for BBQ-4BW, IBT-4XS, IBT-24S and IBT-4RT: device ambient temperature high alarm."
             - bit: 17
               name: "device_temp_alarm_low"
-              description: "REPORTED for IBT-4XS only: device ambient temperature low alarm; not read by the shorter BBQ-4BW parser."
+              description: "REPORTED for BBQ-4BW, IBT-4XS, IBT-24S and IBT-4RT: device ambient temperature low alarm."
             - bit: 18
               name: "charging"
-              description: "REPORTED for IBT-4XS only: device is charging; not read by the shorter BBQ-4BW parser."
+              description: "REPORTED for BBQ-4BW, IBT-4XS, IBT-24S and IBT-4RT: device is charging."
             - bit: 19
-              name: "unknown_19"
-              description: "Unknown. The earlier backlight assignment is not established."
+              name: "backlight_on"
+              description: "REPORTED for BBQ-4BW only: LCD backlight is on. Unknown on other models."
             - bits: [20, 21, 22, 23, 24, 25]
               name: "wifi_status"
-              description: "WiFi connection status for dual-mode devices (4-probe layout; IBT-26S uses bits 36-41 instead)."
+              description: "WiFi connection status for the BBQ-4BW (IBT-26S uses bits 36-41 instead). On IBT-24S and IBT-4RT, bits 20-23 are the timer alarms of probes 1-4, not WiFi status."
 
       - uuid: "0000ff05-0000-1000-8000-00805f9b34fb"
         name: "response_channel_b"
@@ -614,7 +656,7 @@ advertising:
   format: "ble_legacy"
   local_name:
     match: "prefix"
-    values: ["BG-BT1X", "IBBQ-4BW", "BBQ-4BW", "IBT-", "Inkbird@"]
+    values: ["BG-BT1X", "IBBQ-4BW", "BBQ-4BW", "IBT-", "Inkbird@", "INKBIRD@"]
   service_uuids:
     - "0000ff00-0000-1000-8000-00805f9b34fb"
 
@@ -643,6 +685,38 @@ protocol_details:
       encoding: "uint8"
       unit: "%"
       characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+  wifi_data_points:
+    model: "IBBQ-4BW"
+    verification: reported
+    transport: "Tuya WiFi; see the spec tuya-generic-device for the LAN protocol and local key."
+    notes: >
+      Read from the vendor app's IBBQ-4BW code, never tested on hardware.
+      Probe temperatures here are ten times the displayed value, unlike BLE
+      ff01, which carries whole degrees. The app labels them with the unit
+      from data point 19. Do not reuse this map for another model.
+    data_points:
+      13: "Status bitmap, integer. Bits 0-18 as in BLE ff04."
+      19: "Temperature unit, \"F\" or \"C\"."
+      101: "Battery percent; the app ignores 0."
+      102: "Display time, seconds."
+      103: "Alarm mode, hex string: byte 0 is 01 = interval, otherwise times; byte 1 is the ring count."
+      104: "Sound, boolean, inverted by the app: false = sound on."
+      106: "Bluetooth MAC as a hex string, bytes in reverse order."
+      107: "Probe 1 temperature, integer, x10."
+      108: "Probe 2 temperature, integer, x10."
+      109: "Probe 3 temperature, integer, x10."
+      110: "Probe 4 temperature, integer, x10."
+      111: "LCD backlight, boolean."
+      112: "Ambient temperature, integer; the app applies no scaling."
+      113: "Probe colours, 8 hex characters, 2 per probe."
+      116: "Probe 1 temperature compensation, signed integer; the app applies no scaling."
+      117: "Probe 2 temperature compensation, as 116."
+      118: "Probe 3 temperature compensation, as 116."
+      119: "Probe 4 temperature compensation, as 116."
+      120: "Probe 1 alarm, hex string: mode byte (01 = low, 10 = high, 11 = both), high limit u16 LE, low limit u16 LE."
+      121: "Probe 2 alarm, as 120."
+      122: "Probe 3 alarm, as 120."
+      123: "Probe 4 alarm, as 120."
 
 helpful_urls:
   - title: "8none1/pybq — Python client for the ff00 iBBQ/BBQ thermometer family"

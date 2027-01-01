@@ -258,6 +258,35 @@ description, where the condition can be explained. When a device drops idle
 links and nothing fixed can hold it, say so in `protocol_details.idle_disconnect`
 (SOMA V2, QuietCool, Wyze Lock Bolt).
 
+### `client_hosted_services` — when the device is the one asking
+
+`services` lists what the device serves and a client uses. Some devices also work
+the other way round: a PineTime reads the time *from the phone*. Those services go
+in top-level `client_hosted_services`:
+
+```yaml
+client_hosted_services:
+  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
+    name: "Current Time Service"
+    requirement: "unknown"        # required | optional | unknown
+    link: "unknown"               # client_connects | device_connects | either | unknown
+    advertised: true              # the vendor app advertises it connectably
+    characteristics:
+      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
+        name: "Current Time"
+        properties: ["read", "notify"]   # the DEVICE reads or subscribes
+    verification: "reported"
+```
+
+Two questions are easy to mix up. **Who opens the connection** is `link`. **Who
+serves the data** is which of the two lists the service is in. They are
+independent: once a phone has connected to a watch in the ordinary way, the watch
+can still read the phone's services over that link.
+
+`verification` says how sure we are that the client serves it as written;
+`requirement` says whether the device needs it. Finding a server in a vendor app
+proves only the first. Write `unknown` until a capture shows the device using it.
+
 ### `identification` — what a scanner sees before connecting
 
 `device.discovery` says how to go looking. `device.identification` is the
@@ -984,9 +1013,10 @@ The pieces:
     - percent-encode every value substituted into a path segment or the query
       string, so a value can never add a segment, a parameter or a fragment.
 
-  Every URL a flow builds, literal, region-table or captured, is `https`.
-  `scripts/_token_flow.py` builds each URL this way and refuses one that breaks
-  these rules, and `tests/test_token_flow.py` holds the catalogue to it.
+    Every URL a flow builds, literal, region-table or captured, is `https`.
+    `scripts/_token_flow.py` builds each URL this way and refuses one that breaks
+    these rules, and `tests/test_token_flow.py` holds the catalogue to it.
+
 - **A captcha** is an ordinary input with `image: "capture:<name>"`, the picture
   to show beside the prompt. Capture the picture and its id from the reply that
   asked for it, and mark the id and the answer `optional` in the body.
@@ -1011,6 +1041,59 @@ The pieces:
   method's `response_mapping`. A credential read from a *different* request than
   `result.from` (a separate per-device key fetch) names that request in its
   `issues_credentials.request`.
+- **`reply_path`** says where a value is, from the top of the reply. A program
+  follows it, so it is one path and nothing else. The validator refuses a sentence,
+  or a stray dot or bracket. What a person should know goes in `notes`.
+
+    | In a path | What it means |
+    |---|---|
+    | `data.auth_token` | a field, and a field in that one |
+    | `[0]` | an entry of a list, by its place |
+    | `[]` | every entry of a list. In a credential, this device's entry |
+    | `[{name}]` | what a map or a list has under an earlier value |
+    | `.<name>` | in a credential: what a map has under this device's id |
+    | `.` | by itself, the whole reply |
+
+    An earlier value is an input or a capture. In a credential it can also be another
+    of the device's credentials, if `per_device` lists that one before this one and
+    before the rest of its `bundle`. The path of the map of devices itself (`robots`,
+    the same as `result.key_path`) means the device's id. Compare ids as text, because
+    a number in one reply can be a key in another, and keys are always text. A
+    credential that no reply has, because the client works it out, has `derived:` and a
+    description instead of a path.
+
+- **`id_field`** says which entry of a list is this device's: the first one that has
+  its id in that field. The field can also hold a list or an object of ids, for an
+  entry that serves several devices. The default is `result.id_field`. In the list of
+  devices, an entry without an id, or with an empty one, is no device.
+- **`reply_path_fallback`** lists more places in the same reply, for a vendor whose
+  reply comes in more than one shape. Try them in order when `reply_path` leads
+  nowhere: no such field, no entry for this device, no value for a `[{name}]`, `null`,
+  or a token that `id_claim` rules out.
+- **`bundle`** is a name shared by credentials that only work together, like a token
+  and its signature. Take them all by `reply_path`, or all by the first fallback, and
+  so on, and never from two places. If no place has them all, the device has none.
+- **`id_claim`** is for a token that is base64 of a JSON object and lists its devices
+  in there. It names the field that does. A token that leaves this device out isn't
+  for it, even if it is the only one in the reply. Take one that doesn't say, because
+  you can't read it or it has no such field. Before you decide that, try both base64
+  alphabets (`+/` and `-_`), with and without the `=` at the end.
+
+```yaml
+iot_token:                                      # from irobot-roomba-v4.yaml
+  request: "irobot_login"
+  reply_path: "connection_tokens[].iot_token"   # one token serves up to five robots
+  id_field: "devices"                           # and has their ids next to it
+  reply_path_fallback:
+    - "iot_token"                               # or else it is at the top of the reply
+    - "connection_tokens[0].iot_token"          # or the list doesn't say whose it is
+  bundle: "mqtt_login"                          # take its signature from the same place
+  id_claim: "devices"                           # the ids are in the token as well
+irbt_topics:
+  request: "discover"                           # every deployment has a topic prefix
+  reply_path: "deployments[{deployment}].irbtTopics"    # take that of the robot's own
+  reply_path_fallback: ["deployments[{current_deployment}].irbtTopics"]
+```
 
 Worked examples: `irobot-roomba.yaml` and `irobot-roomba-v4.yaml` (a Gigya
 assertion chained into the iRobot API), and `eufymake-e1.yaml` (an ECDH-sealed

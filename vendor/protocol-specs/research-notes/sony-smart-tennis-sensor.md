@@ -1,5 +1,8 @@
 # Sony Smart Tennis Sensor (SSE-TN1) — Research Notes
 
+> **Superseded.** `device-specs/devices/sony-smart-tennis-sensor.yaml` is the current spec. The BLE/GATT description
+> below is wrong: the sensor uses Bluetooth Classic RFCOMM, and the UUID is its RFCOMM service.
+
 ## What it is
 Sony's racket-butt-mounted BLE tennis sensor (SSE-TN1/SSE-TN1W, 2014–2015, ~$199).
 Records shot type, ball speed, swing speed, spin, and impact position; syncs to the

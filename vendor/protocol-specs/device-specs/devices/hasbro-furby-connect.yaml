@@ -17,6 +17,15 @@
 #     pyfluff/furby.py (notify subscriptions, write type, keep-quiet loop),
 #     pyfluff/dlc.py (upload state machine), tests/test_protocol.py (frame
 #     vectors), docs/f2f-connectivity.md (advertising stops in F2F mode).
+#   - pdjstone/furby-web-bluetooth ("FurBLE", MIT, Copyright 2017 Paul
+#     Stone), at 0f08207: furble.js (sensor report bits, DLC slot table and
+#     slot info replies, upload with checksum check), README.md (reset and
+#     recovery steps). Builds on bluefluff.
+#   - ctxis/Furby (GPL-2.0-or-later, Copyright 2017 Ed Locard), at df2cedd:
+#     README.md and furby.py, for facts about the DLC container only; no
+#     code is reproduced.
+#   - The vendor app's packet formats, by static analysis, and the
+#     instruction sheet filed with FCC ID RS4-B6083A.
 # Deliberately NOT reproduced: the content of any Hasbro DLC file, audio or
 # eye image, the per-action catalogue (doc/actionlist.md transcribes the
 # toy's own speech), and the vendor app's internals. Nothing here was run
@@ -31,9 +40,10 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. Every UUID and byte below
-      is read from two open-source clients: bluefluff, whose author captured
-      and probed his own Furby Connect, and PyFluff, a later Python port of
-      it whose README says parts are not yet fully tested. Frame layouts are
+      is read from open-source clients (bluefluff, whose author captured
+      and probed his own Furby Connect; PyFluff, a later Python port of it
+      whose README says parts are not yet fully tested; and FurBLE, a Web
+      Bluetooth client) or from static analysis of the vendor app. Frame layouts are
       rebuilt and checked by tests/test_hasbro_furby_connect_spec.py.
   protocol: "ble"
   transport: "ble-gatt"
@@ -50,7 +60,9 @@ device:
         The official Android and iOS app. It drove the toy over BLE and
         pushed DLC content it downloaded from Hasbro's servers. PyFluff's
         README calls the toy "now unsupported" and its DLC notes say the app
-        has been deprecated; no shutdown date is given by either source.
+        has been deprecated. The 2016 instruction sheet prints "App
+        available through June 30, 2018": a stated commitment, not an
+        observed shutdown date.
   notes: >
     An interactive plush toy with two LCD eyes, an RGB-lit antenna that
     doubles as a joystick, tickle/pet sensors, an accelerometer, a speaker
@@ -69,11 +81,13 @@ device:
     sequences by its input/index/subindex/specific address, set the antenna
     colour, set or bump the five mood meters, switch the eye backlight,
     set the Furby's name, cycle the LCD debug screens, and receive joystick,
-    tickle and accelerometer reports (as opaque frames — no source decodes
-    them). DLC upload is documented at the structural level only.
+    tickle, orientation and accelerometer reports (payload_formats.SensorReport).
+    A DLC file can be uploaded and checked, and its section layout is known;
+    the content of the sections is not described here.
 
-    The Furby wanders off and talks to itself unless kept busy: both open
-    clients write one byte every 3 s while connected (protocol_details.keep_quiet).
+    The Furby wanders off and talks to itself unless kept busy: bluefluff
+    and PyFluff write one byte every 3 s while connected (protocol_details.keep_quiet).
+    FCC ID and assortment numbers are in protocol_details.hardware.
 
   openness:
     status: "undocumented"
@@ -87,6 +101,8 @@ device:
       bluefluff, so agreement between them confirms transcription, not the
       wire. Where they differ from bluefluff's prose, both clients' code
       agree with each other (mood meter opcode 0x23, DLC announce layout).
+      FurBLE (MIT) credits and builds on bluefluff too, so it is not an
+      independent source for what the two share. The vendor app is.
 
   identification:
     local_names:
@@ -156,24 +172,50 @@ device:
             actor: "client"
             expect: "The Furby stays quiet instead of starting its own chatter; commands such as set_antenna_color then take effect."
     factory_reset:
-      applicable: "unknown"
+      applicable: true
       confidence: low
-      effect: "Not established by either source."
+      effect: "Restarts the Furby and clears the DLC storage area (FurBLE). Whether the chosen name and mood meters are cleared is not stated."
       description: >
-        Neither open source describes a reset, and no Furby Connect
-        instruction sheet could be fetched for this spec (2026-11). Removing
-        the batteries is the only action known to be harmless. Deleting DLC
-        slots (delete_dlc_slot) clears downloaded content but is not a
-        factory reset.
+        One source, and the instruction sheet does not mention it. The
+        sheet's REFRESH BUTTON beside the battery compartment is a different
+        thing: a restart that, it says, makes Furby forget nothing. Official
+        DLC cleared by this reset cannot be downloaded again; the built-in
+        actions stay. delete_dlc_slot clears one slot without a reset.
+      procedures:
+        - name: "Upside down, tongue held, tail pulled"
+          verified: false
+          basis: "FurBLE README.md (pdjstone/furby-web-bluetooth), troubleshooting section. Not confirmed by any other source and not replayed here."
+          power_state: "on"
+          hold_seconds: 10
+          indicator: "The eyes go dark, then a couple of quiet pops from the speaker."
+          description: >
+            About 10 seconds of holding the tongue and the tail together
+            while the Furby is upside down.
+          steps:
+            - action: "Wake the Furby."
+              actor: "user"
+            - action: "Hold it upside down."
+              actor: "user"
+            - action: "Push the tongue in and keep holding it."
+              actor: "user"
+            - action: "Still holding the tongue, pull the tail and keep it pulled for about 10 seconds, until the eyes go dark."
+              actor: "user"
+              expect: "A couple of quiet pops from the speaker as it resets."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
         BLE only; no network to rejoin and no bond. Any central can connect
         once the previous one has let go. bluefluff notes a client that dies
-        without disconnecting can leave the Furby refusing new connections;
-        no source says how that clears (a battery pull is the obvious, but
-        undocumented, thing to try).
+        without disconnecting can leave the Furby refusing new connections.
+        FurBLE's remedy is to switch it off and on: push the antenna down
+        and hold it for about 5 s until the Furby goes to sleep, then wake
+        it (pull the tail or move the antenna). The sleep mask is not a
+        substitute; FurBLE says it does not restart the CPU. If that fails,
+        press the refresh button beside the battery compartment. The
+        instruction sheet gives it for a Furby that still acts weird after
+        a battery change and says it will not forget anything; using it for
+        a refused connection is this spec's inference.
     credentials:
       wifi_passphrase_protection: not_applicable
       stored_on_device:
@@ -213,7 +255,7 @@ keep_alive:
   - characteristic: "dab91383-b5a1-e29c-b041-bcd562613bde"
     command: "keep_quiet"
     every_ms: 3000
-    notes: "Holds the Furby still rather than the link: without it the Furby starts talking and moving by itself. The vendor app sends im_here_poll at the same interval. Pause it during a file transfer, and skip it to let the Furby play."
+    notes: "Holds the Furby still rather than the link: without it the Furby starts talking and moving by itself. The vendor app sends im_here_poll at the same interval. Pause it during a file transfer, and skip it to let the Furby play. FurBLE sends 20 06 instead, and only when idle: it checks every 1 s and writes if nothing was sent for over 3 s and no transfer is running."
 
 services:
   - uuid: "00001800-0000-1000-8000-00805f9b34fb"
@@ -423,10 +465,10 @@ services:
           set_mood:
             description: >
               Set or increase one of the five mood meters (each 0-100 per
-              bluefluff). OPCODE CONFLICT: bluefluff's generalplus.md table
-              says 0x24, but bluefluff's own client and PyFluff (code and
-              tests) both send 0x23, which is declared here. 0x24 is also the
-              FileTransferMode reply opcode.
+              bluefluff). The opcode is 0x23: bluefluff's own client, PyFluff
+              and the vendor app all send it. bluefluff's generalplus.md table
+              says 0x24, which is wrong: in the vendor app 0x24 is a separate
+              "set state" command. As a reply opcode 0x24 is FileTransferMode.
             template: [0x23, "{mode}", "{mood_type}", "{value}"]
             verification: "reported"
             packet_layout:
@@ -484,31 +526,45 @@ services:
             value: [0xfe]
             verification: "reported"
           get_dlc_slot_allocation:
-            description: "Ask for the DLC slot table. Reply opcode 72; its layout is not decoded by either source."
+            description: "Ask for the DLC slot table: which slots are in use and which are active. Reply opcode 72, payload_formats.SlotsInfo."
             value: [0x72]
             verification: "reported"
           get_dlc_slot_info:
-            description: "Ask about one DLC slot. Reply opcode 73, undecoded. bluefluff presumes the byte is the slot number."
+            description: >
+              Ask for one slot's file name, length and Adler-32 checksum.
+              Reply opcode 73, payload_formats.SlotInfo. This two-byte form is
+              what FurBLE sends, and its reply carries the checksum.
             template: [0x73, "{slot}"]
-            verification: "hypothesis"
+            verification: "reported"
             parameters:
-              slot: {type: "uint8", min: 0, max: 255, description: "Slot number (presumed)."}
+              slot: {type: "uint8", min: 0, max: 31, description: "Slot number 0-31. FurBLE scans 0-13 only."}
+          get_dlc_slot_info_with_checksum:
+            description: >
+              The vendor app's three-byte form of get_dlc_slot_info: the last
+              byte asks the Furby to calculate the checksum (1 yes, 0 no).
+              Same reply. Try it if the two-byte form returns no checksum.
+            template: [0x73, "{slot}", 0x01]
+            verification: "reported"
+            parameters:
+              slot: {type: "uint8", min: 0, max: 31, description: "Slot number 0-31."}
           announce_dlc_upload:
             description: >
-              Open a DLC upload: total file size, target slot and an
-              8.3-style file name. Wait for 24 02 (ReadyToReceive) on
-              GeneralPlus listen, then stream the file to the file-write
-              characteristic. 24 01 means a file of that name already
-              exists. Exactly 20 bytes. See features stored_upload and
-              protocol_details.dlc_upload.
-            template: [0x50, 0x00, "{size}", "{slot}", "{filename}", 0x00, 0x00]
+              Open a DLC upload: total file size, a file attribute and an
+              8.3-style file name. The Furby picks the slot itself; find it
+              afterwards with get_dlc_slot_allocation. Wait for 24 02
+              (ReadyToReceive) on GeneralPlus listen, then stream the file to
+              the file-write characteristic; 24 04 (ReadyToAppend) means it
+              is ready to continue a partial file. 24 01 means a file of that
+              name already exists. The open clients send 20 bytes; the vendor
+              app sends the first 18 and omits the two trailing zeros. See
+              features stored_upload and protocol_details.dlc_upload.
+            template: [0x50, "{size}", "{file_attribute}", "{filename}", 0x00, 0x00]
             fixed_length: 20
             verification: "reported"
             packet_layout:
               "0": "opcode 0x50"
-              "1": "0x00"
-              "2": "file size, 3 bytes big-endian (2-4)"
-              "5": "slot"
+              "1": "file size, 4 bytes big-endian (1-4); byte 1 is 0x00 for any real file"
+              "5": "file attribute: 0 none, 1 overwrite, 2 append/resume"
               "6": "file name, 12 bytes ASCII NUL-padded (6-17)"
               "18": "0x00"
               "19": "0x00"
@@ -521,18 +577,23 @@ services:
               built-in actions are not affected. Takes 3-5 minutes.
             parameters:
               size:
-                type: "uint24"
+                type: "uint32"
                 endianness: "big"
                 min: 1
                 max: 16777215
-                description: "Exact size of the DLC file in bytes."
-              slot:
+                description: "Exact size of the DLC file in bytes. The field is 32 bits; the open clients fill only the low 24, so larger sizes are untried."
+              file_attribute:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 2
+                labels: ["none", "overwrite", "append"]
                 description: >
-                  Target slot. bluefluff always sends 2 and doubts the byte is
-                  really the slot; PyFluff exposes it as the slot, default 2.
+                  How to treat the file, not a slot number (bluefluff doubted
+                  it was one; PyFluff names it the slot). The vendor app sends
+                  1 for a new file and 2 to resume one the Furby already
+                  holds, continuing at 20-byte packet number (stored size / 20).
+                  bluefluff, PyFluff and FurBLE always send 2, which works
+                  for new files too.
               filename:
                 type: "bytes"
                 min_length: 12
@@ -546,7 +607,7 @@ services:
             template: [0x60, "{slot}"]
             verification: "reported"
             parameters:
-              slot: {type: "uint8", min: 0, max: 255, description: "DLC slot as numbered on the DLC debug screen."}
+              slot: {type: "uint8", min: 0, max: 31, description: "DLC slot 0-31, as numbered on the DLC debug screen. FurBLE uses 0-13 only."}
           activate_dlc:
             description: "Activate the loaded DLC: its actions become reachable (input 75) and the debug screen shows 3 for the slot. Reply opcode dc."
             value: [0x61]
@@ -556,7 +617,7 @@ services:
             template: [0x62, "{slot}"]
             verification: "reported"
             parameters:
-              slot: {type: "uint8", min: 0, max: 255, description: "DLC slot."}
+              slot: {type: "uint8", min: 0, max: 31, description: "DLC slot 0-31. FurBLE uses 0-13 only."}
           delete_dlc_slot:
             description: "Mark a DLC slot deleted (debug screen shows 0). Reply opcode 74, undecoded."
             template: [0x74, "{slot}"]
@@ -567,7 +628,7 @@ services:
               longer serve DLC, so official content deleted here cannot be
               downloaded again. The Furby's built-in behaviour is unaffected.
             parameters:
-              slot: {type: "uint8", min: 0, max: 255, description: "DLC slot as numbered on the DLC debug screen."}
+              slot: {type: "uint8", min: 0, max: 31, description: "DLC slot 0-31, as numbered on the DLC debug screen. FurBLE uses 0-13 only."}
 
       - uuid: "dab91382-b5a1-e29c-b041-bcd562613bde"
         name: "GeneralPlus listen"
@@ -576,9 +637,17 @@ services:
         notes: >
           Every reply, event and sensor report from the GeneralPlus MCU,
           opcode first. Dispatch on byte 0 (payload_formats lists the known
-          ones). The sensor report (0x21) is 8 bytes and carries the antenna
-          joystick, tickle/pet sensors and accelerometer, but NO source
-          decodes its seven payload bytes.
+          ones). `format` describes the 8-byte sensor report (0x21) only,
+          which format_match selects; the values table of its first byte
+          lists every opcode seen here. The bits are read from FurBLE's
+          decoder and the vendor app's parser. The two agree on everything
+          except LEFT and RIGHT, which they name the opposite way round for
+          the side sensors, the antenna, lying and tilt. The fields
+          concerned carry both readings; see payload_formats.SensorReport.
+        format_match:
+          offset: 0
+          value: 0x21
+          notes: "Only the sensor report. Every other opcode has its own layout in payload_formats."
         format:
           - offset: 0
             length: 1
@@ -587,7 +656,7 @@ services:
             role: "framing"
             values:
               0x20: "FurbyMessage (one event byte follows)"
-              0x21: "sensor / antenna / movement report (7 bytes follow, undecoded)"
+              0x21: "sensor / antenna / movement report (7 bytes follow, payload_formats.SensorReport)"
               0x22: "ImHereSignal (18 bytes follow, undecoded)"
               0x23: "CurrentMode (undecoded)"
               0x24: "FileTransferMode (one status byte follows)"
@@ -595,17 +664,41 @@ services:
               0x26: "FurbiesMet (undecoded)"
               0x54: "GotFileSize (undecoded)"
               0x55: "GotFileChecksum (undecoded)"
-              0x72: "SlotsInfo (undecoded)"
-              0x73: "GotSlotInfoByIndex (undecoded)"
+              0x72: "SlotsInfo (8 bytes follow, payload_formats.SlotsInfo)"
+              0x73: "GotSlotInfoByIndex (16 bytes follow, payload_formats.SlotInfo)"
               0x74: "GotDeleteSlotByIndex (undecoded)"
               0xdc: "ReportDLC (undecoded)"
               0xfe: "GPLFirmwareVersion (one byte follows)"
-          - offset: 1
-            length: 1
-            name: "gp_code"
-            type: "uint8"
-            role: "framing"
-            notes: "Meaning depends on gp_response; see payload_formats.FurbyMessage and payload_formats.FileTransferMode."
+          - {offset: 1, length: 1, name: "antenna_sideways", type: "uint8", mask: 0x03, values: {0: "neither", 1: "bit 0: left (vendor app), right (FurBLE)", 2: "bit 1: right (vendor app), left (FurBLE)", 3: "both"}, notes: "Joystick pushed sideways; the sources disagree on the side."}
+          - {offset: 1, length: 1, name: "sound_bits_unknown", type: "uint8", mask: 0x0c, role: "framing", notes: "Bits 2-3: purpose unknown."}
+          - {offset: 1, length: 1, name: "voice_low", type: "uint8", mask: 0x10, notes: "Vendor app only."}
+          - {offset: 1, length: 1, name: "voice_high", type: "uint8", mask: 0x20, notes: "Vendor app only."}
+          - {offset: 1, length: 1, name: "sharp_sound", type: "uint8", mask: 0x40, notes: "Vendor app only."}
+          - {offset: 1, length: 1, name: "music", type: "uint8", mask: 0x80, notes: "Vendor app only."}
+          - {offset: 2, length: 1, name: "head", type: "uint8", mask: 0x01, notes: "Head/back sensor touched."}
+          - {offset: 2, length: 1, name: "tummy", type: "uint8", mask: 0x02, notes: "Tummy tickled."}
+          - {offset: 2, length: 1, name: "side_touched", type: "uint8", mask: 0x0c, values: {0: "neither", 1: "bit 2: left (vendor app), right (FurBLE)", 2: "bit 3: right (vendor app), left (FurBLE)", 3: "both"}, notes: "Side sensors; the sources disagree on the side."}
+          - {offset: 2, length: 1, name: "tail", type: "uint8", mask: 0x10, notes: "Tail pulled."}
+          - {offset: 2, length: 1, name: "tongue", type: "uint8", mask: 0x20, notes: "Tongue pushed."}
+          - {offset: 2, length: 1, name: "antenna_forward", type: "uint8", mask: 0x40, notes: "Set together with antenna_back when the antenna is pushed down (FurBLE)."}
+          - {offset: 2, length: 1, name: "antenna_back", type: "uint8", mask: 0x80}
+          - {offset: 3, length: 1, name: "event_unused", type: "uint8", mask: 0x01, role: "framing", notes: "Bit 0: unused in the vendor app."}
+          - {offset: 3, length: 1, name: "shaken", type: "uint8", mask: 0x02, notes: "Vendor app only."}
+          - {offset: 3, length: 1, name: "righted_after_upside_down", type: "uint8", mask: 0x04, notes: "Vendor app only."}
+          - {offset: 3, length: 1, name: "rocking_on_back", type: "uint8", mask: 0x08, notes: "Vendor app only."}
+          - {offset: 3, length: 1, name: "righted_after_rocking", type: "uint8", mask: 0x10, notes: "Vendor app only."}
+          - {offset: 3, length: 1, name: "jolted", type: "uint8", mask: 0x20, notes: "Vendor app only."}
+          - {offset: 3, length: 1, name: "picked_up", type: "uint8", mask: 0x40, notes: "Vendor app only."}
+          - {offset: 3, length: 1, name: "thrown", type: "uint8", mask: 0x80, notes: "Vendor app only."}
+          - {offset: 4, length: 1, name: "upright", type: "uint8", mask: 0x01}
+          - {offset: 4, length: 1, name: "upside_down", type: "uint8", mask: 0x02}
+          - {offset: 4, length: 1, name: "lying_on_side", type: "uint8", mask: 0x0c, values: {0: "neither", 1: "bit 2: left (vendor app), right (FurBLE)", 2: "bit 3: right (vendor app), left (FurBLE)", 3: "both"}, notes: "The sources disagree on the side."}
+          - {offset: 4, length: 1, name: "on_face", type: "uint8", mask: 0x10, notes: "Vendor app only."}
+          - {offset: 4, length: 1, name: "on_back", type: "uint8", mask: 0x20}
+          - {offset: 4, length: 1, name: "tilted_sideways", type: "uint8", mask: 0xc0, values: {0: "neither", 1: "bit 6: left (vendor app), right (FurBLE)", 2: "bit 7: right (vendor app), left (FurBLE)", 3: "both"}, notes: "The sources disagree on the side."}
+          - {offset: 5, length: 1, name: "accel_1_raw", type: "int8", notes: "Accelerometer component 1 of 3, raw signed count. Scale to g and physical axis are unknown."}
+          - {offset: 6, length: 1, name: "accel_2_raw", type: "int8", notes: "Accelerometer component 2 of 3, raw signed count. Scale to g and physical axis are unknown."}
+          - {offset: 7, length: 1, name: "accel_3_raw", type: "int8", notes: "Accelerometer component 3 of 3, raw signed count. Scale to g and physical axis are unknown."}
 
       - uuid: "dab90757-b5a1-e29c-b041-bcd562613bde"
         name: "Nordic write"
@@ -737,13 +830,33 @@ payload_formats:
     example: "24 02"
   SensorReport:
     description: >
-      GeneralPlus listen frame 21 + 7 bytes: antenna joystick, tickle/pet
-      sensors and movement, also streamed continuously after
-      start_sensor_stream. The layout of the 7 bytes is NOT published by
-      either source (bluefluff: "should be easy to decode"; PyFluff passes
-      the raw hex through). Recognise it by byte 0 and keep the rest opaque.
+      GeneralPlus listen frame 21 + 7 bytes: antenna joystick, touch
+      sensors, sound, movement and accelerometer, also streamed continuously
+      after start_sensor_stream. Read from FurBLE's decoder (furble.js) and
+      from static analysis of the vendor app's parser; not checked against
+      hardware here. Where only the vendor app names a bit, it is marked so.
     parse_rules:
-      - "Byte 0 == 0x21 and length 8 (opcode + 7): a sensor report. Expose the 7 bytes raw until someone maps them."
+      - "Byte 0 == 0x21, length 8. Bytes 1-4 are bit flags, 1 = active; bit 0 is the least significant. The vendor app reads them as two big-endian 16-bit words (bytes 1-2 and 3-4)."
+      - "LEFT/RIGHT CONFLICT: the vendor app and FurBLE give opposite sides for byte 1 bits 0-1, byte 2 bits 2-3 and byte 4 bits 2-3 and 6-7. It may be the toy's own side against the viewer's side; nobody has established it. Press one side of a real Furby before labelling either."
+      - "Byte 1: bit 0 antenna left (vendor app) or right (FurBLE); bit 1 the other side; bits 2-3 unknown; vendor app only: bit 4 low voice, bit 5 high voice, bit 6 sharp sound, bit 7 music."
+      - "Byte 2: bit 0 head, bit 1 tummy, bit 2 left side (vendor app) or right side (FurBLE), bit 3 the other side, bit 4 tail pulled, bit 5 tongue pushed, bit 6 antenna forward, bit 7 antenna back."
+      - "Antenna pushed down: bits 6 and 7 of byte 2 both set. Test (byte2 & 0xc0) == 0xc0; FurBLE compares the whole byte with 0xc0, which misses it while any touch bit is also set (the masked test is this spec's inference)."
+      - "Byte 3, vendor app only: bit 0 unused, bit 1 shaken, bit 2 righted after being upside down, bit 3 rocking on its back, bit 4 righted after rocking, bit 5 jolted, bit 6 picked up, bit 7 thrown."
+      - "Byte 4: bit 0 upright, bit 1 upside down, bit 2 lying on left side (vendor app) or right side (FurBLE), bit 3 the other side, bit 4 on its face (vendor app only), bit 5 on its back, bit 6 tilted left (vendor app) or right (FurBLE), bit 7 tilted the other way."
+      - "Bytes 5, 6, 7: three signed 8-bit accelerometer components. Keep them raw: the scale to g and which physical axis each one is are unknown."
+  SlotsInfo:
+    description: "GeneralPlus listen frame 72 + 8 bytes: the DLC slot table, the reply to get_dlc_slot_allocation."
+    parse_rules:
+      - "Bytes 1-4: slots in use, a 32-bit big-endian mask. Bytes 5-8: active slots, the same way. Bit n (0 = least significant) is slot n."
+      - "FurBLE reads only the low halves (bytes 3-4 and 7-8) and slots 0-13; the vendor app reads all 32 bits."
+      - "The example is invented: slots 2 and 13 in use, slot 2 active."
+    example: "72 00 00 20 04 00 00 00 04"
+  SlotInfo:
+    description: "GeneralPlus listen frame 73 + 16 bytes: one DLC slot, the reply to get_dlc_slot_info."
+    parse_rules:
+      - "Byte 1: slot number. Bytes 2-9: file name without its extension, 8 ASCII characters. Bytes 10-12: file length in bytes, 24-bit big-endian; 0 means the slot is empty. Bytes 13-16: Adler-32 of the file, 32-bit big-endian."
+      - "The example is the frame quoted in FurBLE's furble.js: slot 13, name TU002949, 313690 bytes, Adler-32 0x2754ea15. The length and checksum match a DLC file in that repository."
+    example: "73 0d 54 55 30 30 32 39 34 39 04 c9 5a 27 54 ea 15"
   GplFirmwareVersion:
     description: "GeneralPlus listen frame fe + one version byte."
     example: "fe 04"
@@ -770,10 +883,12 @@ features:
       protocol_details.dlc_upload and dlc_container. Send set_packet_ack
       (enabled 1) on Nordic write, then announce_dlc_upload; wait for 24 02;
       write the file in 20-byte pieces to dab90758-b5a1-e29c-b041-bcd562613bde;
-      wait for 24 05 (or 24 06 / 24 03 on failure); then load_dlc and
+      wait for 24 05 (or 24 06 / 24 03 on failure); find the filled slot
+      with get_dlc_slot_allocation, compare its length and checksum from
+      get_dlc_slot_info with the file's, then load_dlc and
       activate_dlc. The content plays through trigger_action with input 75.
-      There is no published encoder for the container, so no client can
-      build new content from scratch; the upload path itself is generic.
+      An alpha-quality public tool (ctxis/Furby) can modify and rebuild an
+      existing DLC file; building one from scratch is unproven.
   - type: "firmware_update"
     dfu:
       mechanisms: ["nordic_legacy_dfu"]
@@ -782,8 +897,8 @@ features:
         signing: "unknown"
         source: "unknown"
         notes: >
-          No Furby firmware image is public, and neither source says the
-          vendor app ever updated firmware (bluefluff lists "is there a
+          No Furby firmware image is public, and neither bluefluff nor
+          PyFluff says the vendor app ever updated firmware (bluefluff lists "is there a
           firmware update functionality?" as open). The legacy Nordic stack
           is unsigned with a CRC-16 init packet by default; whether Hasbro
           changed that is unknown. Covers the Nordic SoC only.
@@ -893,8 +1008,53 @@ entities:
     commands:
       set_value: {command: "set_mood", values: {mode: 1, mood_type: 1}}
     notes: "Write-only, as Fullness."
+  - platform: "binary_sensor"
+    name: "Head Touched"
+    icon: "mdi:hand-back-right"
+    state_characteristic: "dab91382-b5a1-e29c-b041-bcd562613bde"
+    state_mapping:
+      value: "head"
+      on_when: "nonzero"
+    notes: "Byte 2 bit 0 of the sensor report. Send start_sensor_stream for continuous reports. The side sensors, sideways antenna and tilt have no entity because the sources disagree on left and right."
+  - platform: "binary_sensor"
+    name: "Tummy Tickled"
+    icon: "mdi:hand-back-right"
+    state_characteristic: "dab91382-b5a1-e29c-b041-bcd562613bde"
+    state_mapping:
+      value: "tummy"
+      on_when: "nonzero"
+    notes: "Byte 2 bit 1."
+  - platform: "binary_sensor"
+    name: "Tail Pulled"
+    icon: "mdi:arrow-expand-down"
+    state_characteristic: "dab91382-b5a1-e29c-b041-bcd562613bde"
+    state_mapping:
+      value: "tail"
+      on_when: "nonzero"
+    notes: "Byte 2 bit 4."
+  - platform: "binary_sensor"
+    name: "Tongue Pushed"
+    icon: "mdi:food"
+    state_characteristic: "dab91382-b5a1-e29c-b041-bcd562613bde"
+    state_mapping:
+      value: "tongue"
+      on_when: "nonzero"
+    notes: "Byte 2 bit 5."
+  - platform: "binary_sensor"
+    name: "Upside Down"
+    icon: "mdi:flip-vertical"
+    state_characteristic: "dab91382-b5a1-e29c-b041-bcd562613bde"
+    state_mapping:
+      value: "upside_down"
+      on_when: "nonzero"
+    notes: "Byte 4 bit 1."
 
 protocol_details:
+  hardware:
+    fcc_id: "RS4-B6083A"
+    fcc_grantee: "Hasbro Far East Ltd."
+    assortment_numbers: ["B6083", "B7150"]
+    notes: "The instruction sheet prints the assortment numbers; the FCC ID is the filing it was attached to, not a number printed on it."
   uuid_scheme: >
     Vendor UUIDs are dab9XXXX-b5a1-e29c-b041-bcd562613bde. Service 1435;
     GeneralPlus listen 1382, write 1383; Nordic listen 0756, write 0757;
@@ -907,7 +1067,7 @@ protocol_details:
     request id: correlate by opcode.
   keep_quiet:
     interval_s: 3
-    client_write: "00 on GeneralPlus write (bluefluff, PyFluff)"
+    client_write: "00 on GeneralPlus write (bluefluff, PyFluff); FurBLE sends 20 06, only after more than 3 s with nothing sent"
     vendor_app_write: "20 06 on GeneralPlus write, answered by 22 ImHereSignal (bluefluff)"
     notes: >
       Without it the Furby behaves as if no app were connected. bluefluff
@@ -940,23 +1100,56 @@ protocol_details:
       - "Optional: cycle_debug_screen to the DLC slot screen (sixth) to watch progress. Each slot shows 0 empty, 1 transfer in progress or failed, 2 downloaded not active, 3 active. bluefluff guesses the slot labels 2M / 1M / .5M are capacities."
       - "Optional: delete_dlc_slot for slots to be reused (bluefluff deletes all first)."
       - "set_packet_ack enabled=1 on Nordic write (09 01 00)."
-      - "announce_dlc_upload with size, slot and name. bluefluff always sends slot 2."
+      - "announce_dlc_upload with size, file attribute and name. Attribute 1 for a new file and 2 to resume is what the vendor app sends; the open clients always send 2. The Furby chooses the slot."
       - "Wait for 24 02 on GeneralPlus listen (PyFluff allows 10 s). 24 01 = name already present."
-      - "Write the file to file write in 20-byte pieces, the last one shorter, ~5 ms apart, without response. Watch for 09 xx acks; 0a means too fast."
+      - "Write the file to file write in 20-byte pieces, the last one shorter, ~5 ms apart, without response. Watch for 09 xx acks; 0a means too fast. FurBLE pauses 100 ms at a time while the last 09 value is above 10; what the value counts is not established. To resume after 24 04, the vendor app continues at packet number (stored size / 20)."
       - "Wait for 24 05 (OK) or 24 06 (error) / 24 03 (timeout). bluefluff: 3-5 minutes; ~4 kB/s at best."
-      - "load_dlc slot, then activate_dlc. The slot reads 3; play its content with trigger_action input 75."
+      - "get_dlc_slot_allocation (72): the filled slot is in use but not active. If another slot is active, deactivate_dlc it (FurBLE)."
+      - "get_dlc_slot_info for the filled slot: compare the reported length and Adler-32 with the file's. On a mismatch stop here; FurBLE does not load the file."
+      - "load_dlc slot, then activate_dlc. The slot reads 3 and its bit is set in the active mask; play its content with trigger_action input 75."
     notes: "PyFluff's README warns its port of this path is not fully tested."
-  dlc_container: >
-    Structure only; no content of any Hasbro DLC is described. A DLC is one
-    binary file (Hasbro's carried 8.3 names ending .DLC) holding LCD eye
-    animations, audio and the matching movement data. bluefluff did not
-    reverse the container layout; what is published: the images use an
-    undecoded custom palette, and the audio is GeneralPlus A1800 at 16 kbit/s
-    in independent 40-byte blocks of 20 ms each, which GeneralPlus's own
-    batch converter produces from 16 kHz WAV. The Furby does no checksum on
-    a received file (the vendor app checked), so a modified file of the
-    same length loads. No header, index or offset table is documented, so
-    a client can transfer a file but cannot build one.
+  dlc_container:
+    summary: >
+      Structure only; no content of any Hasbro DLC is described. A DLC is one
+      binary file (Hasbro's carried 8.3 names ending .DLC) holding LCD eye
+      animations, audio and the matching movement data: a fixed header, then
+      the sections back to back. The header layout below was checked against
+      the seven DLC files in the FurBLE and ctxis/Furby repositories.
+    header_length: 648
+    header:
+      "0": "40-byte preamble, the same in every file seen: FURBY as 16-bit little-endian characters, zero padding, then 78 56 34 12 02 00 08 00 at offset 32"
+      "40": "section table: 16 entries of 38 bytes, to the end of the header at 648 (0x288). An all-zero entry is unused"
+    section_entry:
+      "0": "the prefix DLC_0000. as 16-bit little-endian characters (18 bytes)"
+      "18": "section name, 3 characters, 16-bit little-endian (6 bytes)"
+      "24": "2 zero bytes"
+      "26": "uint32 little-endian, meaning unknown"
+      "30": "section length in bytes, uint32 little-endian"
+      "34": "4 zero bytes"
+    layout_rule: "Sections follow the header in table order with no gaps. 648 plus all the section lengths equals the file size."
+    sections:
+      PAL: "colour palettes, 64 colours each"
+      SPR: "eye animation frames and their schedule"
+      CEL: "eye images"
+      XLS: "maps action addresses to content"
+      AMF: "audio tracks"
+      APL: "audio playlists"
+      LPS: "lip movements"
+      SEQ: "response sequences"
+      MTR: "motor movements"
+    audio: >
+      GeneralPlus A1800 at 16 kbit/s in independent 40-byte blocks of 20 ms
+      each, which GeneralPlus's own batch converter produces from 16 kHz WAV.
+    checksum: >
+      The Furby does not reject a modified file (bluefluff), but it does
+      calculate an Adler-32 of what it stored and reports it per slot
+      (get_dlc_slot_info). Checking it is the client's job.
+    tooling: >
+      ctxis/Furby parses a DLC into its sections and builds it back, so an
+      existing file can be modified and rebuilt. Its README calls it "pretty
+      alpha" and warns that bad DLCs upset the toy; some fields are
+      unidentified, and it does not encode A1800 audio. Authoring a file from
+      scratch is unproven.
   unexplained_gp_opcodes:
     0x31: "sets 'blue antenna' notifications; reply 20 1b"
     0x46: "reply 20 0d (sequence cancelled), no visible effect"
@@ -988,12 +1181,13 @@ protocol_details:
     20 0c -> 23 08; 20 0d / 20 0e start/stop sensor stream; 20 0f language;
     20 10 -> FurbiesMet.
   mood_opcode_conflict: >
-    bluefluff doc/generalplus.md lists Set Moodmeter as 0x24; bluefluff
-    fluffd/fluffaction.js, PyFluff pyfluff/protocol.py and PyFluff's test
-    all use 0x23. The code is what a working client sent, so 0x23 is
-    declared. Neither is hardware-verified here.
+    Resolved to 0x23. bluefluff doc/generalplus.md lists Set Moodmeter as
+    0x24, but bluefluff fluffd/fluffaction.js, PyFluff pyfluff/protocol.py
+    and PyFluff's test all use 0x23, and so does the vendor app (static
+    analysis), where 0x24 is a separate 4-byte "set state" command. Do not
+    send 0x24 for a mood. Not hardware-verified here.
   test_vectors:
-    note: "Held by tests/test_hasbro_furby_connect_spec.py. The DLC name and size are invented."
+    note: "Held by tests/test_hasbro_furby_connect_spec.py. The announced DLC name and size are invented; slot_info is the frame quoted in FurBLE's furble.js."
     antenna_255_128_0: "14 ff 80 00"
     giggle: "13 00 37 02 0e 00"
     set_name_42: "21 2a"
@@ -1004,9 +1198,15 @@ protocol_details:
     packet_ack_on: "09 01 00"
     announce_dlc:
       size: 123456
-      slot: 2
+      file_attribute: 2
       filename: "CUSTOM01.DLC"
       hex: "50 00 01 e2 40 02 43 55 53 54 4f 4d 30 31 2e 44 4c 43 00 00"
+    slot_info:
+      slot: 13
+      name: "TU002949"
+      length: 313690
+      adler32: 0x2754ea15
+      hex: "73 0d 54 55 30 30 32 39 34 39 04 c9 5a 27 54 ea 15"
 
 evidence:
   artifacts:
@@ -1026,31 +1226,64 @@ evidence:
         announce layout (big-endian size, NUL-padded 12-byte name), unit
         tests for several frames and the F2F advertising note. Its README
         says the port was machine-generated and parts are untested.
+    - type: "public_implementation"
+      artifact: "pdjstone/furby-web-bluetooth (FurBLE) at 0f08207ebe7c3cf4c0067ffbf2b22c52dea8ba12: furble.js, README.md, dlc/"
+      url: "https://github.com/pdjstone/furby-web-bluetooth"
+      description: >
+        MIT. A Web Bluetooth client that builds on bluefluff. Source of the
+        sensor report bits, the 0x72 and 0x73 replies with a real 0x73 frame,
+        the checksum check before activation, the idle-only 20 06 write, and
+        the reset and antenna-hold procedures.
+    - type: "public_implementation"
+      artifact: "ctxis/Furby at df2cedd2481d36b129c9b775d7d1b53acac59a50: README.md, furby.py, dlc/"
+      url: "https://github.com/ctxis/Furby"
+      description: >
+        GPL-2.0-or-later. Python tools that parse and rebuild DLC files.
+        Only facts about the container were taken; no code or content.
+    - type: "static_analysis"
+      artifact: "Furby Connect World for Android, com.hasbro.FurbyWorldAPPSTORE 2.2.2 (versionCode 46846), XAPK"
+      sha256: "7ccb76c18377923f1d30ee9939d33df2903f5eb24757e66411e8de136a200f18"
+      description: >
+        The app's packet writers and parsers: the file attribute byte and
+        32-bit size of the upload announcement, the sensor report bits, the
+        32-slot masks, the checksum flag of the slot query, and the 0x23 mood
+        opcode. Read, not run; nothing here was seen on the wire.
+    - type: "vendor_documentation"
+      artifact: "Furby Connect Getting Started instruction sheet (EN/FR, 2 pages, 2016), filed with FCC ID RS4-B6083A, Hasbro Far East Ltd."
+      description: >
+        Assortment numbers B6083 and B7150, the 5 s antenna hold that puts
+        Furby to sleep, the refresh button beside the battery compartment,
+        and "App available through June 30, 2018". No factory reset.
   documentation_review: >
-    The two sources were compared doc by doc; PyFluff's docs are
+    bluefluff and PyFluff were compared doc by doc; PyFluff's docs are
     bluefluff's with notes added. Conflicts found: the mood meter opcode
-    (doc 0x24 vs code 0x23, resolved to the code) and the DLC announce
+    (doc 0x24 vs code 0x23, resolved to 0x23, which the vendor app also
+    sends) and the DLC announce
     layout (bluefluff's prose puts the 0x00 after the 3-byte size; both
     clients' code sends it before the size, which is what is declared).
-    No hardware capture was made.
+    The vendor app and FurBLE name left and right the opposite way round
+    throughout the sensor report; that is unresolved. No hardware capture
+    was made.
   open_questions: >
-    The 0x21 sensor report layout; the meaning of the 0x00 after action
-    opcodes; reply layouts for 0x22, 0x72, 0x73, 0x74, 0xdc; whether the
-    upload slot byte is really the slot; the DLC container layout; DFU entry
-    and images; advertised data beyond the name; a reset procedure.
+    Which side is left in the 0x21 sensor report, and its accelerometer
+    scale and axes; the meaning of the 0x00 after action
+    opcodes; reply layouts for 0x22, 0x74, 0xdc; what the upload ack value
+    counts; the unidentified fields inside DLC sections; DFU entry
+    and images; advertised data beyond the name; whether the reset clears
+    the name.
 
 remaining_unknowns:
-  - "Sensor report (21 + 7 bytes): which bytes carry the joystick direction, tickle/pet sensors and accelerometer axes, and their scaling. No source decodes it; needs captures while moving each input."
-  - "Set-mood opcode: 0x23 (both clients' code) vs 0x24 (bluefluff's table). Needs one write against hardware with the mood debug screen showing."
-  - "Meaning of the 0x00 byte after opcodes 0x10-0x13 and after 0x50."
-  - "announce_dlc_upload: whether byte 5 is really the slot, how the Furby picks a slot otherwise, and the slot capacities (2M/1M/.5M is a guess)."
-  - "The DLC container layout (header, index, how animations, audio and movement are tied to action addresses). Only the audio codec and the absence of an on-device checksum are known."
-  - "Reply layouts of ImHereSignal (22), CurrentMode (23), FurbiesMet (26), SlotsInfo (72), slot info (73), delete (74) and ReportDLC (dc); the Nordic firmware version encoding; whether comm_test inverts bits or order."
+  - "Sensor report (21 + 7 bytes): which side is left. The vendor app and FurBLE disagree for the side sensors, the antenna, lying and tilt. Needs one press on a known side. Also byte 1 bits 2-3, and the scale and physical axes of the accelerometer bytes 5-7."
+  - "Meaning of the 0x00 byte after opcodes 0x10-0x13."
+  - "announce_dlc_upload: how the Furby picks a slot, the slot capacities (2M/1M/.5M is a guess), and how it treats attribute 0 or 1 in practice (no open client sends them)."
+  - "What the byte after 09 counts during an upload: packets since the last ack (bluefluff's guess) or packets still buffered (how FurBLE treats it)."
+  - "The DLC container inside its sections: some fields are unidentified, the movement data is uncatalogued, and no tool has built a file from scratch."
+  - "Reply layouts of ImHereSignal (22), CurrentMode (23), FurbiesMet (26), delete (74) and ReportDLC (dc); the Nordic firmware version encoding; whether comm_test inverts bits or order."
   - "Purpose of characteristics dab91440/dab91441 (suspected Furby-to-Furby) and dab90755 (RSSI)."
   - "DFU: whether the Nordic legacy bootloader is entered by the stack default, what it advertises, whether images are signed, and whether the GeneralPlus MCU can be updated at all. No Hasbro firmware image is public."
   - "Advertisement contents beyond the local name (service UUIDs, manufacturer data, address type, MAC prefix)."
   - "Whether writing Device Name (00002a00-0000-1000-8000-00805f9b34fb) changes the advertised name."
-  - "Factory reset: no procedure in either source and no instruction sheet fetched."
+  - "Whether the factory reset clears the Furby's name and mood meters as well as its DLC storage, and whether it works as FurBLE describes (one source)."
   - "Firmware differences between units: bluefluff saw GeneralPlus version 04 and Nordic 19 00 00 00 on one Furby; other versions are unrecorded."
 
 helpful_urls:

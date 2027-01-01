@@ -39,11 +39,16 @@ Requests are SOAP, sent with POST to `/soap/server_sa/`.
 |---|---|
 | Missing or below 2 | `Authenticate`. The router remembers the client's address |
 | 2.x | `SOAPLogin`. Send the returned cookie with every call |
-| 3 | Not covered |
+| 3 | Untested. The app gets its login token through NETGEAR's cloud |
+
+Some models, such as the R7000P and an R7000 with firmware older than 1.0.9.58, need
+`Authenticate` whatever `LoginMethod` says. The spec lists them. If one login is refused,
+try the other once, then stop.
 
 If `SOAP_HTTPs_Port` is present and not 0, use HTTPS on that port. Otherwise try HTTP on
-5000, then 80. The HTTP status is 200 even when a call fails, so read `ResponseCode` in
+80, then 5000. The HTTP status is 200 even when a call fails, so read `ResponseCode` in
 the reply: `000` is success, `401` means log in again, `423` means stop trying. Wrap each
-change between `ConfigurationStarted` and `ConfigurationFinished`.
+change between `ConfigurationStarted` and `ConfigurationFinished`. To block a device, first
+switch access control on with `SetBlockDeviceEnable`.
 
 See `device-specs/devices/netgear-soap-routers.yaml` for the full spec.

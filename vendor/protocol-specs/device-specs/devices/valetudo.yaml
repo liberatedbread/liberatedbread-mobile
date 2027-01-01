@@ -8,7 +8,7 @@
 
 device:
   name: "Valetudo (rooted robot vacuum, on-device REST/MQTT)"
-  manufacturer: "Sören Beye (Hypfer) + community (vacuum vendors: Roborock, Dreame, Midea)"
+  manufacturer: "Sören Beye (Hypfer) + community (vacuum vendors: Roborock, Dreame, Midea, 3irobotix)"
   manufacturer_status: "active"
   testing:
     status: untested
@@ -21,11 +21,19 @@ device:
   transport: "http"
   notes: >
     Valetudo is cloud-replacement software that runs ON a rooted robot vacuum
-    (Roborock, Dreame, Midea). It intercepts the vendor firmware's cloud
-    communication ("brain parasite") without replacing the firmware, and exposes
-    a fully local web UI, REST API and MQTT — no vendor cloud. This is the
+    (made by Roborock, Dreame, Midea or 3irobotix). It intercepts the vendor
+    firmware's cloud communication ("brain parasite") without replacing the
+    firmware, and exposes a fully local web UI, REST API and MQTT — no vendor cloud. This is the
     canonical rescue path for de-clouding a working robot or reviving one whose
     vendor cloud is dying.
+
+    SUPPORTED ROBOTS: only the models on the project's own list, which it calls
+    exhaustive (https://valetudo.cloud/pages/general/supported-robots/). They
+    are sold as Xiaomi, Dreame, MOVA, Roborock, Viomi, Eureka, Cecotec,
+    Proscenic, Commodore and IKOHS. The retail brand is not always the maker: Eureka
+    is a Midea brand, and the Viomi V6 and SE, Conga 3290 and 3790, Proscenic
+    M6 Pro, Commodore CVR 200, IKOHS Netbot LS22 and Xiaomi Vacuum-Mop P are all
+    the 3irobotix CRL-200S. A brand being listed does not mean every model is.
 
     LOCAL SURFACE (on the robot's own IP):
       REST base /api/v2; interactive docs + live UI at http://ROBOT_IP/swagger/
@@ -33,11 +41,13 @@ device:
                              THIS robot (endpoints are generated from the robot's
                              capabilities, so the set varies by model)
       PUT /api/v2/robot/capabilities/BasicControlCapability  {"action":"start"|
-                             "stop"|"home"}
+                             "stop"|"pause"|"home"}
       Capabilities are named, e.g. /api/v2/robot/capabilities/
       PersistentMapControlCapability. OpenAPI schemas back the docs and validate
       every incoming request.
-      MQTT with Home Assistant autodiscovery is also available.
+      MQTT, with Homie and Home Assistant autodiscovery: the robot connects
+      out to the owner's broker. Topics are in mqtt_topics; the topic grammar is
+      in protocol_details.mqtt.
 
     Valetudo is deliberately NOT a feature-complete reimplementation of the
     vendor app; it exposes what the robot's firmware supports.
@@ -75,7 +85,9 @@ device:
         notes: >
           A Valetudo robot serves HTTP on its own IP; GET /api/v2/ enumerates
           the available endpoints. MQTT autodiscovery also advertises it to Home
-          Assistant.
+          Assistant. Bonjour broadcasts come from Valetudo 2021.07.0 onward.
+          mDNS does not work reliably on the Eureka E20 Plus and E20 Evo Plus
+          (broken Wi-Fi driver), so offer manual IP entry as well.
     identity:
       stable_keys: ["serial"]
       display: "modelName"
@@ -124,10 +136,20 @@ device:
         The gesture is the robot vendor's, not Valetudo's, and differs by
         model: on the Roborock S5 it is the recharge button held while the
         recessed reset button under the dustbin flap is pressed, and the robot
-        announces the reset and takes five to ten minutes. Other models reset
-        WiFi alone by holding the two outer buttons until the robot speaks.
+        announces the reset and takes five to ten minutes. Most
+        Xiaomi-ecosystem models reset WiFi alone by holding the two outer
+        buttons until the robot speaks.
+
+        On some robots that same two-button hold is destructive. On the Eureka
+        E20 Plus and E20 Evo Plus, pressing Home and Spot Clean together is a
+        FULL FACTORY RESET and removes Valetudo; their WiFi reset is Spot Clean
+        alone. On the Xiaomi P2148, holding both buttons for more than 3 s
+        resets WiFi, but more than 5 s is a full factory reset. Identify the
+        model before telling anyone to hold two buttons.
+
         After a reset the robot serves its provisioning interface on its own
-        network, commonly at 192.168.8.1.
+        network, usually at 192.168.5.1, 192.168.8.1 or 10.201.126.1 depending
+        on the model.
       procedures:
         - name: "Vendor factory reset (removes Valetudo)"
           verified: false
@@ -150,12 +172,37 @@ device:
         - name: "WiFi reset only (keeps the firmware)"
           verified: false
           basis: "Community documentation for the same hardware; the button pair differs by model."
+          description: >
+            The usual gesture on Xiaomi-ecosystem robots. Do NOT use it on the
+            Eureka E20 Plus or E20 Evo Plus, where Home and Spot Clean together
+            is a full factory reset that removes Valetudo, nor as an open-ended
+            hold on the Xiaomi P2148, where more than 5 s does the same. Those
+            models have their own procedures below.
           power_state: "on"
           glyph: "generic/press-two-buttons.svg"
           steps:
+            - action: "Check that the robot is not a Eureka E20 Plus, a Eureka E20 Evo Plus or a Xiaomi P2148; on those this hold can erase Valetudo."
+              actor: "user"
             - action: "Hold the two outer buttons until the robot speaks."
               actor: "user"
-              expect: "The robot raises its provisioning network, commonly reachable at 192.168.8.1."
+              expect: "The robot raises its provisioning network, usually reachable at 192.168.5.1, 192.168.8.1 or 10.201.126.1 depending on the model."
+        - name: "WiFi reset only, Eureka E20 Plus / E20 Evo Plus"
+          verified: false
+          basis: "Valetudo's supported-robots page, comments for these two models."
+          applies_to: ["Eureka E20 Plus", "Eureka E20 Evo Plus"]
+          power_state: "on"
+          steps:
+            - action: "Press and hold Spot Clean only. Do not touch Home: the two together factory reset the robot and remove Valetudo."
+              actor: "user"
+        - name: "WiFi reset only, Xiaomi P2148"
+          verified: false
+          basis: "Valetudo's supported-robots page, comments for this model, which has no reset button."
+          applies_to: ["Xiaomi P2148"]
+          hold_seconds: 3
+          power_state: "on"
+          steps:
+            - action: "Press and hold both buttons for just over 3 seconds, then release. Holding past 5 seconds is a full factory reset that removes Valetudo; under 1 second only opens the UART shell."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -211,9 +258,230 @@ http_endpoints:
   - method: "PUT"
     path: "/api/v2/robot/capabilities/BasicControlCapability"
     name: "Basic control"
-    description: "Body {\"action\":\"start\"|\"stop\"|\"home\"} — start/stop cleaning or return to dock."
+    description: "Body {\"action\":\"start\"|\"stop\"|\"pause\"|\"home\"} — start/stop/pause cleaning or return to dock."
     request_body:
       content_type: "application/json"
+
+mqtt_topics:
+  - topic: "{topic_prefix}/{identifier}/BasicControlCapability/operation/set"
+    name: "Basic control"
+    direction: "publish"
+    description: "START, STOP, PAUSE or HOME. Not retained."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/StatusStateAttribute/status"
+    name: "Robot status"
+    direction: "subscribe"
+    description: "Retained. One of error, docked, idle, returning, cleaning, paused, manual_control, moving."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/StatusStateAttribute/flag"
+    name: "Status flag"
+    direction: "subscribe"
+    description: "Retained. One of none, zone, segment, spot, target, resumable, mapping."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/StatusStateAttribute/error"
+    name: "Robot error"
+    direction: "subscribe"
+    description: "Retained. The current error; severity kind and level and subsystem are all \"none\" when there is no error."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "severity.kind", type: "string", description: "\"none\" when there is no error."}
+        - {name: "severity.level", type: "string", description: "\"none\" when there is no error."}
+        - {name: "subsystem", type: "string", description: "\"none\" when there is no error."}
+        - {name: "message", type: "string", description: "Empty when there is no error."}
+  - topic: "{topic_prefix}/{identifier}/StatusStateAttribute/error_description"
+    name: "Error description"
+    direction: "subscribe"
+    description: "Retained. Plain text, \"No error\" when there is none."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/BatteryStateAttribute/level"
+    name: "Battery level"
+    direction: "subscribe"
+    description: "Retained. Integer percent as text."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/BatteryStateAttribute/status"
+    name: "Battery status"
+    direction: "subscribe"
+    description: "Retained. One of none, charging, discharging, charged."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/AttachmentStateAttribute/dustbin"
+    name: "Dust bin attachment"
+    direction: "subscribe"
+    description: "Retained. true when installed, false when not."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/AttachmentStateAttribute/mop"
+    name: "Mop attachment"
+    direction: "subscribe"
+    description: "Retained. true when installed, false when not."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/AttachmentStateAttribute/watertank"
+    name: "Water tank attachment"
+    direction: "subscribe"
+    description: "Retained. true when installed, false when not."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/DockStatusStateAttribute/status"
+    name: "Dock status"
+    direction: "subscribe"
+    description: "Retained. One of error, idle, pause, emptying, cleaning, drying."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/detergent"
+    name: "Dock detergent"
+    direction: "subscribe"
+    description: "Retained. One of ok, missing, empty, full, unknown."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/dustbag"
+    name: "Dock dustbag"
+    direction: "subscribe"
+    description: "Retained. One of ok, missing, empty, full, unknown."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/water_tank_clean"
+    name: "Dock freshwater tank"
+    direction: "subscribe"
+    description: "Retained. One of ok, missing, empty, full, unknown."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/water_tank_dirty"
+    name: "Dock wastewater tank"
+    direction: "subscribe"
+    description: "Retained. One of ok, missing, empty, full, unknown."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/MapData/segments"
+    name: "Map segments"
+    direction: "subscribe"
+    description: "Retained. JSON object mapping segment id to segment name, e.g. {\"16\": \"Hallway\", \"18\": \"Bathroom\"}. Only published when map data is enabled (provideMapData) in the MQTT config."
+    payload_format:
+      encoding: "json"
+  - topic: "{topic_prefix}/{identifier}/MapSegmentationCapability/clean/set"
+    name: "Clean segments"
+    direction: "publish"
+    description: "Start cleaning the listed segments. Not retained. The Home Assistant page's worked example also carries \"action\": \"start_segment_action\"; the MQTT reference sample has no action key."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "segment_ids", type: "array of string", description: "Segment ids, the keys of MapData/segments."}
+        - {name: "iterations", type: "integer", description: "Number of passes."}
+        - {name: "customOrder", type: "boolean", description: "Clean in the order listed. Not all firmwares support it."}
+  - topic: "{topic_prefix}/{identifier}/ZoneCleaningCapability/start/set"
+    name: "Clean zones"
+    direction: "publish"
+    description: "Start cleaning one or more four-cornered zones. Not retained. The Valetudo UI shows a ready-made payload when the start button is long-pressed."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "zones", type: "array of object", description: "One entry per zone, each {\"points\": {\"pA\": {\"x\", \"y\"}, \"pB\": {...}, \"pC\": {...}, \"pD\": {...}}}, the corners in order around the zone. Numbers in map coordinates."}
+        - {name: "iterations", type: "integer", description: "Number of passes."}
+  - topic: "{topic_prefix}/{identifier}/GoToLocationCapability/go/set"
+    name: "Go to location"
+    direction: "publish"
+    description: "Drive to a point on the map. Not retained."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "coordinates.x", type: "integer", description: "Map coordinate."}
+        - {name: "coordinates.y", type: "integer", description: "Map coordinate."}
+  - topic: "{topic_prefix}/{identifier}/FanSpeedControlCapability/preset"
+    name: "Fan Speed"
+    direction: "subscribe"
+    description: "Retained. One of off, min, low, medium, high, turbo, max. The set differs by model; read the property's $format for the ones this robot accepts."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/FanSpeedControlCapability/preset/set"
+    name: "Set fan speed"
+    direction: "publish"
+    description: "One of off, min, low, medium, high, turbo, max. The set differs by model; read the property's $format for the ones this robot accepts."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/WaterUsageControlCapability/preset"
+    name: "Water Usage"
+    direction: "subscribe"
+    description: "Retained. One of off, min, low, medium, high, max. The set differs by model; read the property's $format for the ones this robot accepts."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/WaterUsageControlCapability/preset/set"
+    name: "Set water usage"
+    direction: "publish"
+    description: "One of off, min, low, medium, high, max. The set differs by model; read the property's $format for the ones this robot accepts."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/OperationModeControlCapability/preset"
+    name: "Operation Mode"
+    direction: "subscribe"
+    description: "Retained. One of mop, vacuum, vacuum_and_mop, vacuum_then_mop. The set differs by model; read the property's $format for the ones this robot accepts."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/OperationModeControlCapability/preset/set"
+    name: "Set operation mode"
+    direction: "publish"
+    description: "One of mop, vacuum, vacuum_and_mop, vacuum_then_mop. The set differs by model; read the property's $format for the ones this robot accepts."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/LocateCapability/locate/set"
+    name: "Locate"
+    direction: "publish"
+    description: "Payload PERFORM: play the locate sound. Not retained."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/AutoEmptyDockManualTriggerCapability/trigger/set"
+    name: "Empty dustbin into dock"
+    direction: "publish"
+    description: "Payload PERFORM. Not retained."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/ConsumableMonitoringCapability/{consumable}"
+    name: "Consumable remaining"
+    direction: "subscribe"
+    description: "Retained. Remaining life as an integer: SECONDS on some models, percent (0-100) on others. Upstream titles the first kind \"minutes\" but defines the payload as seconds remaining (sample 29520). The consumables present depend on the model. Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/ConsumableMonitoringCapability/{consumable}/reset/set"
+    name: "Reset consumable"
+    direction: "publish"
+    description: "Payload PERFORM: restart this consumable's counter after replacing the part. Not retained. Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/CurrentStatisticsCapability/area"
+    name: "Current cleanup area"
+    direction: "subscribe"
+    description: "Retained. Integer, cm². Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/CurrentStatisticsCapability/time"
+    name: "Current cleanup time"
+    direction: "subscribe"
+    description: "Retained. Integer, seconds. Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/TotalStatisticsCapability/area"
+    name: "Total area"
+    direction: "subscribe"
+    description: "Retained. Integer, cm². Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/TotalStatisticsCapability/time"
+    name: "Total time"
+    direction: "subscribe"
+    description: "Retained. Integer, seconds. Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
+  - topic: "{topic_prefix}/{identifier}/TotalStatisticsCapability/count"
+    name: "Total cleanups"
+    direction: "subscribe"
+    description: "Retained. Integer count. Optional: published only if enabled in the Valetudo configuration."
+    payload_format:
+      encoding: "string"
 
 commands:
   start:
@@ -224,11 +492,18 @@ commands:
     body: '{"action":"start"}'
     verification: "reported"
   stop:
-    description: "Stop cleaning."
+    description: "Stop cleaning. Not every vendor's firmware supports stop; where it does not, this performs a pause."
     transport: "http"
     method: "PUT"
     path: "/api/v2/robot/capabilities/BasicControlCapability"
     body: '{"action":"stop"}'
+    verification: "reported"
+  pause:
+    description: "Pause cleaning."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/robot/capabilities/BasicControlCapability"
+    body: '{"action":"pause"}'
     verification: "reported"
   return_home:
     description: "Return to the dock."
@@ -236,6 +511,137 @@ commands:
     method: "PUT"
     path: "/api/v2/robot/capabilities/BasicControlCapability"
     body: '{"action":"home"}'
+    verification: "reported"
+  clean_segments:
+    description: "Clean the listed map segments (rooms)."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/MapSegmentationCapability/clean/set"
+    body: '{"segment_ids":{segment_ids},"iterations":{iterations}}'
+    parameters:
+      topic_prefix: &topic_prefix_param
+        type: "string"
+        source: "credential:topic_prefix"
+        description: "MQTT topic prefix the owner configured in Valetudo, under Connectivity > MQTT connectivity. That page shows the exact base topic."
+      identifier: &identifier_param
+        type: "string"
+        source: "credential:identifier"
+        description: "This robot's MQTT identifier, from the same Valetudo page as the topic prefix."
+      segment_ids:
+        type: "json"
+        required: true
+        description: "JSON array of segment id strings, e.g. [\"20\",\"18\"]. Ids and names come from MapData/segments."
+      iterations:
+        type: "integer"
+        required: true
+        min: 1
+        description: "Number of passes."
+    verification: "reported"
+  clean_zone:
+    description: "Clean one rectangular zone. The topic also accepts several zones in one message."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/ZoneCleaningCapability/start/set"
+    body: '{"zones":[{"points":{"pA":{"x":{x1},"y":{y1}},"pB":{"x":{x2},"y":{y1}},"pC":{"x":{x2},"y":{y2}},"pD":{"x":{x1},"y":{y2}}}}],"iterations":{iterations}}'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
+      x1:
+        type: "integer"
+        required: true
+        description: "First corner, x, in map coordinates."
+      y1:
+        type: "integer"
+        required: true
+        description: "First corner, y."
+      x2:
+        type: "integer"
+        required: true
+        description: "Opposite corner, x."
+      y2:
+        type: "integer"
+        required: true
+        description: "Opposite corner, y."
+      iterations:
+        type: "integer"
+        required: true
+        min: 1
+        description: "Number of passes."
+    verification: "reported"
+  go_to_location:
+    description: "Drive to a point on the map."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/GoToLocationCapability/go/set"
+    body: '{"coordinates":{"x":{x},"y":{y}}}'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
+      x:
+        type: "integer"
+        required: true
+        description: "Map x coordinate."
+      y:
+        type: "integer"
+        required: true
+        description: "Map y coordinate."
+    verification: "reported"
+  set_fan_speed:
+    description: "Set the fan speed preset."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/FanSpeedControlCapability/preset/set"
+    body: '{preset}'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
+      preset:
+        type: "string"
+        required: true
+        enum: ["off", "min", "low", "medium", "high", "turbo", "max"]
+        description: "Accepted presets differ by model; read the property's $format."
+    verification: "reported"
+  set_water_usage:
+    description: "Set the water usage preset."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/WaterUsageControlCapability/preset/set"
+    body: '{preset}'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
+      preset:
+        type: "string"
+        required: true
+        enum: ["off", "min", "low", "medium", "high", "max"]
+        description: "Accepted presets differ by model; read the property's $format."
+    verification: "reported"
+  set_operation_mode:
+    description: "Set the operation mode preset."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/OperationModeControlCapability/preset/set"
+    body: '{preset}'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
+      preset:
+        type: "string"
+        required: true
+        enum: ["mop", "vacuum", "vacuum_and_mop", "vacuum_then_mop"]
+        description: "Accepted presets differ by model; read the property's $format."
+    verification: "reported"
+  locate:
+    description: "Play the locate sound."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/LocateCapability/locate/set"
+    body: 'PERFORM'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
+    verification: "reported"
+  auto_empty:
+    description: "Have the dock empty the robot's dustbin now."
+    transport: "mqtt"
+    path: "{topic_prefix}/{identifier}/AutoEmptyDockManualTriggerCapability/trigger/set"
+    body: 'PERFORM'
+    parameters:
+      topic_prefix: *topic_prefix_param
+      identifier: *identifier_param
     verification: "reported"
 
 entities:
@@ -248,9 +654,123 @@ entities:
     commands:
       press: "stop"
   - platform: "button"
+    name: "Pause"
+    commands:
+      press: "pause"
+  - platform: "button"
     name: "Return to Dock"
     commands:
       press: "return_home"
+  - platform: "button"
+    name: "Locate"
+    commands:
+      press: "locate"
+  - platform: "button"
+    name: "Empty Dustbin into Dock"
+    commands:
+      press: "auto_empty"
+  - platform: "select"
+    name: "Fan Speed"
+    state_topic: "{topic_prefix}/{identifier}/FanSpeedControlCapability/preset"
+    commands:
+      select_option: "set_fan_speed"
+  - platform: "select"
+    name: "Water Usage"
+    state_topic: "{topic_prefix}/{identifier}/WaterUsageControlCapability/preset"
+    commands:
+      select_option: "set_water_usage"
+  - platform: "select"
+    name: "Operation Mode"
+    state_topic: "{topic_prefix}/{identifier}/OperationModeControlCapability/preset"
+    commands:
+      select_option: "set_operation_mode"
+  - platform: "sensor"
+    name: "Status"
+    state_topic: "{topic_prefix}/{identifier}/StatusStateAttribute/status"
+  - platform: "sensor"
+    name: "Status Flag"
+    state_topic: "{topic_prefix}/{identifier}/StatusStateAttribute/flag"
+  - platform: "sensor"
+    name: "Error"
+    state_topic: "{topic_prefix}/{identifier}/StatusStateAttribute/error_description"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_topic: "{topic_prefix}/{identifier}/BatteryStateAttribute/level"
+  - platform: "sensor"
+    name: "Battery Status"
+    state_topic: "{topic_prefix}/{identifier}/BatteryStateAttribute/status"
+  - platform: "binary_sensor"
+    name: "Dust Bin Attached"
+    state_topic: "{topic_prefix}/{identifier}/AttachmentStateAttribute/dustbin"
+    notes: "The payload is true when installed, false when not."
+  - platform: "binary_sensor"
+    name: "Mop Attached"
+    state_topic: "{topic_prefix}/{identifier}/AttachmentStateAttribute/mop"
+    notes: "The payload is true when installed, false when not."
+  - platform: "binary_sensor"
+    name: "Water Tank Attached"
+    state_topic: "{topic_prefix}/{identifier}/AttachmentStateAttribute/watertank"
+    notes: "The payload is true when installed, false when not."
+  - platform: "sensor"
+    name: "Dock Status"
+    state_topic: "{topic_prefix}/{identifier}/DockStatusStateAttribute/status"
+  - platform: "sensor"
+    name: "Dock Detergent"
+    state_topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/detergent"
+  - platform: "sensor"
+    name: "Dock Dustbag"
+    state_topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/dustbag"
+  - platform: "sensor"
+    name: "Dock Freshwater Tank"
+    state_topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/water_tank_clean"
+  - platform: "sensor"
+    name: "Dock Wastewater Tank"
+    state_topic: "{topic_prefix}/{identifier}/DockComponentStateAttribute/water_tank_dirty"
+  - platform: "sensor"
+    name: "Current Cleanup Area"
+    unit: "cm²"
+    state_topic: "{topic_prefix}/{identifier}/CurrentStatisticsCapability/area"
+    notes: "Published only if enabled in the Valetudo configuration."
+  - platform: "sensor"
+    name: "Current Cleanup Time"
+    unit: "s"
+    state_topic: "{topic_prefix}/{identifier}/CurrentStatisticsCapability/time"
+    notes: "Published only if enabled in the Valetudo configuration."
+  - platform: "sensor"
+    name: "Total Area"
+    unit: "cm²"
+    state_topic: "{topic_prefix}/{identifier}/TotalStatisticsCapability/area"
+    notes: "Published only if enabled in the Valetudo configuration."
+  - platform: "sensor"
+    name: "Total Time"
+    unit: "s"
+    state_topic: "{topic_prefix}/{identifier}/TotalStatisticsCapability/time"
+    notes: "Published only if enabled in the Valetudo configuration."
+  - platform: "sensor"
+    name: "Total Cleanups"
+    state_topic: "{topic_prefix}/{identifier}/TotalStatisticsCapability/count"
+    notes: "Published only if enabled in the Valetudo configuration."
+
+protocol_details:
+  mqtt:
+    verification: "reported"
+    broker: "The owner's. Valetudo connects out to it as configured under Connectivity > MQTT connectivity."
+    base_topic: "{topic_prefix}/{identifier}, both set on that same page, which shows the exact value."
+    read_topic: "{topic_prefix}/{identifier}/<Capability or StateAttribute>/<property>"
+    write_topic: "The property's topic with /set appended."
+    command_response: "For a command-only property (operation, clean, start, go, locate, trigger, reset) the topic without /set is the command response topic."
+    discovery: "Homie convention and Home Assistant autodiscovery. A property's $format attribute lists the enum values this robot really accepts."
+    retained: "Readings are retained; commands are not."
+    model_dependence: "A robot only has the topics for capabilities it supports."
+    optional_handles: "Consumables, current and total statistics, carpet mode, carpet sensor mode, key lock, obstacle avoidance, pet obstacle avoidance and speaker volume are published only if enabled in the Valetudo configuration."
+
+remaining_unknowns:
+  - "The default MQTT topic prefix. Upstream's Home Assistant example starts with valetudo/, but the MQTT reference does not state a default."
+  - "Complete REST bodies for segment, zone and go-to cleaning. The MQTT reference calls its JSON identical to the REST one, yet its samples omit the action key that the Home Assistant page's segment example includes, so only the MQTT forms are given here."
+  - "The JSON layout of GET /api/v2/robot/state; the state entities therefore read MQTT."
+  - "The unit of map coordinates for zones and go-to. Take the numbers from the payload the Valetudo UI shows when the start button is long-pressed."
 
 helpful_urls:
   - title: "Valetudo"

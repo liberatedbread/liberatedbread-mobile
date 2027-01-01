@@ -39,8 +39,12 @@ device:
     Touch-to-open smart deadbolt built on UniKey's BLE platform. ASSA ABLOY
     shut down the Kevo app and web portal on 2025-11-14 (confirmed against
     kwikset.com and ca.weiserlock.com support notices); the physical key and
-    key fobs still work, which proves the lock-side BLE auth is fully
-    self-contained. Local BLE is now the only electronic control path.
+    key fobs still work, so the lock can authenticate over BLE with no cloud
+    behind it. That holds only for ordinary credentials: a phone permission
+    whose certificate type (field 0x11) is 0x22 (34, "server-verified")
+    needs a fresh cloud answer on every use -- see
+    protocol_details.command_protocol.server_verified_permissions. Local BLE
+    is now the only electronic control path.
 
     Power (2nd-gen installation guide): four AA cells in a battery pack in
     the interior assembly; the guide asks for new non-rechargeable alkalines.
@@ -129,23 +133,46 @@ device:
         as LIC field 0xBC (u32 LE) after lock actions and status queries.
   setup:
     required: true
-    confidence: medium
+    confidence: low
     notes: >
       The lock only answers HMAC challenge-responses keyed by a per-lock
       shared secret, and that secret only comes into existence during an
       enrollment exchange — so yes, provisioning is genuinely required.
-      Two routes exist: (a) extract the per-lock shared secret and device
-      certificate from a phone that was paired while the app still worked
-      (SharedPreferences `device_shared_secret` entries plus the sqlcipher
-      `kevo` database; the DB key is wrapped by an Android-Keystore RSA key,
-      so extraction needs the phone itself), or (b) self-enroll: implement
-      the tap-to-enroll exchange below from your own controller — it is
-      purely lock<->phone and needs no cloud (the official app registers the
-      new eKey to the cloud afterwards, but that step is irrelevant to local
-      operation; whether the lock later de-auths devices that never appear
-      in the cloud is UNKNOWN and needs a capture). Confidence is medium:
-      the full exchange is read out of the vendor app but has not been
-      run against hardware here.
+      Two routes exist, neither run against a lock here.
+
+      (a) Export the credential from a phone that was paired while the app
+      still worked. The app-private SQLCipher database `kevo` holds nearly
+      all of it: the `Locks` row (`LockSharedSecret`, the per-lock shared
+      secret), the `Devices` row (`certificate`, `deviceDbuToken`,
+      `deviceVerificationToken`) and the `Certificates` row (X25519 private
+      key, Ed25519 signing key, signed public certificate). The default
+      SharedPreferences add the server public certificate and the account
+      record, not a lock secret. (An earlier version of this spec looked
+      for `device_shared_secret` preference entries; there are none.) If
+      `LockSharedSecret` is empty it can be rebuilt from `deviceDbuToken`,
+      the X25519 private key and the server public certificate, see
+      crypto.shared_secret_derivation. Copying the database file is not
+      enough: its password is the account's database key followed by a salt
+      (the phone's serial number, or its manufacturer name when no serial
+      is available), and the account record is wrapped by an RSA-2048 key
+      in the Android Keystore. Export the decrypted fields on the phone
+      itself. The set is reusable, not single-use, but only for permissions
+      that are not server-verified (certificate type 0x22), and how long a
+      lock keeps accepting it is unproven. Do not log out of, reinstall or
+      reset the app on a phone that still works, and make the export before
+      any experiment: see `rejoin` for what wipes the cached secret.
+
+      (b) Self-enroll: implement the tap-to-enroll exchange below from your
+      own controller. No cloud call happens during the exchange, but it
+      hands the lock cloud-sourced material: the server public certificate
+      (which the app fetched from /SiteUtil/ServerInfo) and a device
+      certificate that is normally the cloud-signed one returned at login,
+      which replaces the certificate generated on the phone. Nothing shows
+      that a lock accepts a self-issued device certificate, so treat this
+      route as unproven and possibly blocked by the lock's trust chain.
+      Whether the lock later de-auths devices that never appear in the
+      cloud is also unknown. Confidence is low for that reason, although
+      the messages themselves are read out of the vendor app.
     methods:
       - type: ble_provisioning
         description: >
@@ -154,6 +181,8 @@ device:
           control to make the lock scan and connect; certs and nonces are
           exchanged over the phone-hosted GATT service and both sides derive
           the shared secret. Command opcode 0x15 (tap-to-enroll) starts it.
+          Whether the lock accepts a device certificate that the UniKey cloud
+          did not sign is unproven.
         verified: false
         ble:
           pairing_required: false
@@ -221,8 +250,17 @@ device:
       notes: >
         A previously enrolled client rejoins with its cached shared secret
         (or re-runs the key-present flow with its device/permission
-        certificates if the cache was wiped — STATUS verdict 0xF0 forces
-        exactly that). A reset is only needed to revoke a lost credential.
+        certificates if the cache was wiped). A reset is only needed to
+        revoke a lost credential. A successful unlock does not use the
+        secret up. The official app wipes it in three cases: STATUS verdict
+        0xF0; an HMAC mismatch on any signed certificate it receives over
+        the CERTIFICATE characteristic; and a cloud refresh that no longer
+        lists a valid permission for the lock, which deletes the stored
+        lock and permission rows too. A single failed exchange is therefore
+        enough to cost a working phone its cached secret, and getting back in
+        then depends on the stored tokens and certificates still being
+        present and accepted. Export them before testing a third-party
+        controller against the same lock.
     credentials:
       wifi_passphrase_protection: not_applicable
       stored_on_device:
@@ -259,6 +297,7 @@ cloud:
   vendor_service: "UniKey cloud (operated for Kwikset/Weiser/Baldwin)"
   hosts:
     - "https://resi-prd-api.unikey.com/api/"
+    - "https://resi-prd-api.unikey.com/api/v2/ (the versioned base the endpoint paths below hang off)"
     - "wss://ws.unikey.com/ (derived in-app by string-replacing api.unikey.com/api)"
   failure_mode: >
     Already happened: ASSA ABLOY shut down the Kevo app and web portal on
@@ -266,8 +305,10 @@ cloud:
     Plus gateway relay all stopped (every gateway command transited this
     cloud — the app even surfaced literal '504 - Gateway timeout' strings
     when the relay failed). Local BLE control, the physical key and key fobs
-    are unaffected. UniKey (a separate company) has offered continued
-    service to customers; local operation does not depend on it.
+    are unaffected, except for server-verified permissions (certificate type
+    0x22), which need the cloud on every use. UniKey (a separate company) has
+    offered continued service to customers; local operation with any other
+    credential does not depend on it.
   data_leaves_device:
     - "lock/unlock commands and lock state (via the Kevo Plus gateway relay)"
     - "lock event history (opcode 0x19 upload)"
@@ -277,7 +318,9 @@ cloud:
     notes: >
       Authenticated REST (e.g. PUT /Users/{userId}/Locks/{lockId}/Commands
       with body {"command":<int>,"deviceStates":[...]}) plus a per-user
-      WebSocket. Recorded for history only — the service is dead.
+      WebSocket. Official Kevo app and web support ceased on 2025-11-14;
+      whether the UniKey API itself still answers has not been checked
+      (UniKey has offered continued service).
   endpoints:
     - path: "/Users/{userId}/Locks/{lockId}/Commands"
       method: "PUT"
@@ -295,14 +338,24 @@ cloud:
       method: "POST"
       returns: "Lock history upload: body {\"certificate\": <base64 history cert from LIC field 0x60>}"
       verification: "reported"
+    - path: "/Users/{userId}/Locks"
+      method: "GET"
+      returns: "The account's locks, each with its permissions. A permission carries `certificate` (base64 UniKey TLV), `deviceDbuToken` (the per-lock secret encrypted for the phone), `deviceVerificationToken` (the same secret encrypted for the lock) and the validity fields `validFrom`, `validTo` and `expiry`. The app keeps the credential from the permission whose type is `Device`, whose status is `Accepted` and whose grantee is the phone's own device UUID."
+      verification: "reported"
+    - path: "/Locks/{lockId}/Permissions/{permissionId}/Verify"
+      method: "PUT"
+      returns: "Per-use check for server-verified permissions (certificate type 0x22): body {\"challengeCertificate\": <base64 of the lock's challenge>}; the response field `challengeHash` (base64) is relayed to the lock"
+      notes: "Needed again for every use; no evidence that an old `challengeHash` satisfies a new challenge."
+      verification: "reported"
 
 local_access:
   status: "native"
   covers:
-    - "lock / unlock / toggle / bolt-position query / battery level over local BLE, with no cloud involved"
-    - "tap-to-enroll of new controllers (lock<->phone exchange only)"
+    - "lock / unlock / toggle / bolt-position query / battery level over local BLE, with no cloud involved, for credentials that are not server-verified"
+    - "tap-to-enroll exchange with a new controller (unproven: the lock may insist on a cloud-signed device certificate)"
     - "lock history pull (opcode 0x19) and firmware update transport (opcode 0x9B) over BLE"
   not_covered:
+    - "server-verified permissions (certificate type field 0x11 = 0x22, decimal 34): every use needs a fresh PUT to /Locks/{lockId}/Permissions/{permissionId}/Verify, so an exported credential of this type does not work offline"
     - "remote access (was cloud + Kevo Plus gateway relay; the gateway has no documented LAN API — its 'Local Debug' ports TCP 499/11000 are unexplored)"
     - "lock-side behaviour confirmation — no over-the-air capture has been made yet"
     - "time sync: cloud-mediated by design — the lock's LIC is PUT to /Locks/{lockId}/Communications and the server's `serverTimingInformationCertificate` response is relayed to the lock as DIQR command 0x18 (field 0x60); the server-side computation is not reproducible locally (scheduled eKeys fidelity untested)"
@@ -512,9 +565,14 @@ protocol_details:
         At enroll/first contact: secret = HMAC-SHA256(key = X25519(phonePriv,
         lockPub from certificate field 0x35), msg = lockNonce || phoneNonce),
         both nonces exactly 32 bytes (the app's shared-secret builder).
-        Key-present (server-provisioned) route: the phone AES-128-CBC-decrypts
-        the permission's server-encrypted secret with key = X25519(serverPub,
-        phonePriv).
+        Key-present (server-provisioned) route: the phone decrypts the
+        permission's `deviceDbuToken`, the copy of the secret encrypted for
+        the mobile device. Base64-decode it, then AES-128-CBC/NoPadding with
+        key = first 16 bytes of X25519(phonePriv, serverPub), IV = token
+        bytes 0..15 and ciphertext = token bytes 16 to the end; serverPub is
+        the X25519 key inside the server public certificate. The plaintext is
+        the shared secret. `deviceVerificationToken` is the copy encrypted
+        for the lock; the phone cannot use it to recover the secret.
       challenge_response: >
         resp = HMAC-SHA256(key = sharedSecret, msg = nonce XOR cmd) — the
         4-byte pending command is XORed into nonce bytes 0..3, then HMACed
@@ -526,7 +584,9 @@ protocol_details:
       description: >
         Normal touch-to-open / lock / unlock session, all driven by the lock
         as GATT client (the app's connection and challenge-response state
-        machines):
+        machines). It is complete without a cloud only for permissions that
+        are not server-verified; see server_verified_permissions for the
+        others:
         1. Lock writes STATUS [0,0,0,0x01] — challenge-UUID begin.
         2. Lock reads DATA_STREAM <- phone's 16-byte device UUID (BE).
         3. Lock writes DATA_STREAM -> its 16-byte lock UUID (fragment-tolerant).
@@ -539,11 +599,28 @@ protocol_details:
         9. Lock reads DATA_STREAM <- 32-byte HMAC (see crypto.challenge_response).
         10. Lock writes STATUS [result,battery,x,0x04] — verdict: 0x01 accepted
             (byte[1] = battery level); 0xF0 denied AND the phone wipes its
-            cached secret, forcing the key-present flow next time.
+            cached secret, forcing the key-present flow next time. An HMAC
+            mismatch on a signed certificate from the lock wipes it as well
+            (see device.setup.rejoin); an accepted verdict does not.
       idle_pending_commands: [0x10, 0x19]
       battery_reporting: "Byte[1] of the 0x04 verdict STATUS; no separate battery opcode."
       verification: "reported"
       verification_note: "State machine read from the vendor app; not replayed against a lock."
+
+    server_verified_permissions:
+      description: >
+        A permission certificate whose type field 0x11 is 0x22 (decimal 34)
+        cannot be used offline. During the session the lock issues a
+        challenge, which on the CERTIFICATE channel arrives in field 0x9A of
+        an HMAC-signed certificate. The app sends it base64-encoded to PUT
+        /Locks/{lockId}/Permissions/{permissionId}/Verify, base64-decodes the
+        returned `challengeHash` and hands that back to the lock in field
+        0x9A of its own signed certificate. Every use needs a new answer. The
+        older key-present flow can also enter this check when the lock asks
+        for it. Read the certificate type before relying on an exported
+        credential.
+      verification: "reported"
+      verification_note: "Read from the vendor app; which permission kinds and lock generations use this type in practice is not known."
 
     commands:
       toggle:
@@ -628,7 +705,9 @@ protocol_details:
     enroll_exchange:
       description: >
         Tap-to-enroll (the app's enroll state machine): creates a
-        brand-new authorized device, lock<->phone only. Phone command bytes ->
+        brand-new authorized device with no cloud call during the exchange,
+        although the certificates sent are normally cloud-sourced (see
+        device.setup.notes). Phone command bytes ->
         steps: 0x29 device public cert (lock reads phone; acks STATUS
         0x21/0x22, validity 0x24), 0x28 server public cert (acks 0x21/0x22),
         0x40 phone 32-byte nonce (ack 0x40), 0x21 lock hardware cert (lock
@@ -636,7 +715,7 @@ protocol_details:
         lock 32-byte nonce (ack 0x42), 0x60 session certificate (lock writes;
         ack 0x60 = enroll success). The phone's own cert is generated once
         (random UUID + 32-byte seed -> X25519 + Ed25519 keypairs) as a UniKey
-        TLV cert.
+        TLV cert, then replaced by the cloud-signed copy returned at login.
       verification: "reported"
       verification_note: "State machine read from the APK; not executed against a lock."
 
@@ -701,6 +780,8 @@ protocol_details:
       - "Firmware image blob internals/signing (the app treats the image as opaque; no image has been obtained)"
       - "Lock history record layout inside the field-0x60 history cert (parsed only server-side)"
       - "Server-side computation of the timing certificate behind time sync (cloud-mediated; dead with the shutdown)"
+      - "The lock's trust anchor, and whether it accepts a self-issued device certificate at enrollment (the app always had a cloud-signed one to send)"
+      - "Whether the lock enforces an expiry on phone credentials. The app stores its device permission without the validFrom/validTo/expiry values and performs no expiry check on the BLE path, so any limit would be inside the signed certificate and enforced by the lock"
       - "Whether the lock prunes self-enrolled devices that never appear in the cloud (the 0xF0 wipe verdict exists)"
       - "What listens on the gateway's TCP 499/11000 (and 8100/8301/13252) 'Local Debug' ports (verified absent from the app)"
       - "Scale of the battery byte (byte[1] of the 0x04 verdict STATUS, and LIC field 0xB4): the app treats it as a battery level; whether it is a 0-100 percentage or a raw gauge value is not traced, so a client should not label it % without a capture"

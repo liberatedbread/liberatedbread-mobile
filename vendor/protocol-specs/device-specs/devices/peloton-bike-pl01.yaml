@@ -94,6 +94,19 @@ bus:
     The screen asks for cadence, power and resistance in turn, one request about
     every 100 ms. A listener needs only the bike-to-screen line and should never
     send.
+
+
+    At power-on the screen sends `fe 00`, then `f5 fb`, then `f7 00` to `f7 1e`,
+    one request about every 200 ms. The resistance table has only been seen then, so
+    connect the listener before the screen starts.
+
+
+    The line is quiet when no ride is running, so silence alone does not mean the
+    wiring is wrong.
+
+
+    Replies were measured about 0.2 to 2.7 ms after the request in a ride, with a few
+    up to 3 ms, and under 1 ms at power-on. These are measurements, not limits.
   messages:
     - name: "cadence"
       description: "Pedal speed in rpm."
@@ -119,17 +132,66 @@ bus:
       writes: false
       verification: "reported"
       notes: "Example reply: 456."
+    - name: "startup_exchange"
+      description: "First message at power-on. Its meaning is unknown."
+      direction: "bidirectional"
+      request: "fe 00 fe f6"
+      response: "f1 fe 03 35 31 30 88 f6"
+      writes: false
+      verification: "reported"
+      notes: >
+        The example reply reads 015 and comes from one bike, so do not expect the same
+        digits. Do not present it as a version number: nobody has shown that it is one.
+    - name: "bike_id"
+      description: "The bike's identifier. Sent once, at power-on."
+      direction: "bidirectional"
+      request: "f5 fb f0 f6"
+      response: "f1 fb 07 ?? ?? ?? ?? ?? ?? ?? ?? f6"
+      fields:
+        - offset: 3
+          length: 1
+          name: "unknown"
+          type: "uint8"
+          notes: "01 on the one bike logged. Do not require that value."
+          verification: "reported"
+        - offset: 4
+          length: 6
+          name: "bike_identifier"
+          type: "bytes"
+          verification: "reported"
+      writes: false
+      verification: "reported"
+      notes: >
+        Seven payload bytes, then the checksum. The payload is binary, not digits.
+        It identifies the bike, so do not log or share it.
 
 protocol_details:
-  reply: "f1, type[1], length[1], payload, checksum[1], f6"
+  request: >
+    Always four bytes: start byte (f5, f7 or fe), request code or table entry,
+    checksum[1], f6.
+  reply: >
+    f1, type[1], length[1], payload, checksum[1], f6. The length byte counts only the
+    payload, so the whole reply is that number plus 5 bytes.
+  framing: >
+    Use the length byte and the checksum to find the end of a reply. Do not split on
+    f6 alone: the bike ID reply is binary, so it can contain f6 before its end.
   payload: >
     ASCII digits with the last digit first: 35 37 30 is "570", which reads
-    backwards as 075.
+    backwards as 075. This covers every known reply except the bike ID (type fb),
+    which is binary.
   resistance_table: >
     At power-on the screen sends f7 00 to f7 1e and the bike returns 31 rising
     sensor values, in the same digit form. Entry i is i x 100/30 percent; draw a
     straight line between entries. The replies do not say which entry they are, so
     match them to the requests in order. The table differs per bike.
+
+
+    Format example, from one bike: request f7 00 f7 f6, reply
+    f1 f7 04 34 36 31 30 b7 f6, which is a sensor value of 164 for entry 0.
+
+
+    If an entry is missing, if the values do not rise at every step, or if a reading
+    is outside the table, show the percentage as unknown, not 0.
   not_sent: >
     The link has no speed or distance. Software works them out from power, so they
     are estimates.
@@ -147,7 +209,8 @@ local_access:
     - "Bike+ and later models"
 
 remaining_unknowns:
-  - "What the start-up exchange `fe 00` means."
+  - "What the start-up exchange `fe 00` means. Its bytes are known; its purpose is not."
+  - "What the first payload byte of the bike ID reply means, and how the six bytes after it are built."
   - "Whether any other requests exist. None that writes has been seen."
 
 helpful_urls:

@@ -22,6 +22,19 @@ device:
     A newer Xiaomi Body Composition Scale S400 (MJTZC01YM) exists and is
     handled by openScale's separate MiScaleS400Handler.
 
+    MODELS: the family covers model numbers XMTZC01HM (v1), XMTZC04HM (Mi
+    Scale 2), XMTZC02HM (Mi Body Composition Scale, FCC ID 2AC8UXMTZC02HM)
+    and XMTZC05HM (Mi Body Composition Scale 2) — reported. Which of MIBCS
+    and MIBFS belongs to XMTZC02HM and which to XMTZC05HM is not
+    established. The Mi Scale 2 is weight-only and speaks the v1 protocol
+    despite its name: "v2" in this document means the body composition
+    scales, never the Mi Scale 2.
+
+    DEVICE INFORMATION: service 0x180A is readable without pairing. A
+    MIBFS unit in a third-party capture reported software revision
+    (0x2A28) `V1.0.0.12`, hardware revision (0x2A27) `V0.24.131.09`, and
+    PnP ID (0x2A50) vendor 0x0157, product 0x0019.
+
     PROTOCOL: uses BLE standard Weight Scale service (0x181D) plus a
     custom Mi vendor service (0x1530) for v2 configuration. Weight readings
     arrive as live 13-byte (v2) or 10-byte (v1) notifications. History data
@@ -45,16 +58,23 @@ device:
     exactly, including /100 scaling for lbs and jin vs /200 for kg, and
     treats weight 0xFFF0 as an overload sentinel (forced unstabilized).
 
-    HISTORY DOWNLOAD: enable notify on 0x2A2F, then write
-    `01 <ts:uint32le>` = "count records since unix timestamp ts" — the
-    `01 96 8A BD 62` in older docs is NOT fixed magic, it is this opcode
-    with one hardcoded ts (0x62BD8A96). The scale replies
-    `01 <count:uint16le>`. Write `02` to trigger the transfer; records
-    arrive as concatenated 10-byte (v1) / 13-byte (v2) frames in the
-    live-frame layout until a notification of 1 byte or less ends the
-    stream. Finish with `03` (also aborts); if exactly `count` records
-    arrived, confirm the sync point with `04 <ts:uint32le>`. Decoded
-    from Zepp Life's sync profile; app-derived, not hardware-verified.
+    HISTORY DOWNLOAD: enable notify on 0x2A2F, then write `01 <token>`,
+    where the token is 4 opaque bytes the client picks once and reuses on
+    every later sync. The `01 96 8A BD 62` in older docs is NOT fixed
+    magic, it is this opcode with one hardcoded token. The scale replies
+    with 7 bytes, `01 <count:uint16le> <the same 4 token bytes>`. If count
+    is 0, skip `02` and send `03`. Otherwise write `02` to trigger the
+    transfer; records arrive as concatenated 10-byte (v1) / 13-byte (v2)
+    frames in the live-frame layout until a notification of 1 byte or less
+    ends the stream (the end marker seen is the single byte `03`). Finish
+    with `03` (also aborts); if exactly `count` records arrived, confirm
+    the sync point with `04 <token>`. The scale appears to count records
+    made since that token's last confirmed sync, so several clients can
+    each keep their own place (reported). An earlier version of this spec
+    called the token a unix timestamp; that is not borne out — one client
+    in a 2019 capture sent the same value an hour apart, and as a time it
+    falls in 2031. Decoded from Zepp Life's sync profile and seen in a
+    third-party capture of a MIBFS scale; not proven on v1.
 
     UNIT CONFIG: set scale unit via vendor characteristic 0x1542 under
     service 0x1530 with `06 04 00 <unit>` (0=kg/SI, 1=lbs/imperial,
@@ -67,13 +87,14 @@ device:
     0x1531/0x1532/0x1542/0x1543, so the vendor service is NOT v2-only.
 
     DISCOVERY: advertised names: "MIBCS", "MIBFS", "MI SCALE2",
-    "MI_SCALE_*". Service UUID 0x181D is present on v1 only — v2 (MIBCS)
+    "MI_SCALE_*". Service UUID 0x181D is present on v1 and on the
+    weight-only Mi Scale 2 — v2 (MIBCS, MIBFS)
     exposes 0x181B with 0x2A9C Body Composition Measurement (indicate), not
     0x181D/0x2A9D, so a 0x181D scan filter misses v2. openScale discovers
-    by advertised name, which is the robust path. Zepp Life matches names
-    by regex (a MI/MIBCS/MIBFS brand rule), so exact advertised strings
-    like "MI SCALE2" are NOT confirmed by the app and remain
-    community-sourced. v2 broadcasts weight/impedance in its
+    by advertised name, which is the robust path. The exact name
+    "MI SCALE2", with 0x181D in the advertised service list, is in the
+    vendor's Mi Scale 2 firmware image (reported; not seen on air). v2
+    broadcasts weight/impedance in its
     advertisements (Service Data, AD type 0x16), enabling passive
     connectionless reading; Zepp Life's advertisement parser also
     handles 0x181D Service Data as v1 10-byte weight frames (plus a
@@ -86,15 +107,22 @@ device:
     frame layout, unit enum, and service/characteristic bindings
     (0x181D + 0x2A9D/0x2A2B/0x2A2F on v1; 0x181B + 0x2A9C on v2; vendor
     0x1530 with 0x1542/0x1543 and DFU 0x1531/0x1532) are independently
-    corroborated by the Zepp Life app (jadx, 2026). Details decoded
-    only from the app and not verified on hardware (history-sync
-    parameterization, extra 0x1542 sub-commands, 0xFFF0 sentinel,
-    advertisement Service Data parsing) are MEDIUM confidence.
+    corroborated by the Zepp Life app (jadx, 2026). A third-party 2019
+    capture of one MIBFS scale (openScale issue 477) shows the v2 13-byte
+    frame, 0x181B with 0x2A9C indicate, the history handshake, the
+    advertisement Service Data and service 0x1530 on the wire. No v1 or Mi
+    Scale 2 capture exists, and this project has driven none of them.
+    Details decoded only from the app (extra 0x1542 sub-commands, 0xFFF0
+    sentinel, v1 history sync and v1 advertisement parsing) are MEDIUM
+    confidence.
 
   identification:
     service_data:
       - uuid: "0000181b-0000-1000-8000-00805f9b34fb"
-        notes: "v2 weight and impedance frames."
+        notes: >
+          v2 weight and impedance frames. The payload after the UUID is
+          exactly the 13-byte 0x2A9C frame (seen in a third-party capture of
+          a MIBFS scale).
       - uuid: "0000181d-0000-1000-8000-00805f9b34fb"
         notes: "v1 weight frames."
     local_name_prefixes: ["MIBCS", "MIBFS", "MI_SCALE"]
@@ -102,9 +130,9 @@ device:
     notes: >
       Discover by advertised name, as openScale's Mi Scale handler does:
       names starting MIBCS, MIBFS or MI_SCALE, or exactly "MI SCALE2" (the
-      weight-only Mi Smart Scale 2 uses the same naming family as v2). The
-      SIG Weight Scale (0x181D, v1) and Body Composition (0x181B, v2)
-      services are declared under services but are not identity: they are
+      weight-only Mi Scale 2, which uses 0x181D like v1). The
+      SIG Weight Scale (0x181D, v1 and Mi Scale 2) and Body Composition
+      (0x181B, v2) services are declared under services but are not identity: they are
       Bluetooth-standard and advertised by many unrelated scales, so a
       service-only match would claim them. A bare "MI" prefix is likewise
       too broad. After a name match, the vendor service
@@ -120,11 +148,14 @@ device:
             value: "^(?:MIBCS|MIBFS|MI_SCALE|MI SCALE2$)"
           notes: >
             Name-only matcher, mirroring openScale: prefixes MIBCS, MIBFS and
-            MI_SCALE, or exactly MI SCALE2. 0x181D appears only on v1 and v2
-            advertises 0x181B, but both are SIG services shared with other
-            scales and are deliberately not matchers here. v2 also
+            MI_SCALE, or exactly MI SCALE2. 0x181D appears only on v1 and
+            the Mi Scale 2, and v2 advertises 0x181B, but both are SIG
+            services shared with other scales and are deliberately not matchers here. v2 also
             broadcasts weight/impedance in advertisement Service Data (AD
-            type 0x16), readable passively once the name has matched. Zepp
+            type 0x16), readable passively once the name has matched: the
+            payload after the UUID is exactly the 13-byte 0x2A9C frame. On a
+            captured MIBFS scale the name is only in the scan response, so
+            use an active scan — a passive one never sees the name. Zepp
             Life's advertisement parser handles 0x181B and 0xFEE0 Service
             Data for v2 and 0x181D Service Data as v1 10-byte weight frames,
             so passive reading covers v1 too.
@@ -145,7 +176,7 @@ device:
         verified: false
         description: >
           Scan by name (MIBCS, MIBFS, MI_SCALE*, MI SCALE2), connect, and
-          subscribe on 0x181D (v1) or 0x181B Body Composition (v2) for
+          subscribe on 0x181D (v1, Mi Scale 2) or 0x181B Body Composition (v2) for
           weight/body-composition notifications. The two services are
           generation alternatives, not a requirement to see both.
           No pairing is required for basic reading.
@@ -157,7 +188,7 @@ device:
             request:
               protocol: "ble_gatt"
           - action: >
-              Scan for 0x181D Weight Scale (v1) or 0x181B Body Composition
+              Scan for 0x181D Weight Scale (v1, Mi Scale 2) or 0x181B Body Composition
               (v2), or known name prefixes (MIBCS, MIBFS, MI_SCALE), and connect.
             actor: "client"
           - action: >
@@ -215,10 +246,13 @@ device:
       identification:
         local_name_prefix: "MI SCALE2"
       notes: >
-        v2 capabilities. The exact advertised name "MI SCALE2" is
-        community-sourced only: Zepp Life matches device names by regex
-        (a MI/MIBCS/MIBFS brand rule), so the app cannot confirm the
-        literal string. Treat the exact name as unverified.
+        Weight only, no impedance: service 0x181D with 0x2A9D and the
+        10-byte frame, like v1. It has no 0x181B, 0x2A9B or 0x2A9C. The
+        vendor's firmware image for this scale holds the complete local name
+        "MI SCALE2", an advertised service list of 0x181D and this GATT
+        table, and Zepp Life drives it with the same profile as v1
+        (reported; not seen on air). openScale treats this name as a v2 body
+        composition scale, which the firmware contradicts.
 
 helpful_urls:
   - title: "openScale"
@@ -237,15 +271,19 @@ services:
   - uuid: "0000181d-0000-1000-8000-00805f9b34fb"
     name: "Weight Scale Service"
     notes: >
-      Standard BLE Weight Scale service. Present on v1; the independent v2
+      Standard BLE Weight Scale service. Present on v1 and the Mi Scale 2;
+      the independent v2
       (MIBCS) GATT dump shows NO 0x181D — v2 exposes 0x181B with 0x2A9C
       instead. Carries weight measurement (0x2A9D), weight scale feature
       (0x2A9E), current time (0x2A2B), and Mi history (0x2A2F).
     characteristics:
       - uuid: "00002a9d-0000-1000-8000-00805f9b34fb"
         name: "Weight Measurement"
-        properties: ["notify"]
+        properties: ["notify", "indicate"]
         notes: >
+          The attribute table in the Mi Scale 2 firmware declares indicate
+          here, not notify, so read the properties and write the matching
+          CCCD value (reported).
           Standard BLE Weight Measurement characteristic. Often absent
           on Mi scales — weight arrives via 0x2A2F instead. When present,
           carries 10-byte weight frame.
@@ -338,43 +376,51 @@ services:
         properties: ["write", "notify"]
         notes: >
           Custom history characteristic. Per Zepp Life's sync profile:
-          write `01 <ts:uint32le>` ("count records since unix time ts" —
-          the previously documented fixed magic `01 96 8A BD 62` is this
-          opcode with ts=0x62BD8A96, not a constant); the scale replies
-          `01 <count:uint16le>`. Write `02` to trigger the transfer and
-          collect concatenated 10-byte (v1) / 13-byte (v2) records until
-          a notification of 1 byte or less ends the stream. Finish with
-          `03`; on a complete transfer confirm with `04 <ts:uint32le>`.
-          App-derived, not hardware-verified (medium confidence).
+          write `01 <token>`, 4 opaque bytes the client picks once and
+          reuses (the previously documented fixed magic `01 96 8A BD 62` is
+          this opcode with one such token, not a constant, and the token is
+          not a timestamp); the scale replies with 7 bytes,
+          `01 <count:uint16le> <the same 4 token bytes>`. On count 0 skip
+          `02` and send `03`. Otherwise write `02` to trigger the transfer
+          and collect concatenated 10-byte (v1) / 13-byte (v2) records until
+          a notification of 1 byte or less ends the stream (the marker seen
+          is the single byte `03`). Finish with `03`; on a complete transfer
+          confirm with `04 <token>`. Seen in a third-party capture of a
+          MIBFS scale; not proven on v1. See HISTORY DOWNLOAD in
+          device.notes for what the token does.
           No format block: the notifications are a concatenation of whole
           records (a v1 unit can pack two 10-byte records into one 20-byte
           notification) interleaved with the 1-byte end marker and the
-          `01 <count>` reply, so no fixed offset holds across the stream.
+          `01 <count> <token>` reply, so no fixed offset holds across the stream.
           Each record has the 0x2A9D layout on v1 and the 0x2A9C layout on
           v2; a client walks the buffer in record-sized steps.
 
       - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
         name: "Current Time"
-        properties: ["write"]
+        properties: ["read", "write"]
         notes: >
-          Write current time before history download:
-          `[year_lo, year_hi, month, day, hour, min, sec, 0x00, 0x00, 0x01]`
+          Write current time before history download, 10 bytes:
+          `[year_lo, year_hi, month, day, hour, min, sec, x, x, x]`.
+          The last three bytes vary by client: Zepp Life sends the day of
+          week (1 = Sunday to 7 = Saturday) then `00 00`, openScale sends
+          `00 00 01`, and older openScale versions sent `03 00 00`.
+          Read is reported here, from the Mi Scale 2 firmware's attribute
+          table.
 
   - uuid: "00001530-0000-3512-2118-0009af100700"
     name: "Mi Vendor Service"
     notes: >
       Present on v2 and — per the openScale wiki's v1 GATT dump — on v1 as
       well, so it is not v2-only. Provides unit configuration via 0x1542,
-      a BLE DFU firmware-update channel via 0x1531/0x1532 (OTAs are
-      delivered device-bound via the Zepp Life app; no public firmware
-      files), and a low-battery characteristic 0x1543. Zepp Life binds
+      a BLE DFU firmware-update channel via 0x1531/0x1532 (images
+      ship inside the Zepp Life app; see features), and a low-battery characteristic 0x1543. Zepp Life binds
       exactly this layout: its weight profiles attach 0x1542/0x1543
       under 0x1530, and its DFU profile uses service 0x1530 with
       control point 0x1531 and packet 0x1532.
     characteristics:
       - uuid: "00001542-0000-3512-2118-0009af100700"
         name: "Mi Config"
-        properties: ["write"]
+        properties: ["read", "write", "notify"]
         notes: >
           Set scale unit: `06 04 00 <unit>` where 0=kg/SI,
           1=lbs/imperial, 2=jin/catty (matches Zepp Life's weight-unit
@@ -390,8 +436,12 @@ services:
           0x1532 DFU Packet characteristic.
       - uuid: "00001532-0000-3512-2118-0009af100700"
         name: "DFU Packet"
-        properties: ["write_without_response"]
-        notes: "DFU data channel; firmware image is streamed here."
+        properties: ["write", "write_without_response"]
+        notes: >
+          DFU data channel; firmware image is streamed here. The write type
+          differs by model: a captured MIBFS scale declares write only, while
+          the ble-in-xiaomi MIBCS GATT dump and the Mi Scale 2 firmware
+          declare write without response. Read the properties before choosing.
       - uuid: "00001543-0000-3512-2118-0009af100700"
         name: "Low Battery"
         properties: ["read", "write", "notify"]
@@ -407,12 +457,14 @@ services:
         name: "Body Composition Measurement"
         properties: ["indicate"]
         notes: >
-          Standard Body Composition Measurement — the v2 GATT dump shows
+          Standard Body Composition Measurement — the v2 GATT dump and a
+          third-party capture of a MIBFS scale both show
           0x2A9C with indicate, not the 0x2A9D Weight Measurement.
           What it carries is the 13-byte v2 live frame from device.notes,
           not the SIG Body Composition layout: two control bytes, a
           timestamp, impedance and then weight. Layout from openScale's v2
-          handler and Zepp Life's parser (reported, not read back here).
+          handler and Zepp Life's parser, and it fits every frame in that
+          capture (not read back by this project).
           Weight is valid when control byte 1 bit 5 (stabilised) is set and
           bit 7 (weight removed) is clear; impedance is meaningful only when
           control byte 1 bit 1 is set; raw weight 0xFFF0 is an overload
@@ -423,7 +475,9 @@ services:
             name: "control_0"
             type: "uint8"
             role: "framing"
-            notes: "Bit 0 = pounds."
+            notes: >
+              Bit 0 = pounds. Bit 1 was set in every captured MIBFS frame;
+              its meaning is unknown.
           - offset: 1
             length: 1
             name: "control_1"
@@ -431,7 +485,8 @@ services:
             role: "framing"
             notes: >
               Bit 1 = impedance present, bit 5 = stabilised, bit 6 = jin
-              (catty), bit 7 = weight removed.
+              (catty), bit 7 = weight removed. Bit 2 was set in every
+              captured MIBFS frame; its meaning is unknown.
           - offset: 0
             length: 2
             name: "unit_flags"
@@ -482,10 +537,19 @@ services:
             name: "impedance"
             type: "uint16"
             unit: "ohm"
+            no_reading:
+              values:
+                0: "not measured"
+                65534: "measuring"
+                65533: "no result"
             notes: >
               Body impedance in ohms, the input to the client-side body
               composition maths. Only meaningful when control_1 bit 1 is
-              set; otherwise the scale has not finished measuring.
+              set; that bit is the validity test. In a third-party MIBFS
+              capture the field is 0 until the weight settles, then 0xFFFE,
+              then either a real value with bit 1 set or 0xFFFD with bit 1
+              still clear. The values are as captured; reading 0xFFFE as
+              measuring and 0xFFFD as no result is an inference.
           - offset: 11
             length: 2
             name: "weight_raw"
@@ -510,6 +574,24 @@ services:
               raw / 100 when control_0 bit 0 is set; jin at raw / 100 when
               control_1 bit 6 is set. unit_values and unit_scales state both
               from unit_flags.
+      - uuid: "00002a9b-0000-1000-8000-00805f9b34fb"
+        name: "Body Composition Feature"
+        properties: ["read"]
+      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
+        name: "Current Time"
+        properties: ["read", "write"]
+        notes: >
+          Write current time before history download, 10 bytes:
+          `[year_lo, year_hi, month, day, hour, min, sec, x, x, x]`.
+          The last three bytes vary by client: Zepp Life sends the day of
+          week (1 = Sunday to 7 = Saturday) then `00 00`, openScale sends
+          `00 00 01`, and older openScale versions sent `03 00 00`.
+      - uuid: "00002a2f-0000-3512-2118-0009af100700"
+        name: "History"
+        properties: ["write", "notify"]
+        notes: >
+          The same history handshake as 0x2A2F under 0x181D, with 13-byte
+          records in the 0x2A9C layout. See HISTORY DOWNLOAD in device.notes.
 
 features:
   - type: "firmware_update"
@@ -518,10 +600,19 @@ features:
       transport: "ble"
       image:
         signing: "unknown"
-        source: "vendor_cloud"
+        encrypted: false
+        source: "bundled_in_app"
         notes: >
-          OTAs are delivered device-bound through the Zepp Life app; there
-          are no public firmware files.
+          The Zepp Life app package carries an image for each model as an
+          asset (reported): v1 V0.5.8, body composition scale V0.3.2, a newer
+          body composition scale hardware V1.0.0.12, and Mi Scale 2
+          V1.0.0.12. The app also asks a cloud catalogue for updates, which
+          needs an app login. The images are per platform, not
+          interchangeable: v1 and the older body composition scale are NXP
+          QN902x, the Mi Scale 2 is Beken BK343x, and the newer body
+          composition hardware's controller is not identified. The QN902x and
+          BK343x images contain a CRC check; whether a signature is also
+          checked is not established.
       enter:
         how: "unknown"
         notes: >
@@ -550,12 +641,12 @@ entities:
     name: "Weight"
     device_class: "weight"
     unit: "kg"
-    variants: ["Mi Scale v1"]
+    variants: ["Mi Scale v1", "Mi Scale 2"]
     state_characteristic: "00002a9d-0000-1000-8000-00805f9b34fb"
     state_mapping:
       value: "weight_raw"
     notes: >
-      v1 only — the body-composition models carry weight in the 0x2A9C frame
+      The weight-only models (v1 and Mi Scale 2) — the body-composition models carry weight in the 0x2A9C frame
       instead (see the second Weight entity). kg is the out-of-box unit. When
       the scale is switched to pounds or jin, the bound field's unit_values
       and unit_scales give the unit and scaling in force.
@@ -566,7 +657,6 @@ entities:
     variants:
       - "Mi Body Composition Scale v2"
       - "Mi Body Composition Scale (MIBFS)"
-      - "Mi Scale 2"
     state_characteristic: "00002a9c-0000-1000-8000-00805f9b34fb"
     state_mapping:
       value: "weight_raw"
@@ -579,7 +669,6 @@ entities:
     variants:
       - "Mi Body Composition Scale v2"
       - "Mi Body Composition Scale (MIBFS)"
-      - "Mi Scale 2"
     state_characteristic: "00002a9c-0000-1000-8000-00805f9b34fb"
     state_mapping:
       value: "impedance"
@@ -587,7 +676,7 @@ entities:
       Rebound from the 0x2A2F history stream (a concatenation of records
       with no fixed offset) to the live 0x2A9C frame, which is where a
       body-composition scale reports impedance as it measures. Valid only
-      while control_1 bit 1 is set. v1 scales have no impedance.
+      while control_1 bit 1 is set. v1 and Mi Scale 2 have no impedance.
   - platform: "select"
     name: "Unit"
     state_characteristic: "00001542-0000-3512-2118-0009af100700"
@@ -615,4 +704,7 @@ remaining_unknowns:
     (v2) layout.
   - >
     Neither frame layout has been read back from a scale by this project;
-    both rest on openScale and Zepp Life's parsers.
+    both rest on openScale and Zepp Life's parsers. The v2 13-byte frame,
+    0x181B with 0x2A9C indicate, and service 0x1530 also appear in a
+    third-party capture of a MIBFS scale (openScale issue 477). The v1
+    10-byte frame has no capture behind it.

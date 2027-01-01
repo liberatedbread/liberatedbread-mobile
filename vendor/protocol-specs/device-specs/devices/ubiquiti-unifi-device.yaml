@@ -50,35 +50,49 @@ device:
     but 2-byte big-endian length. Known TLVs: 0x01 MAC (6B), 0x02 MAC+IPv4
     (10B, once per interface), 0x03 firmware string, 0x0a uptime (u32),
     0x0b hostname, 0x0c product/platform name (e.g. "UVC G4 Pro", "ES-10X",
-    "UNVR", "UCKP", "UFP-UAP-B"), 0x14/0x15 model code, 0x16 version (v2),
-    0x17 adoption state. Pictogram comes from the platform string (0x0c);
-    display name from hostname (0x0b). Ubiquiti gear also emits LLDP.
+    "UNVR", "UCKP", "UFP-UAP-B"), 0x14 friendly product name (e.g.
+    "UAP-nanoHD"), 0x15 model code (v2 replies), 0x16 version (v2),
+    0x17 adoption state. The platform/model string is TLV 0x0c in a v1 reply
+    and 0x15 in a v2 reply (the reply's first byte says which); match
+    `platform_prefixes` against whichever is present, or a v2 reply gets no
+    pictogram. The 0x14/0x15 meanings and the v1/v2 split are from static
+    analysis of the vendor app; the live sweep read 0x0c. Display name comes
+    from hostname (0x0b). Ubiquiti gear also emits LLDP.
 
     PICTOGRAM by platform prefix: "UVC*"/doorbell -> handled by the camera spec;
     "U*-UAP*"/"UAP*"/"U6*"/"U7*" -> wifi-ap; "US*"/"ES*"/"USW*" -> network-switch;
     "UDM*"/"UCK*"/"UCKP*" -> cloud-key (a console); "UNVR*" -> nvr;
     "UNAS*" -> nas; "UXG*"/"UGW*" -> router. A consumer sets `pictogram`
-    dynamically from 0x0c; the spec-level default here is wifi-ap (the most
-    common UniFi endpoint), overridden per discovered platform.
+    dynamically from the platform/model string; the spec-level default here is
+    wifi-ap (the most common UniFi endpoint), overridden per discovered platform.
+    Many units report a short internal code rather than the marketing name.
+    Access points such as "BZ2", "U2*", "U5O", "UAL6", "UALR6", "UAM6",
+    "UFLHD" and "UHDIW" match no row and fall back to that default. Older
+    switches report "S216150", "S224250", "S248500", "S248750" or "S28150",
+    which the "S2" row catches. These codes come from the vendor's firmware
+    catalogue and app, not from live replies.
   identification:
     # The strong signal: a device that ANSWERED the UDP 10001 discovery probe.
     # A consumer that sent it and got a UBNT TLV reply tags the device with this
     # token, the same "it spoke the protocol" match Kasa uses. Covers the whole
     # UniFi fleet (cameras, APs, switches, gateways, NVRs) — the per-model
-    # pictogram is refined from the reply's platform field (0x0c); see notes.
+    # pictogram is refined from the reply's platform field (0x0c in a v1
+    # reply, 0x15 in v2); see notes.
     lan_protocols:
       - "ubiquiti-discovery"
     default_port: 10001
     # The platform table: one UDP-10001 sweep finds the whole fleet, and the
-    # 0x0c platform string is what tells an NVR from an access point. Match
+    # platform string (0x0c, or 0x15 in a v2 reply) is what tells an NVR from
+    # an access point. Match
     # by prefix, longest prefix wins. `confirmed` rows were read in live
     # replies during the 2026-08-14 sweep (device.testing.notes and the
-    # camera spec's); `reported` rows are the prefixes this spec's own
-    # pictogram note and unifi-protect-camera.yaml name from Ubiquiti's
-    # public product naming; `hypothesis` rows are public product codes
-    # whose exact 0x0c spelling nobody here has read back yet. The three
-    # Protect hosts (UNVR, UDMPRO, UCKP) are what unifi-protect-camera.yaml's
-    # managed_by points at; the base UDM is deliberately not one of them.
+    # camera spec's); `reported` rows come from Ubiquiti's public product
+    # naming or, where the description says so, from the discovery strings
+    # in the vendor app's model database (static analysis). Nobody here has
+    # read a `reported` spelling back from a device. The Protect
+    # hosts (UNVR, UDMPRO / UDM-PRO, UCKP / UCK-G2-PLUS) are what
+    # unifi-protect-camera.yaml's managed_by points at; the base UDM is
+    # deliberately not one of them.
     platform_prefixes:
       - prefix: "UVC"
         pictogram: "ip-camera"
@@ -109,29 +123,45 @@ device:
         pictogram: "network-switch"
         description: "Earlier UniFi switch naming (US-8, US-24). USW above wins on the longer match; the glyph is the same."
         verification: "reported"
+      - prefix: "S2"
+        pictogram: "network-switch"
+        description: "Older UniFi PoE switches that report an internal code ('S28150', 'S216150', 'S224250', 'S248500', 'S248750'). Listed as discovery strings in the vendor app's model database; not read back here."
+        verification: "reported"
       - prefix: "ES"
         pictogram: "network-switch"
         description: "EdgeSwitch ('ES-10X')."
         verification: "confirmed"
       - prefix: "UDMPRO"
         pictogram: "cloud-key"
-        description: "Dream Machine Pro, and by prefix the SE and Pro Max ('UDMPROSE', 'UDMPROMAX'): the Dream Machines that host UniFi Protect. Wins over UDM below on the longer match. Spelling from community discovery output, not read back here."
-        verification: "hypothesis"
+        description: "Dream Machine Pro, and by prefix the SE and Pro Max ('UDMPROSE', 'UDMPROMAX'): the Dream Machines that host UniFi Protect. Wins over UDM below on the longer match. All three are listed as discovery strings in the vendor app's model database; not read back here."
+        verification: "reported"
+      - prefix: "UDM-PRO"
+        pictogram: "cloud-key"
+        description: "Hyphenated v1 spelling of the Dream Machine Pro and SE ('UDM-PRO', 'UDM-PRO-SE'), which host UniFi Protect. Listed as discovery strings in the vendor app's model database; not read back here."
+        verification: "reported"
+      - prefix: "UDMB"
+        pictogram: "wifi-ap"
+        description: "UniFi AP BeaconHD, an access point and not a Dream Machine, despite the shared letters. Wins over UDM below on the longer match. Listed as a discovery string in the vendor app's model database; not read back here."
+        verification: "reported"
       - prefix: "UDM"
         pictogram: "cloud-key"
-        description: "Dream Machine consoles, for any spelling UDMPRO above does not catch -- the base UDM, which does not host UniFi Protect."
+        description: "Dream Machine consoles, for any spelling the longer UDM rows above do not catch -- the base UDM, which does not host UniFi Protect."
         verification: "reported"
       - prefix: "UDR"
         pictogram: "cloud-key"
-        description: "Dream Router. Public product code; platform spelling unread."
-        verification: "hypothesis"
+        description: "Dream Router ('UDR'). Listed as a discovery string in the vendor app's model database; not read back here. The prefix would also catch 'UDRULT', the app's model code for the Cloud Gateway Ultra."
+        verification: "reported"
       - prefix: "UCKP"
         pictogram: "cloud-key"
         description: "Cloud Key Gen2 Plus, which hosts UniFi Protect."
         verification: "confirmed"
+      - prefix: "UCK-G2-PLUS"
+        pictogram: "cloud-key"
+        description: "Hyphenated v1 spelling of the Cloud Key Gen2 Plus, which hosts UniFi Protect. Listed as a discovery string in the vendor app's model database; not read back here."
+        verification: "reported"
       - prefix: "UCK"
         pictogram: "cloud-key"
-        description: "Cloud Key Gen1 and Gen2 ('UCK-G2'). UCKP above wins on the longer match."
+        description: "Cloud Key Gen1 and Gen2 ('UCK-G2'). UCKP and UCK-G2-PLUS above win on the longer match."
         verification: "reported"
       - prefix: "UNVR"
         pictogram: "nvr"
@@ -147,8 +177,8 @@ device:
         verification: "reported"
       - prefix: "UCG"
         pictogram: "router"
-        description: "UniFi Cloud Gateways (UCG-Ultra, UCG-Max). Public product code; platform spelling unread."
-        verification: "hypothesis"
+        description: "UniFi Cloud Gateways (UCG-Ultra, UCG-Max). 'UCGMAX' is listed as a discovery string in the vendor app's model database, not read back here; the Ultra's string is unread. The app's model code for the Ultra is 'UDRULT', so a unit reporting that would land on the UDR row above, not here."
+        verification: "reported"
       - prefix: "UGW"
         pictogram: "router"
         description: "UniFi gateways reporting as UGW (the Security Gateway family)."
@@ -211,7 +241,7 @@ device:
         steps:
           - action: "Broadcast the v1 probe 01 00 00 00 to UDP 10001 (fall back to v2 02 08 00 00)."
             actor: client
-            expect: "A TLV reply carrying platform (0x0c), hostname (0x0b), firmware (0x03) and MAC+IP (0x02)."
+            expect: "A TLV reply carrying platform (0x0c, or 0x15 in a v2 reply), hostname (0x0b), firmware (0x03) and MAC+IP (0x02)."
           - action: "Offer the admin link https://<ip>/ (UniFi OS console, or the standalone device page)."
             actor: client
     factory_reset:
@@ -225,7 +255,10 @@ device:
       description: >
         The LED sequence is the thing to watch rather than the clock: flashing,
         then solidly lit, then off as the device reboots. Releasing at the
-        first change is too early.
+        first change is too early. On the UniFi Dream Machine, an LED that
+        keeps cycling off, white and blue at one-second intervals means
+        recovery mode, not a reset in progress; its quick-start guide does not
+        say how to leave that mode.
       procedures:
         - name: "Reset button held on a running device"
           glyph: "generic/hold-button.svg"
@@ -289,7 +322,9 @@ device:
         reachable, forget (remove) the device there, which returns it to
         defaults. If not, hold the reset button as in setup.factory_reset,
         or use the old controller's device SSH credentials to point it at the
-        new one. Run one controller per network, because a second controller
+        new one (over SSH, `mca-cli-op set-inform
+        http://<controller>:8080/inform`; the command is from static analysis
+        of the vendor app and has not been exercised here). Run one controller per network, because a second controller
         on the same segment is a common cause of adoption fights.
       notes: >
         single_bond describes adoption to a controller. Admin logins to a
@@ -300,7 +335,9 @@ device:
       clears: "The device's adoption and configuration, as if reset, without anyone touching it."
       notes: >
         Forgetting a device in the controller that adopted it un-adopts it
-        and returns it to defaults over the network. For a console, revoke a
+        and returns it to defaults over the network. Ubiquiti's UniFi Network
+        API documentation says the same of its remove call: a device that is
+        online is reset to factory defaults. For a console, revoke a
         person or integration by deleting their local account, or the API
         key under the console's integrations settings.
     enter_pairing_mode:
@@ -318,14 +355,51 @@ device:
       local or Ubiquiti account made at setup. Everything is local; the
       Ubiquiti cloud is needed only for remote access and cloud accounts.
       Sources: community adoption guides (lazyadmin.nl, mysysadmintips) and
-      Ubiquiti's quick-start guides. They are consistent, but no Ubiquiti
-      developer documentation covers adoption, hence medium.
+      Ubiquiti's quick-start guides. They are consistent, and the official
+      UniFi Network API (checked at 10.6.106) documents listing pending
+      devices, adopting them and removing them through a controller. It does
+      not document the inform protocol between device and controller, hence
+      medium.
+
+cloud:
+  required: false
+  vendor_service: "Ubiquiti firmware catalogue"
+  egress:
+    - host: "fw-update.ubnt.com"
+      contacted_by: "app"
+      roles: ["firmware_check"]
+      when_blocked:
+        impact: "none"
+        effect: "The vendor app cannot look up current firmware releases. LAN discovery does not use this host."
+      verification: "reported"
+      basis: >
+        Static analysis of the vendor app 11.0.3, plus an anonymous fetch of
+        the catalogue on 2026-12-22. No device or controller traffic was
+        observed, so whether either contacts this host is not known.
+      notes: >
+        GET /api/firmware-latest?filter=eq~~channel~~release&filter=eq~~product~~unifi-firmware
+        returns JSON with one `_embedded.firmware[]` entry per platform code:
+        `platform`, `version`, `sha256_checksum`, `md5`, and the image URL in
+        `_links.data.href`. Every image URL pointed at a second host,
+        fw-download.ubnt.com; who opens that connection in normal use is not
+        established. On 2026-12-22 the catalogue held 204 entries backed by 80
+        distinct images, all of which downloaded without authentication and
+        matched their published hashes. That covers this release catalogue
+        only, not every Ubiquiti image. Matching hashes also say nothing about
+        whether a device checks an image signature; that is not known.
+  notes: >
+    Recorded for the firmware lookup only. Identification and the admin link
+    are entirely local. This list is not a full account of what UniFi devices
+    or controllers contact.
 
 local_access:
   status: native
   summary: >
     Controllable in principle via the UniFi Network/OS APIs — deliberately
-    identify-only here, handing off to the device's own admin UI.
+    identify-only here, handing off to the device's own admin UI. Separately,
+    OpenWrt defines an image for the UniFi Travel Router (`ubnt_utr`,
+    qcom-ipq4018); its install path is not established, the flash is untested
+    here, and this LAN discovery spec does not otherwise cover that model.
 
 helpful_urls:
   - url: "https://nmap.org/nsedoc/scripts/ubiquiti-discovery.html"

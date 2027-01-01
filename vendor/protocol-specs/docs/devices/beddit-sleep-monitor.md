@@ -43,6 +43,10 @@ the protocol.
 | Radio | Bluetooth Low Energy only. Both filings list one 2402–2480 MHz line, equipment class DTS, and no Classic (DSS) line |
 | FCC ID | **2AI4U-B3**: Beddit 3, filed by Beddit Oy (application dated 2016-08-12), about 1.5 mW. Only the listing summary was seen; its exhibits were not reachable. **BCG-B35**: model 3.5, filed by Apple, granted December 2018, 5.02 dBm peak conducted output, integrated antenna, test firmware v004ef1 |
 
+Beddit 3 also has a capacitive touch sensor that starts and stops the
+measurement, according to Beddit's 2016 FAQ. It is the most likely source of
+the second BTLEv3 channel (hypothesis).
+
 Beddit 3 was also sold as measuring room temperature and humidity. The
 Android app's BLE session reads no characteristic for either (see
 [Open questions](#open-questions)).
@@ -66,9 +70,13 @@ no pairing-mode step.
 
 With several sensors in range, the Android app tells the owner to find the
 device number on the back of the strip, and the 3.5 guide says the ID
-number is printed on the cable close to the sensor. Both suggest that each
-unit's advertised name carries that number. Nobody has confirmed it with a
-scan.
+number is printed on the cable close to the sensor. A Beddit help article
+says the device code on the back label is the ID the app shows on
+connecting. A Beddit Smart's code starts with `LE` and a Beddit Classic's
+does not; the article does not cover Beddit 3 or 3.5. The serial number,
+under the CE mark, is a different number. All this suggests that each
+unit's advertised name carries the device code. Nobody has confirmed it
+with a scan.
 
 **Factory reset**: none is known, and none seems needed. As far as the app
 shows, the sensor holds no bond, credential or owner binding. The only
@@ -76,7 +84,11 @@ candidate procedure is generic: unplug the adapter for about ten seconds.
 It is not from any Beddit document and has not been tried.
 
 **Rebinding**: nothing ties the strip to a phone at the BLE layer. Connect
-from the new client once the old one has let go of the link.
+from the new client once the old one has let go of the link. For the 3.5
+and its iOS app, the vendor's FAQ gives a handover: on the old iPhone, open
+Settings, then Sensor, in the app and tap STOP USING BEDDIT, then unplug the
+sensor. On the new one, open the app's Settings, then Sensor, plug the
+sensor back in and tap PAIR A BEDDIT.
 
 ## Pairing
 
@@ -99,7 +111,10 @@ pairing somewhere.
 **Entering pairing mode**: not needed. There is no button and the app has
 no pairing-mode step.
 
-**Unpairing**: nothing is bonded, so there is nothing to clear.
+**Unpairing**: as far as the Android app shows, nothing is bonded, so there
+is nothing to clear. The 3.5 appears under My Devices in the iOS Bluetooth
+settings after setup in its app. Whether that involves an LE bond is
+unknown.
 
 **Recovery**: if the sensor cannot be found or connected to, close or
 uninstall the vendor app on any phone that used it, then power-cycle the
@@ -125,10 +140,11 @@ app may predate the 3.5.
 Two things point to the BTLE layout being an earlier generation. Its label
 has no "v3". And the app sends BTLE sensors, like the classic-Bluetooth
 ones, through a server-side replacement check that BTLEv3 sensors skip.
-The [Bluetooth Classic spec](beddit-2-sleep-tracker.md) argues from 2015
-press coverage that it is the Beddit Smart (2015). That has not been
-verified here, and which retail models used the BTLE layout is not
-established.
+That is most likely the Beddit Smart (2015): Beddit's own help articles say
+the Smart uses BLE, while the older Classic used
+[Bluetooth 2.0](beddit-2-sleep-tracker.md). That the Smart speaks this
+particular layout is inferred by elimination and has not been observed on a
+labelled unit.
 
 ### BLE Services: BTLEv3 layout
 
@@ -211,7 +227,8 @@ simply begin.
 The value must be at least 5 bytes. The app's analysis needs one channel
 named exactly `force`, and processes samples in 0.2-second frames, so a
 real sample rate is a multiple of 5 Hz. The actual rates and the second
-channel's name are unknown.
+channel's name are unknown. The analysis library also accepts a channel
+named `touch`, which is the leading candidate (hypothesis).
 
 Example (constructed, not a capture): `10 27 75 32 66 6f 72 63 65` →
 100.00 Hz, uint16, `force`.
@@ -301,7 +318,9 @@ client should know about them.
   the replacement service (`replacements.beddit.com`). The sensor never
   needed either to stream.
 - **Firmware update.** The Android app has no OTA or DFU code and carries
-  no firmware images.
+  no firmware images. iOS app 2.0 delivered an over-the-air update to the
+  Beddit Smart, which enabled automatic measuring; its image and protocol
+  are unknown. Nothing is known for Beddit 3 or 3.5.
 
 ## Open questions
 
@@ -317,8 +336,8 @@ client should know about them.
 - Whether more than one central can connect, and whether the sensor
   accepts or asks for a bond.
 - Where Beddit 3's room temperature and humidity readings travel. They
-  might be the second BTLEv3 channel, or they might exist only in the iOS
-  app's protocol.
+  might exist only in the iOS app's protocol. The second BTLEv3 channel is
+  possible, but `touch` is the better candidate for it.
 - Whether the sensor stops streaming by itself, for example when the bed
   is empty.
 - The chipset, and what the Beddit 3 filing's exhibits (2AI4U-B3) say.

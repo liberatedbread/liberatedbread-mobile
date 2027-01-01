@@ -39,7 +39,7 @@ framing, but vacuum-only commands, bin sensors and settings are not implied for 
     8883. Connection refused, not a timeout: there is nothing listening. The
     account route still returns a password, but it doesn't get you local control.
     The one exception so far is the **Max 705 Vac**: it has a local broker, but only
-    a client with a changed TLS library gets in. If you are buying a robot to
+    one public client, with special TLS settings, is reported to get in. If you are buying a robot to
     control locally, pick one from the list above.
     [iRobot Roomba V4](irobot-roomba-v4.md) has the whole list, what is known about
     the 705, and the cloud protocol these models use.

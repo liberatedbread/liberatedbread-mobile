@@ -5,6 +5,10 @@
 # Sources (all public; clean-room — derived facts only):
 #   - Concept2's own "PM Bluetooth Smart Communication Interface Definition"
 #     rev 1.30 (vendor-published) + the companion CSAFE definition.
+#   - Concept2's "PM CSAFE Communication Definition", cover rev 0.34
+#     (17 Jul 2025, vendor-published), which merges the two and is the newer
+#     document: https://www.concept2.com/support/software-development
+#   - Static analysis of the vendor's Android app, for the few facts marked so.
 
 device:
   name: "Concept2 Performance Monitor 5 (PM5)"
@@ -14,9 +18,11 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. The custom base UUID, the
-      three services and their characteristics, and the CSAFE-over-control-point
+      services and their characteristics, and the CSAFE-over-control-point
       design are paraphrased from Concept2's own published PM5 BLE interface
-      definition (rev 1.30).
+      definition (rev 1.30) and the newer merged PM CSAFE Communication
+      Definition (cover rev 0.34, Jul 2025). Everything here is reported, not
+      confirmed.
   protocol: "ble"
   category: "fitness"
   notes: >
@@ -37,30 +43,50 @@ device:
       0x0020 Control — receive 0x0021 (WRITE, a CSAFE command frame TO the PM),
              transmit 0x0022 (READ/notify, the CSAFE response FROM the PM)
       0x0030 Rowing — general status 0x0031 (19 B), additional-status-1 0x0032
-             (17 B), additional-status-2 0x0033 (20 B), plus stroke/split/force
-             characteristics 0x0035-0x003B
+             (17 B), additional-status-2 0x0033 (20 B), sample rate 0x0034, plus
+             stroke/split/summary/force characteristics 0x0035-0x003F and 0x0042
+             (0x003C exists only as an ID inside the multiplexed 0x0080), and
+             the multiplexed characteristic 0x0080
+      0x0040 Heart rate — receive 0x0041 (WRITE, a heart-rate reading TO the PM)
     Workouts are set up and queried by writing CSAFE command frames to the
     control receive characteristic; live metrics stream on the Rowing service
-    notifications. On Android an extra multiplexed characteristic packs several
+    notifications. An extra multiplexed characteristic (0x0080) packs several
     status characteristics into one; the FIRST payload byte identifies which
-    status payload follows.
+    status payload follows. The payloads there are NOT all the plain layouts:
+    see protocol_details.multiplexed_information. (An earlier revision of this
+    spec tied 0x0080 to Android; the current vendor document states no platform
+    limit.)
+
+    The vendor app also knows UUIDs the published document does not list.
+    0x0043 in the Rowing service is an optional force curve by distance (0x003D
+    is the curve by time). 0x0060-0x0069 belong to Concept2's strength dyno,
+    not to rower/ski/bike data: 0x0060 is its primary service. Their payloads
+    are not documented here.
 
   openness:
     status: "documented_api"
-    reverse_engineered: false
+    reverse_engineered: true
     upstream_docs:
       - url: "https://www.concept2.com/service/monitors/pm5"
         title: "Concept2 — PM5 software / Bluetooth interface definition"
         covers: "The PM5 BLE interface definition (services, characteristics, CSAFE control) and the CSAFE command spec."
+      - url: "https://www.concept2.com/support/software-development"
+        title: "Concept2 PM CSAFE Communication Definition, cover rev 0.34 (Jul 2025)"
+        covers: "CSAFE framing and commands, and every GATT characteristic and multiplexed payload described here. Newer than the rev 1.30 Bluetooth document."
     notes: >
-      Concept2 publishes the interface definition; nothing here was reverse-
-      engineered. The CSAFE command set carried inside the control characteristics
-      is a separate published Concept2 document.
+      Concept2 publishes the interface definition, and the byte layouts, framing
+      and commands here are read from it. The layouts of 0x0031, 0x0032 and
+      0x0033 were first transcribed from rev 1.30 and match the newer document.
+      A few facts come from static analysis of the vendor's app instead, and
+      say so: the UUID it scans for, notifications on 0x0022, how it reassembles
+      responses, and the UUIDs the document does not list. The CSAFE
+      command set carried inside the control characteristics was a separate
+      published Concept2 document before the merge.
 
   identification:
     local_name_prefix: "PM5"
     service_uuids:
-      - "ce060010-43e5-11e4-916c-0800200c9a66"
+      - "ce060000-43e5-11e4-916c-0800200c9a66"
     require_name_and_service: true
 
   discovery:
@@ -71,11 +97,16 @@ device:
             match: "prefix"
             value: "PM5"
           service_uuids:
-            - "ce060010-43e5-11e4-916c-0800200c9a66"
+            - "ce060000-43e5-11e4-916c-0800200c9a66"
           require_name_and_service: true
         notes: >
           The PM advertises the C2 base UUID in its scan response and its GAP
-          name reads "PM5 <serial>". Require both.
+          name reads "PM5 <serial>". Require both. The vendor app's only scan
+          filter is this base UUID, 0x0000 on the C2 base (static analysis; not
+          seen on air by this project). Do not scan for the Device Information
+          service 0x0010: nothing shows it being advertised. The app uses the
+          same filter for the strength dyno, so the UUID alone does not prove a
+          rower, ski or bike monitor.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -159,14 +190,50 @@ services:
     name: "PM5 Device Information (0x0010)"
     notes: "Model/serial/hardware/firmware/manufacturer and erg machine type."
     characteristics:
+      - uuid: "ce060011-43e5-11e4-916c-0800200c9a66"
+        name: "Model number (0x0011)"
+        properties: ["read"]
+        notes: >
+          16-byte string, "PM5". Valid for PM5 V150-V199.99 and V204-V299.99
+          only.
       - uuid: "ce060012-43e5-11e4-916c-0800200c9a66"
         name: "Serial number (0x0012)"
         properties: ["read"]
-        notes: "PM serial (also in the GAP name 'PM5 <serial>')."
+        notes: "9-byte string. PM serial (also in the GAP name 'PM5 <serial>')."
+      - uuid: "ce060013-43e5-11e4-916c-0800200c9a66"
+        name: "Hardware revision (0x0013)"
+        properties: ["read"]
+        notes: >
+          3-byte string.
+      - uuid: "ce060014-43e5-11e4-916c-0800200c9a66"
+        name: "Firmware revision (0x0014)"
+        properties: ["read"]
+        notes: >
+          20-byte string. The firmware ranges quoted in this spec refer to
+          this version.
+      - uuid: "ce060015-43e5-11e4-916c-0800200c9a66"
+        name: "Manufacturer name (0x0015)"
+        properties: ["read"]
+        notes: >
+          16-byte string, "Concept2".
       - uuid: "ce060016-43e5-11e4-916c-0800200c9a66"
         name: "Erg machine type (0x0016)"
         properties: ["read"]
-        notes: "1-byte enum: rower / ski / bike."
+        notes: "1-byte enum: rower / ski / bike. Valid for PM5 V150-V199.99 and V204-V299.99 only."
+      - uuid: "ce060017-43e5-11e4-916c-0800200c9a66"
+        name: "ATT MTU (0x0017)"
+        properties: ["read"]
+        notes: >
+          2 bytes: the ATT receive MTU, 23 to 512 bytes. Valid for PM5
+          V168.050-V199.99 and V204.006-V299.99 only. The vendor document does
+          not state the byte order of this value.
+      - uuid: "ce060018-43e5-11e4-916c-0800200c9a66"
+        name: "LL DLE (0x0018)"
+        properties: ["read"]
+        notes: >
+          2 bytes: the link-layer maximum Tx/Rx bytes, 27 to 251. Valid for
+          PM5 V168.050-V199.99 and V204.006-V299.99 only. The vendor document
+          does not state the byte order of this value.
   - uuid: "ce060020-43e5-11e4-916c-0800200c9a66"
     name: "PM5 Control (0x0020)"
     notes: "CSAFE command/response channel."
@@ -174,11 +241,37 @@ services:
       - uuid: "ce060021-43e5-11e4-916c-0800200c9a66"
         name: "CSAFE receive (0x0021)"
         properties: ["write"]
-        notes: "Write a CSAFE command frame (up to 20 bytes) TO the PM to set up workouts / query."
+        notes: >
+          Write a CSAFE command frame TO the PM to set up workouts / query. 20
+          bytes is the size of this characteristic's value, not the frame limit:
+          frames may be up to 120 bytes, and the vendor's own fixed-distance
+          example is 29. The vendor document does not say how to split a longer
+          frame across writes. Framing, checksum, byte stuffing and the command
+          tables are in protocol_details.csafe. Commands below are complete
+          frames, written as they stand.
+        commands:
+          get_status:
+            description: "Ask for the CSAFE status byte."
+            value: [0xF1, 0x80, 0x80, 0xF2]
+            verification: "reported"
+            notes: >
+              Derived from the published framing rules; the vendor document
+              prints no worked frame for this command. It belongs to the public
+              command set, so do not combine it with the proprietary commands.
+          start_just_row:
+            description: "Set up a Just Row workout with splits and open the workout screen."
+            value: [0xF1, 0x76, 0x07, 0x01, 0x01, 0x01, 0x13, 0x02, 0x01, 0x01, 0x61, 0xF2]
+            verification: "reported"
+            notes: "The vendor document's worked frame. Proprietary command set."
       - uuid: "ce060022-43e5-11e4-916c-0800200c9a66"
         name: "CSAFE transmit (0x0022)"
         properties: ["read", "notify"]
-        notes: "The CSAFE response frame FROM the PM."
+        notes: >
+          The CSAFE response frame FROM the PM. One response can span several
+          values: the vendor app joins successive values until the last byte is
+          0xF2, and starts over when a value begins with 0xF1 or 0xF0. The
+          document prints READ only; notify rests on the app, which enables
+          notifications here at connect (static analysis).
   - uuid: "ce060030-43e5-11e4-916c-0800200c9a66"
     name: "PM5 Rowing (0x0030)"
     notes: "Live metrics notifications."
@@ -324,7 +417,7 @@ services:
         properties: ["notify"]
         notes: >
           20 bytes: elapsed time, interval count, average power (W), total
-          calories, split/interval average pace/power/calories, last split
+          calories, split/interval average pace/power/calorie rate, last split
           time/distance. Offsets transcribed from the vendor-published
           interface definition (rev 1.30); little-endian throughout; reported,
           not exercised here.
@@ -367,7 +460,8 @@ services:
             length: 2
             name: "split_average_calories"
             type: "uint16"
-            unit: "kcal"
+            unit: "kcal/h"
+            notes: "A burn rate, not a total."
           - offset: 14
             length: 3
             name: "last_split_time"
@@ -379,6 +473,249 @@ services:
             name: "last_split_distance"
             type: "uint24"
             unit: "m"
+      - uuid: "ce060034-43e5-11e4-916c-0800200c9a66"
+        name: "Status sample rate (0x0034)"
+        properties: ["read", "write"]
+        notes: >
+          1 byte: how often the PM sends the general and additional status
+          notifications. The PM uses 1 (500 ms) until an app sets it. The
+          vendor app writes 2 at connect (static analysis).
+        format:
+          - {offset: 0, length: 1, name: "sample_rate", type: "uint8", values: {0: "1 s", 1: "500 ms", 2: "250 ms", 3: "100 ms"}}
+        commands:
+          set_sample_rate:
+            description: "Set the interval between status notifications."
+            template: ["{rate}"]
+            verification: "reported"
+            parameters:
+              rate:
+                type: "uint8"
+                min: 0
+                max: 3
+                labels: ["1 s", "500 ms", "250 ms", "100 ms"]
+      - uuid: "ce060035-43e5-11e4-916c-0800200c9a66"
+        name: "Stroke data (0x0035)"
+        properties: ["notify"]
+        notes: >
+          20 bytes. Little-endian; reported from the vendor document, not
+          exercised here.
+        format:
+          - {offset: 0, length: 3, name: "elapsed_time", type: "uint24", scale: 0.01, unit: "s"}
+          - {offset: 3, length: 3, name: "distance", type: "uint24", scale: 0.1, unit: "m", device_class: "distance"}
+          - {offset: 6, length: 1, name: "drive_length", type: "uint8", scale: 0.01, unit: "m"}
+          - {offset: 7, length: 1, name: "drive_time", type: "uint8", scale: 0.01, unit: "s"}
+          - {offset: 8, length: 2, name: "stroke_recovery_time", type: "uint16", scale: 0.01, unit: "s"}
+          - {offset: 10, length: 2, name: "stroke_distance", type: "uint16", scale: 0.01, unit: "m"}
+          - {offset: 12, length: 2, name: "peak_drive_force", type: "uint16", scale: 0.1, unit: "lbf"}
+          - {offset: 14, length: 2, name: "average_drive_force", type: "uint16", scale: 0.1, unit: "lbf"}
+          - {offset: 16, length: 2, name: "work_per_stroke", type: "uint16", scale: 0.1, unit: "J"}
+          - {offset: 18, length: 2, name: "stroke_count", type: "uint16"}
+      - uuid: "ce060036-43e5-11e4-916c-0800200c9a66"
+        name: "Additional stroke data (0x0036)"
+        properties: ["notify"]
+        notes: >
+          18 bytes. The last three were added to the document in July 2025, so
+          older firmware may send 15 (inferred from its revision history).
+          Little-endian; reported from the vendor document, not exercised
+          here.
+        format:
+          - {offset: 0, length: 3, name: "elapsed_time", type: "uint24", scale: 0.01, unit: "s"}
+          - {offset: 3, length: 2, name: "stroke_power", type: "uint16", unit: "W", device_class: "power"}
+          - {offset: 5, length: 2, name: "stroke_calories", type: "uint16", unit: "kcal/h"}
+          - {offset: 7, length: 2, name: "stroke_count", type: "uint16"}
+          - {offset: 9, length: 3, name: "projected_work_time", type: "uint24", unit: "s"}
+          - {offset: 12, length: 3, name: "projected_work_distance", type: "uint24", unit: "m"}
+          - {offset: 15, length: 3, name: "projected_work_other", type: "uint24", notes: "Unit not stated. May be absent on older firmware."}
+      - uuid: "ce060037-43e5-11e4-916c-0800200c9a66"
+        name: "Split/interval data (0x0037)"
+        properties: ["notify"]
+        notes: >
+          18 bytes. Little-endian; reported from the vendor document, not
+          exercised here.
+        format:
+          - {offset: 0, length: 3, name: "elapsed_time", type: "uint24", scale: 0.01, unit: "s"}
+          - {offset: 3, length: 3, name: "distance", type: "uint24", scale: 0.1, unit: "m", device_class: "distance"}
+          - {offset: 6, length: 3, name: "split_time", type: "uint24", scale: 0.1, unit: "s"}
+          - {offset: 9, length: 3, name: "split_distance", type: "uint24", unit: "m"}
+          - {offset: 12, length: 2, name: "interval_rest_time", type: "uint16", unit: "s"}
+          - {offset: 14, length: 2, name: "interval_rest_distance", type: "uint16", unit: "m"}
+          - {offset: 16, length: 1, name: "split_type", type: "uint8", notes: "Changes with the position in the interval; use workout_type to tell time from distance intervals."}
+          - {offset: 17, length: 1, name: "split_number", type: "uint8"}
+      - uuid: "ce060038-43e5-11e4-916c-0800200c9a66"
+        name: "Additional split/interval data (0x0038)"
+        properties: ["notify"]
+        notes: >
+          19 bytes. Pace here is 0.1 s per bit, not the 0.01 s of 0x0032 and
+          0x0033. Little-endian; reported from the vendor document, not
+          exercised here.
+        format:
+          - {offset: 0, length: 3, name: "elapsed_time", type: "uint24", scale: 0.01, unit: "s"}
+          - {offset: 3, length: 1, name: "split_average_stroke_rate", type: "uint8", unit: "spm"}
+          - {offset: 4, length: 1, name: "split_work_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate"}
+          - {offset: 5, length: 1, name: "split_rest_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate"}
+          - {offset: 6, length: 2, name: "split_average_pace", type: "uint16", scale: 0.1, unit: "s", notes: "Seconds per 500 m."}
+          - {offset: 8, length: 2, name: "split_total_calories", type: "uint16", unit: "kcal"}
+          - {offset: 10, length: 2, name: "split_average_calories", type: "uint16", unit: "kcal/h"}
+          - {offset: 12, length: 2, name: "split_speed", type: "uint16", scale: 0.001, unit: "m/s", device_class: "speed"}
+          - {offset: 14, length: 2, name: "split_power", type: "uint16", unit: "W", device_class: "power"}
+          - {offset: 16, length: 1, name: "split_average_drag_factor", type: "uint8"}
+          - {offset: 17, length: 1, name: "split_number", type: "uint8"}
+          - {offset: 18, length: 1, name: "erg_machine_type", type: "uint8", role: "identity"}
+      - uuid: "ce060039-43e5-11e4-916c-0800200c9a66"
+        name: "End-of-workout summary (0x0039)"
+        properties: ["notify"]
+        notes: >
+          20 bytes. Sent again after one minute of rest with the recovery
+          heart rate filled in, unless the monitor was turned off or a new
+          workout started. Pace here is 0.1 s per bit. The document does not
+          state how the log date and time are packed. Little-endian; reported
+          from the vendor document, not exercised here.
+        format:
+          - {offset: 0, length: 2, name: "log_entry_date", type: "uint16", role: "timestamp"}
+          - {offset: 2, length: 2, name: "log_entry_time", type: "uint16", role: "timestamp"}
+          - {offset: 4, length: 3, name: "elapsed_time", type: "uint24", scale: 0.01, unit: "s"}
+          - {offset: 7, length: 3, name: "distance", type: "uint24", scale: 0.1, unit: "m", device_class: "distance"}
+          - {offset: 10, length: 1, name: "average_stroke_rate", type: "uint8", unit: "spm"}
+          - {offset: 11, length: 1, name: "ending_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate"}
+          - {offset: 12, length: 1, name: "average_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate"}
+          - {offset: 13, length: 1, name: "min_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate"}
+          - {offset: 14, length: 1, name: "max_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate"}
+          - {offset: 15, length: 1, name: "average_drag_factor", type: "uint8"}
+          - {offset: 16, length: 1, name: "recovery_heart_rate", type: "uint8", unit: "bpm", device_class: "heart_rate", no_reading: {values: {0: "not valid yet"}}}
+          - {offset: 17, length: 1, name: "workout_type", type: "uint8"}
+          - {offset: 18, length: 2, name: "average_pace", type: "uint16", scale: 0.1, unit: "s", notes: "Seconds per 500 m."}
+      - uuid: "ce06003a-43e5-11e4-916c-0800200c9a66"
+        name: "End-of-workout additional summary (0x003A)"
+        properties: ["notify"]
+        notes: >
+          19 bytes. Little-endian; reported from the vendor document, not
+          exercised here.
+        format:
+          - {offset: 0, length: 2, name: "log_entry_date", type: "uint16", role: "timestamp"}
+          - {offset: 2, length: 2, name: "log_entry_time", type: "uint16", role: "timestamp"}
+          - {offset: 4, length: 1, name: "split_type", type: "uint8"}
+          - {offset: 5, length: 2, name: "split_size", type: "uint16", notes: "Metres or seconds, by split type."}
+          - {offset: 7, length: 1, name: "split_count", type: "uint8"}
+          - {offset: 8, length: 2, name: "total_calories", type: "uint16", unit: "kcal"}
+          - {offset: 10, length: 2, name: "average_power", type: "uint16", unit: "W", device_class: "power"}
+          - {offset: 12, length: 3, name: "total_rest_distance", type: "uint24", unit: "m"}
+          - {offset: 15, length: 2, name: "interval_rest_time", type: "uint16", unit: "s"}
+          - {offset: 17, length: 2, name: "average_calories", type: "uint16", unit: "kcal/h"}
+      - uuid: "ce06003b-43e5-11e4-916c-0800200c9a66"
+        name: "Heart-rate belt information (0x003B)"
+        properties: ["notify"]
+        notes: >
+          6 bytes. Little-endian; reported from the vendor document, not
+          exercised here.
+        format:
+          - {offset: 0, length: 1, name: "belt_manufacturer_id", type: "uint8", role: "identity"}
+          - {offset: 1, length: 1, name: "belt_device_type", type: "uint8", role: "identity"}
+          - {offset: 2, length: 4, name: "belt_id", type: "uint32", role: "identity"}
+      - uuid: "ce06003d-43e5-11e4-916c-0800200c9a66"
+        name: "Force curve (0x003D)"
+        properties: ["notify"]
+        notes: >
+          One curve is 2 to 288 bytes, split over successive notifications.
+          Byte 0 is a header (high nibble: notifications in this curve; low
+          nibble: 16-bit points in this one), byte 1 the sequence number, then
+          that many little-endian 16-bit points, up to nine. The unit of a
+          point is not stated. Not supported on PM5v1. Reported from the
+          vendor document, not exercised here.
+        format:
+          - {offset: 0, length: 1, name: "curve_notification_count", type: "uint8", mask: 0xF0, role: "framing"}
+          - {offset: 0, length: 1, name: "point_count", type: "uint8", mask: 0x0F, role: "framing"}
+          - {offset: 1, length: 1, name: "sequence_number", type: "uint8", role: "framing"}
+      - uuid: "ce06003e-43e5-11e4-916c-0800200c9a66"
+        name: "Additional status 3 (0x003E)"
+        properties: ["notify"]
+        notes: >
+          19 bytes. Valid only on the firmware in
+          protocol_details.firmware_ranges. The battery byte was added to the
+          document in March 2025, and older firmware may omit it and send 18
+          bytes with the watt-minute fields one byte earlier (inferred from
+          the revision history). Check the length first. Little-endian;
+          reported from the vendor document, not exercised here.
+        format:
+          - {offset: 0, length: 1, name: "operational_state", type: "uint8"}
+          - {offset: 1, length: 1, name: "workout_verification_state", type: "uint8"}
+          - {offset: 2, length: 2, name: "screen_number", type: "uint16"}
+          - {offset: 4, length: 2, name: "last_error", type: "uint16"}
+          - {offset: 6, length: 1, name: "calibration_mode", type: "uint8", notes: "BikeErg only; 0 otherwise."}
+          - {offset: 7, length: 1, name: "calibration_state", type: "uint8", notes: "BikeErg only; 0 otherwise."}
+          - {offset: 8, length: 1, name: "calibration_status", type: "uint8", notes: "BikeErg only; 0 otherwise."}
+          - {offset: 9, length: 1, name: "game_id", type: "uint8"}
+          - {offset: 10, length: 2, name: "game_score", type: "uint16", notes: "1 point per bit for the fish and darts games, 0.1 % for the target game."}
+          - {offset: 12, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 13, length: 3, name: "total_watt_minutes", type: "uint24", unit: "W·min"}
+          - {offset: 16, length: 3, name: "split_watt_minutes", type: "uint24", unit: "W·min"}
+      - uuid: "ce06003f-43e5-11e4-916c-0800200c9a66"
+        name: "Logged workout (0x003F)"
+        properties: ["notify"]
+        notes: >
+          15 bytes. Valid only on the firmware in
+          protocol_details.firmware_ranges. Little-endian; reported from the
+          vendor document, not exercised here.
+        format:
+          - {offset: 0, length: 8, name: "logged_workout_hash", type: "bytes", role: "identity", notes: "Least significant byte first."}
+          - {offset: 8, length: 4, name: "internal_log_address", type: "uint32", role: "framing"}
+          - {offset: 12, length: 2, name: "logged_workout_size", type: "uint16", role: "framing"}
+          - {offset: 14, length: 1, name: "erg_model_type", type: "uint8", role: "identity"}
+      - uuid: "ce060042-43e5-11e4-916c-0800200c9a66"
+        name: "Additional split/interval data 2 (0x0042)"
+        properties: ["notify"]
+        notes: >
+          3 bytes. Valid only on the firmware in
+          protocol_details.firmware_ranges. Little-endian; reported from the
+          vendor document, not exercised here.
+        format:
+          - {offset: 0, length: 3, name: "split_watt_minutes", type: "uint24", unit: "W·min"}
+      - uuid: "ce060080-43e5-11e4-916c-0800200c9a66"
+        name: "Multiplexed information (0x0080)"
+        properties: ["notify"]
+        notes: >
+          Up to 20 bytes: an ID byte, then up to 19 data bytes. The ID is the
+          low byte of the characteristic whose data follows. An ID is sent
+          here ONLY while notifications on its own characteristic are off.
+          Several payloads differ from the plain characteristic, so do not
+          reuse the plain layouts: each ID is laid out in
+          protocol_details.multiplexed_information. The vendor app subscribes
+          to this one.
+        format:
+          - {offset: 0, length: 1, name: "payload_id", type: "uint8", role: "framing"}
+  - uuid: "ce060040-43e5-11e4-916c-0800200c9a66"
+    name: "PM5 Heart Rate (0x0040)"
+    notes: >
+      Lets a client relay a heart-rate monitor's readings to the PM. Valid
+      only on the firmware in protocol_details.firmware_ranges. The full UUIDs
+      follow from the document's base-UUID rule; the vendor app's own UUID list
+      does not include them.
+    characteristics:
+      - uuid: "ce060041-43e5-11e4-916c-0800200c9a66"
+        name: "Heart rate receive (0x0041)"
+        properties: ["write"]
+        notes: >
+          20 bytes, little-endian. The document prints WRITE on the service
+          row and no permission for this characteristic. Reported, not
+          exercised here.
+        commands:
+          relay_heart_rate:
+            description: "Send one heart-rate reading to the PM."
+            verification: "reported"
+            template: ["{type}", "{bt_energy_expended}", "{bt_rr_interval}", "{bt_heart_rate}", "{bt_status_flags}", "{ant_hr_measurement}", "{ant_beat_count}", "{ant_heart_rate}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: >
+              The bt_ fields are the values from a Bluetooth heart-rate monitor,
+              the ant_ fields those from an ANT one. The document does not say
+              what to put in the fields of the type not in use, nor in the
+              eight spare bytes at the end; zero is assumed for the spares.
+            parameters:
+              type: {type: "uint8", min: 0, max: 1, labels: ["Bluetooth", "ANT"]}
+              bt_energy_expended: {type: "uint16", endianness: "little"}
+              bt_rr_interval: {type: "uint16", endianness: "little"}
+              bt_heart_rate: {type: "uint16", endianness: "little", unit: "bpm"}
+              bt_status_flags: {type: "uint8"}
+              ant_hr_measurement: {type: "uint16", endianness: "little"}
+              ant_beat_count: {type: "uint8"}
+              ant_heart_rate: {type: "uint8", unit: "bpm"}
 
 entities:
   - platform: "sensor"
@@ -404,6 +741,109 @@ entities:
     state_mapping:
       value: "distance"
     notes: "Distance from general status (0x0031), 0.1 m units."
+
+protocol_details:
+  csafe:
+    verification: "reported"
+    source: "Concept2 PM CSAFE Communication Definition, cover rev 0.34 (Jul 2025)."
+    framing:
+      standard: "F1 | contents | checksum | F2"
+      extended: "F0 | destination address | source address | contents | checksum | F2"
+      addresses: "0x00 PC host, 0xFD default secondary, 0xFF broadcast. A single Bluetooth client uses the standard frame."
+      checksum: >
+        One byte, the XOR of every contents byte, computed before stuffing. The
+        start and stop flags and the extended-frame addresses are excluded.
+      byte_stuffing:
+        applies_to: "Contents, checksum and extended-frame addresses; never the start and stop flags."
+        map: {0xF0: "F3 00", 0xF1: "F3 01", 0xF2: "F3 02", 0xF3: "F3 03"}
+      max_frame_bytes: 120
+      max_frame_notes: "Counts the flags, checksum and stuffing."
+      min_interframe_gap_ms: 50
+      pacing: "Send the next frame only once the response has arrived or the gap has elapsed."
+      boundaries: "A frame may hold several complete commands, never part of one."
+    command_format:
+      long: "command 0x00-0x7F | data byte count | data"
+      short: "command 0x80-0xFF alone, no count"
+    response_contents: "status | then for each command: command | data byte count | data"
+    status_byte:
+      frame_toggle: {mask: 0x80, meaning: "Alternates between 0 and 1 on successive frames."}
+      previous_frame_status: {mask: 0x30, values: {0x00: "ok", 0x10: "reject", 0x20: "bad", 0x30: "not ready"}}
+      state: {mask: 0x0F, values: {0x00: "error", 0x01: "ready", 0x02: "idle", 0x03: "have ID", 0x05: "in use", 0x06: "pause", 0x07: "finish", 0x08: "manual", 0x09: "offline"}}
+    modes: >
+      There are two command sets, public and Concept2 proprietary. Use one or
+      the other; the vendor says not to mix them. Bluetooth gives access to both
+      without authentication.
+    byte_order: >
+      The sets differ. Multi-byte values in public commands, including the
+      split duration sent inside wrapper 0x1A, are least significant byte first.
+      Values in proprietary commands (inside 0x76, 0x77, 0x7E or 0x7F) are most
+      significant byte first.
+    wrappers:
+      0x1A: "Carries PM-specific commands within the public set."
+      0x76: "Set PM configuration: carries proprietary commands."
+      0x77: "Set PM data: carries proprietary commands."
+      0x7E: "Get PM configuration: carries proprietary commands."
+      0x7F: "Get PM data: carries proprietary commands."
+      notes: "A wrapper is a long command whose data is one or more whole commands. Any proprietary wrapper can carry any proprietary command."
+    public_commands:
+      0x80: "Get status."
+      0x81: "Reset."
+      0x85: "Go to the in-use state."
+      0x86: "Go to the finished state."
+      0x21: "Set horizontal distance goal: distance u16 LSB first, units byte (0x21 = km)."
+      0x24: "Set program: workout number (0 = the one just programmed, 1-5 = standard list), then an unused byte."
+    proprietary_commands:
+      0x01: "Set workout type: 1 byte (1 = Just Row with splits, 3 = fixed distance with splits, 5 = fixed time with splits)."
+      0x03: "Set workout duration: duration type, then u32 MSB first."
+      0x05: "Set split duration: duration type, then u32 MSB first."
+      0x13: "Set screen state: screen type (1 = workout), screen value (1 = prepare to row)."
+      0x14: "Configure workout: programming mode (0 = disable, 1 = enable)."
+    duration_types:
+      0x00: "Time, 0.01 s"
+      0x40: "Calories"
+      0x80: "Distance, 1 m"
+      0xC0: "Watt-minutes. One table row in the document prints 0x60; its enumeration, the split-duration row and both worked examples use 0xC0."
+    test_vectors:
+      description: >
+        Frames from the vendor document with checksums recomputed, except where
+        marked derived. None was sent to a monitor by this project.
+      frames:
+        - {name: "just row", mode: "proprietary", frame_hex: "f1 76 07 01 01 01 13 02 01 01 61 f2", checksum: 0x61}
+        - {name: "fixed distance, 2000 m with 400 m splits", mode: "proprietary", frame_hex: "f1 76 18 01 01 03 03 05 80 00 00 07 d0 05 05 80 00 00 01 90 14 01 01 13 02 01 01 28 f2", checksum: 0x28, notes: "The document's heading says 500 m splits; the bytes are 0x190 = 400 m."}
+        - {name: "get status", mode: "public", frame_hex: "f1 80 80 f2", checksum: 0x80, notes: "Derived from the framing rules, not printed in the document."}
+        - {name: "response to fixed distance, stuffed checksum", mode: "proprietary", frame_hex: "f1 81 76 05 01 03 05 14 13 f3 02 f2", checksum: 0xF2, notes: "Status 0x81. The checksum equals the stop flag, so it travels as f3 02."}
+  multiplexed_information:
+    verification: "reported"
+    characteristic: "ce060080-43e5-11e4-916c-0800200c9a66"
+    offsets: "Counted from the first data byte, the one after the ID byte. Lengths exclude the ID byte. Little-endian."
+    ids:
+      0x31: {length: 19, layout: "Same as 0x0031."}
+      0x32: {length: 19, layout: "Offsets 0-15 as 0x0032; then average power u16 W at 16; erg machine type u8 at 18."}
+      0x33: {length: 18, layout: "0x0033 without average power, so everything after interval count moves up: elapsed time u24 0.01 s at 0; interval count u8 at 3; total calories u16 kcal at 4; split average pace u16 0.01 s at 6; split average power u16 W at 8; split average calories u16 at 10 (printed as cals here, kcal/h in 0x0033); last split time u24 0.1 s at 12; last split distance u24 m at 15."}
+      0x35: {length: 18, layout: "Offsets 0-15 as 0x0035; no work per stroke; stroke count u16 at 16."}
+      0x36: {length: 17, layout: "Offsets 0-14 as 0x0036; then work per stroke u16 0.1 J at 15 in place of projected work other."}
+      0x37: {length: 18, layout: "Same as 0x0037."}
+      0x38: {length: 18, layout: "Same as 0x0038. The document's header says 18 bytes but it lists 19 bytes of fields; the vendor app accepts either and reads the erg machine type at 18 only from the 19-byte form."}
+      0x39: {length: 18, layout: "Offsets 0-17 as 0x0039; no average pace."}
+      0x3A: {length: 18, layout: "0x003A without the split type at 4, so every later field sits one byte earlier."}
+      0x3B: {length: 6, layout: "Same as 0x003B."}
+      0x3C: {length: 13, layout: "Only sent here, it has no characteristic of its own: log date u16 at 0; log time u16 at 2; average pace u16 0.1 s at 4; game ID / workout verified u8 at 6; game score u16 at 7; erg machine type u8 at 9; total watt-minutes u24 at 10."}
+      0x3D: {layout: "Same as 0x003D. Trust the point count in the header nibble."}
+      0x3E: {length: 18, layout: "0x003E without the battery byte: offsets 0-11 as 0x003E; total watt-minutes u24 at 12; split watt-minutes u24 at 15."}
+      0x3F: {length: 15, layout: "Same as 0x003F."}
+      0x42: {length: 3, layout: "Same as 0x0042. Described in the data table, but missing from the document's list of multiplexed IDs."}
+    notes: "0x34 is not used. The 0x32, 0x33 and 0x38 differences agree with the vendor app's parsers (static analysis)."
+  firmware_ranges:
+    verification: "reported"
+    notes: "PM5 firmware versions on which the vendor document says each characteristic is valid, inclusive."
+    "0x003E, 0x003F and 0x0041": ["V172-V199.99", "V211-V249.99", "V253-V299.99", "V330-V349.99", "V363-V399.99", "V403-V449.99", "V872-V899.99", "V911-V949.99", "V953-V999.99"]
+    "0x0042": ["V178.30-V199.99", "V217.30-V249.99", "V262.30-V299.99", "V336.30-V349.99", "V369.30-V399.99", "V412.30-V449.99", "V459.30-V499.99", "V506.30-V549.99", "V559.30-V599.99", "V878.30-V899.99", "V917.30-V949.99", "V962.30-V999.99"]
+
+remaining_unknowns:
+  - "How to split a CSAFE frame longer than 20 bytes across writes to 0x0021. The vendor document does not say, and the app's splitting was not recovered."
+  - "Which UUIDs a PM5 really advertises: the base UUID rests on the vendor document and app, not on a scan."
+  - "Payloads of the app-only UUIDs: 0x0043 (force curve by distance) and the strength dyno's 0x0060-0x0069."
+  - "The packing of the log entry date and time in 0x0039, 0x003A and 0x3C."
 
 helpful_urls:
   - title: "Concept2 — PM5 software / Bluetooth interface"

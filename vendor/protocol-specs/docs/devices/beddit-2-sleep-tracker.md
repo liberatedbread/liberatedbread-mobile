@@ -36,9 +36,11 @@ separate job. The app has no command that downloads a stored night.
     (Smart)", and the spec file keeps that name
     (`beddit-2-sleep-tracker`). The evidence points elsewhere:
 
-    - Beddit Smart, which retail listings titled "Beddit 2.0 Smart Sleep
-      Tracker" (2015), connected over **Bluetooth Smart**, which is BLE
-      (Sleep Review, 2015).
+    - Beddit's own help article (January 2014) says the original sensor
+      uses **classic Bluetooth 2.0**, not BLE.
+    - Beddit's 2015 help articles say the Beddit Smart, a newer version of
+      the Beddit Classic, uses **Bluetooth Smart**, which is BLE. Retail
+      listings titled it "Beddit 2.0 Smart Sleep Tracker".
     - Beddit's November 2015 Android announcement names two supported
       products: **Beddit Smart** and **Beddit Classic**.
     - In October 2015 a commenter who said he worked for Beddit in the US
@@ -49,8 +51,8 @@ separate job. The app has no command that downloads a stored night.
       over Classic SPP, and `BTLE`, the GATT service
       `f82fd8a8-329d-4c44-a178-e82f91ec9fe6` in the BLE spec. Beddit 3 is
       `BTLEv3`. The three labels name radios, not products.
-    - Wolfram's device catalogue lists the original Beddit Sleep Tracker as
-      **Bluetooth 2.0**.
+    - The 2014 user guide names a Bluegiga module, and the app treats the
+      Bluegiga address prefix as the mark of its Classic path.
     - The app's server-side replacement check covers `BT2` and `BTLE` and
       exempts only Beddit 3. In April 2017 Beddit told owners of every
       pre-Beddit-3 sensor that it would stop working with the app, and
@@ -59,11 +61,11 @@ separate job. The app has no command that downloads a stored night.
     So `BT2` is most likely the **first-generation Beddit (2013, later sold
     as "Beddit Classic")**, and "BT2" most likely stands for Bluetooth 2.x
     rather than "Beddit 2". Beddit Smart 2.0 is most likely the app's `BTLE`
-    type. One fact strains this: the first generation launched with an
-    iPhone app (Cult of Mac, 2013), the 2015 comment says the Classic still
-    worked with the iOS app of the day, and an SPP-only sensor reaches an
-    iPhone only through Apple's MFi accessory channel. This is a hypothesis.
-    A Classic inquiry of a labelled unit would settle it.
+    type. The first generation also had an iPhone app, which fits: the 2014
+    guide carries Apple's "Made for iPod / iPhone" badge, so it was an MFi
+    accessory. The radio of each product is vendor-documented. The link to
+    the app's `BT2` label is a strong inference, not yet observed on a
+    labelled unit. A Classic inquiry of one would settle it.
 
 ## Hardware
 
@@ -71,12 +73,12 @@ separate job. The app has no command that downloads a stored night.
 |----------|-------|
 | Product | Beddit sensor strip, Bluetooth Classic generation (most likely the 2013 first generation / "Beddit Classic"; see above) |
 | Sensor | Thin-film force sensor under the sheet (ballistocardiography) |
-| Radio | Bluetooth Classic (BR/EDR), SPP. Bluetooth 2.0 per Wolfram's catalogue (weak source). Classic-only: no BLE side |
-| Bluetooth module | Bluegiga: the app treats the Bluegiga OUI `00:07:80` as the mark of this generation. The module model is unknown |
-| Power | Mains power adapter, per the app's setup text |
-| Companion apps | Beddit for Android (last version 2.3.12, delisted). An iPhone app from the 2013 launch on, which reached the sensor by a route nobody has analysed (see the Bluetooth Classic profile table) |
-| FCC ID | None found. No Beddit filing covers this generation; the module's own grant is unidentified |
-| Manual | None found |
+| Radio | Bluetooth Classic (BR/EDR), SPP. Bluetooth 2.0 per Beddit's own help article. Classic-only: no BLE side |
+| Bluetooth module | Bluegiga WT12 (`WT12-A-AI5AP`), named in the 2014 user guide. The app treats the Bluegiga OUI `00:07:80` as the mark of this generation |
+| Power | The supplied USB power adapter. The guide warns against using a laptop's USB port |
+| Companion apps | Beddit for Android (last version 2.3.12, delisted). An iPhone app from the 2013 launch on, which reached the sensor as an MFi accessory (see the Bluetooth Classic profile table) |
+| FCC ID | **QOQWT12**, the Bluetooth module's own grant (exhibits not read). No filing by Beddit is known for this generation |
+| Manual | Beddit user guide, 2014 (five languages, Internet Archive; the link is in the spec's evidence). It covers placement, power, care and warranty, not the protocol |
 
 ## Initial Setup
 
@@ -84,16 +86,20 @@ separate job. The app has no command that downloads a stored night.
 |----------|-------|
 | Setup required | No |
 | Method | `none` (insecure RFCOMM socket, nothing to provision) |
-| Inquiry name | Starts with `beddit`, compared case-insensitively. Real name unrecorded; probably includes the device number printed on the back |
+| Inquiry name | Starts with `beddit`, compared case-insensitively. Real name unrecorded; probably includes the device code printed on the back |
 | Passphrase protection | not_applicable |
 | Confidence | low (static analysis only) |
 
-1. Lay the strip on the bed under the bottom sheet and plug its power
-   adapter into the wall. The app's instructions say no more than this.
-   Exact placement on the mattress is not recorded.
+1. Stick the strip, adhesive side down, across the mattress or mattress
+   cover under the sheets, where your chest will be. With two sleepers,
+   leave a 15 cm gap between the bed's midline and the end of the sensor.
+   Plug it into the supplied USB power adapter in a wall socket, not into a
+   laptop.
 2. Run a Bluetooth Classic inquiry and pick the device whose name starts
    with `beddit`. A household with several strips tells them apart by the
-   device number on the back of each one.
+   device code on the back label, which is the ID the vendor app shows on
+   connecting. A Beddit Smart's code starts with `LE`; a Beddit Classic's
+   does not. The serial number, under the CE mark, is a different number.
 3. Open an **insecure** RFCOMM socket to SPP
    `00001101-0000-1000-8000-00805f9b34fb`. If that fails, wait about 2 s
    and connect straight to RFCOMM channel 1, as the app does.
@@ -149,7 +155,7 @@ recording, then power-cycle the strip.
 | Control profile | SPP `00001101-0000-1000-8000-00805f9b34fb`, RFCOMM channel 1 (the app's fallback; SDP not browsed) |
 | Socket | Insecure (no bond) |
 | Dual-mode | No |
-| iOS reachable | No, not through CoreBluetooth, which has no RFCOMM. The vendor's iPhone app (2013 onwards) implies an MFi (iAP) route that nobody has analysed, and that app is gone from the App Store |
+| iOS reachable | No, not through CoreBluetooth, which has no RFCOMM. The 2014 user guide shows it was a Made for iPhone (MFi) accessory, which only the vendor's own app could reach, and that app is gone from the App Store. The accessory protocol name is unknown |
 | Android | Yes: the vendor app's own path, Android 4.0 and up |
 | Linux | Should work: a plain BlueZ RFCOMM socket, no agent (hypothesis, untested) |
 | macOS | IOBluetooth exposes RFCOMM; untested |
@@ -283,7 +289,7 @@ new client should not copy.
 | Session ends on a large frame | The app reads the payload length sign-extended, so 32768–65535 ends the session. Read it unsigned |
 | Recording dies on one bad frame | No resync: any counter gap or CRC error is fatal |
 | Handshake fails on a reconnect | The app sends `STOP` only on an orderly stop. After a crash the sensor may still be streaming (unconfirmed). Close, wait and retry |
-| An iPhone never sees the strip | CoreBluetooth has no RFCOMM. No workaround is known; the only other iOS route is MFi, which needs the vendor's own app |
+| An iPhone never sees the strip | CoreBluetooth has no RFCOMM. The sensor was a Made for iPhone accessory, but that route needs the vendor's own app, which is gone |
 
 ## Cloud (dead)
 
@@ -302,9 +308,7 @@ Neither is part of the sensor protocol.
 - A real `INFO` line: channel names beyond `normal`, the sample rate and
   the version format.
 - Whether the module ever asks for a PIN, and whether it stores a bond.
-- How the 2013 iPhone app reached the sensor. An MFi (iAP) channel beside
-  SPP would explain it. Finding none would cast doubt on the
-  first-generation mapping.
+- The MFi accessory protocol name and session format the iPhone app used.
 - Buttons, LEDs, and whether a reset exists.
 
 An Android Bluetooth HCI snoop log of the old app would answer most of

@@ -34,8 +34,10 @@ There is a separate spec for Anki's other product,
 | Radio | 2.4 GHz Wi-Fi access point (802.11b/g in pycozmo's capture); BLE to the cubes only |
 | FCC ID | Not recorded here |
 | Category | `robot` |
+| Robot part numbers | 300-00046 (standard, white and red), 300-00047 (Collector's Edition, grey and black), 300-00088 (Limited Edition, white and blue), per Anki's 2018 EU declaration of conformity |
+| Charging | USB, at least 5 V / 2 A without a backpack button or 5 V / 1 A with one (vendor help centre) |
 | Aliases | Anki Cozmo; Collector's Edition (liquid metal) and Limited Edition (blue) body colours |
-| Companion apps | Cozmo app (Anki, then Digital Dream Labs) |
+| Companion apps | iOS: "Cozmo Robot" (`com.anki.cozmo2`). Android: "Cozmo" (`com.digitaldreamlabs.cozmo2`, from Digital Dream Labs) and the older Anki `com.anki.cozmo` |
 
 ## Initial Setup
 
@@ -58,10 +60,41 @@ There is a separate spec for Anki's other product,
 The phone has no internet access while it is joined to the robot. That is
 expected.
 
-**Factory reset**: unknown. pycozmo describes no reset procedure. The robot
-stores app data (progress, enrolled faces, saved cube ids) in NV storage, which
-can be erased one entry at a time with the NvStorageOp message. That is a memory
-operation, not a documented reset, and the spec leaves it out.
+**Factory reset**: there are two separate operations. Both come from the
+Digital Dream Labs help centre article "How to erase, restore or reset Cozmo",
+and neither was tried by this project.
+
+- **Erase Cozmo** deletes the progress on the robot and the app's backup. There
+  is no undo. Connect the app, open Settings, press and hold "Erase Cozmo", and
+  confirm. Use this before giving a robot away.
+- **Factory-firmware reset** is done on the robot. It keeps progress and does
+  not change the Wi-Fi name or passphrase. Afterwards the robot cannot be played
+  with until the latest app connects and updates its firmware, so check that you
+  have a working app first.
+
+To reset the firmware on a robot **with a backpack button**:
+
+1. Disconnect the app, and put the robot on its powered charging platform.
+2. Hold the backpack button and raise the lift three times while holding it.
+3. Wait for the screen and backpack light to go off.
+4. Take the robot off the platform and put it back on.
+5. Connect with the app and let it update the firmware.
+
+On a robot **without a backpack button**:
+
+1. Leave the robot's Wi-Fi network, and put the robot on its powered charging
+   platform.
+2. Raise and lower the lift to show the Wi-Fi name and passphrase.
+3. Without touching the lift, move the head down and up once for the
+   information screen, then once more for the hidden menu.
+4. Roll the robot's own left tread backwards until the cursor points to Factory
+   Reset. Raise and lower the lift to select it.
+5. Take the robot off the platform and put it back on.
+6. Connect with the app and let it update the firmware.
+
+The robot stores app data (progress, enrolled faces, saved cube ids) in NV
+storage, which can be erased one entry at a time with the NvStorageOp message.
+That is a memory operation, not a documented reset, and the spec leaves it out.
 
 **Rebinding to a new network**: does not apply. The robot never joins a home
 network.
@@ -123,7 +156,8 @@ engine to the robot. Ids 0xB0–0xFF go from the robot to the engine. Ids
   Event, Keyframe and Ping packets are out-of-band: they get no number and are
   never resent.
 - The packets in a frame are numbered consecutively from `first_seq`, and `seq`
-  is the number of the last one.
+  is the number of the last one. Do not copy pycozmo here: when it splits
+  packets across frames, it writes a `seq` one too high.
 - `ack` is cumulative. Everything up to and including it leaves the sender's
   retransmission window.
 - pycozmo uses a 62-packet window. It buffers out-of-order packets that fall
@@ -181,7 +215,10 @@ cover end-stop and pinch risk and name `stop_all_motors` as recovery.
 alternate rows are interleaved to limit burn-in. Images use a column-wise
 run-length code, and the two bytes `3f 3f` clear the face. pycozmo sends one
 audio packet (OutputAudio or OutputSilence) and one image every 1/30 s. The
-robot stops showing an image if it is not refreshed for 30 s.
+robot stops showing an image if it is not refreshed for 30 s. The run-length
+opcodes are in the spec. Which form of u-law the speaker expects is not known:
+pycozmo's encoder does not produce standard G.711 codes, and it fails on very
+loud negative samples, so do not copy it as it is.
 
 ### Robot state (0xF0)
 
@@ -207,10 +244,12 @@ header, and whether the robot checks the signatures, are unknown.
 
 - Reading pycozmo's documentation and source (no code was executed, and no
   hardware was available).
+- Reading the vendor's help centre articles and Anki's EU declaration of
+  conformity.
 
 ## References
 
-- [zayfod/pycozmo](https://github.com/zayfod/pycozmo): the MIT-licensed engine every fact here comes from
+- [zayfod/pycozmo](https://github.com/zayfod/pycozmo): the MIT-licensed engine every protocol fact here comes from
 - [pycozmo — Cozmo Protocol](https://github.com/zayfod/pycozmo/blob/master/docs/protocol.md)
 - [pycozmo — Cozmo Functions](https://github.com/zayfod/pycozmo/blob/master/docs/functions.md)
 - [pycozmo documentation](https://pycozmo.readthedocs.io/)

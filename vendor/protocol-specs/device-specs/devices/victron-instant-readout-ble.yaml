@@ -5,6 +5,10 @@
 # Sources (all public; clean-room — derived facts only):
 #   - Victron's own published "Extra Manufacturer Data" spec (community archive).
 #   - keshavdv/victron-ble (Unlicense) — the reference decoder.
+#   - Victron's VictronConnect app manual (enabling Instant Readout, supported
+#     products, PIN reset).
+#   - Static analysis of the VictronConnect app, used to check the published
+#     layouts. Where it disagrees with the document, the field says so.
 
 device:
   name: "Victron Energy Instant Readout (BLE broadcast)"
@@ -14,8 +18,10 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. The record header, AES-CTR
-      scheme, record-type table and Solar Charger / Battery Monitor field
-      layouts are from Victron's own published spec and keshavdv/victron-ble.
+      scheme, record-type table and field layouts are from Victron's own
+      published spec and keshavdv/victron-ble, checked against static analysis
+      of the current VictronConnect app. All of it is reported, none of it
+      confirmed on a unit.
   protocol: "ble"
   category: "energy"
   pictogram: "power-station"
@@ -35,18 +41,45 @@ device:
     5-6 the AES-CTR IV/nonce (u16 LE); byte 7 the first byte of the encryption key
     (a key-check byte, so a receiver can detect a stale key); bytes 8+ the AES-CTR
     ciphertext. Encryption: AES-CTR, 128-bit key; the nonce is the 2-byte IV at
-    bytes 5-6; the CTR counter is MSB and starts at 0. A record of <=16 bytes
-    needs one AES counter operation; a 17-20 byte record (possible on nRF
-    devices) needs a second counter block. Do not truncate after one block or
-    reverse the documented counter. Changing the Bluetooth PIN rotates the key.
+    bytes 5-6; the CTR counter is MSB and starts at 0. The documented 20-byte
+    maximum record length INCLUDES the 4-byte record header (type, nonce, key
+    check), so the encrypted body is at most 16 bytes and one AES block covers
+    every documented record. (An earlier version of this spec counted the 20
+    bytes as ciphertext and asked for a second counter block; that was wrong.)
+    If a longer body ever appears, continue the counter as normal CTR does.
+    Changing the Bluetooth PIN rotates the key.
 
-    RECORD TYPES (the byte-4 readout type, NOT byte 0): 0x01 Solar Charger,
-    0x02 Battery Monitor, 0x03 Inverter, 0x04 DC/DC, 0x05 SmartLithium, 0x06
-    Inverter RS, 0x08 AC Charger, 0x09 Smart Battery Protect, 0x0A Lynx BMS,
-    0x0B Multi RS, 0x0C VE.Bus, 0x0D DC Energy Meter. Records may be extended but
-    never re-ordered; parsers must length-check every field and apply only the
-    documented per-field sentinels. Alarm-reason and AUX all-ones values can be
-    valid data, not blanket NA markers.
+    KEY CHECK: when the key-check byte does not match the first byte of the
+    stored key, discard that key and stop decoding until a new one is supplied.
+
+    RECORD TYPES (the byte-4 readout type, NOT byte 0): 0x00 Test (used by
+    software test applications), 0x01 Solar Charger, 0x02 Battery Monitor, 0x03
+    Inverter, 0x04 DC/DC, 0x05 SmartLithium, 0x06 Inverter RS, 0x07 GX-Device
+    (layout never finalised, so none is given here), 0x08 AC Charger, 0x09
+    Smart Battery Protect, 0x0A Lynx BMS, 0x0B Multi RS, 0x0C VE.Bus, 0x0D DC
+    Energy Meter. The 2022 document reserves everything above that, but the
+    current VictronConnect app also handles 0x0E Smart BMS, 0x0F Orion XS, and
+    0xFF as a two-byte type: its second type byte sits at byte 7, where the
+    key-check byte normally is (0x00 Test, 0x01 SolarSense), and the app does
+    not decrypt that family. Their field layouts are not documented here.
+    Ignore any type you do not know.
+
+    Records may be extended but never re-ordered; parsers must length-check
+    every field and apply only the per-field sentinels given in
+    payload_formats. Unused bits in a record's last byte are sent as 1, so a
+    field added later in those formerly unused bits reads as its own
+    unavailable value on older firmware. Alarm-reason and AUX all-ones values
+    can be valid data, not blanket NA markers.
+
+    SUPPORTED PRODUCTS: besides the families above, Victron's app manual lists
+    Smart Battery Sense, Smart BatteryProtect, Smart BMS 12-200 and CL, Orion XS
+    12/12-50A, SolarSense 750, Sun Inverter, MPPT RS, and the VE.Direct Bluetooth
+    Smart dongle when fitted to a BlueSolar MPPT, BMV-700/702 or VE.Direct
+    inverter. VE.Bus inverter/chargers need the VE.Bus Smart dongle to be read
+    over BLE. The VM-3P75CT energy meter is in the vendor's table but has no
+    Bluetooth, so it never appears in a scan. The manual says products not
+    listed are unsupported even if they have Bluetooth. It does not say which
+    record type each product sends; take that from byte 4.
 
     NOTE: the telemetry is entirely in the advertisement — no GATT connection is
     used. The `services` block below lists only the standard BLE Generic Access
@@ -60,11 +93,18 @@ device:
       - url: "https://communityarchive.victronenergy.com/questions/93919/victron-bluetooth-ble-protocol-publication.html"
         title: "Victron — BLE protocol publication announcement"
         covers: "Victron's own announcement and the 'Extra Manufacturer Data' advertisement format."
+      - url: "https://communityarchive.victronenergy.com/storage/attachments/extra-manufacturer-data-2022-12-14.pdf"
+        title: "Victron — Extra Manufacturer Data (PDF, 2022-12-14)"
+        covers: "Record header, AES-CTR encryption, record types and the per-type bit layouts in payload_formats."
     notes: >
-      Victron published the advertisement format on its wiki/community forum;
-      nothing here was reverse-engineered. keshavdv/victron-ble is the reference
-      decoder. The per-device key must still be read out of the VictronConnect
-      app (device settings -> Product Info).
+      Victron published the advertisement format on its wiki/community forum,
+      and the layouts here come from that document. Static analysis of the
+      VictronConnect app was used only to check them and supplies the few
+      points the document gets wrong or omits (the battery-current unavailable
+      value, the Smart Battery Protect offsets, record types 0x0E, 0x0F and
+      0xFF). keshavdv/victron-ble is the reference decoder. The per-device key
+      must still be read out of the VictronConnect app (device settings ->
+      Product Info).
 
   identification:
     manufacturer_data:
@@ -94,6 +134,12 @@ device:
     required: false
     confidence: "high"
     notes: >
+      Instant Readout is OFF by default. Turn it on in VictronConnect first:
+      accept the prompt shown on the first connection, or use the toggle near
+      the bottom of the Product info page. A unit that shows up in a scan but
+      sends no Instant Readout record has probably not had it enabled (inferred;
+      the manual does not say what a disabled unit broadcasts).
+
       Nothing to provision on the wire: pair/bond in VictronConnect once and read
       the per-device advertisement key out of the app (Product Info -> Instant
       Readout details). After that any scanner decodes the broadcasts. Changing
@@ -108,6 +154,9 @@ device:
         ble:
           pairing_required: false
         steps:
+          - action: "Connect to the product in VictronConnect and enable Instant Readout: tap \"Enable now\" if the app offers it, or open settings, the three-dots menu, Product info, and turn on the Instant Readout toggle near the bottom."
+            actor: "user"
+            expect: "Once enabled, VictronConnect's device list shows live readings under the product without connecting to it."
           - action: "In VictronConnect, open the device's Product Info and copy the Instant Readout advertisement key."
             actor: "user"
           - action: "Scan for company id 0x02E1 and decrypt the record with that key."
@@ -129,6 +178,13 @@ device:
         troubleshooting reaches for this after a firmware update fails to clear
         a fault, so it tends to be run by someone already frustrated and
         skipping steps.
+
+        The two PIN procedures are separate and clear only the Bluetooth PIN, for
+        an owner who cannot get into VictronConnect to read the key. Both set the
+        PIN to 000000, not to the random PIN printed on the product, so change it
+        afterwards. Expect to read the Instant Readout key out again: Victron
+        rotates it when the PIN is changed, and a reset probably counts, though
+        the vendor documents do not say so.
       procedures:
         - name: "Reset to defaults from VictronConnect, then remove power"
           glyph: "generic/on-screen-menu.svg"
@@ -146,6 +202,40 @@ device:
               actor: "user"
               timeout_seconds: 10
               expect: "At the next power-up the charger performs its initial automatic voltage detection."
+        - name: "Reset only the Bluetooth PIN with the PUK code"
+          glyph: "generic/on-screen-menu.svg"
+          verified: false
+          basis: "Victron's VictronConnect app manual, section 3.3 (resetting the PIN code)."
+          description: >
+            Resets the PIN only; the product's configuration is not touched.
+            Listed by the vendor for SmartSolar MPPT, SmartShunt, BMV-712 Smart,
+            Smart Battery Sense, Lithium Battery Smart / NG and the Blue Smart
+            chargers IP22, IP43 and IP67.
+          power_state: "on"
+          steps:
+            - action: "In VictronConnect's device list, open the three-dots menu beside the product and choose the option to reset the PIN code."
+              actor: "user"
+            - action: "Enter the PUK code from the label on the product."
+              actor: "user"
+              expect: "The PIN is now 000000."
+            - action: "Connect with PIN 000000, set a new PIN, and read the Instant Readout key again."
+              actor: "user"
+        - name: "Reset only the PIN on a VE.Direct Bluetooth Smart dongle"
+          glyph: "generic/hold-button.svg"
+          verified: false
+          basis: "Victron's VictronConnect app manual, section 3.3 (resetting the PIN code)."
+          description: >
+            For the VE.Direct Bluetooth Smart dongle only. Products with built-in
+            Bluetooth do not have this button.
+          hold_seconds: 5
+          power_state: "on"
+          indicator: "Both LEDs blink twice."
+          steps:
+            - action: "Hold the dongle's Clear PIN button for 5 seconds."
+              actor: "user"
+              expect: "Both LEDs blink twice and the PIN is now 000000."
+            - action: "Connect with PIN 000000, set a new PIN, and read the Instant Readout key again."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -263,7 +353,7 @@ payload_formats:
         bit_offset: 66
         unit: "A"
         scale: 0.001
-        description: "22-bit SIGNED, 0.001 A; raw 0x3FFFFF = unavailable before 22-bit sign extension."
+        description: "22-bit SIGNED, 0.001 A; raw 0x1FFFFF = unavailable (the value the vendor app tests); treat raw 0x3FFFFF as unavailable too (the value Victron's document prints, which would otherwise read as -0.001 A). Check both before 22-bit sign extension."
       - name: "consumed_ah"
         bit_offset: 88
         unit: "Ah"
@@ -279,6 +369,526 @@ payload_formats:
       - "Read the fields in order. aux_input_type occupies bits 64-65, so battery_current starts at bit 66, consumed_ah at bit 88, and state_of_charge at bit 108; these offsets are deliberately not byte-aligned."
       - "The example decodes to time_to_go 4660 min, voltage -12.00 V, alarm 0xFFFF (valid full mask), AUX 0xFFFF, selector 2 temperature 655.35 K = 382.20 C, current -123.456 A, consumed -1234.5 Ah and SOC 87.6 %. No alarm or AUX sentinel is applied."
       - "With aux_input_type 3, report no AUX value rather than decoding or applying a sentinel to aux_input. With selector 0, sign-extend the AUX starter value before multiplying by 0.01 V; selectors 1 and 2 are unsigned."
+  inverter_0x03:
+    description: >
+      Record type 0x03 (Inverter). An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "alarm_reason"
+        bit_offset: 8
+        bit_length: 16
+        description: "16-bit alarm bitmask; no unavailable value is documented."
+      - name: "battery_voltage"
+        bit_offset: 24
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit SIGNED, 0.01 V; raw 0x7FFF = unavailable before sign extension."
+      - name: "ac_apparent_power"
+        bit_offset: 40
+        bit_length: 16
+        unit: "VA"
+        scale: 1
+        description: "16-bit unsigned, 1 VA; raw 0xFFFF = unavailable."
+      - name: "ac_voltage"
+        bit_offset: 56
+        bit_length: 15
+        unit: "V"
+        scale: 0.01
+        description: "15-bit unsigned, 0.01 V; raw 0x7FFF = unavailable."
+      - name: "ac_current"
+        bit_offset: 71
+        bit_length: 11
+        unit: "A"
+        scale: 0.1
+        description: "11-bit unsigned, 0.1 A; raw 0x7FF = unavailable."
+  dcdc_converter_0x04:
+    description: >
+      Record type 0x04 (DC/DC converter). An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "charger_error"
+        bit_offset: 8
+        bit_length: 8
+        description: "8-bit charger error code; raw 0xFF = unavailable."
+      - name: "input_voltage"
+        bit_offset: 16
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit unsigned, 0.01 V; raw 0xFFFF = unavailable."
+      - name: "output_voltage"
+        bit_offset: 32
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit SIGNED, 0.01 V; raw 0x7FFF = unavailable before sign extension."
+      - name: "off_reason"
+        bit_offset: 48
+        bit_length: 32
+        description: "32-bit off-reason bitmask; no unavailable value is documented."
+  smart_lithium_0x05:
+    description: >
+      Record type 0x05 (SmartLithium). The vendor's table prints 0xFF as the
+      unavailable cell voltage, but the field is only 7 bits wide; its own
+      footnote and the vendor app use 0x7F. An LSB-first bitstream; bit_offset
+      is relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "bms_flags"
+        bit_offset: 0
+        bit_length: 32
+        description: "32-bit BMS flags; no unavailable value is documented."
+      - name: "error_flags"
+        bit_offset: 32
+        bit_length: 16
+        description: "16-bit SmartLithium error flags; no unavailable value is documented."
+      - name: "cell_1_voltage"
+        bit_offset: 48
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_2_voltage"
+        bit_offset: 55
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_3_voltage"
+        bit_offset: 62
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_4_voltage"
+        bit_offset: 69
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_5_voltage"
+        bit_offset: 76
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_6_voltage"
+        bit_offset: 83
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_7_voltage"
+        bit_offset: 90
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "cell_8_voltage"
+        bit_offset: 97
+        bit_length: 7
+        unit: "V"
+        scale: 0.01
+        value_offset: 2.60
+        description: "7-bit unsigned, 2.60 V + raw * 0.01 V; raw 0x00 = below 2.61 V, raw 0x7E = above 3.85 V, raw 0x7F = unavailable."
+      - name: "battery_voltage"
+        bit_offset: 104
+        bit_length: 12
+        unit: "V"
+        scale: 0.01
+        description: "12-bit unsigned, 0.01 V; raw 0xFFF = unavailable."
+      - name: "balancer_status"
+        bit_offset: 116
+        bit_length: 4
+        description: "4-bit balancer status code; raw 0xF = unavailable."
+      - name: "battery_temperature"
+        bit_offset: 120
+        bit_length: 7
+        unit: "C"
+        scale: 1
+        value_offset: -40
+        description: "7-bit unsigned, 1 C, offset -40 (value = raw - 40); raw 0x7F = unavailable."
+  inverter_rs_0x06:
+    description: >
+      Record type 0x06 (Inverter RS). Battery voltage comes before battery
+      current here, the reverse of 0x0B and 0x0C. An LSB-first bitstream;
+      bit_offset is relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "charger_error"
+        bit_offset: 8
+        bit_length: 8
+        description: "8-bit charger error code; raw 0xFF = unavailable."
+      - name: "battery_voltage"
+        bit_offset: 16
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit SIGNED, 0.01 V; raw 0x7FFF = unavailable before sign extension."
+      - name: "battery_current"
+        bit_offset: 32
+        bit_length: 16
+        unit: "A"
+        scale: 0.1
+        description: "16-bit SIGNED, 0.1 A; raw 0x7FFF = unavailable before sign extension."
+      - name: "pv_power"
+        bit_offset: 48
+        bit_length: 16
+        unit: "W"
+        scale: 1
+        description: "16-bit unsigned, 1 W; raw 0xFFFF = unavailable."
+      - name: "yield_today"
+        bit_offset: 64
+        bit_length: 16
+        unit: "kWh"
+        scale: 0.01
+        description: "16-bit unsigned, 0.01 kWh; raw 0xFFFF = unavailable."
+      - name: "ac_out_power"
+        bit_offset: 80
+        bit_length: 16
+        unit: "W"
+        scale: 1
+        description: "16-bit SIGNED, 1 W; raw 0x7FFF = unavailable before sign extension."
+  ac_charger_0x08:
+    description: >
+      Record type 0x08 (AC Charger). Victron's 2022 document marks this layout
+      as still to be determined; the current vendor app decodes exactly this
+      layout. An LSB-first bitstream; bit_offset is relative to the first bit of
+      the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "charger_error"
+        bit_offset: 8
+        bit_length: 8
+        description: "8-bit charger error code; raw 0xFF = unavailable."
+      - name: "battery_1_voltage"
+        bit_offset: 16
+        bit_length: 13
+        unit: "V"
+        scale: 0.01
+        description: "13-bit unsigned, 0.01 V; raw 0x1FFF = unavailable."
+      - name: "battery_1_current"
+        bit_offset: 29
+        bit_length: 11
+        unit: "A"
+        scale: 0.1
+        description: "11-bit unsigned, 0.1 A; raw 0x7FF = unavailable."
+      - name: "battery_2_voltage"
+        bit_offset: 40
+        bit_length: 13
+        unit: "V"
+        scale: 0.01
+        description: "13-bit unsigned, 0.01 V; raw 0x1FFF = unavailable."
+      - name: "battery_2_current"
+        bit_offset: 53
+        bit_length: 11
+        unit: "A"
+        scale: 0.1
+        description: "11-bit unsigned, 0.1 A; raw 0x7FF = unavailable."
+      - name: "battery_3_voltage"
+        bit_offset: 64
+        bit_length: 13
+        unit: "V"
+        scale: 0.01
+        description: "13-bit unsigned, 0.01 V; raw 0x1FFF = unavailable."
+      - name: "battery_3_current"
+        bit_offset: 77
+        bit_length: 11
+        unit: "A"
+        scale: 0.1
+        description: "11-bit unsigned, 0.1 A; raw 0x7FF = unavailable."
+      - name: "temperature"
+        bit_offset: 88
+        bit_length: 7
+        unit: "C"
+        scale: 1
+        value_offset: -40
+        description: "7-bit unsigned, 1 C, offset -40 (value = raw - 40); raw 0x7F = unavailable."
+      - name: "ac_current"
+        bit_offset: 95
+        bit_length: 9
+        unit: "A"
+        scale: 0.1
+        description: "9-bit unsigned, 0.1 A; raw 0x1FF = unavailable."
+  smart_battery_protect_0x09:
+    description: >
+      Record type 0x09 (Smart BatteryProtect). The vendor's table prints these
+      fields starting at bit 8 of the record, which overlaps the record header:
+      its printed offsets are 24 bits too low. The offsets here are corrected
+      and match what the vendor app reads. An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "output_state"
+        bit_offset: 8
+        bit_length: 8
+        description: "8-bit output state code; raw 0xFF = unavailable."
+      - name: "error_code"
+        bit_offset: 16
+        bit_length: 8
+        description: "8-bit error code; raw 0xFF = unavailable."
+      - name: "alarm_reason"
+        bit_offset: 24
+        bit_length: 16
+        description: "16-bit alarm bitmask; no unavailable value is documented."
+      - name: "warning_reason"
+        bit_offset: 40
+        bit_length: 16
+        description: "16-bit warning bitmask; no unavailable value is documented."
+      - name: "input_voltage"
+        bit_offset: 56
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit SIGNED, 0.01 V; raw 0x7FFF = unavailable before sign extension."
+      - name: "output_voltage"
+        bit_offset: 72
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit unsigned, 0.01 V; raw 0xFFFF = unavailable."
+      - name: "off_reason"
+        bit_offset: 88
+        bit_length: 32
+        description: "32-bit off-reason bitmask; no unavailable value is documented."
+  lynx_smart_bms_0x0a:
+    description: >
+      Record type 0x0A (Lynx Smart BMS). An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "error"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit BMS error code; the vendor document lists 0x0 as the unavailable value, so zero may mean either nothing to report or no data."
+      - name: "time_to_go"
+        bit_offset: 8
+        bit_length: 16
+        unit: "min"
+        scale: 1
+        description: "16-bit unsigned, 1 min; raw 0xFFFF = unavailable."
+      - name: "battery_voltage"
+        bit_offset: 24
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit SIGNED, 0.01 V; raw 0x7FFF = unavailable before sign extension."
+      - name: "battery_current"
+        bit_offset: 40
+        bit_length: 16
+        unit: "A"
+        scale: 0.1
+        description: "16-bit SIGNED, 0.1 A; raw 0x7FFF = unavailable before sign extension."
+      - name: "io_status"
+        bit_offset: 56
+        bit_length: 16
+        description: "16-bit IO status flags; the vendor document lists 0x0 as the unavailable value, so zero may mean either nothing to report or no data."
+      - name: "warnings_alarms"
+        bit_offset: 72
+        bit_length: 18
+        description: "18-bit warning and alarm flags; the vendor document lists 0x0 as the unavailable value, so zero may mean either nothing to report or no data."
+      - name: "state_of_charge"
+        bit_offset: 90
+        bit_length: 10
+        unit: "%"
+        scale: 0.1
+        description: "10-bit unsigned, 0.1 %; raw 0x3FF = unavailable."
+      - name: "consumed_ah"
+        bit_offset: 100
+        bit_length: 20
+        unit: "Ah"
+        scale: 0.1
+        description: "20-bit unsigned, 0.1 Ah; raw 0xFFFFF = unavailable. Negate the scaled value, after checking the unavailable value."
+      - name: "temperature"
+        bit_offset: 120
+        bit_length: 7
+        unit: "C"
+        scale: 1
+        value_offset: -40
+        description: "7-bit unsigned, 1 C, offset -40 (value = raw - 40); raw 0x7F = unavailable."
+  multi_rs_0x0b:
+    description: >
+      Record type 0x0B (Multi RS). Battery current comes BEFORE battery voltage
+      here and in 0x0C, unlike 0x06. An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "charger_error"
+        bit_offset: 8
+        bit_length: 8
+        description: "8-bit charger error code; raw 0xFF = unavailable."
+      - name: "battery_current"
+        bit_offset: 16
+        bit_length: 16
+        unit: "A"
+        scale: 0.1
+        description: "16-bit SIGNED, 0.1 A; raw 0x7FFF = unavailable before sign extension."
+      - name: "battery_voltage"
+        bit_offset: 32
+        bit_length: 14
+        unit: "V"
+        scale: 0.01
+        description: "14-bit unsigned, 0.01 V; raw 0x3FFF = unavailable."
+      - name: "active_ac_input"
+        bit_offset: 46
+        bit_length: 2
+        values: {"0": "AC in 1", "1": "AC in 2", "2": "not connected", "3": "unknown"}
+        description: "2-bit active AC input selector; 3 = unknown."
+      - name: "active_ac_input_power"
+        bit_offset: 48
+        bit_length: 16
+        unit: "W"
+        scale: 1
+        description: "16-bit SIGNED, 1 W; raw 0x7FFF = unavailable before sign extension."
+      - name: "ac_out_power"
+        bit_offset: 64
+        bit_length: 16
+        unit: "W"
+        scale: 1
+        description: "16-bit SIGNED, 1 W; raw 0x7FFF = unavailable before sign extension."
+      - name: "pv_power"
+        bit_offset: 80
+        bit_length: 16
+        unit: "W"
+        scale: 1
+        description: "16-bit unsigned, 1 W; raw 0xFFFF = unavailable."
+      - name: "yield_today"
+        bit_offset: 96
+        bit_length: 16
+        unit: "kWh"
+        scale: 0.01
+        description: "16-bit unsigned, 0.01 kWh; raw 0xFFFF = unavailable."
+  ve_bus_0x0c:
+    description: >
+      Record type 0x0C (VE.Bus). Battery current comes BEFORE battery voltage
+      here and in 0x0B, unlike 0x06. An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "device_state"
+        bit_offset: 0
+        bit_length: 8
+        description: "8-bit device state code; raw 0xFF = unavailable."
+      - name: "vebus_error"
+        bit_offset: 8
+        bit_length: 8
+        description: "8-bit VE.Bus error code; raw 0xFF = unavailable."
+      - name: "battery_current"
+        bit_offset: 16
+        bit_length: 16
+        unit: "A"
+        scale: 0.1
+        description: "16-bit SIGNED, 0.1 A; raw 0x7FFF = unavailable before sign extension."
+      - name: "battery_voltage"
+        bit_offset: 32
+        bit_length: 14
+        unit: "V"
+        scale: 0.01
+        description: "14-bit unsigned, 0.01 V; raw 0x3FFF = unavailable."
+      - name: "active_ac_input"
+        bit_offset: 46
+        bit_length: 2
+        values: {"0": "AC in 1", "1": "AC in 2", "2": "not connected", "3": "unknown"}
+        description: "2-bit active AC input selector; 3 = unknown."
+      - name: "active_ac_input_power"
+        bit_offset: 48
+        bit_length: 19
+        unit: "W"
+        scale: 1
+        description: "19-bit SIGNED, 1 W; raw 0x3FFFF = unavailable before sign extension."
+      - name: "ac_out_power"
+        bit_offset: 67
+        bit_length: 19
+        unit: "W"
+        scale: 1
+        description: "19-bit SIGNED, 1 W; raw 0x3FFFF = unavailable before sign extension."
+      - name: "alarm"
+        bit_offset: 86
+        bit_length: 2
+        values: {"0": "no alarm", "1": "warning", "2": "alarm", "3": "unavailable"}
+        description: "2-bit alarm level; raw 3 = unavailable."
+      - name: "battery_temperature"
+        bit_offset: 88
+        bit_length: 7
+        unit: "C"
+        scale: 1
+        value_offset: -40
+        description: "7-bit unsigned, 1 C, offset -40 (value = raw - 40); raw 0x7F = unavailable."
+      - name: "state_of_charge"
+        bit_offset: 95
+        bit_length: 7
+        unit: "%"
+        scale: 1
+        description: "7-bit unsigned, 1 %; raw 0x7F = unavailable."
+  dc_energy_meter_0x0d:
+    description: >
+      Record type 0x0D (DC Energy Meter). An LSB-first bitstream; bit_offset is
+      relative to the first bit of the decrypted body.
+    bit_order: "lsb_first"
+    fields:
+      - name: "monitor_mode"
+        bit_offset: 0
+        bit_length: 16
+        description: "16-bit SIGNED monitor mode code; no unavailable value is documented."
+      - name: "battery_voltage"
+        bit_offset: 16
+        bit_length: 16
+        unit: "V"
+        scale: 0.01
+        description: "16-bit SIGNED, 0.01 V; raw 0x7FFF = unavailable before sign extension."
+      - name: "alarm_reason"
+        bit_offset: 32
+        bit_length: 16
+        description: "16-bit alarm bitmask; no unavailable value is documented."
+      - name: "aux_input"
+        bit_offset: 48
+        bit_length: 16
+        description: "16-bit AUX value interpreted by aux_input_type; no unavailable value is documented."
+      - name: "aux_input_type"
+        bit_offset: 64
+        bit_length: 2
+        values: {"0": "AUX voltage", "2": "temperature", "3": "none"}
+        description: "2-bit AUX selector: 0 AUX voltage (signed int16 * 0.01 V), 2 temperature (unsigned * 0.01 K; subtract 273.15 for C), 3 no AUX / ignore aux_input. 1 is not defined for this record."
+      - name: "battery_current"
+        bit_offset: 66
+        bit_length: 22
+        unit: "A"
+        scale: 0.001
+        description: "22-bit SIGNED, 0.001 A; raw 0x1FFFFF = unavailable (the value the vendor app tests); treat raw 0x3FFFFF as unavailable too (the value Victron's document prints, which would otherwise read as -0.001 A). Check both before 22-bit sign extension."
 
 entities:
   - platform: "sensor"

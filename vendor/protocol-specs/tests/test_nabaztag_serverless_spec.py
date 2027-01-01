@@ -378,10 +378,11 @@ def test_device_local_routes_do_not_acquire_platform_prefix(spec, endpoints):
 
 def test_external_dependencies_are_separate_and_relay_secrets_stay_off_rabbit(spec, operations):
     external = spec["protocol_details"]["external_dependencies"]
-    assert set(external) == {"resource_fetch", "weather", "ntp", "ai"}
+    assert set(external) == {"resource_fetch", "weather", "text_to_speech", "ntp", "ai"}
     assert external["resource_fetch"]["requirement"].startswith("Plain HTTP only")
     assert "open-meteo" in external["weather"]["provider"]
-    assert "not specified" in external["ntp"]["provider"]
+    assert "pool.ntp.org" in external["ntp"]["provider"]
+    assert "translate.google.com" in external["text_to_speech"]["provider"]
     assert "Rabbit -> plain-HTTP LAN relay" in external["ai"]["direction"]
     secret_rule = external["ai"]["secret_rule"]
     for secret in ("OPENAI_API_KEY", "TTS_SIGNING_SECRET"):
@@ -422,6 +423,9 @@ def test_revised_bindings_are_consumable(spec):
         }
     assert set(spec["commands"]["nose_status"]["parameters"]["state"]["values"]) == {0, 1, 2, 3, 4}
     for entity in spec["entities"]:
+        if entity["platform"] == "binary_sensor":
+            assert "commands" not in entity and entity["state_path"]
+            continue
         for role in entity["commands"].values():
             command_name = role if isinstance(role, str) else role["command"]
             assert command_name in spec["commands"]
@@ -438,7 +442,9 @@ def test_forth_is_advanced_and_reboot_is_not_and_status_entities_are_not_invente
     assert "Left ear position" in entity_names
     assert "Right ear position" in entity_names
     assert "Nose status" in entity_names
-    assert spec["device"]["pairing"]["required"] == "unknown"
+    # The firmware accepts every route until an owner sets a password hash.
+    assert spec["device"]["pairing"]["required"] is False
+    assert spec["device"]["pairing"]["security_mode"] == "app_layer"
     assert spec["device"]["testing"]["status"] == "untested"
     assert spec["local_access"]["status"] == "firmware_replacement"
 

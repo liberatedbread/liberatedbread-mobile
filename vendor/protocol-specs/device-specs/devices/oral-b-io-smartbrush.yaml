@@ -40,21 +40,26 @@ device:
     brush >= 5 bytes, charger >= 10; the full brush advertisement is 15 bytes).
     Two device classes: Brush (FFxx UUIDs) and Charger (3Cxx UUIDs).
     Supports OTA firmware updates via dedicated characteristic set. P&G's
-    official firmware host fw.iot-dev.alchemy.codes (hardcoded in the app's
-    own strings) serves unauthenticated RSA-signed update manifests for model
+    official firmware host fw.iot-dev.alchemy.codes (the production base is
+    hardcoded in the app's code; its string resources hold only
+    validation-path URLs) serves unauthenticated RSA-signed update manifests
+    at https://fw.iot-dev.alchemy.codes/oralb/0xNNNN/0xNNNN.json for model
     bytes 0x0031 (SONOS IO), 0x0034 (iO4), 0x0035 (iO5) and 0x0036 (E-Platform
     = iO6-iO10): E-Platform/iO4/iO5 images are Silicon Labs Gecko Bootloader
-    GBL files, legacy SONOS images are TI CC2640 binaries; current firmware is
+    GBL files, legacy SONOS images are TI CC2640 binaries. A vendor image
+    filename names the iO4 part as EFR32BG22; the iO5 and E-Platform parts are
+    not established. Current firmware is
     E-Platform V82 and iO4/iO5 V36; the legacy SONOS firmware train tops
-    out at V50. China is served from a separate S3 host
-    (email-assets-271825783008-cn-north-1.s3.cn-north-1.amazonaws.com.cn).
+    out at V50. For the country codes CN, HK and MO the app uses
+    https://pg-fw.it-pg.com.cn with the same path pattern.
 
     Transport parameters (app v10.8.0 BLE SDK): the app negotiates a
     515-byte MTU on connect, requests CONNECTION_PRIORITY_HIGH (50 ms
     latency) for active sessions, and serializes commands per UUID — writes
     to the same characteristic are queued, different characteristics
-    interleave (RxJava command queue). Session/history data uses FF29 in a
-    write-then-notify pattern with timestamp-based sync.
+    interleave (RxJava command queue). For session/history data the app writes
+    a record selector to FF21, then reads FF29 (FF29 does not notify). The
+    latest record was also readable upstream without the FF21 write.
 
   # No local name prefix and no advertised service UUID: as the setup notes
   # below say, a scanner filtering on services never sees this brush at all.
@@ -75,8 +80,13 @@ device:
     confidence: medium
     notes: >
       The brush needs no provisioning. It advertises manufacturer-specific data
-      under P&G's manufacturer ID (0x00DC) whenever it is switched on, and
-      exposes its state and control characteristics to any client that connects.
+      under P&G's manufacturer ID (0x00DC) only while no client is connected,
+      and exposes its state characteristics to any client that connects. It
+      accepts one client at a time (app, charger or other), so a brush that
+      cannot be found is often one that something else already holds. It drops
+      an idle client after about 30 seconds, and a link made while docked
+      survives the brush being picked up. That connection behaviour was
+      captured upstream on one iO Series 10, not tested by this project.
       The Oral-B app's account is for storing brushing history in P&G's cloud;
       the brush is not bound to it.
 
@@ -104,10 +114,12 @@ device:
           - action: "Connect over GATT and discover the A0F0xxxx-5047-4D53-8208-4F72616C2D42 services."
             actor: client
           - action: >
-              Read the protocol version characteristic to select the right
-              command set — generations differ across V001 to V009.
+              Read the protocol version to select the right command set —
+              generations differ across V001 to V009. It is byte 1 of
+              a0f0ff02-5047-4d53-8208-4f72616c2d42, and also advertisement
+              byte 4.
             actor: client
-            expect: "A version string in the V001-V009 range."
+            expect: "One byte, a number from 1 to 9 (V001-V009)."
     factory_reset:
       applicable: true
       confidence: medium
@@ -167,7 +179,9 @@ device:
       requires_factory_reset: false
       notes: >
         The brush joins no network and holds no bond, so any client may connect
-        once the previous one disconnects.
+        once the previous one disconnects. It accepts one client and stops
+        advertising while that client is connected; an idle client is dropped
+        after about 30 seconds (observed upstream on one iO Series 10).
     credentials:
       wifi_passphrase_protection: not_applicable
       stored_on_device: []
@@ -191,10 +205,38 @@ services:
       Brush service. The iO Sense charger has its own recovered service,
       a0f03e00-5047-4d53-8208-4f72616c2d42, declared separately below; its 3Cxx
       characteristics do not belong in this brush service. Older (pre-iO)
-      brushes additionally expose FF01 DeviceID, FF02 DeviceInfo, FF03 UserID
-      and FF2A (purpose unknown), per MatrixEditor/oralb-io and
-      Bluetooth-Devices/oralb-ble; app v10 does not reference them.
+      brushes additionally expose FF03 UserID and FF2A (purpose unknown), per
+      MatrixEditor/oralb-io and Bluetooth-Devices/oralb-ble; app v10 does not
+      reference them. FF01 and FF02 are not pre-iO only: FF02 was captured on
+      an iO Series 10.
+
+      The split between this service, the configuration service a0f0ff20 and
+      the firmware-update service a0f0ff80 rests on one source, the protocol
+      reference in thomasgregg/oralb-ha. It lists FF01, FF02, FF04-FF0E and
+      FF29 here; FF21, FF22, FF25, FF26, FF2B and FF2D under a0f0ff20; FF81
+      and FF82 under a0f0ff80. The other members are placed by number range
+      only, and the service of FF10 is not recorded. Look characteristics up
+      by UUID across all three services rather than relying on the grouping.
     characteristics:
+      - uuid: "a0f0ff01-5047-4d53-8208-4f72616c2d42"
+        name: DeviceID
+        properties: ["read"]
+        description: The brush's own MAC address, in byte-reversed order
+        notes: "Owner identifier; redact from public fixtures. Reported."
+        format:
+          - {offset: 0, length: 6, name: "device_mac_reversed", type: "bytes", role: "identity", notes: "Reverse the six bytes to get the printed order."}
+      - uuid: "a0f0ff02-5047-4d53-8208-4f72616c2d42"
+        name: DeviceInfo
+        properties: ["read"]
+        description: Model identifier, protocol version and firmware revision, one byte each
+        notes: >
+          Captured upstream on an iO Series 10 as `36 08 52`: model 0x36,
+          protocol 8, firmware revision 0x52 (82). The model byte uses the
+          same codes as advertisement byte 5.
+        format:
+          - {offset: 0, length: 1, name: "model_id", type: "uint8", role: "identity"}
+          - {offset: 1, length: 1, name: "protocol_version", type: "uint8", role: "framing", notes: "1-9 for V001-V009; selects the layout of the version-dependent characteristics."}
+          - {offset: 2, length: 1, name: "firmware_revision", type: "uint8", role: "identity"}
       - uuid: "a0f0ff04-5047-4d53-8208-4f72616c2d42"
         name: DeviceState
         properties: ["read", "notify"]
@@ -228,7 +270,14 @@ services:
       - uuid: "a0f0ff06-5047-4d53-8208-4f72616c2d42"
         name: ButtonState
         properties: ["read", "notify"]
-        description: Power and mode button press events
+        description: Power and mode button flags, one byte each
+        notes: >
+          Two flags, not one none/power/mode code. The app needs at least two
+          bytes and checks power first; the captured idle value was four bytes,
+          `00 00 00 00`, and the last two are not explained. Reported.
+        format:
+          - {offset: 0, length: 1, name: "power_button_pressed", type: "uint8", values: {0: "not pressed", 1: "pressed"}}
+          - {offset: 1, length: 1, name: "mode_button_pressed", type: "uint8", values: {0: "not pressed", 1: "pressed"}}
       - uuid: "a0f0ff07-5047-4d53-8208-4f72616c2d42"
         name: BrushingMode
         properties: ["read", "notify"]
@@ -240,27 +289,79 @@ services:
       - uuid: "a0f0ff09-5047-4d53-8208-4f72616c2d42"
         name: ToothbrushQuadrant
         properties: ["read", "notify"]
-        description: Current quadrant coverage and progress
+        description: Timed pacer sector, seconds elapsed in it and the sector count
+        notes: >
+          The sector is the pacer's prompt, not where the brush is in the
+          mouth. It is zero-based here but one-based in advertisement byte 12.
+          Captured upstream; it normally notifies only when the pacer advances.
+        format:
+          - {offset: 0, length: 1, name: "pacer_sector", type: "uint8", values: {0: "sector 1", 1: "sector 2", 2: "sector 3", 3: "sector 4", 4: "sector 5", 5: "sector 6", 6: "sector 7", 7: "sector 8", 240: "no sectors defined", 255: "last sector"}}
+          - {offset: 1, length: 1, name: "sector_elapsed_seconds", type: "uint8", unit: "s", device_class: "duration"}
+          - {offset: 2, length: 1, name: "sector_count", type: "uint8", unit: "count", notes: "A hint only: it can be the number of schedule slots (8) rather than the sectors in use."}
       - uuid: "a0f0ff0a-5047-4d53-8208-4f72616c2d42"
         name: Smiley
         properties: ["read", "notify"]
-        description: Brushing quality feedback (1 byte face value)
+        description: Brushing quality feedback shown as a display face
+        notes: >
+          Off means the display is off, not a verdict on the session. Values
+          through 10 were captured upstream; 11 is reported.
+        format:
+          - {offset: 0, length: 1, name: "display_face", type: "uint8", values: {0: "off", 1: "standard", 2: "special 2", 3: "special 3", 4: "special 4", 5: "special 5", 6: "special 6", 7: "special 7", 8: "special 8", 9: "special 9", 10: "special 10", 11: "special 11"}}
       - uuid: "a0f0ff0b-5047-4d53-8208-4f72616c2d42"
         name: Pressure
         properties: ["read", "notify"]
-        description: Pressure sensor reading
+        description: Pressure state plus raw force and drive fields, little-endian
+        notes: >
+          The format is the 10-byte record used from protocol V006 (captured
+          upstream on protocol 8). On V001-V005 the value is a single byte of
+          flags instead: bit 7 high pressure, bit 6 motor speed reduced
+          (reported); do not decode that byte with this table.
+        format:
+          - {offset: 0, length: 1, name: "pressure_state", type: "uint8", values: {0: "low", 1: "normal", 2: "high"}}
+          - {offset: 1, length: 2, name: "sample_timestamp", type: "uint16", endianness: "little", role: "timestamp", notes: "Unit not established."}
+          - {offset: 3, length: 2, name: "force_raw", type: "int16", endianness: "little", notes: "Unit not established. Signed: it dips below zero as the motor starts, although the app reads it unsigned."}
+          - {offset: 5, length: 2, name: "oscillation_angle", type: "uint16", endianness: "little", scale: 0.01, unit: "deg", notes: "Hundredths of a degree on V008 and later. The app does not apply the scale on V006/V007."}
+          - {offset: 7, length: 2, name: "drive_target_raw", type: "uint16", endianness: "little", notes: "Encoding unknown."}
+          - {offset: 9, length: 1, name: "sample_identifier", type: "uint8", role: "framing"}
+      - uuid: "a0f0ff0c-5047-4d53-8208-4f72616c2d42"
+        name: Authentication-gated cache
+        properties: ["read", "write", "notify"]
+        description: Cache readable only after authentication; contents and authentication scheme unknown
+        notes: "Listed in the thomasgregg/oralb-ha reference but never exercised there. Reported."
       - uuid: "a0f0ff0d-5047-4d53-8208-4f72616c2d42"
         name: SensorData
         properties: ["read", "notify"]
-        description: Accelerometer/motion sensor data for position tracking
+        description: Accelerometer/motion sensor data for position tracking, about 30 Hz
+        notes: "20 bytes in one of two forms; see protocol_details.motion_data."
       - uuid: "a0f0ff0e-5047-4d53-8208-4f72616c2d42"
         name: DashboardDataStreamChunk
         properties: ["notify"]
-        description: Real-time dashboard data stream chunks
+        description: Batched motion/gyroscope dashboard stream, started through FF21
+        notes: "Framing and the start/cancel writes are in protocol_details.motion_data. Reconstructed, never captured."
       - uuid: "a0f0ff10-5047-4d53-8208-4f72616c2d42"
         name: AccessControl
         properties: ["write"]
         description: BLE access control and pairing management
+        notes: "Which service carries FF10 is not recorded; it is listed here as a placeholder."
+      - uuid: "a0f0ff29-5047-4d53-8208-4f72616c2d42"
+        name: SelectedData
+        properties: ["read"]
+        notes: >
+          Retained latest-session summary, also readable through the charger's
+          0x37 passthrough. Protocol 7/8 uses the 21-byte layout in
+          protocol_details.retained_session_ff29; protocol 6 differs. The
+          capture-tested direct client reads it after session settlement
+          without an FF21 control command. Its current protocol table marks
+          FF29 read-only and its notification list excludes FF29; no GATT
+          enumeration or capture establishes a notify property here.
+
+  - uuid: "a0f0ff20-5047-4d53-8208-4f72616c2d42"
+    name: Oral-B iO Configuration Service
+    notes: >
+      Brush settings. FF21, FF22, FF25, FF26, FF2B and FF2D are listed under
+      this service by one reference (thomasgregg/oralb-ha); FF23, FF24, FF27,
+      FF28, FF2C and FF2E are placed here by number range only.
+    characteristics:
       - uuid: "a0f0ff21-5047-4d53-8208-4f72616c2d42"
         name: Configure
         properties: ["read", "write", "notify"]
@@ -285,15 +386,15 @@ services:
           - {offset: 0, length: 1, name: "timezone_quarter_hours", type: "int8", scale: 0.25, unit: "h", notes: "Signed quarter-hour offset from UTC."}
       - uuid: "a0f0ff24-5047-4d53-8208-4f72616c2d42"
         name: BrushTimer
-        properties: ["read"]
+        properties: ["read", "write"]
         description: "Timer state flags (bitmask: prof, quad, tongue, timer)"
       - uuid: "a0f0ff25-5047-4d53-8208-4f72616c2d42"
         name: BrushModes
-        properties: ["read"]
+        properties: ["read", "write"]
         description: Available brushing modes bitmap
       - uuid: "a0f0ff26-5047-4d53-8208-4f72616c2d42"
         name: QuadrantTimer
-        properties: ["read"]
+        properties: ["read", "write"]
         description: Per-quadrant timing data
       - uuid: "a0f0ff27-5047-4d53-8208-4f72616c2d42"
         name: TongueTime
@@ -303,21 +404,19 @@ services:
         name: PressureConfiguration
         properties: ["write"]
         description: Pressure sensor config (visual signal, reduced speed)
-      - uuid: "a0f0ff29-5047-4d53-8208-4f72616c2d42"
-        name: SelectedData
-        properties: ["read"]
-        notes: >
-          Retained latest-session summary, also readable through the charger's
-          0x37 passthrough. Protocol 7/8 uses the 21-byte layout in
-          protocol_details.retained_session_ff29; protocol 6 differs. The
-          capture-tested direct client reads it after session settlement
-          without an FF21 control command. Its current protocol table marks
-          FF29 read-only and its notification list excludes FF29; no GATT
-          enumeration or capture establishes a notify property here.
       - uuid: "a0f0ff2b-5047-4d53-8208-4f72616c2d42"
         name: MyColor
         properties: ["read", "write"]
-        description: LED ring colour (RGB)
+        description: LED ring drive levels (red, green, blue) plus one unknown byte
+        notes: >
+          These are LED drive levels, not an sRGB colour: a white ring read
+          `44 cf 63` in the first three bytes on two handles (captured
+          upstream).
+        format:
+          - {offset: 0, length: 1, name: "red_drive_level", type: "uint8"}
+          - {offset: 1, length: 1, name: "green_drive_level", type: "uint8"}
+          - {offset: 2, length: 1, name: "blue_drive_level", type: "uint8"}
+          - {offset: 3, length: 1, name: "unknown_3", type: "uint8", role: "framing", notes: "Preserve it on a write."}
       - uuid: "a0f0ff2c-5047-4d53-8208-4f72616c2d42"
         name: ConfigureDashboard
         properties: ["write"]
@@ -325,31 +424,61 @@ services:
       - uuid: "a0f0ff2d-5047-4d53-8208-4f72616c2d42"
         name: RefillReminder
         properties: ["read", "write"]
-        description: Brush head replacement reminder
+        description: Brush head replacement reminder, little-endian
+        notes: >
+          The first five bytes were captured upstream. The app requires exactly
+          5 bytes below protocol V007 and 9 bytes from V007, where two more
+          uint16 values follow at offsets 5 and 7; their meaning is not
+          established (reported).
+        format:
+          - {offset: 0, length: 1, name: "refill_state", type: "uint8", notes: "Codes depend on the protocol version; not mapped here."}
+          - {offset: 1, length: 2, name: "days_remaining", type: "uint16", endianness: "little", unit: "d", no_reading: {values: {65535: "unavailable"}}}
+          - {offset: 3, length: 2, name: "brushing_seconds_remaining", type: "uint16", endianness: "little", unit: "s", device_class: "duration", no_reading: {values: {65535: "unavailable"}}}
       - uuid: "a0f0ff2e-5047-4d53-8208-4f72616c2d42"
         name: PostBrushingStatisticsConfiguration
-        properties: ["write"]
+        properties: ["read", "write"]
         description: Post-brushing statistics screen configuration
+
+  - uuid: "a0f0ff80-5047-4d53-8208-4f72616c2d42"
+    name: Oral-B iO Firmware Update Service
+    notes: >
+      Firmware update only; never write here from a general client. FF81 and
+      FF82 are listed under this service by one reference
+      (thomasgregg/oralb-ha); FF83-FF85 are placed here by number range only.
+      Byte values are in protocol_details.ota.
+    characteristics:
       - uuid: "a0f0ff81-5047-4d53-8208-4f72616c2d42"
         name: OTACommand
         properties: ["write"]
-        description: Firmware update command
+        description: Firmware update command, one byte with no payload (protocol_details.ota.commands)
       - uuid: "a0f0ff82-5047-4d53-8208-4f72616c2d42"
         name: OTAPayLoad
         properties: ["write"]
-        description: Firmware update data payload
+        description: Firmware update data payload (chunking in protocol_details.ota.payload)
       - uuid: "a0f0ff83-5047-4d53-8208-4f72616c2d42"
-        name: OTAVerify
-        properties: ["read"]
-        description: Firmware payload verification
+        name: Second firmware payload (legacy)
+        properties: ["write"]
+        description: Second firmware payload characteristic, used only by the legacy V004/V005 update path
+        notes: >
+          Not a verification read; no verify
+          characteristic is known. Reported.
       - uuid: "a0f0ff84-5047-4d53-8208-4f72616c2d42"
         name: OTAState
-        properties: ["notify"]
-        description: Firmware update state machine
+        properties: ["read", "notify"]
+        description: Firmware update state machine, one byte
+        format:
+          - {offset: 0, length: 1, name: "ota_state", type: "uint8", values: {0x00: "standby", 0x11: "initialized", 0x12: "verify size", 0x13: "ready for payload", 0x14: "paused", 0x15: "completed", 0x16: "completed, not charged", 0x1E: "app error", 0xEE: "error", 0xAA: "flash started", 0xFF: "flash confirmed"}}
       - uuid: "a0f0ff85-5047-4d53-8208-4f72616c2d42"
         name: OTATransferSize
-        properties: ["read"]
-        description: Firmware transfer block size
+        properties: ["read", "notify"]
+        description: Bytes received so far, little-endian u32; an error code while FF84 reports an error
+        notes: >
+          Not a block or chunk size. The client
+          compares it with the image length to decide when the upload is
+          finished. While FF84 is 0x1E or 0xEE the same four bytes are an error
+          code instead (protocol_details.ota.error_codes). Reported.
+        format:
+          - {offset: 0, length: 4, name: "bytes_received", type: "uint32", endianness: "little", unit: "bytes"}
 
   - uuid: "a0f03e00-5047-4d53-8208-4f72616c2d42"
     name: "Oral-B iO Sense charger service"
@@ -404,7 +533,11 @@ advertising:
     - byte_offset: 5
       name: device_type
       size: 1
-      description: Brush model variant (iO 4-10; no source names an iO3 byte)
+      description: >
+        Brush model code, the same byte as FF02 offset 0: 0x30, 0x31 and 0x32
+        generic iO, 0x34 iO4, 0x35 iO5, 0x36 the iO6-iO10 platform (0x36
+        captured upstream on an iO Series 10, the rest reported). It does not
+        tell iO6 to iO10 apart, and no source names an iO3 byte.
     - byte_offset: 6
       name: software_version
       size: 1
@@ -432,15 +565,21 @@ advertising:
     - byte_offset: 12
       name: brush_progress
       size: 1
-      description: Brushing progress — used to derive the smiley
+      description: >
+        Packed. Bits 0-2 are the pacer sector: 0 none, 1-6 that sector
+        (one-based, unlike the zero-based FF09), 7 last. Bits 3-5 are the
+        display face with FF0A's numbering, which only reaches 7 here.
     - byte_offset: 13
       name: quadrant_or_subtype
       size: 1
-      description: Quadrant completion (V001-V007) or device sub-type (V008/V009)
+      description: >
+        Sources disagree. Captured on protocol 8 as the seconds elapsed in the
+        current sector; the app's model calls it quadrant completion
+        (V001-V007) or device sub-type (V008/V009).
     - byte_offset: 14
       name: total_quadrants
       size: 1
-      description: Total quadrant count
+      description: Total sector count in the low three bits (mask 0x07)
   minimum_length: 5
 
 entities:
@@ -487,27 +626,45 @@ features:
       transport: "ble"
       image:
         signing: "unknown"
-        algorithm: "unknown"
+        algorithm: "ecdsa_p256"
+        encrypted: false
         source: "public_url"
         format: "Silicon Labs Gecko Bootloader GBL (E-Platform, iO4, iO5); TI CC2640 binary (legacy SONOS)."
         notes: >
           P&G's firmware host https://fw.iot-dev.alchemy.codes serves
           update manifests without authentication for model bytes 0x0031
           (SONOS IO), 0x0034 (iO4), 0x0035 (iO5) and 0x0036 (E-Platform =
-          iO6-iO10); China uses a separate S3 host (device.notes). The
-          manifests are RSA-signed, and MatrixEditor/oralb-io ships the P&G
-          public key that verifies them — that is the app's check. Whether
-          the brush's own bootloader verifies the image (a GBL can carry an
-          ECDSA signature and AES encryption) is not established.
+          iO6-iO10), at <base>/oralb/0xNNNN/0xNNNN.json. For the country codes
+          CN, HK and MO the base is https://pg-fw.it-pg.com.cn.
+
+          `algorithm` describes the GBL images: the production files carry an
+          ECDSA-P256 signature and no encryption. The TI images are one byte
+          0x01, a 256-byte block (RSA-2048 judging by its size only) and a
+          plaintext body. Whether either bootloader enforces its signature is
+          not established, so `signing` stays unknown.
+
+          A manifest is JSON, then a `---------- SIGNATURE ----------` line,
+          then a base64 SHA256WithRSA signature over the JSON.
+          MatrixEditor/oralb-io ships the P&G public key that verifies it. Each
+          image is gated by circuit-board (PCBA) code, hardware configuration,
+          minimum installed version, bootloader, second-controller,
+          info-sector, memory-map and media-content versions and country, and
+          carries an MD5 of the file. The app does all of this checking, so a
+          client that ignores the gates risks putting a mismatched image on the
+          handle. The user has to confirm on the handle for the update to
+          finish.
       enter:
         how: "unknown"
         notes: >
-          The update runs over vendor characteristics inside the one brush
-          service a0f0ff00-…: OTACommand a0f0ff81 (write), OTAPayLoad
-          a0f0ff82 (write), OTAVerify a0f0ff83 (read), OTAState a0f0ff84
-          (notify) and OTATransferSize a0f0ff85 (read). The command bytes
-          that start an update are not recorded in this spec;
+          The update runs over vendor characteristics in the
+          a0f0ff80-… service: a0f0ff81 takes one-byte commands (write),
+          a0f0ff82 the image (write), a0f0ff83 a second image stream on the
+          legacy V004/V005 path only (write), a0f0ff84 reports the state (read,
+          notify) and a0f0ff85 the bytes received so far or an error code
+          (read, notify). The byte values are in protocol_details.ota, from
+          static analysis and never sent by this project.
           MatrixEditor/oralb-io ships a working OTA client.
+      services: ["a0f0ff80-5047-4d53-8208-4f72616c2d42"]
       dfu_mode:
         notes: "No update-mode name, address or advertisement is recorded."
       recovery:
@@ -516,14 +673,53 @@ features:
       notes: >
         A vendor protocol carrying another stack's image: the GBL files are
         Silicon Labs format but travel over P&G's own characteristics, not
-        the Silicon Labs OTA service. dfu.services is omitted because the
-        OTA characteristics share a0f0ff00 with every ordinary brush
-        characteristic; a GATT explorer should treat a0f0ff81-a0f0ff85 as
-        the update path and never write them.
+        the Silicon Labs OTA service. A GATT explorer should treat
+        a0f0ff81-a0f0ff85 as the update path and never write them, whichever
+        service they turn up in: the a0f0ff80 grouping rests on one reference.
 
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
+  ota:
+    verification: "reported"
+    notes: >
+      From static analysis; no byte here has been sent by this project. Never
+      write these from a general client: an interrupted or mismatched update
+      has no established recovery.
+    path_by_protocol: {V001-V003: "not supported by the app", V004-V005: "legacy", V006-V009: "current"}
+    commands:
+      characteristic: "a0f0ff81-5047-4d53-8208-4f72616c2d42"
+      length_bytes: 1
+      values: {0x00: "standby", 0x11: "initialize", 0x12: "size verified (legacy path only)", 0x13: "finish upload (current path only)", 0x1A: "flash firmware", 0x1B: "reset", 0x1E: "error"}
+    payload:
+      characteristic: "a0f0ff82-5047-4d53-8208-4f72616c2d42"
+      current_path: "V006+: 244-byte chunks in file order; the last chunk is padded to 244 bytes with 0xFF."
+      legacy_path: "V004/V005: the image is split between FF82 and FF83."
+    completion: "Finish upload (0x13) is sent once FF85 reaches the image length."
+    error_codes:
+      characteristic: "a0f0ff85-5047-4d53-8208-4f72616c2d42"
+      encoding: "uint32 little-endian, valid only while FF84 is 0x1E or 0xEE"
+      values: {0xE2A55ED1: "invalid signature"}
+
+  motion_data:
+    ff0d:
+      verification: "confirmed upstream, not by this project"
+      length_bytes: 20
+      endianness: "little"
+      standard_form: "Four 5-byte samples: uint16 timestamp, int8 x, int8 y, int8 z."
+      gyro_form: "Bytes 18-19 are 10 80. Two 8-byte records at offsets 0 and 8, newest first: uint16 timestamp, int8 gyro x/y/z, int8 motion x/y/z."
+      notes: "Timestamp and axis units are not established. Check bytes 18-19 before choosing a form."
+    ff0e_stream:
+      verification: "reported"
+      basis: "Reconstructed from the vendor app by thomasgregg/oralb-ha; never captured."
+      start_hex: "38 <session_hi> <session_lo> <divider> 00"
+      cancel_hex: "38 00 00"
+      control_characteristic: "a0f0ff21-5047-4d53-8208-4f72616c2d42"
+      session_id: {endianness: "big", min: 1, max: 65535}
+      divider_values: {0: "full rate", 2: "half rate", 4: "quarter rate"}
+      notification: "[status, record_count, records...], each record 8 bytes in the ff0d gyro_form layout"
+      status_values: {0xF0: "invalid session", 0x01: "first package", 0x02: "packages pending", 0x08: "last package"}
+
   charger_advertisement:
     full_packet_bytes: 18
     manufacturer_value_bytes: 14
@@ -573,6 +769,7 @@ protocol_details:
       "1b": "timezone"
       "1e": "firmware"
       "1f": "uptime"
+      "20": "free heap"
       "25": "hardware"
       "26": "server mode"
       "30": "brightness"
@@ -589,6 +786,31 @@ protocol_details:
       "42": "night light"
       "44": "clock text"
       "46": "brush paired"
+    live_session_signal: >
+      Use brush status (0x33), not session status (0x3a), to tell whether a
+      session is running. On charger firmware 0.3.4 session status sometimes
+      stayed inactive for a whole 77-second session while brush status showed
+      pre-run (captured upstream).
+    brush_data:
+      command: "39"
+      returned_length_bytes: 64
+      offsets: "Counted after removing the two-byte [command, operation] header"
+      fields:
+        - {offset: 16, length: 1, name: "model_id", type: "uint8"}
+        - {offset: 39, length: 1, name: "protocol_version", type: "uint8"}
+        - {offset: 40, length: 1, name: "software_version", type: "uint8"}
+        - {offset: 41, length: 1, name: "hardware_version", type: "uint8"}
+        - {offset: 43, length: 1, name: "bootloader_version", type: "uint8"}
+        - {offset: 46, length: 1, name: "media_content_version", type: "uint8"}
+        - {offset: 47, length: 1, name: "hardware_configuration", type: "uint8"}
+        - {offset: 49, length: 1, name: "memory_map_version", type: "uint8"}
+        - {offset: 52, length: 1, name: "info_sector_version", type: "uint8"}
+        - {offset: 59, length: 1, name: "second_controller_version", type: "uint8"}
+      display_firmware: "Zero-padded decimal second_controller.software.media_content; 0, 82 and 26 show as 00.82.26"
+      notes: >
+        Paired-brush identity and versions, not brushing history. The bytes in
+        between include the brush MAC and device UUID; redact them from public
+        fixtures. Captured upstream.
     boundaries: >
       These native IDs are read-only observations, not permission for
       POST/EXECUTE. Wi-Fi provisioning credential sequencing, durable upload
@@ -785,8 +1007,24 @@ evidence:
     covering an iO Series 10 with iO Sense on firmware 0.3.4. Its 488 tests
     passed. This is independent upstream capture evidence, not a physical test
     performed by this project.
+  artifacts:
+    - type: "fcc_filing"
+      artifact: "FCC ID USQ3758, Braun GmbH, granted 2020-01-02 (DTS, 2402-2480 MHz)"
+      url: "https://fccid.co/fcc/USQ3758"
+      description: "Electric toothbrush with Bluetooth LE. The user manual names it Oral-B iO, handle type 3758, charger type 3768."
+    - type: "fcc_filing"
+      artifact: "FCC ID USQ3768, Braun GmbH, granted 2020-01-05 (Part 18 consumer device)"
+      url: "https://fccid.co/fcc/USQ3768"
+      description: "The iO inductive charger, type 3768, filed under Part 18 with no Bluetooth or Wi-Fi radio."
+    - type: "fcc_filing"
+      artifact: "FCC ID USQ3786, Braun GmbH, granted 2023-02-19 (DTS)"
+      url: "https://fccid.co/fcc/USQ3786"
+      description: "Power toothbrush charger with a 2.4 GHz radio. The user manual names it the iOsense charger."
   remaining_unknowns:
-    - "Wi-Fi provisioning credential payloads and sequencing, charger durable upload queue enumeration, and firmware-container decryption"
+    - "Whether the brush bootloader (Silicon Labs or TI) enforces the image signature"
+    - "GATT service placement of FF10, and of the characteristics placed by number range"
+    - "Advertisement byte 13: elapsed sector seconds in the capture, completion or sub-type in the app's model"
+    - "Wi-Fi provisioning credential payloads and sequencing, charger durable upload queue enumeration, and charger firmware-container decryption"
     - "Protocol-6 FF29 layout, current/capacity units in ServiceDataA/B, and physical meaning of the second drive-target word"
     - "Hardware confirmation across other brush and charger firmware generations"
 
@@ -815,7 +1053,7 @@ helpful_urls:
     description: "Where that parser runs in production."
   - title: "Oral-B firmware host"
     url: "https://fw.iot-dev.alchemy.codes"
-    description: "The official firmware host hardcoded in the vendor app."
+    description: "The official firmware host hardcoded in the vendor app's code."
   - title: "Oral-B iO Series 9 user manual (PDF)"
     url: "https://m.media-amazon.com/images/I/81LQHI5cS6L.pdf"
     kind: "manual"

@@ -4,8 +4,10 @@
 
 device:
   name: "NIIMBOT D110 / B21 Thermal Label Printer"
-  manufacturer: "NIIMBOT (Wuhan Jingchen Intelligent Identification Technology Co., Ltd., FCC ID 2ARXB)"
+  manufacturer: "NIIMBOT (Wuhan Jingchen Intelligent Identification Technology Co., Ltd., FCC grantee code 2ARXB)"
   manufacturer_status: "unsupported"
+  companion_apps:
+    - {name: "NIIMBOT", package: "com.gengcon.android.jccloudprinter", role: "primary", platform: "android"}
   testing:
     status: untested
   protocol: "ble"
@@ -73,17 +75,29 @@ device:
     discovery dynamically.
 
     FIRMWARE / ECOSYSTEM (verified 2026-07-31): the community archive
-    fw.niim.blue hosts original, unmodified official firmware (D110 up to
-    v13.15, B21 up to v1.31); D110 images are raw (base 0x01010000) and
-    newer files carry a 0x18-signature header with length + CRC32 fields.
-    D110 MCU is a YiCHiP YC3121-d (D110_M: YC3122-L, refuses downgrades).
+    fw.niim.blue hosts original, unmodified official firmware. D110: stable
+    v13.15, testing v13.16 (the same build with only the version number
+    changed). B21: stable v1.31, testing v12.03 for the B21-C2B. All of
+    these are raw images: the 0x18-signature header with length + CRC32
+    fields belongs to newer models such as the D110_M, and none of the 18
+    archived D110 and B21 images has it. Most D110 builds are for a YiCHiP
+    YC3121 (base 0x01010000); the testing-channel builds 10.03, 11.02 and
+    11.03 are for a Barrot BR8051A01B and have a different image layout.
+    Whether any D110 was sold with the Barrot chip is not established.
+    D110_M: YC3122-L, refuses downgrades.
     The vendor cloud API is live without auth:
     POST print.niimbot.com/api/firmware/machineCascadeDetail returns
     per-model characteristics. Newer "v4" models (D110_M, B21_PRO, D11_H)
     use a different print task — 9-byte PrintStart, 13-byte SetPageSize,
     no PageStart — so the uniform-protocol assumption is aging. Consumable
     lock-in: paper/ribbon RFID tags (RfidInfo 0x1A/0x1C, WriteRFID 0x70,
-    AntiFake 0x0B) plus a region lock are documented on the wiki.
+    AntiFake 0x0B) plus a region lock are documented on the wiki. Of those
+    commands, D110 firmware 13.15 handles 0x1A and 0x0B but not 0x1C or
+    0x70 (static reading of that one build).
+
+    FCC: the D110 is filed as 2ARXB-D110 (granted 2021-05-10) and again as
+    2ARXB-D110A (granted 2022-09-19). The D110A unit's label also reads
+    "NIIMBOT D110", so it is a second filing, not a separate model name.
 
     CONFIDENCE: HIGH for packet format, checksum algorithm, command IDs,
     PrintStart/SetPageSize variants, bitmap row encoding, and heartbeat
@@ -242,14 +256,23 @@ features:
         signing: "unknown"
         source: "public_url"
         format: >
-          Raw application image (D110 base address 0x01010000); newer files
-          carry the 0x18-signature header with length and CRC32 fields
-          described in device.notes.
+          Raw application image (base address 0x01010000 on the D110's YC3121
+          builds only; the Barrot builds are laid out differently). The
+          0x18-signature header with length and CRC32 fields belongs to newer
+          models such as the D110_M; none of the 18 archived D110 and B21
+          images has it.
         notes: >
           The community archive https://fw.niim.blue hosts original,
-          unmodified official images (D110 up to v13.15, B21 up to v1.31).
-          Whether the bootloader checks anything beyond the CRC32 is not
-          established. The D110_M (YC3122-L) refuses downgrades.
+          unmodified official images: D110 stable v13.15 and testing v13.16
+          (only the version number differs), B21 stable v1.31 and testing
+          v12.03 (for the B21-C2B). Most D110 images are for a YiCHiP YC3121,
+          but testing-channel 10.03, 11.02 and 11.03 are for a Barrot
+          BR8051A01B (marker "8051A01B" at file offset 0xFF0). Do not send an
+          image for one chip to a printer with the other: that they are not
+          interchangeable is inferred from the chips and layouts, not tested.
+          The D110 13.15 application checks a CRC32 of the image; whether the
+          bootloader checks anything more is not established. The D110_M
+          (YC3122-L) refuses downgrades.
       enter:
         how: "unknown"
         notes: >
@@ -258,15 +281,26 @@ features:
           minor version, answered by 0xF6. The image then goes in a CRC32
           variant of the envelope — 55 55 <cmd> <index u16 BE> <len> <data>
           <crc32 u32 BE> AA AA — for 0x91 FirmwareCrc, 0x9B FirmwareChunk,
-          0x9C no more chunks and 0x92 FirmwareCommit. None of it is declared
-          as a command: the sequence has not been run here, and a client that
-          builds it must treat it as advanced.
+          0x9C no more chunks and 0x92 FirmwareCommit.
+          The printer drives the transfer, with four packets of its own in
+          the same CRC32 envelope: 0x90 asks for the image CRC (answer with
+          0x91), 0x9A asks for the chunk whose number is in the index field
+          (answer with 0x9B, or 0x9C when the image is finished), 0x9D gives
+          the check result (one byte, 1 = match, 0 = mismatch; send 0x92 only
+          after a 1) and 0x9E the final result (one byte, 1 = success, 0 =
+          failure or timeout). niimbluelib sends 200-byte chunks.
+          0x91 carries the CRC32 of the whole image as u32 big-endian: the
+          standard reflected IEEE CRC32 (init 0xFFFFFFFF, final complement).
+          The D110 13.15 application compares it with the image it received
+          when 0x9C arrives. None of it is declared as a command: the sequence
+          has not been run here, and a client that builds it must treat it as
+          advanced.
       recovery:
         interrupted: "unknown"
       verification: "reported"
       notes: >
-        From MultiMote/niimbluelib and the fw.niim.blue archive; not
-        exercised by this project. The same packet protocol also runs over
+        From MultiMote/niimbluelib, the fw.niim.blue archive and static
+        reading of the D110 13.15 image; not exercised by this project. The same packet protocol also runs over
         Bluetooth Classic serial (SPP) and USB serial, and whether the
         upgrade packet works on those transports is not established. The
         print service carries every ordinary command too, so it is not
@@ -446,6 +480,31 @@ services:
                 auto: "xor_checksum"
                 checksum_start: 2
                 description: "XOR of cmd, len and data; encoder-filled."
+          cancel_print:
+            description: "0xDA CancelPrint — cancels the running job. Replies 0xD0 with data 1."
+            verification: "reported"
+            value: [0x55, 0x55, 0xDA, 0x01, 0x01, 0xDA, 0xAA, 0xAA]
+          get_info:
+            description: "0x40 PrinterInfo — reads one printer property. Replies 0x40 + key (key 8 answers as 0x48); layouts in protocol_details.niimbot_info_replies."
+            verification: "reported"
+            template: [0x55, 0x55, 0x40, 0x01, "{key}", "{checksum}", 0xAA, 0xAA]
+            parameters:
+              key:
+                type: "uint8"
+                allowed: [1, 3, 7, 8, 9, 10, 11, 12, 13, 15]
+                labels: ["density", "label type", "auto-shutdown time", "model id", "software version", "charge level", "serial number", "hardware version", "Bluetooth address", "area"]
+                default: 8
+                description: "Property to read. These are the keys D110 firmware 13.15 answers; it replies 0x00, not supported, to any other, including niimbluelib's 2 (speed), 6 (language) and 14 (print mode)."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 2
+                description: "XOR of cmd, len and data; encoder-filled."
+          rfid_info:
+            description: "0x1A RfidInfo — reads the RFID tag on the loaded label roll. Replies 0x1B; layout in protocol_details.niimbot_info_replies."
+            verification: "reported"
+            value: [0x55, 0x55, 0x1A, 0x01, 0x01, 0x1A, 0xAA, 0xAA]
+            notes: "Reports the roll's tag, not paper presence: plain paper has no tag."
         notes: >
           Single characteristic for command writes AND responses/heartbeat
           notifications on most models (niimbluelib selects the char requiring
@@ -552,7 +611,9 @@ entities:
       Unbound: the D110's 10-byte heartbeat reply has no paper byte
       (niimbluelib reports paper only for the 13-, 19- and 20-byte replies
       of other models), so on the namesake model this reading cannot be
-      produced. Declared so the gap is visible; see remaining_unknowns.
+      produced. rfid_info is not a substitute: it reports the roll's RFID
+      tag and its counters, and plain paper has no tag. Declared so the gap
+      is visible; see remaining_unknowns.
 
 protocol_details:
   niimbot_print_task:
@@ -634,6 +695,31 @@ protocol_details:
       0x86 PrinterCheckLine ([row u16][0x01]) at rows 199, 399, … (every
       200th row; the printer answers 0xD3) is optional in niimbluelib and
       off by default; not part of this task.
+  niimbot_info_replies:
+    source: >
+      Static reading of the D110 13.15 firmware image, checked against
+      MultiMote/niimbluelib (MIT). Reported, not run by this project, and
+      other firmware builds were not read.
+    get_info: >
+      Reply id 0x40 + key, one property per reply; every two-byte value is
+      u16 big-endian. Key 8, model id: the D110 answers 09 00 = 2304 (a D11
+      is 512). Key 9, software version: on the D110, hundredths, so 05 23 =
+      1315 = 13.15; niimbluelib warns that the version format varies between
+      models, so do not decode another model this way. Key 10, charge level:
+      one byte, the same 0-4 step as charge_level in the heartbeat. Key 13,
+      Bluetooth address: 6 bytes.
+    rfid_info: >
+      Reply id 0x1B. No tag: one data byte, 0. Tag present, in order:
+      [tag id, 8 bytes][barcode length u8][barcode][serial length u8]
+      [serial][total u16 BE][used u16 BE][label type u8]. The names total and
+      used are niimbluelib's; it also accepts a trailing u16 capacity, which
+      the D110 does not send.
+    other_commands: >
+      Also handled by D110 13.15, not declared as commands here: 0x27
+      SetAutoShutdownTime (one byte, 1-4) replies 0x37 with 1, or 0 when out
+      of range; 0x58 SoundSettings replies 0x68 with three bytes [operation,
+      item, state]; 0xA5 PrinterStatusData replies 0xB5 with two bytes; 0x54
+      RfidSuccessTimes replies 0x64 with four bytes; 0x0B replies 0x0C, paged.
 
 helpful_urls:
   - title: "MultiMote/niimbluelib"
@@ -655,6 +741,9 @@ remaining_unknowns:
     assigns that version) and for the 384-dot B21S, but whether a given D11
     is one of those is only known from its firmware reply; the print
     surface is scoped to the D110 until a D11 has been identified that way.
+    Per niimbluelib that takes two readings: model id 512 from get_info
+    key 8, and the protocol version from the connect reply (0xC2 data 2 =
+    v1; data 3 = ask with 0xA5). No D11 has been read here.
   - >
     The whole print task is reported from niimbluelib, not run here: reply
     timing, whether rows need more pacing over BLE than niimbluelib's 10 ms
@@ -686,4 +775,6 @@ remaining_unknowns:
   - >
     Paper presence is not in the D110 heartbeat reply at all, so the Paper
     entity has nothing to bind on the namesake model; whether the D110
-    reports it through another query is not established.
+    reports it through another query is not established. rfid_info does not
+    settle it: it reports the roll's RFID tag and counters, not whether
+    paper is loaded.

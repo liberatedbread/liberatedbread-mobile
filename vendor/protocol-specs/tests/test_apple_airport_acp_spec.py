@@ -191,6 +191,7 @@ def test_session_key_example_is_pbkdf2(acp):
     enc = acp["session_encryption"]
     ex = enc["example"]
     k = bytes.fromhex(ex["K"])
+    assert len(k) == 40  # MGF1-SHA1 of S, not a bare 20-byte SHA-1
     salt0 = bytes.fromhex("F072FA3F66B410A135FAE8E6D1D43D5F")
     salt1 = bytes.fromhex("BD0682C9FE79325BC73655F4174B996C")
     assert "F072FA3F66B410A135FAE8E6D1D43D5F, 5 iterations" in enc["client_to_server"]

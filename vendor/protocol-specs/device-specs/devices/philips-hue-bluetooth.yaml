@@ -37,6 +37,10 @@ device:
     type-length-value entries, plus a fade time and effects, and reports the
     whole state back. The vendor app uses 0007; open clients use both.
 
+    A light that has joined a bridge is reported (HueBLE) to stay visible and
+    controllable over Bluetooth. The Hue app will not set it up over Bluetooth
+    if that app knows the bridge.
+
   identification:
     service_uuids:
       - "0000fe0f-0000-1000-8000-00805f9b34fb"
@@ -97,7 +101,7 @@ device:
             expect: "At least 01 01 <on> 02 01 <brightness>. A refusal means there is no bond."
     factory_reset:
       applicable: true
-      confidence: "low"
+      confidence: "medium"
       effect: >
         Drops every bond and the settings on the light. A light bonded to
         another phone or a voice assistant may need it before it will bond again.
@@ -107,10 +111,60 @@ device:
           basis: >
             The vendor app offers a reset for a light it is bonded to, and
             hue-ble-ctl's README tells users to reset there when every value
-            reads empty.
+            reads empty. Signify's support article on factory resetting Hue
+            lights gives the path.
           steps:
-            - action: "In the Hue app, open the light's settings and reset it."
+            - action: "In the Hue app in Bluetooth mode, open Settings, then Lights, and choose the light."
               actor: "user"
+            - action: "Tap Reset."
+              actor: "user"
+        - name: "Reset with a Hue dimmer switch"
+          verified: false
+          basis: >
+            Signify's support article on factory resetting Hue lights. It covers
+            Hue lights in general, not only the Bluetooth ones.
+          hold_seconds: 10
+          indicator: "The light flashes."
+          steps:
+            - action: "Disconnect the light from power and connect it again."
+              actor: "user"
+              notes: "The reset works only within 30 minutes of this."
+            - action: "Hold the dimmer switch near the light, and press and hold its top and bottom buttons together for at least 10 seconds."
+              actor: "user"
+              expect: "The light flashes."
+            - action: "Release the buttons after the light flashes."
+              actor: "user"
+        - name: "Reset with a Hue Tap dial switch"
+          verified: false
+          basis: >
+            Signify's support article on factory resetting Hue lights. It covers
+            Hue lights in general, not only the Bluetooth ones.
+          hold_seconds: 10
+          indicator: "The light flashes."
+          steps:
+            - action: "Disconnect the light from power and connect it again."
+              actor: "user"
+              notes: "The reset works only within 30 minutes of this."
+            - action: "Hold the Tap dial switch near the light, and press and hold the Setup button on its back for at least 10 seconds."
+              actor: "user"
+              expect: "The light flashes."
+            - action: "Release the button after the light flashes."
+              actor: "user"
+        - name: "Reset by serial number in the Hue app"
+          verified: false
+          basis: >
+            Signify's support article on factory resetting Hue lights. It does
+            not say whether this route needs a bridge.
+          indicator: "The light flashes and appears in the app."
+          steps:
+            - action: "Find the six-character serial number (0-9, A-F) on the light or on a tag on its cord."
+              actor: "user"
+              notes: "There is never a letter O; it is always a zero."
+            - action: "In the Hue app, open Settings, then Lights, and tap the plus button."
+              actor: "user"
+            - action: "Choose to use a serial number, enter it, add it and search."
+              actor: "user"
+              expect: "The light flashes, which means it has been reset."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -144,6 +198,24 @@ device:
           steps:
             - action: "Switch the light off and on again at the wall."
               actor: "user"
+        - name: "Hue Go: use the button on the bottom"
+          verified: false
+          basis: "The vendor app's pairing instructions, which do not say which Hue Go generation."
+          hold_seconds: 10
+          indicator: "The light blinks."
+          steps:
+            - action: "Press and hold the button on the bottom for 10 seconds."
+              actor: "user"
+              expect: "The light blinks."
+            - action: "Press the button again to turn the light back on."
+              actor: "user"
+        - name: "Smart plug: unplug it and plug it back in"
+          verified: false
+          basis: "The vendor app's pairing instructions."
+          applies_to: ["Smart plug"]
+          steps:
+            - action: "Remove the plug from the wall socket, then plug it back in."
+              actor: "user"
     notes: >
       No PIN is shown. Some hosts are asked to confirm, and the client can accept
       for the user. Reads and writes made while bonding is in progress fail, so
@@ -158,6 +230,10 @@ device:
       notes: "LCA006 for one. Adds 0004 and 0005."
     - model: "Gradient"
       notes: "Reported to use colour or a gradient, never a colour temperature. Its gradient entry is not decoded."
+    - model: "Smart plug"
+      notes: >
+        On and off only. 0003, 0004 and 0005 are expected to be absent, but no
+        GATT listing of a plug has been seen.
 
 services:
   - uuid: "932c32bd-0000-47a2-835a-a8d455b859dd"
@@ -165,7 +241,10 @@ services:
     notes: >
       Needs a bond. Which characteristics exist depends on the model, so check
       before offering a control. 0001 (reads empty) and 0006 (refuses reads,
-      perhaps identify) are not understood.
+      perhaps identify) are not understood. The vendor app also names
+      932c32bd-a007-47a2-835a-a8d455b859dd, which perhaps describes the effects
+      and gradients a model supports. It is not decoded, and a published LWA001
+      listing does not have it.
     characteristics:
       - uuid: "932c32bd-0002-47a2-835a-a8d455b859dd"
         name: "Power"
@@ -292,7 +371,11 @@ services:
             template: [0x06, 0x01, "{effect}"]
             parameters:
               effect: { type: "uint8", min: 0, max: 17, description: "See protocol_details.effects." }
-            notes: "Which effects a model supports is not known in advance."
+            notes: >
+              Which effects a model supports is not known in advance. Sending
+              this entry alone is untested. HueBLE sends an effect together with
+              power, brightness, colour or temperature, and speed, and stops one
+              by sending the update without an effect entry.
             verification: "reported"
       - uuid: "932c32bd-1005-47a2-835a-a8d455b859dd"
         name: "Power-on State"
@@ -300,12 +383,16 @@ services:
         notes: >
           Hypothesis: what the light does when power returns, in the entries of
           0007. An LWA001 read 01 01 01 02 01 fe here while it was off. No write
-          is documented, so none is offered.
+          is documented, so none is offered. The vendor app disables its
+          power-on setting once the light is on a bridge, and points to the
+          bridge instead. Whether the light itself refuses a write then is
+          unknown.
   - uuid: "0000fe0f-0000-1000-8000-00805f9b34fb"
     name: "Device Configuration"
     notes: >
       Also the advertised service. Several other 97fe6561 characteristics exist
       and are not understood; one probably opens the light for another bond.
+      An LWA001 lists -0004, -0008, -1001, -2001, -2002, -2004 and -a001.
     characteristics:
       - uuid: "97fe6561-0001-4f62-86e9-b71ee2da3d22"
         name: "Zigbee Address"
@@ -323,7 +410,10 @@ services:
     notes: "Control point 9da2ddf1-0001. The transfer is not decoded. Do not write here."
   - uuid: "b8843add-0000-4aa1-8794-c3f462030bda"
     name: "Schedules"
-    notes: "Wake-up, sleep and timer routines that run on the light. The records are not decoded."
+    notes: >
+      Wake-up, sleep and timer routines that run on the light. The records are
+      not decoded. An LWA001 lists b8843add-0001 to -0004; -0001 read nine ff
+      bytes, then 00.
 
 entities:
   - platform: "light"
@@ -354,9 +444,16 @@ protocol_details:
       0x05: "Fade time, 2 bytes: tenths of a second"
       0x06: "Effect, 1 byte"
       0x07: "Unknown; perhaps the gradient"
-      0x08: "Effect speed, 1 byte"
+      0x08: "Effect speed, 1 byte: 0 slowest to 255 fastest. HueBLE sends it only after an effect entry in a full update; sending it alone is untested."
     write_rule: "Send only the entries to change."
     read_rule: "Walk the entries by length, skip unknown types, and stop at one cut short."
+    report_lengths:
+      6: "White-only light: power and brightness"
+      10: "Colour temperature"
+      12: "Colour"
+      16: "Colour temperature, with effect and speed"
+      18: "Colour, with effect and speed"
+    report_length_note: "Total bytes, as a check on a parser. Walk the entries all the same; other lengths may exist."
     examples:
       - { bytes: "01 01 00 02 01 fe", meaning: "Off, full brightness. Read from an LWA001." }
       - { bytes: "01 01 01 02 01 80 03 02 72 01", meaning: "On, brightness 128, 370 mireds. Computed, not captured." }
@@ -382,6 +479,7 @@ protocol_details:
     Z = 0.0193R + 0.1192G + 0.9505B, x = X/(X+Y+Z), y = Y/(X+Y+Z). This is the
     standard sRGB conversion; a light clips what it cannot show. Black has no
     colour, so turn the light off instead.
+  gatt_caching: "An LWA001 exposes Service Changed (2a05) and Database Hash (2b2a). A client that caches the GATT table should honour them, for example after a firmware update."
   black_box_limits: "Neither the vendor app nor the open clients show a keep-alive or an idle timeout."
 
 remaining_unknowns:
@@ -390,7 +488,7 @@ remaining_unknowns:
   - "What 932c32bd-0001 and -0006 do, and whether -1005 is the power-on state."
   - "The schedule, gradient and firmware formats."
   - "Which effects and colour temperatures each model supports."
-  - "How the Bluetooth smart plug differs. It is on and off only."
+  - "The Bluetooth smart plug's GATT table has not been seen."
 
 helpful_urls:
   - title: "HueBLE: Python client for Hue Bluetooth lights"

@@ -326,6 +326,36 @@ services:
           whole request when the negotiated ATT payload permits and do not
           borrow MeatNet or Hunter framing.
         commands:
+          set_probe_id:
+            description: "Type 01, one byte: the displayed probe ID minus 1. Response payload is empty; advertisements and Probe Status then carry the new ID."
+            template: [0xCA, 0xFE, "{crc}", 0x01, 0x01, "{probe_id}"]
+            parameters:
+              probe_id:
+                type: "uint8"
+                min: 0
+                max: 7
+                labels: ["ID 1", "ID 2", "ID 3", "ID 4", "ID 5", "ID 6", "ID 7", "ID 8"]
+                description: "Zero-based wire value; 0..7 selects displayed ID 1..8."
+              crc:
+                type: "uint16"
+                endianness: "little"
+                description: "CRC-16/CCITT-FALSE over 01 01 <probe_id>. Wire value 0 (ID 1) gives 0xc89d, bytes 9d c8."
+            verification: "reported"
+          set_probe_color:
+            description: "Type 02, one byte: color code. Response payload is empty; advertisements and Probe Status then carry the new color."
+            template: [0xCA, 0xFE, "{crc}", 0x02, 0x01, "{color}"]
+            parameters:
+              color:
+                type: "uint8"
+                min: 0
+                max: 7
+                labels: ["yellow", "grey", "unnamed 2", "unnamed 3", "unnamed 4", "unnamed 5", "unnamed 6", "unnamed 7"]
+                description: "The vendor document accepts 0..7 but names only 0 yellow and 1 grey; 2..7 are TBD there."
+              crc:
+                type: "uint16"
+                endianness: "little"
+                description: "CRC-16/CCITT-FALSE over 02 01 <color>. Yellow gives 0x91cd, bytes cd 91."
+            verification: "reported"
           read_session_info:
             description: "Type 03, empty payload. Response has session uint32 LE and sample period uint16 LE ms."
             value: [0xCA, 0xFE, 0x5C, 0x48, 0x03, 0x00]
@@ -363,6 +393,21 @@ services:
             description: "Type 06; one-byte response payload, 1 means the over-temperature flag is set."
             value: [0xCA, 0xFE, 0xA9, 0xB7, 0x06, 0x00]
             verification: "reported"
+          set_power_mode:
+            description: "Type 09, one byte: whether the probe powers off automatically in its charger. Response payload is empty."
+            template: [0xCA, 0xFE, "{crc}", 0x09, 0x01, "{power_mode}"]
+            parameters:
+              power_mode:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["normal", "always_on"]
+                description: "0 = automatic power-off in the charger, 1 = stay on there. 2 and 3 are reserved; do not send them."
+              crc:
+                type: "uint16"
+                endianness: "little"
+                description: "CRC-16/CCITT-FALSE over 09 01 <power_mode>. Normal gives 0x613c, bytes 3c 61."
+            verification: "reported"
           set_high_low_alarms:
             description: "Type 0B with 44 bytes: eleven high-alarm records followed by eleven low-alarm records, uint16 LE each, in T1..T8/Core/Surface/Ambient order."
             template: [0xCA, 0xFE, "{crc}", 0x0B, 0x2C, "{alarm_data}"]
@@ -399,6 +444,15 @@ services:
           frames; validate length and CRC before dispatch. The success byte is
           part of response CRC coverage even though the DRAFT table does not
           call it out separately.
+  - uuid: "0000fe59-0000-1000-8000-00805f9b34fb"
+    name: "Nordic Secure DFU"
+    notes: >
+      The firmware-update path, listed so a GATT explorer recognizes it and
+      keeps it read-only. Its presence comes from static reading of probe
+      firmware 2.4.0, not live discovery; that image adds it only when a
+      bootloader is present. Its buttonless entry characteristic is described
+      in the firmware_update feature rather than offered here, because writing
+      it reboots the probe into its bootloader. Not product identity.
 
 payload_formats:
   Manufacturer_Data:
@@ -473,9 +527,48 @@ protocol_details:
         estimated_core: {bit_offset: 45, bit_length: 11, scale: 0.1, value_offset: -20, unit: "C"}
     food_safe_data:
       fields:
-        mode: {bit_offset: 0, bit_length: 3, values: {"0": "simplified", "1": "integrated"}}
-        product: {bit_offset: 3, bit_length: 10, notes: "Enumeration depends on mode; preserve unknown codes."}
-        serving: {bit_offset: 13, bit_length: 3, values: {"0": "immediate", "1": "cooked_and_chilled"}}
+        mode: {bit_offset: 0, bit_length: 3, values: {"0": "simplified", "1": "integrated", "2": "reserved", "3": "reserved", "4": "reserved", "5": "reserved", "6": "reserved", "7": "reserved"}}
+        product:
+          bit_offset: 3
+          bit_length: 10
+          verification: "reported"
+          values_when_mode_simplified:
+            "0": "default"
+            "1": "any_poultry"
+            "2": "beef_cuts"
+            "3": "pork_cuts"
+            "4": "veal_cuts"
+            "5": "lamb_cuts"
+            "6": "ground_meats"
+            "7": "ham_fresh_or_smoked"
+            "8": "ham_cooked_and_reheated"
+            "9": "eggs"
+            "10": "fish_and_shellfish"
+            "11": "leftovers"
+            "12": "casseroles"
+          values_when_mode_integrated:
+            "0": "poultry (default)"
+            "1": "meats"
+            "2": "meats, ground/chopped/stuffed"
+            "4": "poultry, ground/chopped/stuffed"
+            "13": "seafood"
+            "14": "seafood, ground or chopped"
+            "15": "dairy milk (<10% fat)"
+            "16": "other"
+            "17": "seafood, stuffed"
+            "18": "eggs"
+            "19": "egg yolk"
+            "20": "egg white"
+            "21": "dairy creams (>10% fat)"
+            "22": "dairy ice cream mix, eggnog"
+            "1023": "custom"
+          notes: >
+            The mode field selects the map. Integrated codes missing from it are
+            deprecated categories the vendor still supports, so preserve them.
+            In simplified mode the firmware picks its safety rules from this
+            code. In integrated mode it only stores the code so clients can
+            sync it, and calculates from the other fields in this block.
+        serving: {bit_offset: 13, bit_length: 3, values: {"0": "immediate", "1": "cooked_and_chilled", "2": "reserved", "3": "reserved", "4": "reserved", "5": "reserved", "6": "reserved", "7": "reserved"}}
         threshold_c: {bit_offset: 16, bit_length: 13, scale: 0.05, unit: "C"}
         z_value_c: {bit_offset: 29, bit_length: 13, scale: 0.05, unit: "C"}
         reference_temperature_c: {bit_offset: 42, bit_length: 13, scale: 0.05, unit: "C"}
@@ -517,6 +610,12 @@ protocol_details:
     response_coverage: "message type, success, payload length, payload"
     check: "CRC-16/CCITT-FALSE('123456789') = 0x29b1"
   uart_test_vectors:
+    set_probe_id_1_request: "ca fe 9d c8 01 01 00"
+    set_probe_id_2_request: "ca fe bc d8 01 01 01"
+    set_probe_color_yellow_request: "ca fe cd 91 02 01 00"
+    set_probe_color_grey_request: "ca fe ec 81 02 01 01"
+    set_power_mode_normal_request: "ca fe 3c 61 09 01 00"
+    set_power_mode_always_on_request: "ca fe 1d 71 09 01 01"
     read_session_info_request: "ca fe 5c 48 03 00"
     read_logs_1_through_5_request: "ca fe 65 9e 04 08 01 00 00 00 05 00 00 00"
     set_prediction_69_5c_mode_2_request: "ca fe 35 70 05 02 b7 0a"
@@ -547,7 +646,7 @@ protocol_details:
   excluded_surfaces:
     meatnet: "Nodes use 10-byte request and 15-byte response headers with request/response IDs and a high response bit; do not use the Probe six-/seven-byte parser."
     gauge_engine: "Separate vendor supplements and capabilities; not inferred from eight-probe thermistor behavior."
-    dfu: "The public Probe document leaves its Nordic DFU details TBD. The Nordic UART UUID is not evidence of a bootloader service or entry command."
+    dfu: "Nordic Secure DFU; see the firmware_update feature. The public Probe document names a Nordic DFU service but still leaves its details TBD. The UART service is not the entry path."
     destructive: "Food-safety configure/reset and cook-session reset are not passive monitoring. Only reset_cook_session is exposed, advanced; configure/reset food-safety remain undocumented as commands here."
 
 entities:
@@ -617,15 +716,37 @@ entities:
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["unknown"]
+      mechanisms: ["nordic_secure_dfu"]
       transport: "ble"
+      services: ["0000fe59-0000-1000-8000-00805f9b34fb"]
       image:
-        signing: "unknown"
+        signing: "signed"
+        algorithm: "ecdsa_p256"
         source: "bundled_in_app"
-        notes: "The vendor app delivers updates, but image format/authenticity was not established."
+        format: "nrfutil DFU zip: manifest.json plus .bin images and signed .dat init packets, one pair for the application and one for the SoftDevice/bootloader."
+        notes: >
+          Vendor app 3.3.13 bundles probe firmware 2.4.0. The ECDSA
+          P-256/SHA-256 signatures on both init packets verify against the
+          public key inside the bundled bootloader. Whether a real probe
+          rejects an unsigned image was not tested on hardware.
       enter:
-        how: "unknown"
-        notes: "Public Probe DFU details are TBD. Do not infer bootloader entry from the UART service or send a guessed command."
+        how: "stack_characteristic"
+        notes: >
+          Application 2.4.0 registers the fe59 service with the buttonless
+          characteristic 8ec90003-f315-4f60-9fb8-838830daea50 (no bond
+          sharing). This comes from static reading of that image; it has not
+          been exercised, and older builds were not checked. The UART service
+          is not an entry path: do not send it a guessed command.
+      dfu_mode:
+        local_names: ["CI Probe BL"]
+        local_name_prefix: "Thermom_DFU_"
+        address_offset: 1
+        notes: >
+          The 2.4.0 bootloader carries the exact name. The vendor app also
+          accepts the prefix as a probe in update mode; which builds advertise
+          it is unknown. The app subtracts 1 from the last address byte to get
+          the normal address. fe59 alone is not product identity: many
+          unrelated products use it.
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -646,7 +767,8 @@ evidence:
   open_questions: >
     Exact model/revision strings and DRAFT changes per firmware; UART request
     segmentation above the default ATT MTU; real 94/100-byte status captures;
-    log timing/order and backpressure; DFU; Gauge/Engine and MeatNet extras.
+    log timing/order and backpressure; DFU recovery and entry on older
+    builds; Gauge/Engine and MeatNet extras.
   artifacts:
     - type: "vendor_documentation"
       artifact: "combustion-inc/combustion-documentation @ 89f2f24d1563b5279dee8b1ef23bac2beeddca85"
@@ -657,7 +779,12 @@ evidence:
       artifact: "inc.combustion.app 3.3.13 (versionCode 964), base APK"
       sha256: "6322f981d144b939898f3f0592d308d263da74d1d90c3aa90890625431bbc0a7"
       obtained_via: "Public app archive, 2026-11"
-      description: "CRC byte order/coverage and status scalar endianness only; no live operation."
+      description: "CRC byte order/coverage, status scalar endianness, one-byte ID/color/power-mode requests, food-safety product codes and bootloader names; no live operation."
+    - type: "firmware_image"
+      artifact: "Predictive Probe firmware 2.4.0 DFU package (application plus SoftDevice/bootloader)"
+      sha256: "857653337b1a759bdeb2502c13d002e03ea2406200d84d236da1ff64aa642db6"
+      obtained_via: "Extracted from the inc.combustion.app 3.3.13 base APK listed above"
+      description: "Package format, init-packet signatures, buttonless DFU characteristic and bootloader name, by static reading only."
     - type: "public_implementation"
       artifact: "legrego/homeassistant-combustion @ 1e6764dd38b9b36ee0caea92d7c07611fde731f6"
       url: "https://github.com/legrego/homeassistant-combustion/tree/1e6764dd38b9b36ee0caea92d7c07611fde731f6"
@@ -668,8 +795,8 @@ remaining_unknowns:
   - "Actual firmware/model strings and which builds emit 94-byte versus 100-byte status; the DRAFT can change."
   - "UART RX behavior when a request exceeds the negotiated ATT payload; no universal 20-byte fragmentation rule is asserted."
   - "Log response pacing, end-of-range behavior and whether every record is always a separate response frame."
-  - "Food-safety product enum beyond preserving it, integrated-mode validation, and safe read-modify-write behavior."
-  - "DFU service/entry, image signing and recovery; MeatNet routing, Giant Grill Gauge and Engine details are separate profiles."
+  - "Food-safety integrated-mode validation and safe read-modify-write behavior."
+  - "DFU recovery: what an interrupted update leaves behind and the bootloader inactivity timeout, plus DFU entry on builds before 2.4.0. MeatNet routing, Giant Grill Gauge and Engine details are separate profiles."
   - "A real factory reset (if any) is unknown; UART 0x0A is only a new-cook reset."
   - "The schema cannot express packed 13-bit thermistors or the other packed prediction/food-safety fields declaratively; the dedicated decoder and vectors are required."
 

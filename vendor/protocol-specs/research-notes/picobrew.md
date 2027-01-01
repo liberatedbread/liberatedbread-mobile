@@ -46,9 +46,9 @@ as hardware actuation.
 The one direct appliance-local route established by the maintained poller is
 `GET http://<still-address>/data`. It returns
 `#t1,t2,t3,t4,pres,ok,d1,d2,errmsg#`. Split on commas and require exactly nine
-fields, preserving every value as a raw string. Units, scaling, ranges and
-conversions are unknown, including for t1-t4 and pressure; do not create
-unit-bearing entities or infer a safe state from `ok`/`errmsg`.
+fields, preserving every value as a raw string. t1-t4 are degrees Fahrenheit and
+pres is absolute psi (reported, from the still's own data page). Precision,
+ranges and sentinel values are unknown; do not create unit-bearing entities or infer a safe state from `ok`/`errmsg`.
 
 This direction is different from the replacement-server routes above: the
 **appliance calls the trusted replacement server** for

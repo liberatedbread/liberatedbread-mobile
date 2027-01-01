@@ -40,6 +40,15 @@ device:
     vendor cloud) but none of that reaches the hardware: the pair-device call
     to the cloud is telemetry only, and a replacement client needs no account.
 
+    Model numbers from the vendor manuals: H3103 (EU, titled Infinity), H3104
+    (North America, Infinity Fast), H3500 (EU, Silk'n 7) and H3501 (North
+    America, Silk'n 7). Which of H3103/H3104 advertises `Infinity` and which
+    `SilknV_F` is not established. The EU manuals document Bluetooth; neither
+    North American manual mentions it. The H3501 manual still lists a blue
+    communication indicator light, while the H3104 manual lists no Bluetooth
+    light at all. Whether the North American units have the radio is
+    therefore unconfirmed, not ruled out.
+
   safety_advisory:
     severity: "danger"
     summary: >
@@ -166,6 +175,10 @@ device:
         'inapplicable', not 'locked out'.
     enter_pairing_mode:
       required: false
+      indicator: "Per the EU manuals: Silk'n 7 (H3500) blinks its blue communication light while connecting and holds it constant once paired with the app; Infinity (H3103) blinks its blue Bluetooth light while Bluetooth is active."
+      notes: >
+        The manuals call the app connection "pairing", but the app never
+        bonds; no separate pairing-mode step is described.
     notes: >
       Open GATT: every characteristic in this spec is readable (and the lock
       characteristic writable) on a bare, unpaired connection, per the app's
@@ -499,6 +512,8 @@ protocol_details:
 remaining_unknowns:
   - "TreatmentDynamicInformation opcode values beyond 1 (0 is likely a status snapshot) — needs one HCI capture of a treatment session"
   - "Identity of the `SilknV_F` advertised name (an Infinity 'Fast' variant?) — inferred from the name alone"
+  - "Which model number advertises which name: H3103 / H3104 against `Infinity` / `SilknV_F` (only Silk'n 7 to `Silkn7_App` is clear, by name)"
+  - "Whether the North American units (H3104, H3501) have the Bluetooth radio — their manuals never mention it"
   - "Whether lock mode=Released truly makes the firmware ignore the lock state on all Infinity firmware revisions"
   - "Endianness of the ColorMeasurements u16 fields, and the meaning of its seventh u16"
   - "The exact DeviceErrors code table (10–70 range and fault categories known; per-code meanings not fully recovered)"
@@ -540,8 +555,13 @@ evidence:
         every-20-pulses color-sensor poll, the cloud hosts, and the negative
         findings — no bonding or auth anywhere, no write path to flash firing
         or intensity, no billing/paywall code, no OTA/DFU path.
+    - type: "vendor_documentation"
+      artifact: "Silk'n user manuals: Infinity H3103 (EU), Infinity Fast H3104 (North America), Silk'n 7 H3500 (EU) and H3501 (North America)"
+      description: >
+        Source of the model numbers, the blue Bluetooth indicator behaviour,
+        and the absence of any Bluetooth text in the North American editions.
     - type: "not_examined"
       description: >
         No hardware unit, HCI capture or third-party implementation was
-        available. The ~40 device user-manual PDFs bundled in the app's
-        assets were noted as a manual source but not mined for this spec.
+        available. The rest of the ~40 device user-manual PDFs bundled in the
+        app's assets were noted as a manual source but not mined for this spec.

@@ -414,7 +414,7 @@ protocol_details:
         statistics. Exact native byte layout not yet reversed — the protobuf
         path above is the documented one.
     related_specs:
-      - "enphase-envoy — the site gateway: LAN REST API, mDNS identity, and the gateway-side BLE services (connectivity ed453f0f-*, ensemble 5c498caa-*, validation 19f4de83-*, devices ba808b5a-*, OTA 57c44b4a-*) this site's units are commissioned to report to."
+      - "enphase-envoy — the site gateway: LAN REST API, mDNS identity, and the gateway-side BLE services (connectivity ed453f0f-*, ensemble 5c498caa-*, validation 19f4de83-*, devices ba808b5a-*, OTA characteristics 57c44b4b-* / 57c44b4c-*) this site's units are commissioned to report to."
 
 helpful_urls:
   - title: "Home Assistant Enphase Envoy integration"

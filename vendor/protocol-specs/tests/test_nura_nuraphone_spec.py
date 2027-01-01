@@ -400,7 +400,9 @@ def decode_anc(data: bytes) -> str:
     return modes[data]
 
 
-# Transcribed independently from the three public sources, which agree:
+# Transcribed independently from three public sources, which agree with each
+# other and with the official Android 4.5.4 app. Jura's Python codecs
+# (api/jura/codecs.py) list other values at levels -2, -1, +1 and +3:
 # Jura@0cddae18 jura/Protocol/GaiaConstants.swift (kickitParams),
 # NuraLib@184d9204 src/NuraLib/Protocol/NuraResponseParsers.cs:215-223 and
 # OpenNura@246fce78 opennura/Protocol/GaiaConstants.swift:174-181.

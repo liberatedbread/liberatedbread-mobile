@@ -33,7 +33,7 @@ third-party client cannot quite be built from today's notes alone — see
 | Companion app | `com.ignispixel` (Android, Qt6/QML), iOS equivalent, desktop Ignis Pixel Utility |
 
 Device families (the `FW_DevType` the prop reports, matching the `Type=` attribute in
-the firmware catalogue): `0x04xx` classic poi · `0x05xx`/`0x06xx` gen2 props (NG poi,
+the firmware catalogue): `0x0401` JellyPoi 16 (the only `0x04xx` entry) · `0x05xx`/`0x06xx` gen2 props (NG poi,
 hoops, fans, buugeng, staff) · `0x07xx` gen3 "toys" (BubblePoi/JellyPoi, sticks,
 clubs, cubes) · `0x0Axx` jumpropes · `0x25xx`–`0x2Axx` "I" models with the internal
 sync radio.
@@ -50,14 +50,14 @@ sync radio.
 
 Power the prop on and it advertises over BLE immediately — no account, no pairing, no
 app-mediated onboarding. Although the vendor app's own scanner looks for the
-Nordic UART Service UUID (`6e400001-…`), that signal is shared with the Ninebot
-Z and countless other peripherals and must not activate this spec.
+Nordic UART Service UUID (`6e400001-…`), that signal is shared with countless
+other peripherals and must not activate this spec.
 
 !!! warning "The NUS UUID is not unique to Ignis Pixel"
     Manually select the exact prop before any GATT write, then use only the
     get-id / hardware-info request and validate the reported `FW_DevType`
-    against the variant table before any other command. Do not trust NUS or a
-    Ninebot Z name as identification.
+    against the variant table before any other command. Do not trust the NUS
+    UUID as identification.
 
 **Factory reset**: there is no pairing or credential state to clear. Power-cycling
 drops the current connection — which is also the fix for the most common failure

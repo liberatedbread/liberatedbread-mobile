@@ -13,8 +13,10 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. The CGI paths, RTSP URI, ports
-      and digest auth are from Amcrest's official CGI SDK PDF and the rroller/dahua
-      Home Assistant client.
+      and digest auth are from Amcrest's official SDK PDFs and the rroller/dahua
+      Home Assistant client. The event stream's heartbeat parameter and the
+      light/siren path are not in SDK rev 2.10; they are attributed to the
+      open-source clients and were not re-checked.
   protocol: "wifi"
   category: "camera"
   pictogram: "ip-camera"
@@ -26,8 +28,10 @@ device:
     publish an official CGI/HTTP SDK.
 
     PORTS: HTTP 80 (configurable), HTTPS 443, RTSP 554, and Dahua's private
-    NetSDK/DVRIP service on TCP 37777 (also configurable). AUTH on the documented
-    CGI/RTSP surface: HTTP Digest (falls back to Basic).
+    NetSDK/DVRIP service on TCP 37777 (also configurable). The IP2M-841 and
+    IP8M-2493EB manuals also list a configurable UDP port, default 37778, without
+    saying what it carries. AUTH on the documented CGI/RTSP surface: HTTP Digest
+    (falls back to Basic).
 
     APP EVIDENCE BOUNDARY: static analysis of the Amcrest Android app
     (com.mm.android.AMCREST2 1.10.000) shows its device-login path using TCP 37777
@@ -48,6 +52,12 @@ device:
       /cgi-bin/coaxialControlIO.cgi?action=getStatus&channel=1  — light/siren
       /cgi-bin/eventManager.cgi?action=attach&codes=[...]&heartbeat=5 — event stream
 
+    SOURCE LIMIT: neither coaxialControlIO.cgi nor heartbeat= appears in Amcrest's
+    HTTP API SDK rev 2.10 (2016-05-25). Both are attributed to the open-source
+    clients in helpful_urls and were not re-checked. For event attach, rev 2.10
+    instead documents keepalive=N (1-60 seconds), which has a different meaning:
+    the client must send some data on that connection within every N-second cycle.
+
     RTSP live: rtsp://user:pass@{ip}:554/cam/realmonitor?channel=1&subtype=0
     (subtype 0 = main, 1 = sub; channel selects the camera).
 
@@ -61,6 +71,9 @@ device:
       - url: "https://s3.amazonaws.com/amcrest-files/AMCREST_CGI_SDK_API.pdf"
         title: "Amcrest CGI SDK API"
         covers: "The /cgi-bin CGI paths, the RTSP realmonitor URI, ports and digest auth."
+      - url: "https://s3.amazonaws.com/amcrest-files/AMCREST_HTTP_API_SDK_V2.10.pdf"
+        title: "Amcrest HTTP API SDK Protocol Specification, rev 2.10 (2016-05-25)"
+        covers: "The MJPEG stream URL and the event attach keepalive option. Does not contain heartbeat= or coaxialControlIO.cgi."
     notes: >
       The CGI + RTSP surface is officially documented (Amcrest CGI SDK / Dahua
       HTTP API). A newer DHIP binary RPC2 protocol exists and is separately
@@ -100,7 +113,12 @@ device:
         notes: >
           Discover via ONVIF WS-Discovery (onvif.yaml) or probe
           /cgi-bin/magicBox.cgi?action=getSystemInfo. Identity is the serial /
-          machine name.
+          machine name. The _http._tcp.local. service type is an unconfirmed
+          assumption: the IP2M-841 and IP8M-2493EB manuals show only a
+          Bonjour setting the user can switch on or off, with an editable
+          server name, and give no service type. Any web server can match a
+          bare _http._tcp, so a match does not identify this camera; confirm
+          it with the CGI probe.
     identity:
       stable_keys: ["serial"]
       display: "name"
@@ -126,16 +144,42 @@ device:
             actor: "client"
     factory_reset:
       applicable: true
-      confidence: low
+      confidence: medium
       effect: >
-        Clears network config and admin password. Performed by holding the reset
-        button; the hold time is model-specific.
+        Clears network config and admin password. The method is model-specific:
+        a reset button on some models, a pair of reset wires on others. Someone
+        who can still log in can use the web UI's default-settings page instead.
+        On the IP2M-841 choose "Factory Default" there for a complete reset; the
+        lesser "Default Settings" keeps the IP address and user accounts, so it
+        does not clear a password.
       procedures:
         - name: "Reset button hold"
           verified: false
           basis: "Dahua/Amcrest document a reset-button hold per model; not replayed here."
           steps:
             - action: "Hold the camera's reset button until it reboots into setup."
+              actor: "user"
+              expect: "The camera returns to first-boot state."
+        - name: "Reset/WPS button hold (IP2M-841)"
+          applies_to: ["IP2M-841S", "IP2M-841B", "IP2M-841W"]
+          hold_seconds: 10
+          verified: false
+          basis: "Amcrest IP2M-841S/B/W user manual, port chart; not replayed here."
+          steps:
+            - action: "Press and hold the shared Reset/WPS button for 10 seconds. Do not just press and release it: a single short press starts WPS instead."
+              actor: "user"
+              expect: "The camera returns to first-boot state."
+        - name: "Reset wires (IP8M-2493EB)"
+          applies_to: ["IP8M-2493EB"]
+          hold_seconds: 30
+          verified: false
+          basis: "Amcrest IP8M-2493EB user manual, app setup and default-settings sections; not replayed here."
+          description: >
+            The 30 seconds belongs to the reset wires. This model also has a
+            reset button inside the housing, behind three Torx/Hex screws, but
+            the manual gives no hold time for it.
+          steps:
+            - action: "Find the green and white reset wires on the back of the camera and touch their leads together for 30 seconds."
               actor: "user"
               expect: "The camera returns to first-boot state."
     rejoin:
@@ -182,7 +226,9 @@ device:
       notes: >
         Several clients may be logged in at once, on one account or several.
         The practical ceiling is the camera's concurrent-stream limit, not
-        authorisation.
+        authorisation. The IP2M-841 and IP8M-2493EB manuals also give a
+        configurable maximum-connections setting, with a ceiling of 20
+        simultaneous users.
     unpair:
       supported: true
       requires_factory_reset: false
@@ -227,6 +273,18 @@ camera:
       served_by: "device"
       auth: "user"
       notes: "subtype 1 = lower-resolution sub stream."
+    - name: "Extra stream 1 (MJPEG over HTTP)"
+      transport: "mjpeg"
+      url_template: "http://{address}/cgi-bin/mjpg/video.cgi?channel=1&subtype=1"
+      default_port: 80
+      served_by: "device"
+      auth: "user"
+      notes: >
+        HTTP GET with Basic/Digest auth; the reply is multipart/x-mixed-replace
+        with one image/jpeg part per frame. channel counts from 1 (default 1);
+        subtype 0 = main stream (default), 1 = extra stream 1, 2 = extra stream 2.
+        Documented in Amcrest's HTTP API SDK rev 2.10; which models serve it is
+        untested.
 
 http_endpoints:
   - method: "GET"
@@ -240,7 +298,12 @@ http_endpoints:
   - method: "GET"
     path: "/cgi-bin/eventManager.cgi?action=attach&codes=[All]&heartbeat=5"
     name: "Event stream"
-    description: "Long-lived event stream (motion, IO, alarms) with a heartbeat."
+    description: >
+      Long-lived event stream (motion, IO, alarms) with a heartbeat. The heartbeat
+      parameter is not in Amcrest's HTTP API SDK rev 2.10; it is attributed to the
+      open-source clients and was not re-checked. Rev 2.10 documents keepalive=N
+      (1-60 seconds) instead, which obliges the client to send some data on this
+      connection within every N-second cycle.
 
 protocol_details:
   dahua_private_netsdk:
@@ -251,6 +314,10 @@ protocol_details:
     app_evidence: >
       The Amcrest Android app's device-login path selects TCP 37777 and calls
       Dahua's NetSDK interface. This is static app evidence, not a packet capture.
+    udp_port_documentation: >
+      The IP2M-841 and IP8M-2493EB manuals list a configurable UDP port, default
+      37778, beside TCP 37777. They do not state its purpose, and this is not app
+      evidence: the port was not found in the app analysis.
     framing: "unknown"
     scope: >
       Port and application boundary only. No native login exchange, packet header,
@@ -262,7 +329,11 @@ evidence:
     Amcrest's CGI SDK and the open-source CGI clients remain the sole sources for
     the documented CGI paths, HTTP Digest behavior and direct RTSP port. The app
     analysis did not invalidate those sources or demonstrate that firmware lacks
-    their endpoints.
+    their endpoints. Amcrest's HTTP API SDK rev 2.10 was searched directly: it
+    documents the MJPEG stream URL and the event keepalive option, and contains
+    neither coaxialControlIO.cgi nor heartbeat=. Those two rest on the open-source
+    clients alone and were not re-checked. The per-model reset steps, UDP port
+    37778 and the 20-user ceiling come from the IP2M-841 and IP8M-2493EB manuals.
   app_static_analysis: >
     The held Amcrest app com.mm.android.AMCREST2 1.10.000 (versionCode 20),
     checked in the November 15 follow-up, selects TCP 37777 in its local device
@@ -281,6 +352,8 @@ evidence:
 remaining_unknowns:
   - "NetSDK/DVRIP on TCP 37777 is app-observed only: its native framing, login hash, commands and exact relationship to the separately documented DHIP/RPC2 surface are not specified."
   - "Which Amcrest/Dahua models and firmware versions accept each of the CGI, RTSP and private NetSDK interfaces concurrently has not been tested."
+  - "Firmware update: the IP2M-841 and IP8M-2493EB web UIs accept a vendor firmware file chosen from the local computer (Browse, then Upgrade; do not cut power or network while it runs). The image format, signing and rollback behaviour are unknown, and nothing shows that a modified image is accepted."
+  - "What the configurable UDP port (default 37778) carries is not stated in the vendor manuals."
 
 helpful_urls:
   - title: "Amcrest CGI SDK API (official PDF)"

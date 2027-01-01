@@ -5,17 +5,19 @@
 # Family spec: the white-label "ZigBee Soil Moisture Tester" garden probes
 # sold on AliExpress/Amazon under retail names like ZG-303Z, HZ-SL04
 # "Haozee", QT-07S "Qoto", GXM-01 and GX04/GX06 "GIEX". All of them are
-# Tuya ZigBee 3.0 TS0601 datapoint (DP) devices: every reading and setting
-# rides the manufacturer-specific Tuya cluster 0xEF00 as typed datapoints,
-# and there are no standard temperature/humidity clusters to poll. No Tuya
-# hub or Tuya cloud is needed — the sensors pair directly to any ZigBee
+# Tuya ZigBee 3.0 datapoint (DP) devices, nearly all reporting modelID
+# TS0601 (the AOYAN rebadges do not): every reading and setting rides
+# the manufacturer-specific Tuya cluster 0xEF00 as typed datapoints, and
+# there are no standard temperature/humidity clusters to poll. No Tuya hub
+# or Tuya cloud is needed — the sensors pair directly to any ZigBee
 # coordinator and are natively supported by Zigbee2MQTT.
 #
 # THE trap this spec exists to document: retail model names do NOT identify
-# the protocol layout. The string "ZG-303Z" alone spans at least two
-# different DP maps. Identity is the (modelID=TS0601, manufacturerName)
+# the protocol layout. "ZG-303Z" on a box and "ZG-303Z" as an on-air modelID
+# lead to two different DP maps. Identity is the (modelID, manufacturerName)
 # pair reported at ZigBee interview; the DP map is selected from the
-# fingerprint groups below, keyed off manufacturerName.
+# fingerprint groups below by that pair. With modelID TS0601 the
+# manufacturerName decides; the AOYAN units need the modelID as well.
 
 device:
   name: "Generic ZigBee Soil Tester (Tuya TS0601 family)"
@@ -49,9 +51,10 @@ device:
   identification:
     # ZigBee devices do not advertise like BLE; they are identified during
     # the coordinator's interview by the Basic cluster's modelIdentifier
-    # and manufacturerName attributes. The pair below is the identity key
-    # for this entire family; the per-fingerprint DP maps are in the
-    # `zigbee.dp_maps` block.
+    # and manufacturerName attributes. The block below covers the TS0601
+    # units; the AOYAN units that report another modelID carry their own
+    # `identification` under `variants`. The per-fingerprint DP maps are in
+    # the `zigbee.dp_maps` block.
     zigbee_model_id: "TS0601"
     zigbee_manufacturer_names:
       - "_TZE200_myd45weu"
@@ -80,9 +83,14 @@ device:
     notes: >
       Retail box labels (ZG-303Z, HZ-SL04, QT-07S, GXM-01, GX04, GX06,
       CS-201Z, AY-302Z/303Z) are rebadge names and must NOT be used to pick
-      a DP map: "ZG-303Z" in particular appears as the zigbeeModel of at
-      least two devices with different DP layouts. Key everything off
-      manufacturerName.
+      a DP map. Key on the (modelID, manufacturerName) pair. The HOBEIAN
+      ZG-303Z reports TS0601 / _TZE200_wqashyqo and uses the zg303z map,
+      whereas a unit whose on-air modelID is literally "ZG-303Z" is matched
+      upstream to the cs201z map. AOYAN AY-303Z and AY-302Z units can report
+      those names as the modelID with manufacturerName "AOYAN" plus two
+      trailing spaces; that manufacturerName is shared with unrelated AOYAN
+      products, so it identifies nothing without the modelID and is listed
+      only under those variants.
 
   # The fingerprint groups. `model` is the Zigbee2MQTT converter name the
   # group is known by upstream; `fingerprints` is the manufacturerName
@@ -111,17 +119,38 @@ device:
       dp_map: "zg303z"
       notes: >
         High-numbered DP layout (102-112), completely different from the
-        classic group even though "ZG-303Z" also shows up as a model
-        string on COOLO/AOYAN rebadges that use yet another map.
+        classic group. This unit reports modelID TS0601; "ZG-303Z" is only
+        its product name. A unit whose on-air modelID is "ZG-303Z" is
+        matched upstream to the cs201z map instead.
       verification: "reported"
     - model: "CS-201Z"
-      name: "COOLO CS-201Z / AOYAN AY-302Z/AY-303Z rebadges"
+      name: "COOLO CS-201Z (also any unit reporting modelID ZG-303Z)"
       fingerprints: "_TZE200_npj9bug3, _TZE200_wrmhp6b3"
       dp_map: "cs201z"
       notes: >
         Classic-style low-numbered DPs plus calibration and humidity
-        extras; AY-302Z lacks the humidity DP. A newer 4-in-1 spin adds
-        soil fertility (DPs 112/114/115) — see the cs201z map notes.
+        extras. The two fingerprints report modelID TS0601; upstream also
+        applies this map to any unit whose on-air modelID is "ZG-303Z",
+        whatever its manufacturerName. No fertility DP: soil-fertility
+        probes are separate devices (see the cs201z map notes).
+      verification: "reported"
+    - model: "AY-303Z"
+      name: "AOYAN AY-303Z (CS-201Z rebadge with its own modelID)"
+      identification:
+        zigbee_model_id: "AY-303Z"
+        # Two trailing spaces are part of the on-air string.
+        zigbee_manufacturer_names: ["AOYAN  "]
+      dp_map: "cs201z"
+      notes: "Require both the modelID and the manufacturerName; other AOYAN products report the same manufacturerName."
+      verification: "reported"
+    - model: "AY-302Z"
+      name: "AOYAN AY-302Z (CS-201Z rebadge without air humidity)"
+      identification:
+        zigbee_model_id: "AY-302Z"
+        # Two trailing spaces are part of the on-air string.
+        zigbee_manufacturer_names: ["AOYAN  "]
+      dp_map: "cs201z"
+      notes: "Require both the modelID and the manufacturerName. Lacks air humidity (DP 109) and its calibration (DP 105)."
       verification: "reported"
 
   setup:
@@ -148,8 +177,8 @@ device:
             actor: "user"
           - action: "Hold the sensor's button for ~5-6 s until the LED flashes."
             actor: "user"
-            expect: "Coordinator reports a new device; interview reads modelIdentifier TS0601 and the manufacturerName fingerprint."
-          - action: "Match the reported manufacturerName against the fingerprint groups in this spec to select the DP map — do not trust the retail model string."
+            expect: "Coordinator reports a new device; interview reads modelIdentifier (TS0601 on most units; ZG-303Z, AY-303Z or AY-302Z on some) and manufacturerName."
+          - action: "Match the reported (modelIdentifier, manufacturerName) pair against the fingerprint groups in this spec to select the DP map — do not trust the retail model name on the box."
             actor: "client"
         troubleshooting:
           - symptom: "Interview times out or device shows as unsupported/unknown."
@@ -239,8 +268,9 @@ device:
       A plain Zigbee 3.0 join to any coordinator — ConBee, a SONOFF dongle, a
       CC2652 stick — with no Tuya gateway, account or cloud involved at any
       point, which is what separates this sensor from its Bluetooth sibling.
-      Match the reported manufacturer name against the fingerprint groups in
-      this spec to pick the DP map; the retail model string is not reliable.
+      Match the reported model identifier and manufacturer name together
+      against the fingerprint groups in this spec to pick the DP map; the
+      retail name on the box is not reliable.
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
@@ -251,7 +281,7 @@ protocol_details:
     device_class: "sleepy end device (2xAA; wakes on its sampling interval)"
     input_clusters:
       - id: "0x0000"
-        name: "Basic (carries modelIdentifier=TS0601 and the manufacturerName fingerprint)"
+        name: "Basic (carries modelIdentifier, TS0601 on most units, and manufacturerName; the pair is the fingerprint)"
       - id: "0x0004"
         name: "Groups"
       - id: "0x0005"
@@ -268,17 +298,34 @@ protocol_details:
     dp_frame:
       description: >
         Tuya datapoint framing on cluster 0xEF00. Each cluster command
-        payload carries a transaction sequence number followed by one or
-        more datapoint records. A record is: [dpid u8][type u8][length u16
+        payload carries a 2-byte transaction sequence number (its byte
+        order is not stated by the source) followed by one or more
+        datapoint records. A record is: [dpid u8][type u8][length u16
         big-endian][value, length bytes]. Type codes: 0x00 raw, 0x01 bool,
         0x02 value (u32 big-endian, the carrier for all scaled integers
         below), 0x03 string, 0x04 enum, 0x05 bitmap. The coordinator-to-
         device direction (set/command) and the device-to-coordinator
         direction (report/response) use the same record layout under the
-        Tuya cluster's data-request / data-report / data-response command
-        IDs. Value semantics (which dpid means what, and its scaling) are
-        per fingerprint group in dp_maps below.
+        cluster-specific ZCL command IDs in command_ids. Value
+        semantics (which dpid means what, and its scaling) are per
+        fingerprint group in dp_maps below.
       verification: "reported"
+      command_ids:
+        "0x00": "data request (gateway to device): set datapoints"
+        "0x01": "data response (device to gateway): answer to a data request"
+        "0x02": "data report (device to gateway): unsolicited; the gateway answers with the same command"
+        "0x03": "data query (gateway to device): ask for all current datapoints; no ZCL payload, so no sequence number"
+        "0x10": "MCU firmware version request (gateway to device)"
+        "0x11": "MCU firmware version response (device to gateway)"
+        "0x12": "MCU OTA notify (gateway to device)"
+        "0x13": "MCU OTA block request (device to gateway)"
+        "0x14": "MCU OTA block response (gateway to device)"
+        "0x15": "MCU OTA result (device to gateway)"
+        "0x24": "time synchronization (two-way)"
+      command_ids_notes: >
+        From Tuya's generic document for the 0xEF00 bridge cluster, not from
+        a soil probe. Which of these a given sleepy probe answers, 0x03 in
+        particular, is not established.
       example: "05 02 00 04 00 00 00 fa"
       example_decode: "DP5 VALUE, two-byte length 00 04, raw 250 -> 25.0 C on soil_2/soil_3. The two-byte Zigbee length is intentionally different from Tuya BLE v3's one-byte length."
     dp_maps:
@@ -321,6 +368,7 @@ protocol_details:
             notes: "Known false-scaling quirk on some hardware — the raw value is used upstream; treat odd percentages with suspicion."
       - group: "soil_2"
         applies_to: "TS0601_soil_2"
+        notes: "Ranges are the upstream converter's limits in scaled units, not limits the device is known to enforce."
         datapoints:
           - dp: 3
             name: "soil_moisture"
@@ -332,6 +380,7 @@ protocol_details:
             type: "value (0x02)"
             unit: "C"
             scale: 0.1
+            range: "-10..+60"
             access: "report"
           - dp: 14
             name: "battery_state"
@@ -347,42 +396,50 @@ protocol_details:
             name: "temperature_alarm_state"
             type: "enum (0x04)"
             access: "report"
+            notes: "States are lower_alarm, upper_alarm and cancel; the numeric enum codes are not known."
           - dp: 102
             name: "humidity_alarm_state"
             type: "enum (0x04)"
             access: "report"
+            notes: "States are lower_alarm, upper_alarm and cancel; the numeric enum codes are not known."
           - dp: 103
             name: "max_temperature_alarm"
             type: "value (0x02)"
             unit: "C"
             scale: 0.1
+            range: "0-60"
             access: "read/write"
           - dp: 104
             name: "min_temperature_alarm"
             type: "value (0x02)"
             unit: "C"
             scale: 0.1
+            range: "0-60"
             access: "read/write"
           - dp: 105
             name: "max_humidity_alarm"
             type: "value (0x02)"
             unit: "%"
+            range: "0-100"
             access: "read/write"
           - dp: 106
             name: "min_humidity_alarm"
             type: "value (0x02)"
             unit: "%"
+            range: "0-100"
             access: "read/write"
           - dp: 107
             name: "temperature_sensitivity"
             type: "value (0x02)"
             unit: "C"
             scale: 0.1
+            range: "0.3-1.0"
             access: "read/write"
           - dp: 108
             name: "humidity_sensitivity"
             type: "value (0x02)"
             unit: "%"
+            range: "1-5"
             access: "read/write"
           - dp: 109
             name: "report_interval"
@@ -395,6 +452,7 @@ protocol_details:
             type: "value (0x02)"
             unit: "F"
             scale: 0.1
+            range: "14-140"
             access: "report"
       - group: "soil_3"
         applies_to: "TS0601_soil_3"
@@ -403,7 +461,7 @@ protocol_details:
             name: "brightness_level"
             type: "enum (0x04)"
             access: "report"
-            range: "0-4"
+            values: {0: "lower", 1: "low", 2: "normal", 3: "high", 4: "higher"}
             notes: "Light sensor — _TZE284_3urschql (GX06) only; absent on every other soil_3 fingerprint."
           - dp: 3
             name: "soil_moisture"
@@ -503,6 +561,15 @@ protocol_details:
             access: "read/write"
       - group: "cs201z"
         applies_to: "CS-201Z (COOLO CS-201Z / AOYAN AY-302Z/AY-303Z)"
+        notes: >
+          No fertility datapoint. Soil-fertility probes are separate devices
+          whose maps conflict with this one (on both, DP 102 is illuminance,
+          104 soil calibration and 112 fertility) and must not be decoded as
+          cs201z: Arteco ZS-SF00 (modelID "Arteco", manufacturerName
+          "A89G12C") and Excellux ZS-300TF (TS0601 with _TZE284_hdml1aav or
+          _TZE2841000000_hdml1aav). They also differ from each other and are
+          not mapped in this spec. An earlier version of this spec wrongly
+          listed fertility DPs 112/114/115 here.
         datapoints:
           - dp: 3
             name: "soil_moisture"
@@ -531,11 +598,14 @@ protocol_details:
           - dp: 104
             name: "temperature_calibration"
             type: "value (0x02)"
+            unit: "C"
+            scale: 0.1
             access: "read/write"
           - dp: 105
             name: "humidity_calibration"
             type: "value (0x02)"
             access: "read/write"
+            notes: "Not present on the AY-302Z."
           - dp: 106
             name: "dry_flag"
             type: "enum/bool"
@@ -555,15 +625,9 @@ protocol_details:
             type: "value (0x02)"
             access: "read/write"
           - dp: 112
-            name: "soil_sampling_period (classic cs201z) / soil_fertility (4-in-1 spin)"
+            name: "soil_sampling_period"
             type: "value (0x02)"
-            access: "read/write (period) / report (fertility)"
-            notes: >
-              A newer 4-in-1 variant of this family adds soil fertility:
-              DP 112 fertility value, DP 114 fertility warning threshold,
-              DP 115 fertility warning enum. Fingerprints for that spin
-              sit near the _TZE284_* line of the converters snapshot and
-              are not pinned down in this spec — treat as unverified.
+            access: "read/write"
     references:
       - "Koenkk/zigbee-herdsman-converters src/devices/tuya.ts (snapshot 2026-08-19, sha256 in sources) — source of every DP map and fingerprint above"
       - "zigbee2mqtt device pages: TS0601_soil, TS0601_soil_2, TS0601_soil_3, ZG-303Z, CS-201Z"
@@ -600,7 +664,7 @@ local_access:
     - "Soil moisture and soil temperature reporting on all variants"
     - "Battery level/state reporting"
     - "Writable DPs where the variant has them: temperature unit, calibration offsets, alarm thresholds/sensitivity, sampling and report intervals"
-    - "Variant extras: ambient air temperature/humidity (ZG-303Z, CS-201Z), light level (GX06), fertility (4-in-1 spin, unverified)"
+    - "Variant extras: ambient air temperature/humidity (ZG-303Z, CS-201Z), light level (GX06)"
   not_covered:
     - "OTA firmware updates: no public firmware source exists for these white-label devices; with the stock app path gone the firmware on the device is final"
     - "ZHA out-of-the-box: several fingerprints only work via community quirks, and some users still need custom quirks — treat Zigbee2MQTT as the reference"
@@ -665,6 +729,10 @@ evidence:
       name: "Blakadder compatibility DB + SmartHomeScene GXM-01 review"
       url: "https://zigbee.blakadder.com/Yieryi_THE01840.html"
       used_for: "Cross-coordinator compatibility and retail rebadge mapping (Qoto QT-07S, GXM-01)."
+    - type: "public_research"
+      name: "Tuya Developer Platform: Zigbee Generic Interfaces"
+      url: "https://developer.tuya.com/en/docs/iot/tuya-zigbee-universal-docking-access-standard?id=K9ik6zvofpzql"
+      used_for: "Cluster 0xEF00 command IDs, the 2-byte sequence number and the datapoint record layout. Generic to the bridge cluster; not specific to soil probes."
   # APK status: none acquired, none needed. These are pure ZigBee end
   # devices; the only vendor software path is the generic Tuya Smart Life /
   # gateway flow, which carries no device-specific protocol to reverse.

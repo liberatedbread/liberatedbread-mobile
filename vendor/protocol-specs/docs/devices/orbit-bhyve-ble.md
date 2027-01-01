@@ -10,9 +10,10 @@
 These are battery valve timers that screw onto an outdoor tap: the HT25 and
 HT31 have one outlet, and the "XD" HT32A and HT34/HT34A have two and four. The
 B-hyve app drives them directly over BLE. Every timer on an account mesh shares
-one AES-128 **network key**, which the Orbit cloud generated when the mesh was
-created. With that key, a local client can start and stop watering and read
-status and battery entirely over BLE, and the cloud is never contacted again.
+one AES-128 **network key**, which the B-hyve app generates on the phone when a
+new network is set up and saves to the owner's Orbit account. With that key, a
+local client can start and stop watering and read status and battery entirely
+over BLE, and the cloud is never contacted again.
 
 The models fall into two wire families. Both use the same GATT service and the
 same cipher:
@@ -75,11 +76,11 @@ key and id in this repository is invented.
 | `00006c71-fe32-4f58-8b78-98e42b2c047f` | Handshake | Write 20 bytes, read 20 bytes, once per connection |
 | `00006c72-fe32-4f58-8b78-98e42b2c047f` | Command | Encrypted frames, host to device |
 | `00006c73-fe32-4f58-8b78-98e42b2c047f` | Reply | Encrypted frames, notify |
-| `00006c76-fe32-4f58-8b78-98e42b2c047f` | Network (the app's label) | Refuses writes, including the vendor app's own; leave it alone |
+| `00006c76-fe32-4f58-8b78-98e42b2c047f` | Network (the app's label) | Writes refused on every timer tested, including the vendor app's own; leave it alone |
 
-**Session.** Subscribe to `6c73`. Then write 20 random bytes `C` (with
-`C[11] = 0`) to `6c71` and read 20 bytes `D` back. Set
-`S = D[0:4] || C[4:20]`. The nonce is `S[0:12]`. The host-to-device counter is
+**Session.** Subscribe to `6c73`. Then write 20 random bytes `C` (except
+`C[11]`, the client's TX delay in ms; 0 works) to `6c71` and read 20 bytes `D`
+back. Set `S = D[0:4] || C[4:20]`. The nonce is `S[0:12]`. The host-to-device counter is
 `S[12:16]` and the device-to-host counter is `S[16:20]`, both uint32 LE.
 
 **Keystream.** Each block is `AES-128-ECB(key, nonce || ctr LE32)`, and the

@@ -18,10 +18,13 @@ This page and the machine spec are deliberately bounded to:
 - read-only version, information, sensor-status, and sync-count queries
   (`80`–`83`);
 - the empty, non-destructive live-stop command (`93`);
-- raw vibration/motion sample framing and normalized full-scale decoding.
+- raw vibration/motion sample framing and normalized full-scale decoding;
+- sensor notifications (`60`) and their empty reply (`e0`);
+- the layout, without interpretation, of the impact-feature block (`61`).
 
 There is no live-start/configuration command, derived shot metric, Memory
-import, `96` delete, `f2` firmware path, or generic entity. Swing type, impact
+import, `96` delete, `f2` firmware path, or generic entity. The live-start and
+Memory transfer layouts are documented below for reference only. Swing type, impact
 position, speeds, spin, energy, and probabilities are phone-side analysis
 outputs, not fixed fields in a sensor shot packet. Raw channel axes and physical
 units are not known.
@@ -64,6 +67,9 @@ use:
 5. After power-on, hold the sensor's Bluetooth button for two to three seconds
    to select Bluetooth mode. The blue light blinks intermittently.
 6. Open RFCOMM to the ARIAKE UUID and complete Identify before issuing queries.
+   The stock app also listens for an incoming insecure RFCOMM connection under
+   the name `ARIAKE` and the same UUID, and uses whichever direction connects
+   first. Whether a sensor actually dials the host is untested.
 
 The Android app's insecure socket constructor and the guide's pairing
 requirement describe different layers. The constructor does not prove that
@@ -78,7 +84,8 @@ Memory Mode.
 **Factory reset:** unknown. The retained official guides and bounded protocol
 audit establish no factory-reset command or physical reset procedure. A power
 cycle, host-side unpair, live stop, or Memory import is not a factory reset.
-Effects on pairing and stored records must not be guessed.
+Effects on pairing and stored records must not be guessed. Notification ID 34
+reports that the sensor was reset to factory settings, but no trigger is known.
 
 **Rebinding:** close the old host, repeat the pairing-mode hold, and pair the
 replacement host. Remove only the old host's stale Bluetooth entry if needed;
@@ -101,9 +108,9 @@ The RFCOMM stream then uses this order:
 3. Client validates the version fields and answers Identify command `1`.
 4. Client sends `90` with the current local wall-time RTC and waits for `10`.
 5. Client sends empty `80`, waits for `00`, then empty `81`, and waits for `01`.
-6. Empty `82` and `83` are read-only status/count queries. The stock app polls
-   them periodically, but one in-flight command is a conservative replacement-
-   client policy.
+6. Empty `82` and `83` are read-only status/count queries. The stock app sends
+   `82` then `83` once RTC connect succeeds and every 60 seconds while connected.
+   One in-flight command is a conservative replacement-client policy.
 7. An attended shutdown may send empty `93` and wait for empty `13`. This stops
    live sensing without importing or deleting records. This spec intentionally
    supplies no corresponding start.
@@ -253,14 +260,15 @@ Offsets below are payload-relative; add 7 for decoded-frame offsets.
 | Payload offset | Type | Meaning and unit boundary |
 |---:|---|---|
 | 0 | `u8` | Raw battery byte; percent is `floor(raw * 100 / 255)` with integer arithmetic |
-| 1 | `u8` | Charge code; app recognizes 0/1/2, but their human labels are unknown |
+| 1 | `u8` | Charge code: 0 discharging, 1 charging, 2 fully charged (from the app's diagnostic text); the app treats other values as 0 |
 | 2–5 | `u32be` | Temperature-named raw value; unit, signedness, and scale are not established |
 | 6–13 | RTC[8] | Same calendar layout as `90`; milliseconds are `u16be` |
-| 14 | `i8` | Signed storage value; meaning and unit unknown |
+| 14 | `i8` | Signed storage value; the app shows `storage * 100 / storage_size` as a "Memory" percentage. Unit, and used versus free, unknown |
 | 15–18 | `f32be` | IEEE-754 voltage-named float, passed directly with no integer scale; engineering unit unstated |
 
-Do not divide battery by 256, round instead of truncating, label temperature as
-C/F, assign charging/storage labels, or silently declare volts. The machine spec
+The memory percentage uses integer arithmetic and is 0 when `storage_size` (from
+`01`) is 0. Do not divide battery by 256, round instead of truncating, label
+temperature as C/F, call storage used or free, or silently declare volts. The machine spec
 uses `temperature_raw`, `storage_raw`, and `voltage_raw` to preserve those
 boundaries.
 
@@ -270,7 +278,7 @@ Synthetic `02` response:
 ff ff ff 00 16 02 13 cc 01 00 00 00 1a 14 01 02 03 04 05 00 06 fb 40 70 00 00 00 ff ff fe
 ```
 
-It decodes to battery raw 204 / 80%, charge raw 1, temperature raw 26, RTC
+It decodes to battery raw 204 / 80%, charge raw 1 (charging), temperature raw 26, RTC
 2020-01-02 03:04:05.006, storage raw −5, and voltage raw float 3.75. The last
 three numeric values are synthetic codec fixtures, not physical-unit claims.
 
@@ -281,6 +289,55 @@ ff ff ff 00 16 03 03 00 12 34 00 ff ff fe
 ```
 
 This is status 0 and total count `0x1234 = 4660` records, with no side effects.
+
+## Sensor notifications (`60`) and the `e0` reply
+
+The sensor can send opcode `60` with a one-byte notification ID at decoded
+offset 7. The labels follow what the Android app does or shows for each ID:
+
+| ID | Meaning |
+|---:|---|
+| 1 | Bluetooth turned off; sensor in Memory Mode |
+| 2 | Powered off |
+| 3 | Automatic power-off after an error |
+| 16 | Battery low |
+| 17 | Sensor memory low |
+| 18 / 19 / 20 | Charge state becomes 1 / 0 / 2 |
+| 34 | Sensor was reset to factory settings |
+| 128 | Battery protection, abnormal battery temperature |
+| 130 | Battery empty |
+| 131 | Sensor memory full |
+| 32, 48, 144, 145, 146 | Used by the firmware-update screen; exact meaning unknown |
+| 33, 129 | Recognized; meaning unknown |
+
+The stock app answers every accepted `60` with an empty `e0`. The effect of
+omitting that reply is untested.
+
+```text
+e0: ff ff ff 00 16 e0 00 00 ff ff fe
+```
+
+## Impact-feature block (`61`)
+
+This optional block has `N=73`: a block type at decoded offset 7 that must be 1,
+twelve `u16be` values at offsets 8–31, and twelve `f32be` values at offsets
+32–79. The app attaches them to the next detected impact and also works without
+them. Their names and units are unknown.
+
+## Other incoming opcodes
+
+A receiver should accept these by length and ignore them:
+
+| Opcode | `N` | Meaning |
+|---|---|---|
+| `11`, `71` | 1 | Unknown; the stock app drops them |
+| `70` | 2 | Unknown; the stock app drops it |
+| `72` | 3 | Response of the excluded firmware path |
+| `12`, `20`, `21` | 1 | Live-start status responses |
+| `14`, `16`, `5f` | 1 | Memory start, delete, and completion status |
+| `15` | 0 | Memory stop response |
+| `50` | `4+15k`, k 0–16 | Memory record descriptor |
+| `51` | at least 2 | Memory data chunk |
 
 ## Raw live sample framing
 
@@ -358,19 +415,82 @@ reproducing corrupted app output.
 - Synthetic gap timestamps move backwards from frame RTC by integer-divided
   `gap*1000/rate` milliseconds.
 
+## Live-start bodies (reference only)
+
+The machine spec declares no command for these. The stock app sends `a0`
+(vibration), `a1` (motion), then `92`; the sensor answers `20`, `21`, and `12`,
+each with one status byte. `a0` and `a1` share a 10-byte payload:
+
+| Payload offset | Type | Meaning |
+|---:|---|---|
+| 0 | `u8` | Channel setting, not the sample frames' channel mask |
+| 1–2 | `u16be` | Sampling rate in Hz |
+| 3 | `u8` | Sample encoding |
+| 4–5 | `u16be` | Pre-impact samples |
+| 6–7 | `u16be` | Post-impact samples |
+| 8–9 | `u16be` | Detection threshold, unit unknown |
+
+Defaults compiled into the app (payload only):
+
+```text
+a0: 01 08 00 01 00 0a 03 f6 00 96
+a1: 03 00 40 01 00 20 00 20 00 80
+92: 01 03 02 01
+```
+
+The stock app truncates the `a1` threshold to its low byte, 0–255.
+
+## Memory transfer layout (reference only)
+
+The machine spec declares no command for these either, and `96` (delete) remains
+excluded because it destroys records.
+
+- `94` starts a transfer: start record `u16be`, count `u16be`; response `14`.
+- `95` stops it; response `15`. The stock app also sends `95` by itself when it
+  rejects a `50` or `51`, unless the transfer was already cancelled.
+- `50` describes one record: record index `u16be`, stream flags (bit 0 vibration,
+  bit 1 motion), transfer type, then 15 bytes per flagged stream, vibration
+  first: RTC[8], channel mask `u8`, rate `u16be` Hz, encoding `u8`, time-sample
+  count `u24be`.
+- `51` carries data: stream type `u8` (high nibble 0 vibration / 1 motion, low
+  nibble substream), chunk index `u8`, then data.
+- `5f` ends the transfer with one status byte. Success also requires that all
+  requested records arrived.
+
+| Transfer type | Vibration | Motion |
+|---:|---|---|
+| 1 | Raw | Raw |
+| 2 | Compressed | Compressed |
+| 3 | Raw | Compressed |
+| 4 | Compressed | Raw |
+
+Each raw chunk holds consecutive values of **one** scalar substream, unlike the
+time-major live frames. Vibration substreams 1–3 are the enabled channels in
+order. Motion substreams 1–3, 4–6, and 7–9 are the three scalars of mask bits 0,
+1, and 2, and `a`–`d` are the four auxiliary scalars. For motion encoding 1,
+`a`–`d` are signed big-endian 16-bit values and the rest signed 8-bit.
+
+Chunk index `00` starts a stream and `fe` ends it; every other index is the
+previous one plus 1. Index `00` is rejected when the stream type repeats the
+previous chunk's type, which starts at `00` for each record. Vibration also
+rejects a nonzero index when the stream type changes; motion does not. The
+compressed bitstream is not decoded.
+
 ## Exclusions and verification
 
 Do not infer additional capabilities from the opcode inventory:
 
 - **Derived shot metrics:** excluded. They are computed on the phone from raw
   data, not deserialized as a fixed sensor shot structure.
-- **Memory import and `96` delete:** excluded. Sync count is read-only and does
-  not authorize a destructive next step.
+- **Memory import and `96` delete:** no command declared; only the transfer
+  layout is documented. Sync count is read-only and does not authorize a
+  destructive next step.
 - **`f2` firmware:** excluded. No firmware feature or upload/cancel command is
   declared.
-- **Live start/configuration:** excluded. Raw receive framing is not a generic
-  start control; only the safe `93` stop is in scope.
-- **Generic entities:** none. Charge/storage labels, physical sample axes,
+- **Live start/configuration:** no command declared; only the bodies are
+  documented. Raw receive framing is not a generic start control; only the safe
+  `93` stop is in scope.
+- **Generic entities:** none. The storage unit, physical sample axes,
   temperature/voltage units, and shot semantics are insufficiently established.
 
 `device-specs/devices/sony-smart-tennis-sensor.yaml` carries the exact grammar,

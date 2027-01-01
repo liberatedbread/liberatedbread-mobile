@@ -48,7 +48,7 @@
 //! The fixed frames below are hand-copied from the spec's `commands:` block
 //! on the TX characteristic (0xAE01); the test
 //! `every_fixed_frame_matches_the_vendored_spec_command` compares each one
-//! byte for byte with the vendored `commands.<name>.value`, so a spec
+//! byte for byte with the vendored command of that name, so a spec
 //! correction fails CI instead of drifting silently off the wire (as
 //! apply_energy's payload once did: 0x00 here, 0x01 in the spec).
 
@@ -250,8 +250,10 @@ fn crc8(bytes: &[u8]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::codec::types::encode_command;
     use crate::spec::parser::parse_device_spec;
     use crate::test_fixtures::vendored_spec;
+    use std::collections::HashMap;
 
     /// A minimal spec shaped like the vendored `cat-printer.yaml`: the
     /// identifying UART service with TX (write) and RX (notify), the
@@ -480,11 +482,14 @@ services:
             .find(|c| c.uuid.eq_ignore_ascii_case(TX))
             .and_then(|c| c.commands.as_ref())
             .expect("the TX characteristic declares commands");
+        // A frame the spec lets a caller vary is compared as its defaults
+        // spell it, which is what a job sends.
         let spec_value = |name: &str| -> Vec<u8> {
-            commands
+            let command = commands
                 .get(name)
-                .and_then(|c| c.value.clone())
-                .unwrap_or_else(|| panic!("spec command {name} has a fixed value"))
+                .unwrap_or_else(|| panic!("the spec has a command {name}"));
+            encode_command(command, &HashMap::new())
+                .unwrap_or_else(|e| panic!("{name} needs more than its defaults: {e}"))
         };
         let mut ours = Vec::new();
         push_frame(&mut ours, CMD_APPLY_ENERGY, &APPLY_ENERGY_PAYLOAD);

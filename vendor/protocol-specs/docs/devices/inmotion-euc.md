@@ -34,11 +34,15 @@ Use this route when the GATT table has services
 `0000ffe0-0000-1000-8000-00805f9b34fb` and
 `0000ffe5-0000-1000-8000-00805f9b34fb`, but no Nordic UART service:
 
-1. Power the wheel, scan for its advertised name and connect.
+1. Power the wheel, scan for its advertised name and connect. INMOTION's
+   manuals give the name as `V8-` or `V10-` plus the last eight characters of
+   the serial number; the V5 and Glide 3 names are not established.
 2. Subscribe to `0000ffe4-0000-1000-8000-00805f9b34fb`.
 3. Send the application-layer password message described in the spec. It
    carries six ASCII digits and two zero bytes; do not confuse this with a
-   Bluetooth PIN or publish an owner's changed password.
+   Bluetooth PIN or publish an owner's changed password. The V8 and V10
+   manuals give 000000 as the initial password; the owner can change it in the
+   vendor app.
 4. Poll slow information until serial, model and firmware are known, then poll
    fast information for telemetry. Writes to
    `0000ffe9-0000-1000-8000-00805f9b34fb` are split into at most 20-byte

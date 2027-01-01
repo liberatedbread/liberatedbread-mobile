@@ -14,7 +14,9 @@
 # Cross-checked against the public Go implementation
 # golang.betakappaphi.com/schlage-uweave (github.com/huguesb/schlage-uweave):
 # UUIDs, fragmentation header, SPAKE2/P-224 constants, HKDF salt, EAX nonce
-# format, macaroon format and the CBOR command map all agree.
+# format, macaroon format and the CBOR command map agree. Later cross-checked
+# against the BLE client and protocol notes in github.com/dknowles2/pyschlage,
+# which reports its own hardware tests.
 #
 # Verification basis for `verification: reported` below: the fact was located
 # and read in the vendor app and, where stated, matches the independent Go
@@ -77,12 +79,20 @@ device:
   protocol: "ble"
   transport: "ble-gatt"
   notes: >
-    Schlage's residential smart locks all speak the same proprietary BLE
+    The Schlage locks listed under `variants` share a proprietary BLE
     protocol — a uWeave-derived GATT profile carrying CBOR "Privet" RPC inside
     an AES-128-EAX session channel, paired via SPAKE2/P-224 against the lock's
-    printed programming code. Once paired, every owner function works locally
-    over BLE with no cloud: lock/unlock, state (battery/door/alarm), settings,
-    access-code CRUD, history logs, time sync, firmware OTA, factory reset.
+    printed programming code. It carries lock/unlock, state, settings,
+    access codes, history logs, time sync, firmware OTA and factory reset, but
+    not every model has been shown to accept every one of them.
+
+    WHAT THIRD PARTIES HAVE TESTED (we have tested none of it): local pairing
+    on a Sense BE479 and an Arrive BE459; state reads and a physical lock and
+    unlock on an Encode BE489WB and an Encode Plus BE499WB2, using tokens
+    issued through the owner's account; the command map on a BE459. Local
+    pairing on Encode, Encode Plus and Encode Lever is unproven, and nothing
+    has been reported for the Lever. The Sense Pro (BE889) is not covered by
+    this spec: do not assume it speaks this protocol.
 
     The WiFi radios on the Encode family have NO local-network API: runtime
     WiFi traffic is a cloud relay (REST + MQTT-over-WebSocket against
@@ -95,14 +105,16 @@ device:
     (printed inside the lock, on the back of the keypad assembly / in the
     manual). Whoever has it plus BLE range can pair and gain full control.
     After pairing, the client holds two bearer macaroons (SAT/CAT); a dumped
-    client database plus BLE range also grants control without the code.
+    client database plus BLE range also grants control without the code. The
+    owner's vendor account serves the same kind of tokens (see the second
+    setup method), so access to the account is access to the lock.
     Per-session keys are properly ephemeral (fresh randoms + HKDF per
     session); the pairing-phase cipher uses fixed 1-byte nonces, which only
     matters against an eavesdropper present during the ~30 s pairing window.
 
     VERIFICATION: protocol facts marked `reported` were read directly out of
-    the vendor app and, where stated, agree with the Go reimplementation;
-    they have not been replayed against hardware by us. See header comment.
+    the vendor app or stated by the third-party implementations; they have
+    not been replayed against hardware by us. See header comment.
 
   setup:
     required: true
@@ -110,22 +122,26 @@ device:
     notes: >
       Like the Nuki spec, this lock genuinely must be provisioned: every
       command after pairing rides a session channel keyed by macaroon
-      credentials (SAT/CAT) that only the pairing exchange issues. Pairing is
+      credentials (SAT/CAT). They come from the pairing exchange, or, for a
+      lock already set up in the vendor app, from the owner's own account
+      record (second method below). Pairing is
       SPAKE2/P-224 with the lock's printed programming code as the password —
       physical possession of the inside of the lock, not mere proximity, is
       what authorizes a new client.
 
       Confidence medium: the full flow was read in the vendor app and
-      matches the working Go implementation on every constant and message,
-      but we have not run it against a lock ourselves.
+      matches the Go implementation, and third parties report completing it on
+      a Sense BE479 and an Arrive BE459. We have not run it against a lock
+      ourselves, and nobody has reported it on an Encode-family lock.
     methods:
       - type: ble_provisioning
         name: "BLE pairing with the printed programming code"
         role: "primary"
         description: >
           Pair over BLE: SPAKE2/P-224 with the programming code as password,
-          then claim an access-control credential (CAT). Runs phases A-D once;
-          later sessions resume at phase C (see top-level `initialization`).
+          then claim ownership. Runs phases A-D once; later sessions resume at
+          phase C (see top-level `initialization`). Third parties report this
+          working on a Sense BE479 and an Arrive BE459 only.
         verified: false
         ble:
           pairing_required: false
@@ -141,23 +157,41 @@ device:
               switching modes wipes access codes.
             actor: user
           - action: >
-              Scan for the lock: unified/Schlage mode advertises the
-              DataTransfer service UUID 1f6b43aa-94de-4ba9-981c-da38823117bd
-              (AD type 0x06, 128-bit LE). Connect and discover the uWeave
-              service 883f45ec-14cb-46aa-9864-9a4e782b33d0.
+              Scan without a service-UUID filter and match manufacturer data
+              under company ID 315 (Allegion). Check the platform bytes and
+              the MAC in that payload (see
+              protocol_details.advertisement_payload) before connecting, then
+              discover the uWeave service
+              883f45ec-14cb-46aa-9864-9a4e782b33d0.
             actor: client
+            notes: >
+              Checking first matters: any lock answers the connection request,
+              and one your tokens do not belong to simply goes silent at the
+              next step, which looks like a protocol fault.
+          - action: >
+              Arrive (BE459) only: press the button on the inside of the lock
+              briefly and release it at once. Never hold it down — a long hold
+              can reset the lock.
+            actor: user
           - action: >
               Phase A — enable indications on RxData
-              (26002998-e001-4812-8c08-5cd2afda0830, CCCD 00002902) and send
-              the unsecured connection request control packet (control header,
-              cmd 0) with crypto mode 0.
+              (26002998-e001-4812-8c08-5cd2afda0830, CCCD 00002902) and write
+              the unsecured connection request as one 8-byte write:
+              80 0001 0001 0014 00 (control header; then, big-endian, minimum
+              version 1, maximum version 1, packet size 20; crypto mode 0).
             actor: client
-            expect: "Lock answers with a connection-confirm control packet (cmd 1)."
+            expect: >
+              Lock answers with a connection-confirm control packet (cmd 1)
+              whose body is 0001 0014: version 1, packet size 20, no random.
           - action: >
               Phase B — send pairing start {1:2, 2:1, 16:{0:1, 1:0}}
               (pairingType 1 = embedded, cryptoMethod 0 = SPAKE2/P-224).
             actor: client
-            expect: "Lock replies {17:{0:sessionID, 1:serverCommitment(56B)}}."
+            expect: >
+              Lock replies {17:{0:sessionID, 1:serverCommitment(56B)}}. The
+              session ID can be a negative integer (seen on a BE479). Error 145
+              at 3→4 means the lock is already paired and needs a factory reset
+              before it will pair again.
           - action: >
               Compute SPAKE2/P-224: passwordHash = BigInteger(SHA256(
               UTF-8 programming code)[0:28]); random 28-byte x; client
@@ -166,38 +200,95 @@ device:
               pairing-phase AES key = K[0:16]. Encrypt CBOR {0:unixTimeSec}
               with AES-128-EAX (96-bit tag) under K[0:16] using fixed 1-byte
               nonce 0x00, and send {1:3, 2:2, 16:{0:sessionID,
-              1:clientCommitment, 2:encryptedTimestamp}}.
+              1:clientCommitment, 2:encryptedTimestamp}}. Echo sessionID
+              exactly as received, sign included; converting a negative one to
+              unsigned changes the CBOR.
             actor: client
             expect: >
               Lock replies {17:{0:blob}}; decrypt with nonce 0x01 to CBOR
-              {0:CAT, 1:SAT} — the long-term bearer credentials. Persist both.
+              {0:CAT, 1:SAT} — the long-term bearer credentials. Persist both
+              at once, before claiming: the lock now counts as paired, and
+              losing them means a factory reset. Error 51 at 3→4 means the
+              programming code was wrong.
+          - action: "Disconnect, then open a fresh connection and re-enable indications."
+            actor: client
           - action: >
-              Phase C — secure connection request: control header +
-              negotiation with crypto mode 2 (TOKEN_SHA256), followed by a raw
+              Phase C — secure connection request as one 20-byte write:
+              80 0001 0002 0014 02 (minimum version 1, maximum version 2,
+              packet size 20, crypto mode 2 = TOKEN_SHA256) followed by a raw
               12-byte clientRandom. On the lock's reply, take serverRandom
-              (bytes [5:]), attenuate the SAT with caveat 0x14
-              (authentication_challenge) = HMAC-SHA256(key=satTag,
+              from the offset its version calls for (see
+              protocol_details.command_protocol.connection_request). Append
+              the one-byte caveat 0x14 to the SAT's caveat array and replace
+              its tag with HMAC-SHA256(key=satTag,
               CBOR_bstr(0x14 || CBOR_bstr(1 || clientRandom || serverRandom)))
-              truncated to 16 bytes, and send the extended SAT. Verify the
-              lock's matching HMAC for value 2, then derive session keys:
+              truncated to 16 bytes, and send the extended SAT. The lock's
+              reply must be exactly the 16-byte tag computed the same way with
+              2 in place of 1. Then derive session keys from the ORIGINAL tag:
               IKM = 0x02 || clientRandom(12) || serverRandom(12) || satTag(16);
               HKDF-SHA256(salt=008A393622041F5F0FC75D97DAEE6E81CBBB2BC74F9C
               CC91E75E77A56B4A4B05, ikm) expand(info="session key", 32);
               first 16 bytes = AES-128 session key, last 16 = nonce base.
             actor: client
           - action: >
-              Phase D — authorize with the CAT {1:5, 2:3, 16:{0:1, 1:0,
-              2:CAT}} (pairing mode), then claim access control {1:24, 2:4} →
-              lock returns the new CAT → confirm {1:25, 2:5, 16:{0:CAT}}.
+              Phase D — authorize with the pairing-issued CAT {1:5, 2:3,
+              16:{0:1, 1:0, 2:CAT}} (auth mode 1), then claim access control
+              {1:24, 2:4} → lock returns a new CAT → confirm {1:25, 2:5,
+              16:{0:CAT}}.
               Housekeeping: set timezone (trait 5 prop 20), DST, read
-              serial/model/firmware. Store {sat, cat, userId, model, serial,
-              mac, firmware}.
+              serial/model/firmware. Store {sat, cat, authMode, userId, model,
+              serial, mac, firmware}. authMode belongs to the token you keep:
+              1 for the pairing-issued CAT, 2 for the claim-issued one. The
+              vendor app keeps the claim-issued CAT; both third-party clients
+              keep the pairing-issued one and use mode 1 on every session.
             actor: client
             expect: "Lock accepts commands over the encrypted session channel."
         timing:
           notes: >
             The app posts a response watchdog per command: 3000 ms for most
             commands, 15000 ms for the lock/unlock command (motor runtime).
+      - type: cloud_account
+        name: "Your own tokens from the Schlage account (Encode already set up)"
+        role: "alternative"
+        description: >
+          For the owner of a lock already set up in the Schlage Home app: read
+          that lock's SAT and CAT once from your own account, then use them
+          over BLE. No reset and no pairing. A third party reports opening
+          sessions and physically locking and unlocking a BE489WB and a
+          BE499WB2 this way.
+        verified: false
+        cloud:
+          provider: "Schlage cloud (Yonomi platform, Allegion)"
+          local_alternative: >
+            Local pairing (first method), which needs a lock that is not
+            currently paired and is only reported to work on BE479 and BE459.
+            The cloud is needed once here, to fetch the tokens.
+        steps:
+          - action: >
+              Sign in to your own Schlage account and read the lock's device
+              record (the device list under /v1/). The record's attributes hold
+              SAT and CAT as hex strings; pyschlage exposes them as `sat` and
+              `cat`.
+            actor: client
+          - action: >
+              Decode both from hex and store them as you would a house key.
+              Record auth mode 2 with them, and the MAC to look for:
+              attributes.deviceUid when present (Encode Plus), otherwise
+              attributes.macAddress.
+            actor: client
+          - action: >
+              Find the lock by that MAC in its manufacturer data and run the
+              top-level `initialization` handshake.
+            actor: client
+            expect: "The lock accepts the CAT and answers a lock_state read."
+        troubleshooting:
+          - symptom: "The connection confirm carries a nonzero byte at offset 4 (version 2)."
+            causes:
+              - >
+                The lock is asking for a CAT bound to this challenge, which
+                the vendor's CAT service issues. Only 0 has been seen, on both
+                tested Encode models. This is the one known way a stored token
+                could still need the cloud.
       - type: cloud_account
         name: "Optional vendor-cloud onboarding for Wi-Fi locks"
         role: "alternative"
@@ -211,8 +302,8 @@ device:
           local_alternative: >
             Yes, and it is the primary path: the `ble_provisioning` method
             above onboards the lock with nothing but the printed programming
-            code, after which every owner function runs over the encrypted
-            uWeave GATT channel. See `local_access` (status: native) for the
+            code. That has been reported on BE479 and BE459, not yet on an
+            Encode-family lock. See `local_access` (status: native) for the
             covered surface. This cloud_account step is additive, for remote
             access on WiFi models.
     factory_reset:
@@ -258,7 +349,8 @@ device:
       requires_factory_reset: false
       notes: >
         A previously paired client rejoins with its stored SAT/CAT by running
-        only phase C (fresh randoms → new session keys); no re-pairing and no
+        phase C (fresh randoms → new session keys) and then authorizing with
+        the CAT in the auth mode that token calls for; no re-pairing and no
         reset. One active BLE session at a time: while a third-party client is
         connected, the Schlage app falls back to its cloud path.
     credentials:
@@ -268,14 +360,16 @@ device:
         - "Issued CAT/SAT macaroons for paired clients"
         - "Access codes and schedules"
       issued_to_client:
-        - "CAT (Client Authorization Token) macaroon — bearer credential"
+        - "CAT (Client Authorization Token) macaroon — bearer credential; keep its auth mode with it (1 = issued by pairing, 2 = issued by claim or by the vendor cloud)"
         - "SAT (Server Authentication Token) macaroon — used to derive per-session keys"
       notes: >
         The pairing secret is the lock's printed programming code; it never
-        crosses the link in cleartext (SPAKE2 password). Macaroons are CBOR
-        bstr(array(N) bstr(caveat_1)...bstr(caveat_N) bstr(mac_tag)) with the
-        tag an HMAC-SHA256 chained over caveats, truncated to 16 bytes;
-        attenuation appends a caveat and recomputes the tag. WiFi credentials
+        crosses the link in cleartext (SPAKE2 password). A macaroon is one
+        CBOR byte string whose contents are two consecutive CBOR items: an
+        array of the N caveats (byte strings), then the 16-byte tag as a byte
+        string. The tag is not an element of the array. It is an HMAC-SHA256
+        chained over the caveats, truncated to 16 bytes; attenuation appends a
+        caveat and recomputes the tag. WiFi credentials
         pushed to the lock go over the encrypted session channel; the legacy
         older app additionally wrapped the WiFi payload in AES/CBC with
         key = SHA-256(secret + "|" + id[6:]) and a zero IV (verified in the
@@ -292,16 +386,21 @@ device:
     enter_pairing_mode:
       required: false
   identification:
-    service_uuids:
-      # Advertised (AD 0x06) in Schlage/unified mode. It is the firmware
-      # DataTransfer service, advertised in NORMAL operation — not a sign
-      # that the lock is mid-update (see features[firmware_update]).
-      - "1f6b43aa-94de-4ba9-981c-da38823117bd"
+    manufacturer_data:
+      company_id: 315
+      company_id_hex: "0x013B"
+      description: >
+        Allegion. Family match only: many other Allegion products use the same
+        company ID. The payload's platform bytes name the lock model and its
+        MAC names the unit; layout in
+        protocol_details.advertisement_payload.
     notes: >
-      Schlage/unified-mode locks advertise the firmware DataTransfer service
-      UUID in the scan record (report: scan bytes [3..21) = 11 06 followed by
-      the UUID little-endian; commissioned locks set scan-response byte 55 =
-      0x82 — reported, not re-derived here). The uWeave service itself
+      Do not filter a scan on a service UUID. The one advertisement captured
+      here and the locks third parties tested carried none, and the vendor app
+      scans unfiltered. The older app release also recognises an older
+      advertisement format with the firmware DataTransfer UUID in it (scan
+      bytes 11 06 followed by the UUID little-endian), so that UUID is kept as
+      a hint for older Sense locks only. The uWeave service itself
       (883f45ec-...) is NOT advertised; it is discovered after connect. Locks
       in HomeKit mode instead advertise the complete local name "SENSE  "
       (with trailing spaces) and speak Apple HAP — a different, mutually
@@ -310,7 +409,7 @@ device:
   discovery:
     # Three match rules, ordered by what has actually been seen on hardware.
     # The one commissioned lock captured on 2026-08-14 advertised NO service
-    # UUIDs at all — a scanner filtering only on the DataTransfer UUID would
+    # UUIDs at all — a scanner filtering on the DataTransfer UUID would
     # have missed it — but it did carry the Allegion company ID and a
     # serial-bearing local name. See evidence.live_hardware.
     methods:
@@ -319,14 +418,13 @@ device:
           manufacturer_data:
             company_id: 315
             description: >
-              Allegion. The single hardware-observed signal: the captured
-              advertisement carried manufacturer data under this company ID
-              (payload embeds a MAC) and nothing else identifying. Company ID
-              alone is a family match, not a model match.
+              Allegion. Company ID alone is a family match, not a model match:
+              read the platform bytes and MAC in the payload (see
+              protocol_details.advertisement_payload).
         notes: >
           Observed 2026-08-14 on a commissioned lock. Prefer this filter: it
-          is independent of both the rotating BLE address and the advertising
-          mode.
+          does not depend on the local name, which can be missing, or on the
+          link address.
       - type: "ble_scan"
         ble:
           local_name:
@@ -334,42 +432,43 @@ device:
             value: "SCHLAGE"
         notes: >
           Complete local name "SCHLAGE" followed by 8 uppercase hex digits (a
-          serial-looking suffix), observed 2026-08-14. This full string — not
-          the prefix — is the lock's stable identity; see `identity` below.
+          serial-looking suffix), observed 2026-08-14. The name can be missing
+          from an advertisement (reported on a BE499WB2), so do not rely on it
+          alone; see `identity` below.
       - type: "ble_scan"
         ble:
           service_uuids:
             - "1f6b43aa-94de-4ba9-981c-da38823117bd"
         notes: >
-          Unified/Schlage-mode advertisement as documented by the app (AD
-          0x06) — reported, and NOT observed on the one commissioned lock
-          captured here, which advertised no service UUIDs. Kept as a match
-          rule because uncommissioned locks are expected to advertise it.
+          Legacy hint for older Sense locks only. The older app release
+          recognises an advertisement format carrying this UUID (AD 0x06) — reported, and
+          NOT observed on the one commissioned lock captured here or on the
+          Encode and Encode Plus locks third parties tested. Never use it as
+          the only filter.
           HomeKit-mode locks are found by local name 'SENSE  ' instead, and
           speak HAP rather than anything in this spec.
     identity:
-      # NOT the BLE address. Both lock addresses seen on 2026-08-14 had the
-      # locally-administered bit set — these are random-static addresses,
-      # which the lock may rotate at any time. Keying on one means a client
-      # either loses a lock it already knows or enrols the same lock twice.
-      stable_keys: ["local_name"]
+      # NOT the BLE link address: the type of the addresses seen on
+      # 2026-08-14 was not recorded, so whether they rotate is unknown.
+      stable_keys: ["manufacturer_data.mac", "local_name"]
       display: "local_name"
       notes: >
-        `local_name` is the full advertised string "SCHLAGE<8 hex digits>";
-        the hex suffix is serial-derived and is what makes the name identity
-        rather than a family label — match the WHOLE string, never the
-        "SCHLAGE" prefix that discovery scans on. The BLE address is an
-        ephemeral connection locator only: use whatever address the most
-        recent advertisement carried to connect, and re-resolve it by scanning
-        after a failure rather than persisting it. A HomeKit-mode lock
+        `manufacturer_data.mac` is the six bytes at payload offset 7 under
+        company ID 315 (flat layout, first payload byte 1; see
+        protocol_details.advertisement_payload). It stayed the same across
+        repeated third-party scans, and equals the account's macAddress on an
+        Encode and its deviceUid on an Encode Plus. Compare it without
+        separators and ignoring case. `local_name` is the fallback: the full
+        advertised string "SCHLAGE<8 hex digits>", whose suffix is
+        serial-derived — match the WHOLE string, never the "SCHLAGE" prefix
+        that discovery scans on, and expect it to be missing sometimes. Treat
+        the BLE link address as a connection locator only: use whatever the
+        most recent advertisement carried, and re-resolve it by scanning after
+        a failure rather than persisting it. A HomeKit-mode lock
         advertises the constant name "SENSE  " (trailing spaces), which is a
         mode label shared by every such unit and therefore no identity at all
         — but such a lock speaks HAP, not this spec, so it is out of scope
-        here rather than a gap in these keys. The Allegion manufacturer-data
-        payload (company ID 315) embeds a MAC and may prove to be a better key
-        still; it is not used here because whether that MAC is the stable
-        public address or the rotating one it advertises with is unresolved —
-        the HCI-snoop session in evidence.follow_up should settle it.
+        here rather than a gap in these keys.
     static_ip_required: false
 
   variants:
@@ -381,38 +480,50 @@ device:
         BLE-only lock (optional BR400 WiFi adapter, commissioned via its own
         softAP; commissioning-only, not a runtime channel). Also speaks Apple
         HAP-over-BLE in HomeKit mode — mutually exclusive with Schlage mode.
-        Codename MARLIN in the app. Firmware OTA block/packet 1024/128.
+        Codename LEOPARD in the app. Firmware OTA block/packet 1024/128.
+        Advertised platform bytes 0008. Local pairing is reported
+        working on this model by a third party. The vendor app manages access
+        codes over BLE on this model.
         The BR400 itself deserves a caveat: the older app speaks to it over
         an UNAUTHENTICATED LAN HTTP API (mDNS _http._tcp; bridge/info,
         bridge/ble/scan, and POST bridge/update_mcu accepting an arbitrary
         firmware URL over plain HTTP) — accessory-scoped, not present on
         Encode-family locks; see research-notes/schlage-wifi-local-surface.md.
     - model: "Encode (BE489)"
-      identification:
-        service_uuids:
-          - "1f6b43aa-94de-4ba9-981c-da38823117bd"
       notes: >
-        WiFi + BLE. WiFi runtime is cloud relay only; BLE is the local path.
-        Codenames LEOPARD/DENALI. CAT minting for non-owner users goes
-        through the vendor CatStar service (cloud).
+        WiFi + BLE. Advertised platform bytes 0009. WiFi runtime is cloud relay only; BLE is the local path.
+        Codename DENALI. CAT minting for non-owner users goes
+        through the vendor CatStar service (cloud). A third party reports
+        state reads and a physical lock and unlock on a BE489WB with
+        account-issued tokens; local pairing and access codes over BLE are
+        unproven. The vendor app's only access-code call to it over BLE is
+        delete-all.
     - model: "Encode Plus (BE499)"
-      identification:
-        service_uuids:
-          - "1f6b43aa-94de-4ba9-981c-da38823117bd"
       notes: >
-        WiFi + BLE + Thread + NFC (Apple Home Key). Codename JACKALOPE, FCC
+        WiFi + BLE + Thread + NFC (Apple Home Key). Advertised platform bytes
+        0017; the advertised MAC is a separate radio ID, not the account's
+        macAddress. A third party reports state reads, a physical lock and
+        unlock, and reading access-code records on a BE499WB2 with
+        account-issued tokens; local pairing is unproven. Codename JACKALOPE, FCC
         ID XPB-JACKALOPE (Silicon Labs MGM12P/EFR32MG12 BLE+Thread module,
         NXP NFC frontend). HomeKit over Thread/BLE available; the only
         Schlage lock observed to advertise mDNS (_hap._udp, Apple's
         protocol).
-    - model: "Encode Lever"
-      identification:
-        service_uuids:
-          - "1f6b43aa-94de-4ba9-981c-da38823117bd"
+    - model: "Encode Lever (FE789)"
       notes: >
-        WiFi + BLE lever variant of Encode. Feature-toggled off in the older
-        app ("encode_lever": false); later versions enable it. Same uWeave
-        stack.
+        WiFi + BLE lever variant of Encode. Advertised platform bytes 0018.
+        Feature-toggled off in the older app ("encode_lever": false); later
+        versions enable it. The app drives it like an Encode, but no third
+        party has reported testing it over BLE.
+    - model: "Arrive (BE459)"
+      notes: >
+        WiFi + BLE, up to 250 access codes. Advertised platform bytes 0029.
+        The Go client's author reports pairing, state, lock/unlock and
+        access-code add, list and delete on firmware 00.09.044544. Limits seen
+        there: read_history accepts a batch of 1 only, and trait 5 properties
+        26 and 27 (operating mode) answer error 5. Pairing needs a short press
+        of the button on the inside of the lock; holding it down can reset the
+        lock.
 
 initialization:
   # Per-connection handshake (session resumption, phase C of pairing). Runs on
@@ -424,27 +535,37 @@ initialization:
     description: "Enable indications on RxData (CCCD 00002902-0000-1000-8000-00805f9b34fb) before anything else; do not issue a GATT read."
   - characteristic: "ff530c78-cd50-4bb9-bbd4-0712f32b3796"  # TxData
     description: >
-      Send secure connection request: control header (0x80 | counter<<4 | cmd 0)
-      + negotiation (min/max protocol version, max packet size, crypto mode
-      0x02 = TOKEN_SHA256) + raw 12-byte clientRandom. Await connection
-      confirm (cmd 1); serverRandom = response bytes [5:].
+      Send secure connection request as one 20-byte write: control header
+      (0x80 | counter<<4 | cmd 0) + 0001 0002 0014 02 (big-endian minimum
+      version 1, maximum version 2, packet size 20; crypto mode 0x02 =
+      TOKEN_SHA256) + raw 12-byte clientRandom. Await connection confirm
+      (cmd 1). With the header byte removed, serverRandom is bytes [4:16] when
+      the reply selects version 1 and [5:17] when it selects version 2; see
+      protocol_details.command_protocol.connection_request.
   - characteristic: "ff530c78-cd50-4bb9-bbd4-0712f32b3796"  # TxData
     description: >
-      Send SAT extended with the authentication_challenge caveat (0x14, HMAC
-      over 1 || clientRandom || serverRandom keyed by satTag, truncated to 16
-      bytes). Verify the lock's matching HMAC for value 2.
+      Append the one-byte caveat 0x14 (authentication_challenge) to the SAT
+      and replace its tag with HMAC-SHA256(satTag, CBOR_bstr(0x14 ||
+      CBOR_bstr(1 || clientRandom || serverRandom))) truncated to 16 bytes;
+      send it. The lock's reply is exactly the 16-byte tag for value 2 in
+      place of 1. Verify it. A lock this SAT does not belong to goes silent
+      here instead.
   - characteristic: "ff530c78-cd50-4bb9-bbd4-0712f32b3796"  # TxData
     description: >
       Derive session keys (HKDF-SHA256, salt 008A3936...4B05, IKM 0x02 ||
       clientRandom || serverRandom || satTag, info "session key", 32 bytes =
-      16 key + 16 nonce base), then authorize: {1:5, 2:1, 16:{0:2, 1:0,
-      2:CAT}} (token mode; post-pairing sessions use authMode 2).
+      16 key + 16 nonce base), then authorize in the mode the stored CAT calls
+      for. Issued by claim or by the vendor cloud: {1:5, 2:1, 16:{0:2, 1:0,
+      2:CAT}} (mode 2). Issued by the pairing exchange: {1:5, 2:3, 16:{0:1,
+      1:0, 2:CAT}} (mode 1), on every session, not just the first. The mode
+      follows the token, not the age of the pairing.
   - characteristic: "ff530c78-cd50-4bb9-bbd4-0712f32b3796"  # TxData
     description: >
       Session is up. All further traffic: whole CBOR messages AES-128-EAX
       encrypted (96-bit tag, no AAD; nonce = nonceBase(16) || senderID(1) ||
       counter(3 BE); client senderID 0x01, lock 0x03; counters from 1 per
-      session), then fragmented into 20-byte writes.
+      session), then fragmented into 20-byte writes. Follow the limits in
+      protocol_details.command_protocol.session_rules.
 
 services:
   - uuid: "883f45ec-14cb-46aa-9864-9a4e782b33d0"
@@ -453,12 +574,16 @@ services:
       The local data path for all lock functions. From
       the app's bundled Sense GATT profile resource (byte-identical across
       both app releases; parsed at runtime into a nickname→UUID map). Not
-      advertised — discovered after GATT connect. No MTU negotiation: default
-      ATT MTU 23, every write is 1 header byte + up to 19 payload bytes.
+      advertised — discovered after GATT connect. The packet size is 20 bytes,
+      carried in the connection request and independent of the ATT MTU: every
+      write is 1 header byte + up to 19 payload bytes, even on a link whose
+      MTU is larger (a BE489WB at MTU 247 still needed 20-byte packets). Do
+      not derive the split from the MTU.
       Header = (packetCounter mod 8) << 4 | flags; flags 0x8 FIRST,
       0x0 CONTINUATION, 0x4 LAST, 0xC SINGLE; control packets set bit 7 with
       the command number in the low nibble (cmd 0 = connection request,
-      cmd 1 = connection confirm). Max message block 1024 bytes. Reassembly
+      cmd 1 = connection confirm). The connection request is the exception: it
+      is one unfragmented write. Max message block 1024 bytes. Reassembly
       mirrors this on indications.
     characteristics:
       - uuid: "26002998-e001-4812-8c08-5cd2afda0830"
@@ -475,20 +600,35 @@ services:
         notes: >
           All commands are CBOR "Privet" RPC envelopes, AES-128-EAX encrypted
           under the session key once paired, then fragmented (see service
-          notes). Envelope: request {1:apiId, 2:requestTypeId, 16:{trait,
-          property, data}}; success result at key 17 (often nested 17→17);
-          error code at key 3 → 4. apiIds: 2=pairing start, 3=pairing
+          notes). Envelope: request {1:apiId, 2:requestId, 16:{0:trait,
+          1:attribute, 2:data}}; success result at key 17 (often nested 17→17);
+          error code at key 3 → 4. A command that ran and failed may instead
+          report its error inside the result, at 17 → 18, so check both.
+          apiIds: 2=pairing start, 3=pairing
           confirm, 5=auth(CAT), 6=state query, 8=trait/property RPC,
-          24=claim, 25=claim confirm. Key 2 is a fixed per-command constant
-          (1=DST write, 2=check/FDR/delete, 3=pairing-CAT/list-check/
-          history-read/state, 4=reads/WiFi/claim, 5=deleteAll/claim-confirm/
-          JITR, 7=writes). Traits: 1=LockData, 3=History/DeviceMgmt,
-          4=AccessCodes, 5=LockConfig, 6=WiFi.
+          24=claim, 25=claim confirm. Key 2 is a request id: it must be
+          present, the lock echoes it in the reply, and it selects nothing.
+          Only the trait and attribute decide what happens, so sending a
+          "read" id does not make a request a read. (This spec used to call it
+          a request type.) The app sends a fixed value at each call site and
+          the commands below list those values; they are the safe choice.
+          Traits: 1=LockData, 3=History/DeviceMgmt, 4=AccessCodes,
+          5=LockConfig, 6=WiFi.
+          DANGER: on traits 3 and 4 the attribute IS the operation. Never scan
+          or guess attribute ids there. Trait 3 attribute 3 is the factory
+          reset. Trait 4: 0 add a code, 1 delete one code, 2 delete all codes,
+          4 overwrite a code, 5 read the record at the cursor, 6 set the read
+          cursor. A third party's "read" of trait 4 attribute 0 logged a
+          code-added event twice, and its probing deleted every code on a
+          lock.
+          Error codes seen: 2 invalid parameter, 5 not supported on this
+          model, 51 wrong programming code (pairing), 110 storage error, 145
+          already paired, reset needed.
         commands:
           lock_unlock:
             description: >
               Lock or unlock the bolt. CBOR {1:8, 2:7, 16:{0:1, 1:0, 2:{0:
-              stateOrdinal, 1:userId(8B big-endian)}}}. stateOrdinal: 0 =
+              stateOrdinal, 1:userId(16B UUID, big-endian)}}}. stateOrdinal: 0 =
               unlock, 1 = lock (lock-state enum, names as schlage-uweave's
               PROTOCOL.md gives them: 0=UNLOCKED, 1=LOCKED, 2=JAMMED,
               3=UNKNOWN, 4=MOTOR_JAMMED, 5=PASSAGE_MODE, 6=DEADLOCKED).
@@ -497,40 +637,63 @@ services:
               Drives the deadbolt; state value 0 unlocks the door. Send it
               only with someone at the door who can check the result, then
               read lock_state: a jammed result means the bolt stopped part
-              way. The thumbturn and the mechanical key still work if the
+              way. A success reply alone does not prove the bolt moved. userId
+              only attributes the entry in the lock's log; it does not
+              authenticate anything. The thumbturn and the mechanical key still work if the
               command does the wrong thing.
           lock_state:
             description: >
               Query full lock state. CBOR {1:6, 2:3} → result keys: 0=status,
-              12=batteryState, 14=alarmEnabled, 21=batteryLevel, 25=doorState
-              (0=unknown, 1=open, 2=closed, 3=faulty).
+              12=batteryState (0=normal, 1=low, 2=critical), 14=alarm
+              selection (0=off, 1=activity, 2=tamper, 3=forced entry),
+              17=operating mode (1=Schlage, 2=HomeKit, 3=simultaneous),
+              20=main firmware version (text), 21=battery level (percent),
+              25=doorState (0=unknown, 1=open, 2=closed, 3=faulty).
             verification: "reported"
+            notes: >
+              A missing key means unknown, never 0: the tested Encode and
+              Encode Plus locks send no doorState. Key 17 uses a different
+              scale from trait 5 property 27 (see read_settings).
           read_info:
             description: >
               Read device info. CBOR {1:8, 2:4, 16:{0:1, 1:P}} with P:
               2=manufacturer, 3=model, 4=serial, 5=main firmware, 7=current
-              time, 12=battery, 15=extended firmware versions.
+              time (unix seconds), 8=keypad firmware, 10=manufacturer,
+              11=label, 12=battery (percent), 15=extended firmware versions.
             verification: "reported"
+            notes: >
+              Property 12 is a percentage here (read on a BE459), whereas key
+              12 of lock_state is the battery-state enum.
           set_time:
             description: "Set lock clock: saveData trait 1 prop 6 (unix seconds)."
             verification: "reported"
           read_settings:
             description: >
               Read lock configuration (trait 5): 3=beeper, 5=autoLockTime,
-              9=alarmMode, 11=alarmSensitivity, 13=lockAndLeave,
-              15=codeLength, 21=timezone, 27=opMode (0=Schlage BLE only,
-              1=simultaneous BLE+Matter on supported hardware).
+              9=alarmMode (0=off, 1=activity, 2=tamper, 3=forced entry),
+              11=alarmSensitivity (1=most sensitive to 5=least),
+              13=lockAndLeave, 15=codeLength (digits), 19=DST window,
+              21=timezone (signed quarter-hours), 27=opMode (0=Schlage BLE
+              only, 1=simultaneous BLE+Matter on supported hardware).
             verification: "reported"
+            notes: >
+              A BE459 answers error 5 to properties 26 and 27. Property 27's
+              0/1 is not the scale lock_state key 17 uses.
           write_settings:
             description: >
               Write lock configuration (trait 5): 2=beeper, 4=autoLockTime,
-              8=alarmMode, 10=alarmSensitivity, 12=lockAndLeave.
+              8=alarmMode, 10=alarmSensitivity, 12=lockAndLeave. Values as
+              in read_settings.
             verification: "reported"
           set_timezone_dst:
             description: >
-              Timezone: trait 5 prop 20 (minutes offset). DST window:
+              Timezone: trait 5 prop 20, the standard-time UTC offset as a
+              signed integer in quarter-hours (-20 = UTC-5). DST window:
               {1:8, 2:1, 16:{0:5, 1:18, 2:{0:1, 1:start, 2:end}}}.
             verification: "reported"
+            notes: >
+              Not minutes, as this spec used to say. Leave daylight saving out
+              of the offset; the lock takes it from the DST window.
           set_access_code_length:
             description: >
               Set keypad code length: {1:8, 2:2, 16:{0:5, 1:14, 2:{0:len}}}.
@@ -538,9 +701,19 @@ services:
           save_access_code:
             description: >
               Add or update an access code: {1:8, 2:3, 16:{0:4, 1:(0=add |
-              4=update), 2:{0:userUuid(8B BE), 1:name, 2:code, 3:schedule1,
-              4:schedule2, 5:blocked, 6:startEpoch, 7:endEpoch}}}.
+              4=overwrite), 2:{0:codeUuid(16B, big-endian), 1:name, 2:code,
+              3:schedule1, 4:schedule2, 5:blocked, 6:start, 7:end}}}.
             verification: "reported"
+            notes: >
+              The code travels as an integer, so leading zeros are lost; pad
+              it for display to the length in trait 5 property 15. Keys 6 and
+              7 are the lock's local clock time encoded as if it were UTC
+              (seconds since 1970-01-01 00:00:00), not true epoch times.
+              Which models take access codes over BLE is only partly known.
+              The vendor app does this on the Sense alone and sends Wi-Fi
+              models nothing but delete-all. Third parties report add, list
+              and delete working on a BE459, and reading records on a
+              BE499WB2. Other models are unknown.
           delete_access_code:
             description: "Delete one access code: {1:8, 2:2, 16:{0:4, 1:1, 2:{2:code}}}."
             verification: "reported"
@@ -556,13 +729,30 @@ services:
           list_access_codes:
             description: >
               Two-step: check {1:8, 2:3, 16:{0:4, 1:6, 2:{0:0}}} then read
-              {1:8, 2:4, 16:{0:4, 1:5}}; paged, moreAvailable at key 0x0A.
+              {1:8, 2:4, 16:{0:4, 1:5}}, one record per read; repeat while
+              key 0x0A (records still to read) is above 0.
             verification: "reported"
+            notes: >
+              The check's answer is not a count and can be 0 with a code
+              present, so read once regardless and follow key 0x0A. Records
+              use the save_access_code keys, with the same integer-code and
+              local-time caveats and the same per-model limits. Attributes 5
+              and 6 are the only ones on this trait that do not change codes;
+              do not try others.
           read_history:
             description: >
               Download event log. Two-step: check {1:8, 2:2, 16:{0:3, 1:0,
-              2:{0:0}}} then read batches {1:8, 2:3, 16:{0:3, 1:batchSize}}.
+              2:{0:0}}} then read one entry at a time with exactly {1:8, 2:3,
+              16:{0:3, 1:1}}.
             verification: "reported"
+            notes: >
+              Keep the last number at 1. It is a batch size, but it sits in
+              the attribute slot, and attribute 3 of this trait is the factory
+              reset: a request for three entries differs from factory_reset
+              only in the request id, which the lock does not act on. Nobody
+              has sent it to find out. Never vary, scan or expose this value
+              as a parameter. The app itself only uses 1 (Sense) and 4 (Wi-Fi
+              models); a BE459 rejects anything but 1.
           factory_reset:
             description: "Factory default reset: {1:8, 2:2, 16:{0:3, 1:3}}."
             verification: "reported"
@@ -584,9 +774,10 @@ services:
             description: >
               Push the cloud-minted JITR identity blob: {1:8, 2:4, 16:{0:6,
               1:2, 2:{0:payload0Bytes}}}; poll status {1:8, 2:5, 16:{0:6,
-              1:4}} → 0..5 (stopped/started/success/AP error/host error/IP
-              acquired). The app's enum ends at IP_ACQUIRED; no state 6
-              exists.
+              1:4}} → 0 stopped, 1 started, 2 success, 3 access-point error,
+              4 host error, 5 IP acquired, 6 access-point error because of
+              wrong credentials (in newer app releases; the older one stops
+              at 5).
             verification: "reported"
 
   - uuid: "7f0dee73-4a3f-4103-98e6-a46cd301bdfb"
@@ -594,10 +785,13 @@ services:
     notes: >
       Separate firmware-OTA profile, from the app's bundled firmware GATT
       profile resource (byte-identical across both app releases).
-      Control-point opcodes observed in
-      the app: {1,1,1} start, {2,1,1} finish. Transfer sizing: Sense
-      1024-byte blocks / 128-byte packets; newer locks 4096/241 or 1024/205
-      (reported). Firmware metadata comes from the vendor cloud:
+      Control-point writes in the app: {1,1,1} asks the lock to check the
+      received image and {2,1,1} commits the flash. Neither opens a transfer
+      (an earlier version of this spec said {1,1,1} did); a transfer opens with
+      a write to RxLength on the DataTransfer service below, which also has
+      the chunk cycle. The older app uses 1024-byte chunks in 128-byte writes.
+      The 4096/241 and 1024/205 sizes this spec once gave for newer locks have
+      no support in current evidence. Firmware metadata comes from the vendor cloud:
       GET api.allegionengage.com/api/firmware/{platformType} (Accept
       version=3), the binary URL is server-supplied (links[rel=self]), and
       the app verifies CONTENT-LENGTH ONLY. Delivery is BLE-push
@@ -607,19 +801,73 @@ services:
       - uuid: "bcde3b9e-3963-4123-b24d-42eccbb3a9c4"
         name: "FWImageVersion"
         properties: ["read"]
+        notes: >
+          After firmware_image_check this reads the image status as ASCII:
+          "None", "Wait" or "Bad". The app re-reads after 500 ms on "Wait",
+          gives up on "None" or "Bad", and commits on anything else.
       - uuid: "44ff6853-58db-4956-b298-5f6650dd61f6"
         name: "LeopardControlPoint"
         properties: ["write"]
         verification: "reported"
         commands:
-          firmware_transfer_start:
+          firmware_image_check:
             description: >
-              Open a firmware transfer: control-point write {1,1,1}. The
-              image then goes over the DataTransfer service (1f6b43aa-…)
-              in CRC-checked blocks (Sense 1024-byte blocks / 128-byte
-              packets; newer locks 4096/241 or 1024/205), closed by
-              firmware_transfer_finish.
+              Ask the lock to check the image it has received: control-point
+              write {1,1,1}, sent after every chunk has been acknowledged.
+              Then read FWImageVersion for the result.
             value: [0x01, 0x01, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Part of replacing the lock's firmware. What the lock does if
+              this is sent with no image or a partial one is not known. A lock
+              whose electronics stop responding can still be opened with its
+              physical key. Read FWImageVersion first so you know what was
+              running.
+          firmware_image_commit:
+            description: >
+              Commit the flash: control-point write {2,1,1}. This is the write
+              that applies the received image.
+            value: [0x02, 0x01, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Replaces the running firmware. Send it only after
+              firmware_image_check and a FWImageVersion read that is not
+              "None", "Wait" or "Bad"; the consequence of committing a partial
+              or wrong image is unknown and no recovery path has been
+              established. The mechanical key still opens the door.
+
+  - uuid: "1f6b43aa-94de-4ba9-981c-da38823117bd"
+    name: "Firmware Update (DataTransfer)"
+    notes: >
+      Data plane for firmware OTA. Older Sense advertisements can also carry
+      this UUID (see identification). From the app's bundled firmware GATT
+      profile resource. Transfer as the older app performs it: (1) write the
+      20-byte opening value to RxLength (firmware_transfer_begin). (2) For
+      each chunk of up to 1024 bytes, write a 12-byte RxLength header: chunk
+      length uint16 little-endian, 02 08, chunk index from 1 uint32
+      little-endian, total chunks uint32 little-endian. (3) Write the chunk to
+      RxData in 128-byte pieces. (4) Write its CRC-16/XMODEM (polynomial
+      0x1021, initial value 0, check value 0x31C3), little-endian, to RxCRC.
+      (5) Read RxACKNAK; anything but 1 aborts. After the last chunk, use
+      firmware_image_check and firmware_image_commit on the control point.
+      NOT a recipe to run: the app's chunk count appears to round down before
+      the last chunk is sized, so how the tail of an image that is not a
+      multiple of 1024 bytes should be sent is not understood.
+    characteristics:
+      - uuid: "048d8799-695b-4a7f-a7f7-a4a1301587fe"
+        name: "RxLength"
+        properties: ["read", "write"]
+        verification: "reported"
+        notes: "UUID confirmed in profile JSON; properties reported, not re-derived."
+        commands:
+          firmware_transfer_begin:
+            description: >
+              Open a firmware transfer: 00 00 02 08 followed by 16 zero bytes.
+              Chunk headers (12 bytes, see the service notes) follow on this
+              same characteristic.
+            value: [0x00, 0x00, 0x02, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
             advanced: true
             advanced_reason: >
@@ -629,29 +877,6 @@ services:
               lock whose electronics stop responding can still be opened
               with its physical key. Read FWImageVersion first so you know
               what was running.
-          firmware_transfer_finish:
-            description: "Close a firmware transfer: control-point write {2,1,1}."
-            value: [0x02, 0x01, 0x01]
-            verification: "reported"
-            advanced: true
-            advanced_reason: >
-              Ends a firmware transfer, after which the lock is expected to
-              check and apply the image. Send it only after every block was
-              acknowledged on RxACKNAK; closing a partial transfer has
-              unknown consequences.
-
-  - uuid: "1f6b43aa-94de-4ba9-981c-da38823117bd"
-    name: "Firmware Update (DataTransfer)"
-    notes: >
-      Data plane for firmware OTA; also the UUID the lock ADVERTISES in
-      Schlage/unified mode (see identification). From the app's bundled
-      firmware GATT profile resource.
-    characteristics:
-      - uuid: "048d8799-695b-4a7f-a7f7-a4a1301587fe"
-        name: "RxLength"
-        properties: ["read", "write"]
-        verification: "reported"
-        notes: "UUID confirmed in profile JSON; properties reported, not re-derived."
       - uuid: "66b7c7fd-95a7-4f89-b0ad-38073a67c46c"
         name: "RxData"
         properties: ["write", "notify"]
@@ -691,15 +916,16 @@ cloud:
   endpoints:
     - path: "/v1/ (REST, device list/state/commands)"
       method: "GET"
-      returns: "Account devices and shadow state; commands are semantically identical to the BLE CBOR commands."
+      returns: "Account devices and shadow state, including the owner's SAT and CAT for each lock as hex strings; commands are semantically identical to the BLE CBOR commands."
       verification: "reported"
     - path: "payload0?deviceType=...&physicalId=<serial> (factory service)"
       method: "GET"
       returns: "Encrypted JITR identity blob ('payload0') that onboards a WiFi lock to AWS IoT."
       verification: "reported"
   failure_mode: >
-    Partial loss only. Day-to-day local control (lock/unlock, codes, logs,
-    settings over BLE) is unaffected. What stops without the vendor cloud:
+    Partial loss only. A client that already holds working tokens keeps its
+    BLE control. How long tokens copied from the account stay valid is not
+    known, and copying them needs the cloud. What stops without the vendor cloud:
     remote/out-of-BLE-range access, push notifications, first-time WiFi
     onboarding of Encode-family locks (payload0/JITR minting), CAT minting
     for non-owner users on non-Sense locks, firmware metadata/binaries, and
@@ -718,12 +944,15 @@ cloud:
 local_access:
   status: "native"
   summary: >
-    Full local control over BLE as shipped — pair once with the printed
-    programming code (SPAKE2), then all owner functions run over the
-    encrypted uWeave GATT channel with no cloud dependency.
+    Local control over BLE as shipped. Pair once with the printed programming
+    code (reported working on Sense BE479 and Arrive BE459), or, for an Encode
+    already set up, copy your own tokens from the Schlage account once
+    (reported on BE489WB and BE499WB2). Commands then run over the encrypted
+    uWeave GATT channel. Which commands each model accepts is only partly
+    tested.
   covers:
     - "lock/unlock and state (battery, door, alarm) over BLE"
-    - "access-code add/update/delete/list over BLE"
+    - "access codes over BLE, depending on model (add/list/delete reported on BE459, reading on BE499WB2; others unknown)"
     - "history/event log download over BLE"
     - "settings (beeper, auto-lock, alarm, lock-and-leave), time/timezone/DST over BLE"
     - "firmware OTA over BLE (image bytes still come from the vendor cloud)"
@@ -735,9 +964,9 @@ local_access:
     - "out-of-range access, push notifications, multi-user invites — inherently the vendor cloud or an owner-built bridge"
   notes: >
     A working third-party client exists: github.com/huguesb/schlage-uweave
-    (Go). pyschlage (github.com/dknowles2/pyschlage) covers the cloud API
-    and backs the Home Assistant schlage integration; a local BLE
-    integration can be built from this spec.
+    (Go). pyschlage (github.com/dknowles2/pyschlage) covers the cloud API,
+    backs the Home Assistant schlage integration, and now also has an
+    experimental BLE client.
 
 features:
   - type: "firmware_update"
@@ -757,22 +986,23 @@ features:
           lock verifies a signature is not established.
       enter:
         how: "in_place"
-        command: "firmware_transfer_start"
+        command: "firmware_transfer_begin"
         notes: >
           BLE push: the running lock takes the image with no separate
-          update mode. firmware_transfer_start ({1,1,1} on the control point
-          44ff6853-…) opens the transfer, blocks go over the DataTransfer
-          service (RxLength, RxData, RxCRC, acknowledged on RxACKNAK), and
-          firmware_transfer_finish ({2,1,1}) closes it. Wi-Fi models can
+          update mode. firmware_transfer_begin (a 20-byte RxLength write)
+          opens the transfer, chunks go over the DataTransfer
+          service (RxLength, RxData, RxCRC, acknowledged on RxACKNAK),
+          firmware_image_check ({1,1,1} on the control point 44ff6853-…) has
+          the lock check the result, and firmware_image_commit ({2,1,1})
+          applies it. Wi-Fi models can
           instead download their own update (the vendor_cloud mechanism),
           triggered by pressing the interior button five times, per a vendor
           support document.
       dfu_mode:
         notes: >
-          No separate update mode is known. The DataTransfer service UUID
-          1f6b43aa-… is advertised in ordinary Schlage/unified-mode
-          operation and is this product's identification signal, so a
-          scanner must not read it as "mid-update".
+          No separate update mode is known. Older Sense locks can carry the
+          DataTransfer service UUID 1f6b43aa-… in ordinary advertisements, so
+          a scanner must not read it as "mid-update".
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -787,11 +1017,70 @@ features:
 # which at the top level collided with `device.protocol`, an enum that
 # means something else entirely.
 protocol_details:
+  advertisement_payload:
+    verification: "reported"
+    description: >
+      Manufacturer data under company ID 315 (0x013B). Offsets are into the
+      payload with the two company-ID bytes already removed, as most BLE
+      stacks deliver it; add 2 if yours keeps them.
+    layout_flat:
+      applies_when: "byte 0 (layout version) is 1; other versions carry a chain of TLV blocks instead"
+      fields:
+        - { offset: 0, length: 1, name: "layout_version" }
+        - { offset: 1, length: 2, name: "platform", encoding: "raw bytes in transmitted order, see platforms" }
+        - { offset: 3, length: 1, name: "commissioning_state", values: { 1: "factory reset", 2: "commissioned", 3: "not connected" } }
+        - { offset: 4, length: 1, name: "security_version" }
+        - { offset: 7, length: 6, name: "mac", encoding: "raw bytes, most significant first" }
+      notes: >
+        Bytes 5-6 and anything after the MAC have no known meaning; the bytes
+        after the MAC changed between scans of one lock.
+    platforms:
+      "0008": "Sense"
+      "0009": "Encode"
+      "0017": "Encode Plus"
+      "0018": "Encode Lever"
+      "0029": "Arrive"
+      "0030": "Sense Pro (not covered by this spec)"
+    mac_notes: >
+      On an Encode the MAC equals the account's macAddress. On an Encode Plus
+      it is a separate radio ID, which the account record calls deviceUid.
   command_protocol:
+    connection_request:
+      verification: "reported"
+      request: >
+        One write, never fragmented: control header 0x80 | counter<<4 (0x80
+        for the first packet), then big-endian uint16 minimum version, uint16
+        maximum version, uint16 packet size, uint8 crypto mode, then 12 random
+        bytes in crypto mode 2 only.
+      pairing_bytes: "80 0001 0001 0014 00"
+      session_bytes: "80 0001 0002 0014 02 + clientRandom(12)"
+      confirm: >
+        After the header byte: big-endian uint16 version, uint16 packet size,
+        then for version 2 one flag byte, then in crypto mode 2 the 12-byte
+        serverRandom. So serverRandom is bytes [4:16] for version 1 and [5:17]
+        for version 2. Read the version before choosing the offset. BE489WB
+        and BE499WB2 selected version 2.
+      challenge_flag: >
+        A nonzero version 2 flag asks for a CAT bound to this challenge, which
+        the vendor's CAT service issues. Only 0 has been seen, on both Encode
+        models.
+    session_rules:
+      verification: "reported"
+      max_records_per_direction: 255
+      notes: >
+        Reconnect before record 256 in either direction. The vendor app keeps
+        only the low byte of the 3-byte counter and the Go client uses all
+        three, so implementations agree only up to 255, and what a lock does
+        past that is unknown. Never reset the counters under the same key.
+        Send one RPC at a time, each with a deadline. There is no heartbeat;
+        the app disconnects after each operation. After a timeout or a lost
+        link, discard the session, reconnect, repeat the whole handshake and
+        read lock_state before anything else.
     framing:
       byte_order: "big_endian"
       notes: >
-        uWeave fragmentation: no MTU negotiation (ATT MTU 23). Every GATT
+        uWeave fragmentation: the packet size is 20, carried in the connection
+        request and independent of the ATT MTU. Every GATT
         write/indication = 1 header byte + ≤19 payload bytes. Header: bits 6-4
         = packet counter (mod 8), bit 3 = FIRST, bit 2 = LAST (0xC = single
         packet, 0x0 = continuation), bit 7 set = control packet with the
@@ -826,23 +1115,26 @@ protocol_details:
         3E14F62996080907B56DD282071AA7A121C39934BC30DA5BCBC6A3CC). Curve is
         NIST secp224r1 (p = FFFFFFFF...FF000000000000000000000001, generator
         B70E0CBD.../BD376388...). On success the lock issues CAT + SAT
-        macaroons (CBOR bstr(array of caveat bstrs + 16-byte truncated
-        HMAC-SHA256 tag)). Constants match in BOTH app releases: the
+        macaroons (one CBOR byte string holding two consecutive items: an
+        array of caveat byte strings, then the 16-byte truncated HMAC-SHA256
+        tag). Constants match in BOTH app releases: the
         unobfuscated Weave/GCD security code in the current release matches
         the obfuscated protocol code of the older one on every constant above
         (statically matched ×2, not hardware-tested).
     message_format:
       description: >
-        CBOR "Privet" RPC. Request {1:apiId, 2:requestTypeId, 16:{trait,
-        property, data}}; success at key 17 (frequently nested 17→17); error
-        map at key 3 with code at 3→4. apiIds 2/3 pairing, 5 auth, 6 state,
+        CBOR "Privet" RPC. Request {1:apiId, 2:requestId, 16:{0:trait,
+        1:attribute, 2:data}}; success at key 17 (frequently nested 17→17);
+        error map at key 3 with code at 3→4, or at 17→18 for a command that
+        ran and failed. Key 2 is required and echoed in the reply; it does not
+        select the operation, the trait and attribute do. apiIds 2/3 pairing, 5 auth, 6 state,
         8 trait/property RPC, 24/25 access-control claim. Traits 1 LockData,
         3 History/DeviceMgmt, 4 AccessCodes, 5 LockConfig, 6 WiFi. See the
         per-command table on the TxData characteristic.
 
 # Entities: the mobile/HA entity enum has no `lock` platform today, so no
 # entities block — the lock entity would map state from the lock_state
-# command (result keys 0/12/14/21/25) and commands to lock_unlock.
+# command (result keys 0/12/14/17/21/25) and commands to lock_unlock.
 
 evidence:
   live_hardware:
@@ -863,19 +1155,18 @@ evidence:
         RSSI -74 dBm, and manufacturer data under Bluetooth company ID 315
         ("Allegion" per registries/bluetooth-company-ids.tsv) whose payload
         embeds a MAC address. That address prefix is NOT a vendor OUI: the
-        locally-administered bit is set, so this is a random-static address
-        the lock may rotate (see follow_up) — which is why
-        discovery.identity keys on the local name instead. Whether the MAC
-        inside the manufacturer payload is the stable public address or a
-        copy of the rotating one was not determined.
+        locally-administered bit is set. That does not show that the address
+        rotates: the address type is carried in the advertising PDU and was
+        not recorded here, and a random-static address would have its two top
+        bits set to 11, which B7 does not.
       - >
         That captured advertisement contained NO service UUIDs at all —
         specifically NOT the DataTransfer UUID
-        1f6b43aa-94de-4ba9-981c-da38823117bd that this spec says
-        Schlage-mode locks advertise (AD 0x06). Single sample from a
-        commissioned, in-use lock; the spec already notes (reported) that
-        commissioned locks change their advertising bytes, so this is
-        recorded as "not observed", not as a refutation.
+        1f6b43aa-94de-4ba9-981c-da38823117bd, which this spec then listed as
+        advertised by Schlage-mode locks (AD 0x06). Single sample from a
+        commissioned, in-use lock. Third parties have since reported the same
+        for a BE489WB and a BE499WB2, so the UUID is now only a legacy Sense
+        hint.
       - >
         Roughly 75 minutes of subsequent scanning (several bleak scans, a
         20-minute watcher armed to auto-connect, bluetoothctl) captured
@@ -937,10 +1228,10 @@ evidence:
     follow_up: >
       Two radio-behavior findings from the awake-window attempts (also
       2026-08-14): both observed lock addresses carry the
-      locally-administered bit — the locks use random-static BLE addresses
-      that can rotate, so any watcher must key on the Allegion
-      manufacturer-data company ID 315 or the SCHLAGE local name, never a
-      fixed MAC; and a keypad touch did NOT reliably produce an
+      locally-administered bit, but the address type was not recorded, so
+      whether they rotate is unknown and a watcher should key on the MAC in
+      the Allegion manufacturer data (company ID 315) rather than the link
+      address; and a keypad touch did NOT reliably produce an
       advertisement at the scanner (two presses, nothing heard, on a link
       previously measured at -74/-89 dBm) — which wake action opens the
       BLE window on a commissioned lock is itself still unknown. The
@@ -972,10 +1263,18 @@ evidence:
         of the TLS-pinning configuration (yonomi.cloud, Amazon Root CA 1-4).
     - type: "public_implementation"
       url: "https://github.com/huguesb/schlage-uweave"
-      description: "Independent Go reimplementation of the full BLE stack; agrees with the app-derived facts on every constant checked."
+      description: "Independent Go reimplementation of the full BLE stack, tested by its author on an Arrive BE459 (firmware 00.09.044544). Agrees with the app-derived facts on the pairing constants, key derivation and command map."
     - type: "public_implementation"
       url: "https://github.com/dknowles2/pyschlage"
-      description: "Python client for the Schlage cloud API (not the BLE path); backs the Home Assistant schlage integration."
+      description: "Python client for the Schlage cloud API, which backs the Home Assistant schlage integration, and since late 2026 an experimental BLE client with its own protocol notes. Its author reports BLE sessions and a physical lock and unlock on a BE489WB and a BE499WB2, and local pairing on a Sense BE479."
+
+remaining_unknowns:
+  - "How long SAT and CAT copied from the account keep working with the lock offline; no expiry has been found."
+  - "Whether any lock raises the version 2 challenge flag, and for which user role."
+  - "Whether local pairing works on Encode, Encode Plus and Encode Lever."
+  - "What a lock does at record 256 of a session."
+  - "How the last chunk of a firmware image that is not a multiple of 1024 bytes is sent, and whether locks check an image signature."
+  - "What reliably wakes a commissioned lock so that it advertises."
 
 helpful_urls:
   - url: "https://www.home-assistant.io/integrations/schlage/"

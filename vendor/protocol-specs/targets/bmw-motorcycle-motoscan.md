@@ -56,7 +56,10 @@ told apart from vendor behaviour for protocol work.
 - Service data identifiers: STAT_SERVICE_KMSTAND_DATA, STAT_SERVICE_DATUM_DATA,
   STAT_SERVICE_JAHR/MONAT/TAG_WERT, plus a SEPARATE valve-clearance service with
   STAT_VENTILSPIELSERVICE_RESTWEG_WERT and an ANZAHL_RESET counter.
-- Modules seen: KOMBI (cluster -- owns service data), ZFE, BMS, ABS, RDC, DWA, ILAF.
+- Modules seen: KOMBI (cluster -- owns service data), ZFE, BMS, ABS, RDC, DWA, ESA, EWS4,
+  TPM, OBC, AUDIO. Their addresses are in the app and recorded in the spec's `obd.ecus`
+  (KOMBI 0x60); none has been tried on a bike. ILAF is a microcontroller status bit, not a
+  module.
 - MotoScan ships its own adapter enum including ELM327_CLONE vs ELM327_ORIGINAL, plus
   OBDLINK_LX/MX/MX_PLUS/MX_WIFI and UCSI_2000 ("UCSI-2000/2100"). A tool shipping clone
   detection is strong third-party support for this repo's adapter capability tiers.
@@ -65,9 +68,9 @@ told apart from vendor behaviour for protocol work.
 0) DONE -- the frames were NOT in libmotoscan-helper.so. That library is the ECU
    description database (3.7 MB .rodata vs 1.8 MB .text, string-in/string-out JNI); the
    wire protocol is built in Kotlin. Service reset is UDS WriteDataByIdentifier on BMW's
-   0xE1xx DIDs: 2E E1 2B (clock), 2E E1 2C (service date), 2E E1 2D (service distance,
-   plain uint16 km), with matching reads 22 E1 19/2B/2C/2D, payload at offset 3.
-1) Enumerate the module addresses (<aa>). Not published, so scan: the 6F1 scheme reaches
+   0xE1xx DIDs: 2E E1 2B (clock), 2E E1 2C (service date), 2E E1 2D (distance remaining
+   to the next service, plain uint16 km), with matching reads 22 E1 19/2B/2C/2D, payload at offset 3.
+1) Check the module addresses (<aa>) recovered from the app. Scan: the 6F1 scheme reaches
    every module identically, so `scripts/obd_discover.py --bmw-scan 0x00-0x7F` asks each
    address for the VIN DID and reports anything that answers, positively or with an NRC.
    NOTE: the VIN-DID probe is an assumption -- some module families may need a different
@@ -89,9 +92,10 @@ told apart from vendor behaviour for protocol work.
 - Long-message support (255 bytes) implies coding/adaptation writes that exceed a single
   ISO-TP frame, i.e. real multi-frame transmit rather than the two-byte frames Triumph's
   cluster uses.
-- ECU coding implies SecurityAccess (`27`) somewhere in the stack. Not yet located -- the
-  service DIDs need no session and no security access.
-- SETTLED: the service reset is a value write (2E) on manufacturer DIDs in the cluster,
+- SETTLED in the app: ECU coding uses SecurityAccess (`27 01` / `27 02`). The service DIDs
+  use no session change and no security access.
+- SETTLED: the service reset is a value write (2E, or 3B on the older KWP2000 clusters) in
+  the cluster,
   not a routine. Note this is the opposite of the Triumph result, where the same
   hypothesis was wrong -- convention predicts nothing; the capture decides.
 
@@ -119,7 +123,8 @@ told apart from vendor behaviour for protocol work.
   string-in/string-out JNI surface -- it holds the ECU description database, not the
   wire protocol): DONE
 - Service reset command bytes (2E E1 2B/2C/2D) and matching reads (22 E1 19/2B/2C/2D): DONE
-- Module address (<aa>) enumeration and 31 FA routine semantics: pending
+- Module addresses recovered from the app: DONE; check on a bike and 31 FA routine
+  semantics: pending
 - Hardware confirmation with read-back: pending
 
 ## Spec output (clean-room)

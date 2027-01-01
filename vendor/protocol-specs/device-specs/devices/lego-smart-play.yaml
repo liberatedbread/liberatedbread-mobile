@@ -312,9 +312,12 @@ device:
       advertised_name: "Smart Brick"
       advertised_name_match: "exact"
       indicator: >
-        None documented on the brick. The charger's LED shows the battery
-        state (red, yellow or green), not connectability. A scan shows a
-        connectable "Smart Brick" advertisement with service 0xFEF6.
+        No connectable indicator is documented. The brick itself lights red,
+        yellow or green for its battery level when checked on, or lifted off,
+        the SMART Charger (LEGO's getting-started page and building
+        instructions 6643702, PDF page 7); that is not a sign of
+        connectability. A scan shows a connectable "Smart Brick"
+        advertisement with service 0xFEF6.
       procedures:
         - name: "Start the brick on the SMART Charger"
           verified: false
@@ -925,17 +928,27 @@ evidence:
     9C:9A:C0 = LEGO System A/S (this repository's registries/ieee-oui.tsv).
   documentation_review: >
     LEGO's SMART Play getting-started page, SMART Assist app page and
-    "How we made" article (Wayback copies, 2026): shake to wake, charger
-    LED battery colours, wireless charging of up to two bricks, the sensor
-    list, the app's role (battery, registration, updates) and the August
-    2026 firmware release. No user manual PDF for the brick or charger was
-    found, and LEGO's help-centre articles are not archived.
+    "How we made" article (Wayback copies, 2026): shake to wake, the
+    brick's battery colours at the charger, wireless charging of up to two
+    bricks, the sensor list, the app's role (battery, registration, updates)
+    and the August 2026 firmware release. No standalone user manual PDF for
+    the brick or charger was found, and LEGO's help-centre articles are not
+    archived. LEGO's building instructions 6643702 (PDF) do carry
+    pictograms for waking the brick, checking its battery and charging it.
+    PDF page 7: the brick, not the charger, lights green, yellow or red for
+    battery level as it is lifted off the charger, and a low battery takes
+    about 2 h to charge fully. PDF page 21, in the EU radio declarations:
+    2402-2480 MHz under 10 mW, 27.12 MHz under 200 mW and 8.25 MHz under
+    200 mW. LEGO does not say there what each band is for, or whether it
+    belongs to the brick or the charger.
   fcc: >
     Our manuals pass recorded grant NPI106929 ("Smart brick", LEGO System
     A/S, 2025-12-10) on fccid.co, with label, test-report, RF-exposure and
-    antenna exhibits and no user manual. The grant page could not be
-    re-fetched when this spec was written (fccid.co answered 404, fccid.io
-    403), so the ID is carried as unconfirmed.
+    antenna exhibits and no user manual. LEGO's own building instructions
+    6643702 print FCC ID NPI106929 and IC 3072A-106929 (PDF page 51), which
+    backs the two identifiers. The grant page itself could not be re-fetched
+    (fccid.co answered 404, fccid.io 403), so its date, product description
+    and exhibit list still rest on that one earlier pass.
   open_questions: >
     Everything is unreplayed here. Open in upstream too: the 3ff2 service,
     the idle beacon (our Cordio reading is a hypothesis), 0x93's bits, the
@@ -969,7 +982,13 @@ evidence:
       artifact: "LEGO SMART Play getting-started page (Wayback 20260406021009)"
       url: "https://web.archive.org/web/20260406021009/https://www.lego.com/en-us/smart-play/getting-started"
       obtained_via: "Internet Archive, 2026-09-28"
-      description: "Shake to wake, charger LED colours, wireless charging, sensors, the app's role."
+      description: "Shake to wake, the brick's battery colours at the charger, wireless charging, sensors, the app's role."
+    - type: "vendor_documentation"
+      artifact: "LEGO building instructions 6643702 (SMART Play set, 52-page PDF)"
+      url: "https://www.lego.com/cdn/product-assets/product.bi.core.pdf/6643702.pdf"
+      sha256: "7c52504d97abaa4775e64a44bb44257464590e76e76adf8b8be6157e1e7cfc77"
+      obtained_via: "lego.com download, 2026-12-25"
+      description: "Shake to wake, the brick's battery colours, charging and charge time, declared radio bands, FCC and IC identifiers."
 
 remaining_unknowns:
   - "Nothing has been run against a brick by this project. First check: connect to a brick started on the charger, run the handshake, read 0x20 and 0x84."
@@ -987,7 +1006,6 @@ remaining_unknowns:
   - "The model string in 0x21, and the number-to-stage mapping of 0x89."
   - "The WDX file-transfer format, the firmware image signature algorithm, the update-mode advertisement, and what an interrupted update does. Deliberately not probed."
   - "How to make a running brick restart on the charger without waiting for it to sleep; whether placing a sleeping brick on the charger wakes it."
-  - "FCC ID: NPI106929 recorded by our manuals pass but not re-fetched."
 
 helpful_urls:
   - title: "LEGO: Tips for getting started with SMART Play sets (archived)"
@@ -995,9 +1013,11 @@ helpful_urls:
     kind: "vendor_support"
     description: >
       LEGO's own getting-started page for the SMART Brick and SMART Charger
-      (Wayback copy): shake to wake, battery colours on the charger, wireless
-      charging, the sensors, and what the SMART Assist app is for. LEGO
-      publishes no PDF manual for the brick itself.
+      (Wayback copy): shake to wake, the brick's battery colours at the
+      charger, wireless charging, the sensors, and what the SMART Assist app
+      is for. No standalone user manual PDF was found; a SMART Play set's
+      building instructions carry the wake, battery-check and charging
+      pictograms.
   - title: "node-smartplay: PROTOCOL.md"
     url: "https://github.com/nathankellenicki/node-smartplay/blob/main/research/notes/PROTOCOL.md"
     kind: "protocol_writeup"

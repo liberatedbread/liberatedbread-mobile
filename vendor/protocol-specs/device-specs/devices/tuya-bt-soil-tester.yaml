@@ -251,8 +251,12 @@ device:
               actor: "user"
               notes: >
                 Replaces the whole Tuya stack; afterwards there is no Tuya
-                state to reset. Flash above 0x70000 holds factory
-                MAC/calibration — preserve it. SGS01 uses BT3L and the stable
+                state to reset. First read out and verify the full 512 KiB
+                (0x00000-0x7ffff). The only known public stock file is a
+                128 KiB application dump (0x00000-0x1ffff) for SGS01, so
+                without your own backup do not expect a full return to stock;
+                restoring has not been tested. Flash above 0x70000 holds
+                factory MAC/calibration — preserve it. SGS01 uses BT3L and the stable
                 image. SGS01B uses BTU/TLSR8250 and only the V1.1Pre2
                 development image, which is not production-ready; follow its
                 BTU activation/unlock and battery-measurement precautions.
@@ -269,6 +273,7 @@ device:
         - "Six-character local-key-derived secret and per-session keys derived with the six-byte device_random"
       issued_to_client:
         - "device id + 16-char local key (recoverable via Tuya IoT developer account + tuya-iot-py-sdk)"
+        - "secKey (returned with the local key by the vendor cloud's key-retrieval call; needed only at the newer security level, and the community clients listed here are not known to export or use it)"
       notes: >
         The local key IS the credential for the encrypted BLE session —
         treat it as a password.
@@ -430,6 +435,30 @@ protocol_details:
         login_key_md5_hex: "e10adc3949ba59abbe56e057f20f883e"
         session_key_md5_hex: "b81578f4898234da5011f41415afdc3b"
         notes: "Dummy documentation values only, not credentials or a captured session."
+      newer_security_level:
+        verification: "reported"
+        scope: >
+          The vendor app implements this level for both protocol 3 and
+          protocol 4. Which level a real SGS01 or SGS01B uses is unknown.
+        selection: >
+          Capability bits 0x200 and 0x400 in the advertised flags: both set
+          selects this level; 0x200 clear selects the older level above;
+          0x200 without 0x400 means the device still needs a security update,
+          a path with further gateway-dependent conditions.
+        inputs: >
+          The full local_key (not its first six characters) and secKey, both
+          concatenated as text bytes, then the six raw device_random bytes
+          where stated. Both keys come from the vendor cloud's
+          key-retrieval call.
+        flag_14_key: "MD5(local_key || secKey), 16 raw digest bytes; encrypts the device-info exchange (function 0x0000) on reconnect."
+        flag_15_key: "MD5(local_key || secKey || device_random), 16 raw digest bytes; encrypts session frames."
+        synthetic_vector:
+          local_key_ascii: "0123456789abcdef"
+          sec_key_ascii: "fedcba9876543210"
+          device_random_hex: "01 02 03 04 05 06"
+          flag_14_key_md5_hex: "957b49743a06a938c9246950faadbaa9"
+          flag_15_key_md5_hex: "316fa9b0eab1ca83b7ffff2e97379659"
+          notes: "Dummy values computed from the formulas above, not a captured session; the real secKey length is not recorded."
     function_codes:
       verification: "reported"
       host_to_device:
@@ -518,8 +547,8 @@ protocol_details:
           notes: "No battery DPs documented for this variant."
 
   # The module↔MCU side: BT3L/BTU speaks Tuya MCU serial to the measurement
-  # MCU. The measurement, button and LED work with the radio reflashed, which
-  # is what makes SGS01BTHome possible.
+  # MCU. Upstream SGS01BTHome reports that measurement, button and LED keep
+  # working with the radio module reflashed; this project has not replayed it.
   tuyamcu_uart:
     verification: "reported"
     link: "UART between BT3L on SGS01 or BTU on SGS01B and the sensor MCU; replacement firmware auto-detects their different baud rates"
@@ -528,6 +557,18 @@ protocol_details:
       its state as DPs. Factory MAC/calibration live above 0x70000 — preserve
       when reflashing. This hardware fact does not establish the stock BLE
       protocol generation or validate the SGS01B development image.
+    flash_map:
+      verification: "reported"
+      source: "SGS01BTHome V1.1Pre2 development source (512 KiB layout), not stock firmware"
+      regions:
+        "0x00000": "Application start"
+        "0x40000": "Alternate OTA bank (maximum image 208 KiB)"
+        "0x74000": "Pairing (SMP) storage"
+        "0x76000": "Factory MAC"
+        "0x77000": "Factory calibration"
+        "0x78000": "Master pairing (unused)"
+        "0x7c000": "Replacement-firmware configuration"
+      notes: "Do not erase 0x70000 and above when flashing the application."
 
 services:
   - uuid: "00001910-0000-1000-8000-00805f9b34fb"
@@ -658,6 +699,11 @@ features:
           (Telink BDT or pvvx TlsrComSwireWriter), but no interrupted update
           has been recovered by this project. Preserve factory MAC/calibration
           above 0x70000 and use the exact SGS01 or SGS01B wired procedure.
+          Before writing anything, read out and verify the full 512 KiB
+          (0x00000-0x7ffff): the only known public stock file is a 128 KiB
+          application dump (0x00000-0x1ffff) for SGS01, so without that backup
+          a full return to stock should not be expected. Restoring has not
+          been tested.
       verification: "reported"
       notes: >
         Function codes from python-tuya-ble; no update has been run by this
@@ -666,7 +712,9 @@ features:
         `dfu.services`. The haraldapp/SGS01BTHome replacement firmware brings
         its own OTA once installed. SGS01B support is specifically the
         V1.1Pre2 development image, not a production-ready stock or
-        replacement-firmware update path.
+        replacement-firmware update path. The stock SGS01 image contains
+        version, length, packet-number and final-CRC checks; no signature
+        check was found in it, which is not proof that none exists.
 
 entities:
   - platform: "sensor"
@@ -711,6 +759,11 @@ remaining_unknowns:
     community-reported DP map and a V1.1Pre2 development replacement image;
     neither its stock protocol-3/4 generation nor production readiness is
     asserted.
+  - >
+    Which security level each model negotiates: the older six-character-secret
+    derivation, or the newer one that also needs the full local key and
+    secKey. Read the advertised capability bits 0x200 and 0x400 on a real
+    SGS01 and SGS01B to settle it.
 
 cloud:
   required: true
@@ -741,13 +794,21 @@ cloud:
     python-tuya-ble over direct BLE) keeps working with the Tuya cloud gone
     — the sensor never touches Wi-Fi itself. Remote access, Alexa/Google
     and cloud automations die with the cloud or the optional BLE gateway.
-    SGS01BTHome removes the cloud dependency for SGS01; SGS01B has only the
-    V1.1Pre2 development image, not a production-ready replacement path.
+    Upstream reports that SGS01BTHome removes the cloud dependency for SGS01;
+    this has not been replayed by this project. The first install needs wired
+    SWS access, and stock Tuya function is lost afterwards. SGS01B has only
+    the V1.1Pre2 development image, not a production-ready replacement path,
+    and its flash "Unlock" step is unvalidated.
   notes: >
     The ONLY hard cloud dependency for local use is one-time pairing + key
     extraction: pair in Smart Life, link the account to a free Tuya IoT
     developer project, pull device id + local key (tuya-iot-py-sdk /
-    ha_tuya_ble automate this). Tuya has broken this flow for some account
+    ha_tuya_ble automate this). Two alternatives fetch the same keys:
+    roquerodrigo/tuya-ble-sdk (a protocol-3 client that looks credentials up
+    with the app account's login) and redphx/tuya-local-key-extractor (Tuya
+    OpenAPI lookup). Neither provisions a device offline. Reading keys out of
+    the app's stored data is not a general recipe: the storage is protected
+    and Smart Life 7.9.0 disables app backups. Tuya has broken this flow for some account
     types in the past — verify current status before buying hardware for a
     local-only install. The device UI in the vendor app is a cloud-delivered
     RN panel: zero hits for `zwjcy` anywhere in the Smart Life app; only the
@@ -763,10 +824,13 @@ local_access:
     encrypted handler; description-only commands are not generic fixed writes.
     Home Assistant path:
     garnser/ha_tuya_ble (HACS), which ships DP maps for gvygg3m8 and the
-    wsdcg variants and uses tuya-iot-py-sdk for key retrieval. SGS01BTHome
-    removes keys and cloud on SGS01. SGS01B is BTU/TLSR8250 product gpkyrocn
+    wsdcg variants and uses tuya-iot-py-sdk for key retrieval. Upstream
+    reports that SGS01BTHome removes keys and cloud on SGS01, not replayed by
+    this project; it needs a wired SWS first install and ends stock Tuya
+    function. SGS01B is BTU/TLSR8250 product gpkyrocn
     and has only the V1.1Pre2 development image; its support and DP/session
-    behavior remain reported, not production-ready or project-verified.
+    behavior remain reported, not production-ready or project-verified, and
+    its flash "Unlock" step is unvalidated.
 
 helpful_urls:
   - title: "PlusPlus-ua/python-tuya-ble — Tuya BLE protocol implementation"
@@ -818,6 +882,40 @@ evidence:
         - "The BLE function-code and DP-type tables (PAIR 0x0001, DPS 0x0002, UNBIND 0x0005, DEVICE_RESET 0x0006, FUN_RECEIVE_DP 0x8001, etc.)."
         - "No soil-tester-specific code: zero hits for the `zwjcy` category anywhere in the app — the device UI is a cloud-delivered RN panel bundle."
       confidence: "high for the generic platform constants; per-model protocol generation, DP maps and protocol-4 behavior remain reported"
+    - type: "static_analysis"
+      artifact: "Smart Life 7.10.6 (com.tuya.smartlife, versionCode 854, xapk)"
+      sha256: "bab668a33cf0864514bfdc18818a89111e0e0eff8d652c72a2258afd37922553"
+      description: >
+        The newer BLE security level for protocols 3 and 4: the flag 14 and 15
+        key derivations, where each is used, and selection by capability bits
+        0x200 and 0x400. The 7.9.0 reading above does not show this BLE path.
+        It does not say which level a soil tester uses.
+    - type: "firmware_image"
+      artifact: "SGS01 stock Tuya application dump, unversioned, 131072 bytes (SGS01_TuyaCloudOrg_BLE.bin)"
+      sha256: "e68b002d3c2027168a97eb0cbf27cb82fdee2b387d179c28ac96a6de296baedd"
+      obtained_via: "haraldapp/SGS01BTHome repository"
+      description: >
+        Covers 0x00000-0x1ffff only, not a full flash backup. Strings show OTA
+        version, length, packet-number and final-CRC checks; none mention a
+        signature check.
+    - type: "firmware_image"
+      artifact: "SGS01BTHome V1.0, 85508 bytes (SGS01_BTHome_V10.bin)"
+      sha256: "77482233b6b32eaf9b401e6bee822736e2792c3c7cc05f7f074fb106da52bd11"
+      obtained_via: "haraldapp/SGS01BTHome repository"
+      description: "Replacement image for SGS01. Not flashed by this project."
+    - type: "firmware_image"
+      artifact: "SGS01BTHome V1.1Pre2 development image, 88276 bytes (SGS01-V1.1pre2-release.bin)"
+      sha256: "840975d8122457d3240e1f51664ae89edb8966a4275c9e252a7eb73f1a3c18ae"
+      obtained_via: "haraldapp/SGS01BTHome repository"
+      description: "Development image for SGS01 and SGS01B; its source gives the flash map above. Not flashed by this project."
+    - type: "fcc_filing"
+      artifact: "FCC IDs 2ANDL-BT3L-G and 2ANDL-BT3L-A, Hangzhou Tuya Information Technology, granted 2020-01-01"
+      url: "https://fccid.co/fcc/2ANDL-BT3L-G"
+      description: >
+        Single modular approvals for the BT3L BLE module (2402-2480 MHz); the
+        second grant is at https://fccid.co/fcc/2ANDL-BT3L-A. Module level
+        only: which suffix SGS01 uses is unknown, and neither covers the BTU
+        module in SGS01B.
     - type: "public_research"
       name: "PlusPlus-ua/python-tuya-ble"
       url: "https://github.com/PlusPlus-ua/python-tuya-ble"

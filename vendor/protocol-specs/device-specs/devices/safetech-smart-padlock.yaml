@@ -27,6 +27,9 @@ device:
       DEF CON 24 smart-lock survey (Rose/Ramsey 2016), which tested
       Quicklock padlocks and documented the same class of weakness
       (static cleartext password, no link-layer protection).
+      A search for a public packet capture on 2026-11-27 found none, so the
+      undecoded byte layouts still need a capture from someone who owns a
+      lock.
   security_advisory:
     severity: "vulnerable"
     summary: >
@@ -41,7 +44,10 @@ device:
       any commodity LE sniffer captures the password on a single legitimate
       unlock, and replaying it is the whole attack. Rose and Ramsey
       demonstrated this class of weakness against Quicklock padlocks at
-      DEF CON 24 (2016). The vendor is shut down, so no firmware fix is
+      DEF CON 24 (2016). The vendor's padlock and door lock manuals also
+      publish one factory-default password, 12345678, so a lock whose
+      default was never changed can be opened without sniffing anything
+      (reported from the manuals, not tried on hardware). The vendor is shut down, so no firmware fix is
       coming.
     advisory_url: "https://defcon.org/html/defcon-24/dc-24-speakers.html"
     # No `mitigation` block on purpose: the schema reserves it for a fix the
@@ -89,7 +95,10 @@ device:
     0xFF00/0xFF01/0xFF02 UART service, classic-BT SPP 0x1101 constants)
     point to a TI CC254x-class BLE stack on the lock. WiFi-setup and
     Z-Wave screens exist in the app but serve other family products; the
-    padlock itself is BLE-only with no LAN surface of any kind.
+    padlock itself is BLE-only with no LAN surface of any kind. The app also
+    carries screens for a powered vent, "Intellivent" (fixed temperature,
+    fixed position, time schedule, history graph); that is a different
+    product, out of scope here, and none of those screens describe the lock.
 
     There is NO cloud in the protocol at all: the only HTTP URLs in the
     app are marketing storefronts and two dead share-link templates. The
@@ -103,9 +112,11 @@ device:
     raw bytes. Its authentication write is nine bytes: 0x00, those four
     password bytes, then four zero bytes. Password update is also nine bytes:
     0x01, the current four-byte password, then the new four-byte password.
-    Factory-default password, history-record layout and RFID frame format
-    still need one over-the-air capture against real hardware (trivially easy
-    — the link is unencrypted, any LE sniffer works).
+    The vendor's padlock and door lock manuals give the factory-default
+    password as 12345678, i.e. bytes 12 34 56 78 (not tried on hardware).
+    History-record layout and RFID frame format still need one over-the-air
+    capture against real hardware (trivially easy — the link is unencrypted,
+    any LE sniffer works).
 
   identification:
     # CONFIDENCE: low. The app identifies locks by scanning for a literal
@@ -157,11 +168,14 @@ device:
       There is nothing to provision — no network, no account, no pairing.
       Any GATT client that knows the password can open the lock. What the
       vendor app calls pairing is: connect, write the password to 0xFFD6,
-      and (first time) update it with the 0x01 sub-command. Whether a
-      factory-fresh lock ships with a known default password (the vendor
-      manual suggests the user sets it at first pairing; a default such as
-      00000000 is unverified) is open question #2 — needs hardware. Three
-      wrong passwords trigger a lockout timer, but that timer is enforced
+      and (first time) update it with the 0x01 sub-command. The vendor's
+      padlock and door lock manuals both document the factory-default
+      password as 12345678: password bytes 12 34 56 78, authentication frame
+      00 12 34 56 78 00 00 00 00. This is reported from the manuals and has
+      not been tried on hardware; no manual for the deadbolt or Gunbox models
+      was found. An earlier version of this spec called the default unknown
+      and floated 00000000, which nothing supports. Change the default after
+      first connecting, as the door lock manual advises. Three wrong passwords trigger a lockout timer, but that timer is enforced
       APP-SIDE only; the lock itself appears to accept retries.
     methods:
       - type: "ble_direct"
@@ -256,7 +270,8 @@ device:
         - "Share codes, including time-windowed codes (0xFFE8/0xFFE9)"
       issued_to_client: []
       notes: >
-        The password is user-chosen, never device-issued. It is sent
+        The password starts as the documented factory default (12345678, see
+        setup notes) and is user-chosen after that, never device-issued. It is sent
         CLEARTEXT over an unencrypted, unbonded BLE link on every
         authentication — trivially sniffable, and the DEF CON 24 survey
         demonstrated exactly this against this product family. Treat the
@@ -288,6 +303,9 @@ services:
           characters are decoded to four raw bytes, not eight ASCII bytes.
           Synthetic vector: UI text 01234567 produces password bytes
           01 23 45 67 and input frame 00 01 23 45 67 00 00 00 00.
+          The factory default in the vendor's manuals, UI text 12345678,
+          produces input frame 00 12 34 56 78 00 00 00 00 (reported, not
+          tried on hardware).
         commands:
           password_input:
             description: "Authenticate: [0x00][password:4][00 00 00 00]. Result arrives on 0xFFD7."
@@ -626,7 +644,7 @@ protocol_details:
 
     remaining_unknowns:
       - "Exact advertised local-name format and where the ',' + type byte sits in the scan record (app parsing is crude: first literal 0x2C byte wins)"
-      - "Whether a factory default password exists (the app resolves the wire encoding: eight UI hex characters decode to four raw bytes)"
+      - "Whether real locks accept the manuals' factory default password 12345678 (frame 00 12 34 56 78 00 00 00 00), and whether the deadbolt and Gunbox models share it; it is documented for the padlock and door lock but never tried on hardware"
       - "History record 8-byte frame layout (type/ID/user/time per the UI format string; offsets not decoded in the app)"
       - "RFID frame format on 0xFFE1 and tag-ID length"
       - "Meaning of password-result codes 2 and 3 on 0xFFD7"
@@ -665,7 +683,7 @@ local_access:
     - "clock sync, battery level, model/firmware/MAC via standard services"
     - "fingerprint enrolment/deletion on Gunbox biometric models"
   not_covered:
-    - "nothing is cloud-dependent, but several byte layouts remain undecoded: history record fields, RFID frames and password-result codes 2/3 — all need one over-the-air capture (the link is unencrypted, so any LE sniffer works). The password wire encoding and nine-byte input/update frames are reported from the app"
+    - "nothing is cloud-dependent, but several byte layouts remain undecoded: history record fields, RFID frames and password-result codes 2/3 — all need one over-the-air capture (the link is unencrypted, so any LE sniffer works). The password wire encoding and nine-byte input/update frames are reported from the app, and the factory-default password 12345678 from the vendor's manuals"
     - "no existing Home Assistant or ESPHome integration and no public RE repos were found for this family — the HA path would be a new ESPHome bluetooth_proxy + script or a small bleak-based custom component"
     - "firmware: none obtainable (no OTA path ever existed); if needed it must be dumped from hardware (TI CC254x-class SoC)"
 
@@ -688,7 +706,10 @@ helpful_urls:
     url: "https://www.manualslib.com/manual/1383589/The-Quicklock-Padlock.html"
     kind: "manual"
     description: >
-      Manual for the sibling QuickLock hardware this spec's candidate reset procedures come from. SafeTech has shut down.
+      The padlock's own quick-start guide: Bluetooth and RFID opening,
+      charging, and the factory-default password (12345678). It contains no
+      reset procedure; the candidate resets in this spec come from the
+      separate door lock manual (see evidence). SafeTech has shut down.
 evidence:
   artifacts:
     - type: "static_analysis"
@@ -706,6 +727,12 @@ evidence:
     - type: "vendor_archive"
       url: "https://web.archive.org/web/2022/https://safetechproducts.com/"
       description: "Vendor site, last real capture 2022-11; parked/offline since ~Feb 2023. thequicklock.com / thegunbox.com likewise dead."
+    - type: "vendor_documentation"
+      artifact: "Quicklock Padlock (Bluetooth + RFID) quick-start guide, 4 pages, vendor site copy archived 2016-05-11"
+      description: "Source of the padlock's factory-default password, 12345678. Contains no reset procedure."
+    - type: "vendor_documentation"
+      artifact: "Quicklock Doorlock operating instructions, 16 pages, vendor site copy archived 2016-05-12"
+      description: "Source of the candidate Z-Wave factory-reset and RFID tag-erase procedures under factory_reset, which describe the door lock and not the padlock. Gives the same default password, 12345678, and advises changing it."
     - type: "assigned_numbers"
       url: "https://www.bluetooth.com/specifications/assigned-numbers/"
       description: "Bluetooth SIG company ID 0x04CD = Safetech Products LLC"

@@ -55,15 +55,18 @@ device:
       client; stop is always available.
     detail: >-
       Use only a correctly installed cooker with the water and vessel conditions
-      required by its own vendor instructions. No authentic Nano manual was
-      acquired, so this spec supplies no safe temperature range, water-depth rule
-      or unattended-use claim. Read the temperature unit before every setpoint,
-      preserve every sensor's own unit and scale, and never trust the reference
-      client's optimistic local cooking flag or an arbitrary response as proof of
-      a state change. A dedicated client should expose stop_cooking as recovery,
-      serialize requests with timeouts and confirm attended stop behavior before
-      testing a start. No generic entity action or stopped-state assumption is
-      offered here.
+      required by its own vendor instructions. The vendor quick start guide says
+      to keep the water between the MIN and MAX lines on the cooker, and to press
+      stop (on the cooker or in the app) before unplugging it. It gives no
+      temperature range, so none is supplied here. Anova support says the Nano
+      turns itself off after 99 hours of running; that is a run-time cutoff, not
+      a claim that unattended use is safe. Read the temperature unit before
+      every setpoint, preserve every sensor's own unit and scale, and never
+      trust the reference client's optimistic local cooking flag or an arbitrary
+      response as proof of a state change. A dedicated client should expose
+      stop_cooking as recovery, serialize requests with timeouts and confirm
+      attended stop behavior before testing a start. No generic entity action or
+      stopped-state assumption is offered here.
   companion_apps:
     - name: "Anova Culinary"
       package: "com.anovaculinary.android"
@@ -90,9 +93,16 @@ device:
     not a wire fact. Target temperature uses the current unit at scale 10.
     Sensors each carry their own unit and scale; never divide every sensor by 10.
 
+    ON THE COOKER (vendor documents, not checked on hardware). The light is
+    solid white when idle, pulsing blue while warming up, solid blue once the
+    target is reached and flashing red on an error (Anova support). The target
+    temperature, timer and start/stop can also be set on the cooker's own panel
+    (quick start guide), so a client should re-read the unit, target and timer
+    rather than trust cached values.
+
     SCOPE: this is the BLE Precision Cooker Nano. It is not the Mini's
     JSON/Base64 protocol, the original cooker's CR-terminated ASCII protocol on
-    FFE0/FFE1, Nano 3.0/Wi-Fi models, later Mini/Lite hardware, or Anova cloud
+    FFE0/FFE1, Nano 3.0/Wi-Fi models, Mini/Lite hardware, or Anova cloud
     APIs. The original cooker's fixed PIN and the Mini's explicit host-pairing
     and reset instructions are not inherited.
 
@@ -167,9 +177,9 @@ device:
         bulk-domain system-reset message, but it is excluded from this spec and is
         not evidence of a safe owner reset flow or of what it clears.
       description: >-
-        No authentic Nano quickstart manual was acquired. Do not reuse the
-        Mini's ten-second top-button hold or the original cooker's Bluetooth
-        button procedure for the Nano.
+        The vendor quick start guide was reviewed and describes no reset. Do
+        not reuse the Mini's ten-second top-button hold or the original cooker's
+        Bluetooth button procedure for the Nano.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -203,8 +213,24 @@ device:
     enter_pairing_mode:
       required: "unknown"
       notes: >-
-        The service is advertised for scanning, but no physical pairing-mode
-        procedure or window was recovered.
+        The service is advertised for scanning, and no source shows a plain BLE
+        client needing the step below: it is the vendor app's own connection
+        flow, and the official reference client has no code step. The code is
+        shown on the cooker for each attempt; it is not a fixed PIN, and how
+        the app uses it on the wire is unknown. No window length is given.
+      indicator: "A 4-digit code on the cooker's display."
+      procedures:
+        - name: "Hold Target Temp to show the app's connection code"
+          verified: false
+          basis: "Anova support article 'How do I connect my cooker to the Anova app?', which gives the same step for the Precision Cooker Pro. Not run against hardware."
+          hold_seconds: 3
+          power_state: "on"
+          steps:
+            - action: "Press and hold the Target Temp button on the cooker for 3 seconds."
+              actor: "user"
+              expect: "The display shows a 4-digit code."
+            - action: "Type the displayed code into the vendor app and tap Connect."
+              actor: "user"
     unpair:
       supported: "unknown"
       clears: "Unknown; no Nano-specific bond-removal procedure was recovered."
@@ -611,10 +637,14 @@ evidence:
       obtained_via: "sibling research directory, checked 2026-11-15"
       description: "Corroborates all four Nano UUIDs; does not establish command framing or live compatibility."
     - type: "vendor_documentation"
-      artifact: "Anova Precision Cooker Nano Quick Start Guide article metadata"
-      url: "https://support.anovaculinary.com/hc/en-us/articles/360003905251-The-Anova-Precision-Cooker-Nano-Quick-Start-Guide"
-      obtained_via: "public support metadata, 2026-11-01"
-      description: "Points to a guide, but no complete manual was acquired. Not used for operating limits, reset or pairing claims."
+      artifact: "Anova Precision Cooker Nano Quick Start Guide (US, 12 pages, 2018)"
+      url: "https://support.anovaculinary.com/hc/en-us/article_attachments/360004790332/The_Anova_Precision_Cooker_Quick_Start_Guide_Nano.pdf"
+      obtained_via: "vendor PDF, 2026-11-25"
+      description: "Gives the MIN/MAX water lines and the on-device controls, and nothing on pairing, reset, temperature range or electrical ratings."
+    - type: "vendor_documentation"
+      artifact: "Anova support articles: connecting a cooker to the app, Nano hardware questions and Nano light meanings"
+      obtained_via: "cached public support pages, 2026-11"
+      description: "Source of the Target Temp hold and 4-digit code, the 99-hour shutoff and the light colours. None was checked on hardware."
     - type: "public_research"
       artifact: "neilpa/circulate issue 7 Nano captures (2019)"
       url: "https://github.com/neilpa/circulate/issues/7"
@@ -623,15 +653,15 @@ evidence:
   open_questions: >-
     See remaining_unknowns. Start with read-only hardware captures of GATT,
     get_temperature_unit and get_sensors, then resolve response headers, ASYNC,
-    pairing and timer semantics. Obtain the authentic manual and verify attended
-    stop before any start or setpoint write.
+    pairing and timer semantics. The vendor quick start guide settles none of
+    these. Verify attended stop before any start or setpoint write.
 
 remaining_unknowns:
   - "Actual firmware acceptance of the executable schema's domain/opcode map over the conflicting web tables, plus complete GATT properties and required TX write mode."
   - "Response headers, request/response correlation, RX short-chunk termination, timeout behavior, MTU negotiation and malformed-frame handling."
   - "ASYNC payload envelope and whether DeviceState/SysAlertBitVector is actually transported; no reliable cooking state machine is known."
-  - "Pairing, bonding, central/bond limits, reconnect behavior, unpairing and physical factory reset. Do not inherit sibling procedures."
-  - "Authenticated manual electrical limits, safe temperature range, water/vessel requirements and regional-model differences; unused client constants are not promoted as limits."
+  - "Pairing, bonding, central/bond limits, reconnect behavior, unpairing and physical factory reset. The vendor app's Target Temp hold and 4-digit code are documented, but whether a plain BLE client needs them, how the code is used on the wire and how long it stays valid are not. Do not inherit sibling procedures."
+  - "Electrical ratings, safe temperature range, vessel requirements and regional-model differences: the vendor quick start guide gives only the MIN/MAX water lines; unused client constants are not promoted as limits."
   - "Timer running/completion behavior, zero semantics, maximum and exact minutes behavior on firmware."
   - "FirmwareInfo.dateCode semantics and the unimplemented DeviceInfo read/serial handling."
   - "Error encapsulation and correlation for MessageError 0-8."
@@ -657,7 +687,7 @@ helpful_urls:
   - title: "Anova Precision Cooker Nano Quick Start Guide"
     url: "https://support.anovaculinary.com/hc/en-us/articles/360003905251-The-Anova-Precision-Cooker-Nano-Quick-Start-Guide"
     kind: "vendor_support"
-    description: "Official guide landing page; the research did not acquire a complete manual, so no limits or reset procedure are inferred."
+    description: "Official guide landing page. The guide gives the MIN/MAX water lines and on-device controls, and nothing on pairing, reset, temperature range or electrical ratings."
   - title: "neilpa/circulate issue 7: Anova Nano support"
     url: "https://github.com/neilpa/circulate/issues/7"
     kind: "forum"

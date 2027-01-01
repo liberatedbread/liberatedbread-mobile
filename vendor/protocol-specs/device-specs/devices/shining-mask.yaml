@@ -12,7 +12,10 @@ device:
   category: "display"
   category_hierarchy: ["display", "led_matrix"]
   notes: >
-    LED face mask with 2074 RGB LEDs, 16-pixel-tall display.
+    LED face mask with 2074 RGB LEDs (FCC manual), addressed as a grid 46
+    pixels wide and 58 high. The grid has 2668 positions, so some have no LED
+    behind them. Text bitmaps are 16 pixels tall; that is the height of a line
+    of text, not of the display.
     All commands to the Command characteristic are AES-128 ECB encrypted with the
     fixed key 32672f7974ad43451d9c6c894a0e8764 (published verbatim in four
     independent sources: GoneUp/mask-go, BishopFox/shining-mask,
@@ -96,9 +99,11 @@ device:
             nothing suggests a mask advertises 00 74. Its "mask" wording
             comes from asset and navigator names and from user reviews of
             its own LED-mask products. The mask's own app matches only
-            00 4A. The archived TR1906R04 OTA images are AT32 MCU code and
-            contain no advertising payload, so they neither confirm nor
-            rule out the bytes the BLE SoC sends. Treat a 00 74 match as a
+            00 4A. The archived TR1906R04 OTA images are code for the
+            BLE-side processor (they contain the mask's GATT table), not for
+            the AT32 main MCU. No advertising payload was
+            found in them, so they neither confirm nor rule out the bytes the
+            mask sends. Treat a 00 74 match as a
             Shining Display family device, not this one. Still open, and
             only a scan can settle it: the mask's on-air bytes after
             54 52 (expected 00 4A).
@@ -226,9 +231,19 @@ services:
           app's native crypto library (libAES.so, arm64-v8a split of XAPK
           v1.2.6, key bytes at file offset 0x3008; AES runs in JNI via
           csh.tiro.cc.aes cipher/invCipher). Confidence: HIGH.
-          Command frames are 16 bytes; unused tail bytes are random padding
-          (the app fills them from its RNG), not zeros — a receiver must not require
-          zero padding.
+          Command frames are 16 bytes. On ordinary commands the app fills the
+          unused tail bytes from its RNG, so a receiver must not require zero
+          padding. It zero-fills the upload start and finish commands (DATS,
+          DATCP) and also CHEC, TIME, DIY, FACE, PLAY, DELE and MANCP.
+          Upload start and finish layouts are in payload_formats
+          (UploadStart, UploadFinish).
+          Firmware version (reported, from app and firmware static analysis):
+          this characteristic's user-description descriptor
+          (00002901-0000-1000-8000-00805f9b34fb) returns the version as
+          NUL-terminated ASCII, for example "TR1906R04-10". The app reads it
+          on connect and compares it with "TR2111R004-01" only to choose
+          which built-in artwork list to show; no wire command changes, and
+          no unit reporting that version is on file.
           Additional app commands beyond the ones templated below
           (app-derived, not hardware-verified): BC = set text background
           color (templated below); CHEC = query DIY image count; FACE =
@@ -340,6 +355,9 @@ services:
           (its notification decoder). Decrypted payloads are the ASCII
           handshake responses (DATSOK, REOK, DATCPOK, ERROR=, FACEOK,
           DELEOK, PLAYOK, TIMEOK/TIMEERR, CHEC count, MANCPOK).
+          Byte 0 is the length of the reply name, and the name follows it.
+          The DATSOK and REOK layout is in payload_formats
+          (UploadAcknowledgement).
 
       - uuid: "d44bc439-abfd-45a2-b575-92541612960a"
         name: "Image Upload"
@@ -349,18 +367,107 @@ services:
           writeCharacteristicBy2 path applies no AES; only the handshake
           commands on the Command characteristic are encrypted).
           App-confirmed upload state machine: client writes encrypted DATS
-          [0x09, "DATS", total_len_hi, total_len_lo, ...] on the Command
-          characteristic; device replies DATSOK; client streams payload
-          chunks here, each framed [chunk_len, chunk_index, payload...]
-          with 98-byte payload per chunk once MTU 103 is negotiated (18-byte
-          payload fallback before MTU negotiation); device replies REOK per
-          chunk; client finishes with encrypted DATCP, device replies
+          (payload_formats.UploadStart) on the Command characteristic;
+          device replies DATSOK; client streams payload chunks here
+          (payload_formats.UploadChunk), each framed
+          [chunk_len, chunk_index, payload...] with 98-byte payload per
+          chunk once MTU 103 is negotiated (18-byte payload fallback before
+          MTU negotiation); chunk_len counts the index byte, so 98 payload
+          bytes give 0x63; device replies REOK per chunk, and the client
+          waits for it before the next one; client finishes with encrypted
+          DATCP (payload_formats.UploadFinish), device replies
           DATCPOK (ERROR= on failure). Chunk sizes confirmed in the app's
-          text and DIY-image upload paths.
+          text and DIY-image upload paths. The chunks joined together are a
+          TextPayload or an ImagePayload (payload_formats).
 
       - uuid: "d44bc439-abfd-45a2-b575-92541612960b"
         name: "Audio Visualizer"
         properties: ["write"]
+        encryption:
+          algorithm: "aes-128-ecb"
+          key_derivation: "static"
+          static_key: "32672f7974ad43451d9c6c894a0e8764"
+          padding: "zero"
+        notes: >
+          Live level bars for music or microphone input. Each write is one
+          16-byte frame, encrypted with the same key as the Command
+          characteristic; the plaintext is payload_formats.VisualizerFrame.
+          The app sends microphone frames more than 120 ms apart. SOUT on
+          the Command characteristic leaves this mode. Reported: app static
+          analysis and BrickCraftDream/Shining-Mask-stuff, not
+          hardware-verified by this project.
+
+# Upload and visualizer byte layouts. All reported: app static analysis, checked
+# against the traffic log in GoneUp/mask-go, the stored upload in
+# BishopFox/shining-mask, tayred06/shining-mask-controller and
+# BrickCraftDream/Shining-Mask-stuff. Not verified on hardware by this project.
+payload_formats:
+  UploadStart:
+    description: >
+      Plaintext of the DATS command that opens an upload. Zero-fill it to 16
+      bytes, encrypt it and write it to the Command characteristic
+      (d44bc439-abfd-45a2-b575-925416129600). It only opens the upload: follow
+      it with the chunks and UploadFinish.
+    fields:
+      - {name: "length", offset: 0, length: 1, type: "uint8", description: "Always 0x09."}
+      - {name: "command", offset: 1, length: 4, type: "string", description: "ASCII \"DATS\" (44 41 54 53)."}
+      - {name: "total_length", offset: 5, length: 2, type: "uint16", endianness: "big", unit: "B", description: "Whole payload in bytes, without the chunk headers."}
+      - {name: "bitmap_length_or_image_index", offset: 7, length: 2, type: "uint16", endianness: "big", description: "Text: length in bytes of the bitmap part of the payload. Image: index the image is stored under (the app leaves the high byte 0)."}
+      - {name: "payload_type", offset: 9, length: 1, type: "uint8", description: "0x00 for text, 0x01 for a full-colour image."}
+    parse_rules:
+      - "Do not read type 0x01 as always meaning RGB pixels: the app's multi-image upload also sends 0x01, with a bitmap-plus-colours payload and the bitmap length in bytes 7-8."
+      - "The logged encrypted form of the example is 6e76433f235ddd1e19790e98c7b7791c."
+    example: "09 44 41 54 53 00 c8 00 50 00 00 00 00 00 00 00  (text: 200-byte payload, 80-byte bitmap)"
+  UploadFinish:
+    description: >
+      Plaintext of the DATCP command that closes an upload, sent once the last
+      chunk is acknowledged. Zero-fill it to 16 bytes, encrypt it and write it to the
+      Command characteristic. The length byte differs between the two forms.
+    fields:
+      - {name: "length", offset: 0, length: 1, type: "uint8", description: "0x05 for text (no timestamp), 0x09 for an image (with timestamp)."}
+      - {name: "command", offset: 1, length: 5, type: "string", description: "ASCII \"DATCP\" (44 41 54 43 50)."}
+      - {name: "unix_time", offset: 6, length: 4, type: "uint32", endianness: "big", unit: "s", description: "Image form only: current Unix time. Zero filler in the text form."}
+    example: "05 44 41 54 43 50 00 00 00 00 00 00 00 00 00 00  (text form)"
+  UploadChunk:
+    description: "One unencrypted write to the Image Upload characteristic (d44bc439-abfd-45a2-b575-92541612960a)."
+    fields:
+      - {name: "chunk_length", offset: 0, length: 1, type: "uint8", unit: "B", description: "Payload bytes in this chunk plus one for the index byte: 98 payload bytes give 0x63."}
+      - {name: "chunk_index", offset: 1, length: 1, type: "uint8", description: "Counts up from 0 for each upload."}
+      - {name: "payload", offset: 2, length: 98, type: "bytes", min_length: 1, max_length: 98, description: "Next slice of the payload: 98 bytes, or 18 before MTU negotiation; the last chunk may carry fewer."}
+    parse_rules:
+      - "The app zero-pads the last chunk to the full write size, while GoneUp/mask-go sends it short. chunk_length counts only the real bytes either way."
+  TextPayload:
+    description: "Payload of a text upload: the whole bitmap first, then one colour per column (5 bytes per column in all)."
+    parse_rules:
+      - "Bitmap: 2 bytes per 16-pixel-tall column, columns left to right. The top row is the most significant bit of the first byte, the bottom row the least significant bit of the second (read off the logged bitmap of the word \"test4\")."
+      - "Colours: 3 bytes per column in R,G,B order, same column order as the bitmap."
+      - "The two parts are not interleaved. A 32-column text is 64 bitmap bytes followed by 96 colour bytes."
+  ImagePayload:
+    description: "Payload of a full-colour image upload: 46 columns of 58 rows, 8004 bytes (0x1F44)."
+    parse_rules:
+      - "3 bytes per pixel in R,G,B order."
+      - "Column by column, not row by row: all 58 rows of column 0 from the top, then column 1, and so on. The pixel at (x, y) starts at byte (x * 58 + y) * 3."
+      - "Send all 2668 positions, including those with no LED behind them."
+  UploadAcknowledgement:
+    description: "Decrypted DATSOK or REOK notification on d44bc439-abfd-45a2-b575-925416129601. 16 bytes."
+    fields:
+      - {name: "name_length", offset: 0, length: 1, type: "uint8", unit: "B", description: "6 for DATSOK, 4 for REOK."}
+      - {name: "name", offset: 1, length: 6, type: "string", description: "Reply name in ASCII; only the first name_length bytes count."}
+      - {name: "bitmap_length_or_image_index", offset: 7, length: 2, type: "uint16", endianness: "big", description: "Echo of bytes 7-8 of UploadStart: bitmap length for text, image index for an image."}
+      - {name: "payload_type", offset: 9, length: 1, type: "uint8", description: "Echo of byte 9 of UploadStart."}
+      - {name: "counter", offset: 15, length: 1, type: "uint8", description: "0x01 on DATSOK; index of the acknowledged chunk plus 2 on REOK."}
+    parse_rules:
+      - "A REOK frame can carry a stray \"OK\" in bytes 5-6, which is why some write-ups call it REOKOK. Take name_length bytes and ignore the rest."
+    example: "04 52 45 4f 4b 4f 4b 00 50 00 00 00 00 00 00 02  (REOK for chunk 0 of a text with an 80-byte bitmap)"
+  VisualizerFrame:
+    description: "Plaintext of one write to the Audio Visualizer characteristic (d44bc439-abfd-45a2-b575-92541612960b). 16 bytes."
+    fields:
+      - {name: "length", offset: 0, length: 1, type: "uint8", description: "Always 0x0F."}
+      - {name: "mode", offset: 1, length: 1, type: "uint8", description: "Bar style, 0-4. BrickCraftDream/Shining-Mask-stuff describes how each one looks."}
+      - {name: "levels", offset: 2, length: 14, type: "bytes", min_length: 14, max_length: 14, description: "Two 4-bit bar levels per byte, high nibble first; 0 is off."}
+    parse_rules:
+      - "The app fills only the first 12 level bytes (24 bars), leaves bytes 14-15 at zero and caps microphone levels at 9."
+      - "BrickCraftDream/Shining-Mask-stuff documents all 14 level bytes and 0xF as full scale, and says some of the later bars fall off the screen in some modes."
 
 entities:
   - platform: "light"

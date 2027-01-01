@@ -123,8 +123,17 @@ def test_no_unsafe_or_unit_bearing_bindings(spec):
             for part in value:
                 yield from walk(part)
 
-    assert "unit" not in set(walk(spec["payload_formats"]))
-    assert "unit" not in set(walk(spec["http_endpoints"]))
+    # The still's own data page prints these raw values as F and psi. Nothing
+    # else in the record has a known unit.
+    known_units = {"t1": "F", "t2": "F", "t3": "F", "t4": "F", "pres": "psi"}
+    for fields in (
+        spec["payload_formats"]["PicoStillData"]["fields"],
+        spec["http_endpoints"][0]["response_body"]["fields"],
+    ):
+        assert len(fields) == 9
+        assert {f["name"]: f["unit"] for f in fields if "unit" in f} == known_units
+    for block in (spec["payload_formats"], spec["http_endpoints"]):
+        assert list(walk(block)).count("unit") == len(known_units)
     assert spec["protocol_details"]["excluded_control_surfaces"]["top_level_commands"] is False
     assert spec["protocol_details"]["excluded_control_surfaces"]["unit_bearing_entities"] is False
 
@@ -144,7 +153,10 @@ def test_untested_scope_and_full_lifecycle_answers(spec):
     assert spec["local_access"]["status"] == "native"
     assert spec["device"]["setup"]["required"] is False
     assert spec["device"]["setup"]["methods"][0]["verified"] is False
-    assert spec["device"]["setup"]["factory_reset"]["applicable"] == "unknown"
+    # Instruction manual page 69 documents the reset; nobody here has run it.
+    reset = spec["device"]["setup"]["factory_reset"]
+    assert reset["applicable"] is True
+    assert all(p["verified"] is False and p["basis"] for p in reset["procedures"])
     assert spec["device"]["setup"]["rejoin"]["requires_factory_reset"] is False
     assert spec["device"]["pairing"]["required"] is False
     assert "content_type" not in spec["http_endpoints"][0]["response_body"]
@@ -153,5 +165,6 @@ def test_untested_scope_and_full_lifecycle_answers(spec):
     )
     assert spec["remaining_unknowns"]
     unknowns = " ".join(spec["remaining_unknowns"])
-    assert "Units, scaling, precision" in unknowns
+    assert "Wire precision, valid ranges and sentinel values" in unknowns
+    assert "not checked against a live reading" in unknowns
     assert "d1/d2" in unknowns

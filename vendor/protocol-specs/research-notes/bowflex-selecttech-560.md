@@ -1,5 +1,9 @@
 # BowFlex SelectTech 560 Smart Dumbbells — Research Notes
 
+> **Superseded.** `device-specs/devices/bowflex-selecttech-560.yaml` is the current
+> account. The questions below about notification formats and the challenge key are
+> answered there from app static analysis; none of it has been tried on a sensor.
+
 ## What it is
 Adjustable dumbbell pair (5–60 lb per dumbbell, 16 settings) with a built-in "3DT"
 motion/position sensor per dumbbell and an LCD on the handle. BLE link to the

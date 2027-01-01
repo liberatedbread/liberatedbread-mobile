@@ -76,8 +76,10 @@ The list is from roombapy-prime. Owners have reported `G1`, `N1`, `W1`, `Y3` and
    GET https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=<CC>
    ```
 
-   Read the Gigya API key/data-center domain and the selected deployment's
-   `httpBase`, `mqttAts`, `irbtTopics` and `awsRegion`.
+   Read the Gigya API key/data-center domain. `deployments` has an `httpBase`,
+   `httpBaseAuth`, `mqttAts`, `irbtTopics` and `awsRegion` for each of several
+   deployments. Log in at the `httpBase` of the one in `current_deployment`, and
+   keep the others: step 4 needs them.
 
 2. **Gigya account login**
 
@@ -113,11 +115,26 @@ The list is from roombapy-prime. Owners have reported `G1`, `N1`, `W1`, `Y3` and
 
 4. **Select the robot/token**
 
-   Accept both response shapes: top-level IoT fields in the held app and
-   `connection_tokens` lists in newer clients. The selected token's `devices`
-   must include the intended BLID, and its `clientid` claim must equal the MQTT
-   client ID. The `password` in robot metadata belongs to the legacy protocol,
-   not V4 MQTT.
+   Use the entry of `connection_tokens` whose `devices` include the robot's
+   BLID. If there is none, read the same fields at the top level of the reply,
+   where the client ID is called `iot_clientid`. If they aren't there either, take
+   the first entry: roombapy-prime has confirmed `devices` only in replies for
+   robots from before V4. Take the token, its signature, the authorizer name and
+   the client ID from the same place.
+
+   The token is base64 of a JSON object. Its `devices` must have a key for the
+   BLID, because the token is good for no other robot, and its `clientid` must
+   equal the MQTT client ID.
+
+   The robot's `svcDeplId` names its own deployment, which isn't always the
+   current one. Take `mqttAts` and `irbtTopics` from that one.
+
+   The spec says all of this under `issues_credentials`, in a form a program
+   can follow.
+
+   The `password` in robot metadata is the robot's local MQTT password
+   (`:1:<epoch>:<value>`, used whole), never the cloud one. Local control with
+   it is reported only on W155040.
 
 Tokens live for roughly five minutes in the public implementation, which
 refreshes `/v2/login` every four minutes. Treat those as observed timings, not a
@@ -146,7 +163,7 @@ SigV4 and the IoT custom authorizer—are distinct.
 
 ## Custom-authorizer MQTT
 
-Connect to the deployment's `mqttAts`. The app-compatible route is MQTT 3.1.1
+Connect to the `mqttAts` of the robot's deployment. The app-compatible route is MQTT 3.1.1
 over WebSocket/TLS:
 
 | Property | Value |
@@ -179,13 +196,17 @@ before expiry; duplicate IDs can evict one another.
 
 ## Topics and commands
 
-Commands use the deployment's prefix:
+Commands use the prefix of the robot's own deployment:
 
 ```text
 {irbtTopics}/things/{blid}/cmd
 ```
 
 `v011-irbthbu` is one observed production value, not a universal constant.
+roombapy-prime reports a Combo 105 that had moved to `v011` while `v007` was
+still the current deployment. Under `v007`'s prefix it acknowledged commands and
+ignored them.
+
 Payloads have the same shape as the legacy command envelope:
 
 ```json
@@ -218,8 +239,33 @@ $aws/things/{blid}/shadow/get/accepted
 
 Merge partial shadow documents. Identified V4 sub-shadows are `ro-currentstate`,
 `ro-stats`, `ro-configinfo`, `ro-services`, `rw-settings`, `rw-software`,
-`rw-schedule` and `rw-constatus`. Map/room-cleaning payload schemas and
-schedules remain open.
+`rw-schedule` and `rw-constatus`. Read one with
+`$aws/things/{blid}/shadow/name/{shadow}/get`; the answer comes on
+`get/accepted`. Battery and mission state are in `ro-currentstate`. The robot
+acknowledges a command by updating `lastCommand` in `rw-software`.
+
+### Rooms, settings, maps and schedules
+
+All of this is reported by public clients, not tested here.
+
+- **Rooms:** add the map and regions to a `start` command (not `clean`).
+  `initiator` is mandatory, and no map version is needed. Always send `p2map_id`:
+  a `clean` command without one cleaned the whole house.
+
+  ```json
+  {"command":"start","time":1700000000,"initiator":"rmtApp","p2map_id":"<p2map_id>","regions":[{"region_id":"10","type":"rid"}]}
+  ```
+
+  `type` is `rid` for a room, `zid` for a zone, `tid` for a temporary zone or target.
+- **Settings:** publish `{"state":{"desired":{"childLock":true}}}` to
+  `$aws/things/{blid}/shadow/name/rw-settings/update`. Only `childLock` has a
+  reported physical effect. `ecoCharge`, `noAutoPasses` and `vacHigh` read back
+  changed; `schedHold` does too, but does nothing.
+- **Maps:** SigV4-signed `GET /v1/p2maps/{p2map_id}` and
+  `/v1/p2maps/{p2map_id}/versions/{p2mapv_id}` on the deployment's `httpBaseAuth`.
+  Room names and IDs are in `geojson_details.regions`.
+- **Schedules:** `/v1/households/{household_id}/settings/schedule` on the same
+  base. To pause a schedule, set its `enabled` to false.
 
 ## W155040 local MQTT and BLE setup
 
@@ -233,19 +279,28 @@ This section is limited to **Roomba Max 705 Vac (W155040)** and the public
   (`p25-705+9.3.6`, seen on a W155020 too) that Bluetooth setup opens it and a
   reboot closes it again.
 - Local commands use topic `cmd` and
-  `{"command":"start","time":1700000000,"initiator":"localApp"}`. Public tests
-  cover start/clean/pause/resume/dock/stop/find/reset. Commands are
-  fire-and-forget.
+  `{"command":"start","time":1700000000,"initiator":"localApp"}`. The public
+  client saw find, start, dock, pause and resume work. `stop` was only recorded,
+  `spot` and `quick` were recorded with no motion, and there is no published result
+  for `clean` or `reset`. Commands are fire-and-forget.
+- The robot sleeps after about 10 idle minutes on the dock. It then ignores local
+  and cloud commands until a `start` or `clean` wakes it.
 - A local identity read publishes `{"get":"discovery"}` to `wifictl` and
   returns identity/capabilities on `wifistat`. Battery and rich mission state
   still come from cloud shadows.
-- The public client logs in once to retrieve the local password. It reports a
-  TLS `CertificateVerify` key/certificate mismatch and uses a helper that skips
-  that check. A stock-TLS recipe and safe trust policy remain open.
+- The public client logs in once to retrieve the local password, which is reported
+  to change when the robot is re-provisioned.
+- The robot is reported to sign the TLS handshake with a key that does not match its
+  certificate. The client's documents describe a patched library that skips the
+  check, but its published helper uses stock OpenSSL with TLS 1.2 pinned,
+  certificate verification off and RSA+SHA256/384/512 signatures. Another project's
+  client failed with a bad signature even at TLS 1.2. No recipe is established.
 - BLE service `c74edd21-763c-4e54-85a8-43bb75035d75` carries provisioning and
   Wi-Fi re-provisioning fields with a physical-button gate. Public firmware
   analysis finds no dedicated provisioned-robot BLE motion channel; local
-  motion uses MQTT.
+  motion uses MQTT. The spec has the field map and the Wi-Fi change sequence. Do
+  not read the identity fields casually: that starts provisioning and can drop the
+  robot's cloud connection.
 
 That is one project's result on one model, so it is a lead to follow and no reason
 to cut a 705 off from the internet.
@@ -286,7 +341,7 @@ Remaining work:
 - A fresh test-account capture of Gigya signing, SigV4 and the custom
   authorizer upgrade with secrets redacted.
 - Exact V4 model/firmware/local-transport coverage and response-shape transitions.
-- Map/room-cleaning payloads, schedules and advanced settings.
+- Temporary cleaning zones, the map-version key name and the real effect of most settings.
 - A stock-TLS W155040 client, nested block-trailer verification, an independently anchored OTA production-key chain and recovery behavior.
 
 ## References

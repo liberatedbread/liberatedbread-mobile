@@ -1,0 +1,483 @@
+# Samsung Bespoke AI Laundry Combo (OCF-PKI generation) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: public protocol research in QuiteYellow/SmartThings-Local (issues
+# #16 and #20, docs/ocf-pki-laundry.md, appliance-compatibility.md) and
+# mbillow/localthings; Samsung product/support pages for the model family;
+# and owner reports of the 2026 Bespoke firmware update. This project did not
+# authenticate, control, own, or run an ownership-transfer against any
+# appliance. No account, serial, device UUID, PSK or certificate appears here.
+
+device:
+  name: "Samsung Bespoke AI Laundry Combo (OCF-PKI generation)"
+  manufacturer: "Samsung Electronics"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    detail: "capture-verified"
+    notes: >
+      This project neither controlled nor owned one of these machines. The
+      local-protocol facts are transcribed from an independent public research
+      project (QuiteYellow/SmartThings-Local) that connected to two units of
+      the sibling WD53DBA900HZ[A1] combo, plus corroborating owner reports in
+      its issue tracker. The identification, cloud-dependency and
+      firmware-update-blocking guidance are the reusable facts; the
+      credential/ownership route that project describes is NOT reproduced here
+      and is NOT a supported path (see local_access and protocol_details).
+  protocol: "wifi"
+  category: "appliance"
+  type: "washer-dryer combo"
+  # Local control, where it exists on this family at all, is OCF (CoAP over
+  # DTLS, i.e. over UDP). It is not a surface this project can speak on this
+  # generation, which is why integration is identify_only rather than supported.
+  transport: "udp"
+  integration: "identify_only"
+  aliases:
+    - "WD18DB8995BZT1"
+    - "WD18DB8995BZT2"
+    - "WD18DB8995BZFA"
+    - "WD18DB8995BZSA"
+    - "WD18DB8995BZ"
+    - "WD53DBA900HZA1"
+    - "WD53DBA900HZ"
+    - "Bespoke AI Laundry Combo"
+    - "Bespoke AI All-in-One"
+    - "AI Home laundry"
+    - "WD8000DK Combo"
+    - "AWM-US-M64-24-WD80"
+  # One model family, several regional suffixes and one close sibling. The
+  # WD18DB8995BZ* units are the 18/11 kg heat-pump combo the user asked about;
+  # WD53DBA900HZ[A1] is the US sibling two public researchers connected to and
+  # whose OCF profile the protocol facts below come from. They share the
+  # Tizen 7 / One UI 7 "AI Home" laundry platform and the same OCF-PKI
+  # credential behaviour.
+  variants:
+    - model: "WD18DB8995BZT1"
+      name: "Bespoke AI Laundry Combo 18/11 kg (dark steel, IE/UK)"
+      identification: {model_number: "WD18DB8995BZT1"}
+    - model: "WD18DB8995BZT2"
+      name: "Bespoke AI Laundry Combo 18/11 kg (EU)"
+      identification: {model_number: "WD18DB8995BZT2"}
+    - model: "WD18DB8995BZFA"
+      name: "Bespoke AI Laundry Combo 18/11 kg (ZA)"
+      identification: {model_number: "WD18DB8995BZFA"}
+    - model: "WD18DB8995BZSA"
+      name: "Bespoke AI Laundry Combo 18.5/10 kg (AU/NZ)"
+      identification: {model_number: "WD18DB8995BZSA"}
+    - model: "WD53DBA900HZA1"
+      name: "Bespoke AI Laundry Combo (US sibling; the unit public research connected to)"
+      identification: {model_number: "WD53DBA900HZA1"}
+      characteristics:
+        - "Primary software version 20260416.215549 in the research write-up; appliance stack 5.0.47."
+        - "On the LAN it answers plaintext OCF GET /oic/res on UDP 5683 and runs a DTLS server on UDP 5684 / the 4915x range; 72 resource hrefs were enumerated."
+        - "Its /oic/sec/doxm advertises ownership-transfer methods 2 (oic.sec.doxm.mfgcert) and 0xFF02 (x.org.iotivity.conmfgcert); the community AC14K_M client certificate is refused at the DTLS layer with a fatal unknown_ca alert."
+  notes: >
+    These are Samsung's newer "OCF-PKI" laundry machines: the 7-inch "AI Home"
+    Bespoke AI Laundry Combo generation on Tizen 7 / One UI 7. Like older
+    Samsung appliances they speak OCF (CoAP over DTLS) on the LAN, but unlike
+    them this generation refuses the fleet client certificate that opens the
+    2022-era boards (a fatal DTLS `unknown_ca`), and gates its control surface
+    behind a per-appliance credential. No supported, safe public client exists
+    for that credential today, so this project identifies the machine and
+    hands the owner off rather than claiming local control (see local_access).
+
+    Two things an owner actually wants are tractable regardless: (1) telling
+    one of these apart from an older, locally-controllable Samsung appliance,
+    and (2) keeping a well-meant firmware update from reaching it. Owner
+    reports in 2026 describe a Bespoke firmware update that blanked the cycle
+    screen and disabled the start button, with no public rollback (Samsung
+    does not release this firmware for manual flashing). A machine that cannot
+    reach Samsung keeps the firmware it shipped with — the `cloud`,
+    `local_access` and docs below cover how to block the update without
+    un-pairing it (un-pairing makes it reset its Wi-Fi).
+
+    The washer/dryer hardware itself runs from the front panel without any
+    network; what depends on Samsung is remote/app control and the update
+    channel. See protocol_details for the OCF facts and the upstream research.
+
+    Separately reported but NOT validated on this profile: a standalone washer
+    WW11BB534DAWS6 and dryer DV90BB5245AWS6 (SmartThings-Local issue #20) whose
+    DTLS handshake fails differently (`handshake_failure`, not `unknown_ca`).
+    Treat those as a different, unconfirmed case.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/QuiteYellow/SmartThings-Local"
+        title: "SmartThings-Local — local CoAP-over-DTLS (OCF) research library"
+        covers: >
+          The OCF/DTLS transport for Samsung appliances, the firmware-family
+          and compatibility notes, and (in docs/ocf-pki-laundry.md and issue
+          #16) why this laundry generation refuses the older client
+          certificate. Protocol research, not a vendor document.
+      - url: "https://github.com/mbillow/localthings"
+        title: "LocalThings — Home Assistant local control of Samsung appliances"
+        covers: >
+          The production integration built on SmartThings-Local; its README
+          records which appliance generations answer a local session and the
+          credential caveats for the newer ones.
+    notes: >
+      Samsung publishes nothing about the local appliance protocol. The
+      transport is the OCF standard (CoAP/DTLS, IoTivity on TizenRT), but the
+      credential layer that authorises a client is Samsung PKI and, on this
+      generation, refuses the community certificate — a closed, PKI-gated
+      control surface over an open transport. Everything here is a
+      reconstruction from the two open-source projects above, not vendor text.
+
+  identification:
+    default_port: 5683
+    notes: >
+      No supported local session means identification is by model number and
+      by the plaintext OCF surface, not by driving the device. Tell one of
+      these apart from an older, controllable Samsung appliance three ways:
+
+      - Model number. The WD18DB8995BZ* combo family and the WD53DBA900HZ[A1]
+        sibling are this generation; the 7-inch "AI Home" touchscreen is the
+        visible tell. Model number is on the door-frame sticker and in the
+        SmartThings app.
+      - Plaintext OCF. These answer an unauthenticated CoAP `GET /oic/res` on
+        UDP 5683; the directory reports `oic.d.washer` (or the combo's laundry
+        device type) and a secure DTLS endpoint. That read needs no
+        credential and changes nothing.
+      - DTLS refusal. A client certificate that works on a 2022-era Samsung
+        appliance is refused here with a fatal `unknown_ca` at the DTLS layer;
+        that refusal is itself the generational fingerprint (see
+        protocol_details).
+
+      The DHCP lease usually shows a Samsung OUI and a model-derived hostname.
+      The appliance's own IPv4 address is what a LAN tool needs; this project
+      records no unit address.
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Out of the box the machine is provisioned to Samsung's SmartThings cloud
+      from the SmartThings app (or the on-appliance "AI Home" screen), which is
+      how it is bound to an account and how it later receives firmware. There
+      is no supported local-only onboarding for this generation, and no
+      supported way for an independent client to obtain the OCF credential the
+      control surface requires. The steps below are the vendor onboarding an
+      owner has already done; this project adds no setup of its own.
+    methods:
+      - type: "cloud_account"
+        name: "SmartThings app onboarding"
+        role: "primary"
+        verified: false
+        basis: >
+          Samsung SmartThings onboarding as documented on Samsung support
+          pages and reported by owners; not run by this project.
+        description: >
+          Add the machine in the SmartThings app under the account, joining it
+          to Wi-Fi and registering it with Samsung's cloud. The appliance then
+          holds a standing connection to Samsung over which remote control and
+          firmware updates travel.
+        cloud:
+          provider: "Samsung SmartThings / Samsung IoT cloud"
+          local_alternative: >
+            None known on this OCF-PKI generation. The machine exposes an OCF
+            (CoAP/DTLS) surface on the LAN, but no supported, safe public route
+            issues the per-appliance credential it requires, so there is no
+            local onboarding or local client an owner can use today. Older
+            Samsung appliances have a local path via LocalThings; this
+            generation does not. See local_access.
+        steps:
+          - action: "On the appliance, enable Wi-Fi / Smart Control from the AI Home screen (or the control panel), per its manual."
+            actor: "user"
+          - action: "In the SmartThings app, add the appliance to the account and join it to the home Wi-Fi network."
+            actor: "user"
+            expect: "The machine registers with Samsung's cloud and appears in SmartThings; it keeps a standing cloud connection afterwards."
+      - type: "device_ui"
+        name: "On-appliance AI Home screen"
+        role: "alternative"
+        verified: false
+        basis: "Samsung product descriptions of the 7-inch AI Home touchscreen; not run by this project."
+        description: >
+          The combo's own touchscreen can start the Wi-Fi/Smart Control join
+          without a phone, then the account link completes in SmartThings. It
+          is the same registration by another entry point, not a local-only
+          mode.
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not established by this project. On Samsung laundry generally a reset
+        clears network/account registration and settings; its effect on this
+        generation's OCF credential state is unknown. Do NOT remove the
+        appliance from SmartThings as a way to "reset" it to stop updates:
+        public integration notes report that an un-paired Samsung appliance
+        resets its own Wi-Fi settings the next time it reaches Samsung and then
+        drops off the network until it is re-onboarded in the app. Block its
+        internet with the appliance still paired instead (see local_access).
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Wi-Fi re-provisioning is a SmartThings-app task. A machine that is kept
+        paired but firewalled stays on the LAN; one that is un-paired re-runs
+        onboarding. Re-check its fixed address after a network change.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials", "SmartThings/Samsung account registration", "OCF security credentials"]
+      notes: >
+        The OCF client credential the control surface requires on this
+        generation is per-appliance and is not obtainable by any supported
+        public route; this project stores and derives nothing. No credential,
+        PSK, certificate or account value appears in this spec.
+
+  pairing:
+    required: true
+    confidence: "low"
+    # The LAN control surface is gated by an OCF credential the appliance's own
+    # access list must already trust. On this generation that credential is not
+    # obtainable by a supported public route, so "required" is true and
+    # confidence is low: nobody has a usable, safe client-authorisation flow.
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      notes: >
+        Authorisation is an OCF client credential (certificate or PSK) that the
+        appliance's on-device access list trusts. The fleet certificate that
+        authorises a client on older Samsung appliances is refused here
+        (`unknown_ca`), and no supported public route issues a credential this
+        generation accepts. Per-appliance, so no value appears here.
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: >
+        Samsung appliance DTLS allows one active session per peer; a second
+        client makes the appliance drop the new socket. If local control is
+        ever established, run one client at a time.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        Nothing on the appliance arms a local pairing window; authorisation is
+        an OCF credential, not a button bond.
+    unpair:
+      supported: false
+      notes: >
+        There is no supported independent client to un-pair. Do not remove the
+        appliance from SmartThings to "unbind" it: that makes it reset its
+        Wi-Fi and drop off the network (see setup.factory_reset).
+    notes: >
+      The ownership-transfer / credential-provisioning route the upstream
+      research describes is explicitly flagged there as not a supported public
+      workflow and not safe to apply to a stock, SmartThings-paired appliance.
+      This spec records that it exists and points to the source; it does not
+      reproduce it, and this project does not endorse running it on a machine
+      in use.
+
+cloud:
+  required: true
+  vendor_service: "Samsung SmartThings / Samsung IoT cloud (standing MQTT/TLS connection; firmware ordered over it)"
+  data_leaves_device:
+    - "Account and appliance registration, state and remote commands"
+    - "Firmware update offers and images (ordered and delivered over the standing cloud link)"
+  failure_mode: >
+    The washer/dryer runs from the front panel with no network. What needs
+    Samsung is remote/app control, voice assistants, cloud automations — and
+    the firmware channel. Firmware is ordered and delivered over the
+    appliance's standing SmartThings/Samsung-IoT connection, not fetched from a
+    separate, neatly blockable update host the way a TP-Link plug is. Updates
+    can be stopped either by redirecting the appliance's Samsung cloud/update
+    names in DNS or by blocking its own internet access at the router (a
+    firewall rule); either works, with the appliance left paired in
+    SmartThings. A DNS redirect is clean and reversible -- its only
+    Samsung-specific caveat is coverage, since no appliance-specific update
+    hostname is confirmed yet and a unit holding a live cloud link can outrun a
+    name change until it reconnects; a firewall rule needs no hostname. Expect
+    two side effects of an internet block on Samsung appliances: some drop and
+    rejoin Wi-Fi repeatedly when they cannot reach the cloud, and energy totals
+    stop accumulating while offline.
+  egress:
+    # No appliance-specific firmware hostname is confirmed. The update rides
+    # the standing cloud link; the names below are the best public leads and
+    # are explicitly unconfirmed on a Samsung *appliance* (they come from
+    # Samsung TV / community capture). A DNS redirect of these names and a
+    # firewall rule on the appliance are two routes to the same block; a
+    # redirect is only as complete as this (unconfirmed) list. Blocking an
+    # update name does not stop local operation, hence impact: none.
+    - host: "samsungotn.net"
+      match: "subdomains"
+      contacted_by: "device"
+      roles: ["firmware_check", "firmware_download"]
+      when_blocked:
+        impact: "none"
+        effect: >
+          Intended to stop the appliance reaching Samsung's over-the-network
+          (OTN) update service. Unconfirmed for laundry appliances: the update
+          may still arrive over the standing cloud link, so treat this name as
+          a lead and confirm coverage with a capture, or firewall the appliance
+          (no hostname needed) for the same result.
+      verification: "hypothesis"
+      basis: >
+        Named as a Samsung OTN firmware-update host in Samsung smart-TV
+        capture and community blocklists (SamyGO forum; privacy smart-home
+        blocklist matrices). Not observed from a Samsung washer, dryer or
+        combo by this project or any source found; confirm with a capture of
+        the appliance's own DNS lookups at the router before trusting it.
+    - host: "otn.samsungcloudcdn.com"
+      contacted_by: "device"
+      roles: ["firmware_download"]
+      when_blocked:
+        impact: "none"
+        effect: >
+          Intended to stop the OTN image download. Same caveat: unconfirmed for
+          appliances, so a redirect is only as good as the name; firewalling the
+          appliance reaches the same block without one.
+      verification: "hypothesis"
+      basis: >
+        Listed alongside samsungotn.net as a Samsung firmware OTN/CDN host in
+        smart-TV community captures (SamyGO). Not confirmed on an appliance.
+    - host: "samsungcloudsolution.net"
+      match: "subdomains"
+      contacted_by: "both"
+      roles: ["device_cloud"]
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          A Samsung device-cloud parent seen on TVs; its role on appliances is
+          not established, and the standing SmartThings link an appliance uses
+          may live under different names. Recorded so a reader knows it is a
+          lead, not a confirmed appliance dependency. Redirecting it in DNS, or
+          firewalling the appliance, is what would cut the standing link.
+      verification: "hypothesis"
+      basis: >
+        Samsung device-cloud parent domain from smart-TV community blocklists
+        (Perflyst, AVS Forum). Appliance usage unconfirmed.
+  notes: >
+    The honest state of appliance egress mirrors the iRobot Roomba case in this
+    registry: the device's own cloud/update link goes to a Samsung IoT endpoint
+    that no reliable public source names for a laundry appliance, so a DNS
+    redirect built from TV-era names is a starting point, not a guarantee of
+    coverage. Two routes reach the same block and either is fine: redirect those
+    names in DNS (clean and reversible, as complete as the list), or firewall
+    the appliance itself (no hostname needed) -- scripts/router_setup.py does the
+    latter on OpenWrt and MikroTik with option `i`, leaving the LAN reachable so
+    any future local control still works. A capture of this appliance's own DNS
+    lookups at the router is worth more than any list found online and is the
+    way to turn these hypothesis entries into confirmed ones.
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >
+    These machines speak OCF (CoAP over DTLS) on the LAN, but on this
+    generation the control surface is gated by a per-appliance credential, and
+    no supported, safe public route issues one — the fleet certificate that
+    opens older Samsung appliances is refused with a fatal `unknown_ca`. So
+    there is no local client an owner can actually and safely use today. Older
+    Samsung appliances (roughly 2022-era boards and some earlier washers, ACs
+    and ovens) DO answer a local session via the LocalThings / SmartThings-Local
+    projects (see the samsung-smartthings-ocf-appliances spec); this combo
+    generation does not, yet.
+  not_covered:
+    - "Any supported local control of the Bespoke AI Laundry Combo / OCF-PKI laundry generation."
+    - >
+      The ownership-transfer / OwnerPSK credential route described upstream:
+      its own authors flag it as not a supported public workflow and not safe
+      to apply to a stock, SmartThings-paired appliance, so it is referenced,
+      not reproduced here.
+  notes: >
+    internet_block_safe is false deliberately: blocking is the owner's goal
+    here, but it is not a no-op. Keep the appliance paired in SmartThings
+    (un-pairing makes it reset its Wi-Fi and drop off the network), block its
+    WAN access at the router with the machine still on the LAN
+    (scripts/router_setup.py option `i`), and expect some units to drop and
+    rejoin Wi-Fi while they cannot reach the cloud and their energy counter to
+    freeze offline. The firewall block, not a DNS list, is what stops the
+    firmware channel on this generation. If a usable, safe local credential
+    path appears upstream, this becomes a `native` local-access device and the
+    block becomes plainly safe.
+
+protocol_details:
+  # Free-form escape hatch (AGENTS.md): the OCF facts that identify this
+  # generation, transcribed from public research. These describe what the
+  # appliance presents on the wire; they are not a control recipe, and the
+  # credential/ownership procedure is deliberately omitted.
+  ocf_local_surface:
+    transport: "OCF (IoTivity on TizenRT): CoAP over DTLS 1.2"
+    plaintext:
+      port: 5683
+      protocol: "udp"
+      reads: >
+        Unauthenticated CoAP GET /oic/res returns the resource directory and
+        the advertised secure DTLS endpoint; /oic/sec/doxm and /oic/sec/pstat
+        read with redacted security state. On the researched WD53 unit, 72
+        hrefs were enumerated. These reads authorise nothing and change nothing.
+      verification: "reported"
+      basis: "SmartThings-Local docs/ocf-pki-laundry.md and issue #16, on WD53DBA900HZ[A1]."
+    secure:
+      ports: "UDP 5684 and the 4915x range (kernel-assigned; moves across reboots and deep sleep)"
+      cipher: "ECDHE-ECDSA-AES128-GCM-SHA256 (the only suite accepted on authenticated paths)"
+      verification: "reported"
+      basis: "SmartThings-Local issue #16 handshake capture and docs/firmware-families.md."
+    credential_gate:
+      summary: >
+        The appliance presents a server leaf under Samsung's OCF PKI
+        (CN 'OCF Device: … (<uuid>)', OU 'OCF HA Device', O 'Samsung
+        Electronics', chained to a Samsung OCF Root CA) and requires a client
+        credential its on-device access list trusts. The community AC14K_M
+        fleet certificate is refused at the DTLS layer with a fatal
+        `unknown_ca`; /oic/sec/doxm advertises ownership-transfer methods 2
+        (oic.sec.doxm.mfgcert) and 0xFF02 (x.org.iotivity.conmfgcert).
+      not_reproduced: >
+        The upstream research describes a manufacturer-OTM + per-appliance
+        OwnerPSK route to a working session. It is flagged there as not a
+        supported public workflow and not safe for a stock paired appliance, so
+        this spec records only that it exists and where, and does not reproduce
+        the serial/nonce/PSK derivation steps.
+      verification: "reported"
+      basis: "SmartThings-Local issue #16 (unknown_ca, CertificateRequest CA list, oxms) and docs/ocf-pki-laundry.md."
+  firmware_update_channel:
+    summary: >
+      Firmware is ordered and delivered over the appliance's standing
+      SmartThings/Samsung-IoT connection, and Samsung does not publish the
+      image for manual flashing or rollback. There is no confirmed, separately
+      blockable appliance firmware host (unlike TP-Link's plain-HTTP image
+      host); the TV-era OTN names in cloud.egress are unconfirmed leads. The
+      dependable way to withhold an update is to block the appliance's WAN
+      access at the router while it stays paired in SmartThings.
+    verification: "reported"
+    basis: >
+      Samsung support pages (SmartThings-delivered updates; no public
+      firmware); owner reports of the 2026 Bespoke update and the absence of a
+      rollback; LocalThings README on the keep-paired / Wi-Fi-reset behaviour.
+
+remaining_unknowns:
+  - "A capture of one of these appliances' own DNS lookups at the router, to confirm or replace the hypothesis egress names and identify the real firmware/cloud hosts."
+  - "Whether blocking the appliance's WAN access (paired) reliably withholds the firmware update, and for how long, on the WD18DB8995BZ* units specifically."
+  - "Whether the WD18DB8995BZ* combo behaves identically to the researched WD53DBA900HZ[A1] on the OCF surface and the unknown_ca refusal (reported equivalent, not independently confirmed)."
+  - "Whether any of these units drop/rejoin Wi-Fi or stop counting energy while firewalled, as other Samsung appliances are reported to."
+  - "Any supported, safe, owner-preserving local-authorisation path for this OCF-PKI generation (none exists upstream today)."
+  - "The standalone WW11BB534DAWS6 washer / DV90BB5245AWS6 dryer (issue #20) handshake_failure case, which is unvalidated and may be a different profile."
+
+helpful_urls:
+  - title: "Samsung Bespoke AI All-in-One WD18DB8995BZT1 18/11 kg Heat Pump Washer Dryer (product/support page)"
+    url: "https://www.samsung.com/ie/washers-and-dryers/washer-dryer-combo/wd8000dk-combo-all-in-one-combo-super-speed-18kg-gray-wd18db8995bzt1"
+    kind: "manual"
+    description: >
+      Vendor page for the WD18DB8995BZT1 (18/11 kg heat-pump Bespoke AI Laundry
+      Combo, dark steel), identifying the model family this spec covers.
+  - title: "SmartThings-Local — OCF-PKI laundry findings (issue #16)"
+    url: "https://github.com/QuiteYellow/SmartThings-Local/issues/16"
+    kind: "protocol_writeup"
+    description: >
+      The tracking issue for this generation refusing the older client
+      certificate (`unknown_ca`), with the WD53DBA900HZ combo report, the DTLS
+      CertificateRequest CA list and the advertised ownership-transfer methods.
+  - title: "SmartThings-Local — docs/ocf-pki-laundry.md"
+    url: "https://github.com/QuiteYellow/SmartThings-Local/blob/main/docs/ocf-pki-laundry.md"
+    kind: "protocol_writeup"
+    description: >
+      Connection findings and current limits for the newer OCF-PKI laundry
+      generation, including why the fleet certificate is refused.
+  - title: "LocalThings — Home Assistant local control of Samsung appliances"
+    url: "https://github.com/mbillow/localthings"
+    kind: "implementation"
+    description: >
+      The production integration for older, locally-controllable Samsung
+      appliances; its README records the generational caveats and the
+      keep-registered-in-SmartThings behaviour.

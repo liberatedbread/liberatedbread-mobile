@@ -3,6 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Sources (all public; clean-room — derived facts only):
+#   - TiVo "TCP Remote Protocol, version 1.1" (2011) — the primary source for
+#     commands, key names and replies; the earlier "Draft 3" (dated 04/2007,
+#     copyright 2008) was read alongside it
 #   - openHAB TiVo binding (EPL-2.0): README, status provider and handler —
 #     command set, response grammar, single-client and timing behaviour
 #   - William McBrine's "Network Remote" (tivoremote): key names, KEYBOARD,
@@ -11,10 +14,9 @@
 #     rev 1.5.1 (2003) and Wireshark's TiVoConnect dissector — port 2190
 #   - pyTivo beacon.py — the beacon as a working server sends it
 #   - TiVo Roamio Viewer's Manual (Network Remote Control setting)
-# TiVo's own "TCP Network Remote Control Protocol" PDF (v1.1) is the original
-# document; its vendor URL is gone (404 in 2026-10). The Internet Archive holds
-# a 2008 edition of it (helpful_urls), which this project could not fetch, so
-# every command fact here comes from the open-source clients.
+# The vendor PDF's own URL is gone (404 in 2026-10); the Internet Archive holds
+# Draft 3 (helpful_urls). The open-source clients supply what the PDF lacks:
+# later additions and behaviour seen on real boxes.
 
 device:
   name: "TiVo DVRs and Minis (Series 3 and later) — Network Remote"
@@ -24,8 +26,9 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. The command set and
-      replies are transcribed from two independent open-source clients
-      (openHAB and McBrine's Network Remote) that agree on them.
+      replies come from TiVo's own protocol document (v1.1, 2011), with
+      later additions and observed behaviour from two open-source clients
+      (openHAB and McBrine's Network Remote).
   protocol: "lan"
   transport: "tcp"
   category: "tv"
@@ -48,19 +51,21 @@ device:
     The box answers with lines of its own (see payload_formats). It sends a
     CH_STATUS line unprompted as soon as a client connects, whenever there
     is a current channel, so a client can read the channel simply by
-    connecting; whether every later channel change is pushed on the same
-    socket is not documented by the clients (openHAB polls for it).
+    connecting (seen by clients; TiVo's document does not mention it).
+    After every successful channel change the box sends CH_STATUS to all
+    open clients; CH_FAILED goes only to the client that issued the command.
 
   openness:
     status: "documented_api"
     reverse_engineered: false
     notes: >
       TiVo published the protocol for home-automation installers as a short
-      PDF ("TiVo TCP Network Remote Control Protocol", v1.1). That PDF is no
-      longer on tivo.com (a 2008 edition survives in the Internet Archive,
-      not retrieved here), so the facts here are transcribed from
-      open-source clients built against it. The TiVoConnect discovery
-      beacon is documented in TiVo's own 2003 specification.
+      PDF ("TCP Remote Protocol", version 1.1, 2011). It is no longer on
+      tivo.com, but v1.1 and the earlier Draft 3 (2008) both survive and
+      were read for this spec; v1.1 is the source for the commands, key
+      names and replies, and open-source clients for later additions and
+      observed behaviour. The TiVoConnect discovery beacon is documented in
+      TiVo's own 2003 specification.
 
   identification:
     default_port: 31339
@@ -101,7 +106,7 @@ device:
     notes: >
       The box itself is set up through its own on-screen guided setup; the
       one step this protocol needs is turning on Network Remote Control,
-      which is off from the factory.
+      which is off by default from TiVo software 9.4 onwards.
     methods:
       - type: "device_ui"
         name: "Enable Network Remote Control"
@@ -163,19 +168,21 @@ device:
       single_connection: true
       single_bond: false
       recovery: >
-        The box serves one client at a time, and a held-open connection (a
-        phone app, or openHAB with its default keepConActive) locks every
-        other client out — usually seen as a connect that hangs or is refused.
-        Close the other client, or configure it to connect, act and
-        disconnect; there is nothing paired to clear.
+        openHAB reports that the box serves one client at a time, and that a
+        held-open connection (a phone app, or openHAB with its default
+        keepConActive) locks every other client out — usually seen as a
+        connect that hangs or is refused. TiVo's own document states no such
+        limit and speaks of "all open clients", so some boxes may accept
+        several. If locked out, close the other client, or configure it to
+        connect, act and disconnect; there is nothing paired to clear.
     enter_pairing_mode:
       required: false
       notes: >
         No code, prompt or per-client approval. The one thing a person must do
         is a standing setting, not a pairing window: Network Remote Control is
-        off from the factory and must be enabled in the box's settings (setup
-        method 'Enable Network Remote Control'); until then nothing listens on
-        31339 and the box does not advertise _tivo-remote._tcp. A full reset
+        off by default from TiVo software 9.4 and must be enabled in the
+        box's settings (setup method 'Enable Network Remote Control'); until
+        then nothing listens on 31339 and the box does not advertise _tivo-remote._tcp. A full reset
         turns it back off.
     notes: >
       Access control is the Network Remote Control switch plus LAN
@@ -187,53 +194,60 @@ device:
 
 protocol_details:
   tivo_network_remote:
-    transport: "TCP 31339, ASCII lines. Send CR (0x0d) after each command; McBrine sends CR alone, openHAB sends CR followed by the platform's line separator (CR LF on Linux) and works."
+    transport: "TCP 31339, ASCII lines. Send CR (0x0d) after each command; McBrine sends CR alone, openHAB sends CR followed by the platform's line separator (CR LF on Linux) and works. TiVo specifies one line of uppercase text per command, with single spaces between the command and its parameters."
     single_client: >
-      One client at a time. While a connection is held open, phone apps and
-      every other integration are locked out, so a client that only needs to
-      send a command or read the channel should connect, act and disconnect.
+      Plan for one client at a time. openHAB reports that while a connection
+      is held open, phone apps and every other integration are locked out, so
+      a client that only needs to send a command or read the channel should
+      connect, act and disconnect. TiVo's document states no limit and says
+      CH_STATUS goes to "all open clients", which implies several can be
+      connected; which boxes or software versions differ is not known.
       openHAB's default is the opposite: it keeps the connection open and
       polls every 10 s, which its README says locks every other device out;
       its keepConActive setting turns that off.
     pacing: >
       Clients pause 100-200 ms after each command (openHAB 200 ms, twice that
       after SETCH/FORCECH; McBrine 100 ms, plus 100 ms between KEYBOARD
-      characters). No documented rate limit; bursts are where key presses get
-      lost.
+      characters). That is client policy: TiVo's document says a client may
+      send as many IRCODE and KEYBOARD requests as it likes, and the box
+      queues them and processes them in the order they arrived.
     liveness: "An empty line (CR alone) draws INVALID_COMMAND and/or COMMAND_TIMEOUT, which proves the socket is alive."
     standby: >
-      In standby, TELEPORT does nothing useful; openHAB's handler notes that
+      In standby, clients find that TELEPORT does nothing useful (TiVo's
+      document guarantees it except during Guided Setup, and does not mention
+      standby); openHAB's handler notes that
       only IRCODE TIVO wakes the box, and that IRCODE STANDBY draws no
       status reply (one Home Assistant component treats STANDBY as a
       toggle, sending it twice to wake; uncorroborated). CH_FAILED NO_LIVE
       is also what a box in standby answers to SETCH.
     commands:
       IRCODE: "IRCODE <key> — one remote button press; keys below."
-      KEYBOARD: "KEYBOARD <key> — one keyboard key; Premiere and later (McBrine's client uses it from software 12.0; TiVo publishes no minimum). Send LSHIFT first for the shifted character."
-      TELEPORT: "TELEPORT <TIVO|LIVETV|GUIDE|NOWPLAYING> — jump to a screen. openHAB also sends SEARCH and NETFLIX, which are not in the original four."
-      SETCH: "SETCH <channel> or SETCH <major> <minor> — tune; the box must be on Live TV, and it refuses if every tuner is recording."
-      FORCECH: "FORCECH <channel> or FORCECH <major> <minor> — tune, cancelling a recording if every tuner is busy."
+      KEYBOARD: "KEYBOARD <key> — one keyboard key; Premiere and later (McBrine's client uses it from software 12.0; TiVo's v1.1 document has the command but publishes no minimum, and Draft 3 lacks it). Send LSHIFT or RSHIFT first for the shifted character: each affects only the next key. CAPS toggles capitals until sent again."
+      TELEPORT: "TELEPORT <TIVO|LIVETV|GUIDE|NOWPLAYING> — jump to a screen; these four are the vendor's full list. Documented to succeed except during Guided Setup. Only LIVETV draws a success reply (LIVETV_READY); wait for it before SETCH or FORCECH. openHAB also sends SEARCH and NETFLIX, which are not in v1.1."
+      SETCH: "SETCH <channel> or SETCH <major> <minor> — tune; the box must be on Live TV, and it refuses if every tuner is recording. Leading zeros are accepted but not needed."
+      FORCECH: "FORCECH <channel> or FORCECH <major> <minor> — tune, cancelling a recording if every tuner is busy. Leading zeros are accepted but not needed."
     ircode_keys: >
-      UP DOWN LEFT RIGHT SELECT; TIVO LIVETV GUIDE INFO EXIT BACK;
-      THUMBSUP THUMBSDOWN; CHANNELUP CHANNELDOWN; PLAY FORWARD REVERSE
-      PAUSE SLOW REPLAY ADVANCE RECORD (STOP on DVD models); NUM0-NUM9
+      (a) In TiVo's v1.1 document for both IRCODE and KEYBOARD:
+      UP DOWN LEFT RIGHT SELECT; TIVO LIVETV GUIDE INFO EXIT;
+      THUMBSUP THUMBSDOWN; CHANNELUP CHANNELDOWN; MUTE VOLUMEUP VOLUMEDOWN;
+      TVINPUT (Draft 3 calls it INPUT); OPTIONS; PLAY FORWARD REVERSE
+      PAUSE SLOW REPLAY ADVANCE RECORD; NUM0-NUM9
       ENTER CLEAR; ACTION_A ACTION_B ACTION_C ACTION_D; CC_ON CC_OFF;
-      WINDOW (the Zoom/Aspect/Window key across remote generations);
       ASPECT_CORRECTION_FULL ASPECT_CORRECTION_PANEL ASPECT_CORRECTION_ZOOM
       ASPECT_CORRECTION_WIDE_ZOOM; VIDEO_MODE_FIXED_480i
       VIDEO_MODE_FIXED_480p VIDEO_MODE_FIXED_720p VIDEO_MODE_FIXED_1080i
       VIDEO_MODE_HYBRID VIDEO_MODE_HYBRID_720p VIDEO_MODE_HYBRID_1080i
-      VIDEO_MODE_NATIVE (these rewrite the video output setting); FIND_REMOTE;
-      STANDBY; NETFLIX. Letters A-Z and MINUS EQUALS LBRACKET RBRACKET
-      BACKSLASH SEMICOLON QUOTE COMMA PERIOD SLASH BACKQUOTE SPACE also work
-      as IRCODE keys on current software, and are the KEYBOARD key set.
-      This list is the union of McBrine's and openHAB's tables, not the
-      vendor's. Other clients add names not tried here: forty2/tivo-remote
-      lists IRCODE MUTE VOLUMEUP VOLUMEDOWN TVINPUT OPTIONS and the
-      KEYBOARD names KBDUP KBDDOWN KBDLEFT KBDRIGHT PAGEUP PAGEDOWN HOME END
-      CAPS RSHIFT INSERT BACKSPACE DELETE KBDENTER STOP VIDEO_ON_DEMAND; a
-      2012 Virgin Media report has DISPLAY DIRECTV NOWSHOWING DELIMITER
-      answering.
+      VIDEO_MODE_NATIVE (these rewrite the video output setting).
+      (b) In v1.1 for KEYBOARD only: letters A-Z; MINUS EQUALS LBRACKET
+      RBRACKET BACKSLASH SEMICOLON QUOTE COMMA PERIOD SLASH BACKQUOTE SPACE;
+      KBDUP KBDDOWN KBDLEFT KBDRIGHT PAGEUP PAGEDOWN HOME END; CAPS LSHIFT
+      RSHIFT INSERT BACKSPACE DELETE KBDENTER; STOP VIDEO_ON_DEMAND. Clients
+      also send the letters, the symbols and STOP (DVD models) as IRCODE,
+      which the vendor does not document.
+      (c) Not in v1.1, reported by clients: BACK; WINDOW (the
+      Zoom/Aspect/Window key across remote generations); STANDBY;
+      FIND_REMOTE; NETFLIX; and, from a 2012 Virgin Media report, DISPLAY
+      DIRECTV NOWSHOWING DELIMITER.
   tivoconnect_beacon:
     description: >
       The older discovery path, documented by TiVo in 2003 and still
@@ -252,16 +266,16 @@ protocol_details:
 
 payload_formats:
   ChannelStatus:
-    description: "CH_STATUS line, sent on connect; whether it is also pushed on every channel change is not documented."
+    description: "CH_STATUS line, sent to every open client after a successful channel change (TiVo's document), and on connect when there is a current channel (reported by clients)."
     fields:
       - name: "channel"
         index: 1
-        description: "Major channel number, zero-padded; four digits in every observed line (openHAB's parser requires four). Parse it as an integer."
+        description: "Major channel number, zero-padded; four digits in every observed line (openHAB's parser requires four). TiVo's document says fixed four digits, but its own example reads CH_STATUS 002 01 LOCAL. Parse it as an integer."
       - name: "subchannel_or_reason"
         index: 2
-        description: "Either the OTA subchannel (also zero-padded) or the reason token."
+        description: "Either the OTA subchannel (also zero-padded: documented as four digits, shown as two in the vendor's example) or the reason token."
       - name: "reason"
-        description: "Last token: LOCAL, REMOTE or RECORDING (the tuner is recording). Which of LOCAL and REMOTE means a change made at the box versus by a network client is not settled: no client documents them (openHAB strips both), and the one gloss found reads LOCAL as set by the remote."
+        description: "Last token, why the channel changed: REMOTE = a network client asked for it; LOCAL = the remote control was used; RECORDING = an internal process, such as a recording starting, changed it."
     delimiter: " "
     parse_rules:
       - "Split on spaces. Token 0 is CH_STATUS; token 1 is the channel with leading zeros; parse it as an integer rather than relying on its width."
@@ -272,10 +286,10 @@ payload_formats:
     description: "CH_FAILED line, the answer to a SETCH/FORCECH (or a connect) that could not tune."
     values:
       NO_LIVE: "Not on Live TV (or in standby); TELEPORT LIVETV first."
-      RECORDING: "Every tuner is recording; SETCH refused (FORCECH would cancel one)."
-      MISSING_CHANNEL: "Channel is not in the box's lineup."
-      MALFORMED_CHANNEL: "The channel argument did not parse."
-      INVALID_CHANNEL: "The channel is not valid."
+      RECORDING: "Every tuner is recording; SETCH refused (FORCECH would cancel one). Documented for SETCH only, not FORCECH."
+      MISSING_CHANNEL: "A required channel parameter was missing."
+      MALFORMED_CHANNEL: "The channel was not a valid integer."
+      INVALID_CHANNEL: "The channel is not in the box's lineup."
     parse_rules:
       - "The token after CH_FAILED is the reason; look it up in values."
     example: "CH_FAILED NO_LIVE"
@@ -283,8 +297,9 @@ payload_formats:
     description: "The remaining lines a client sees."
     values:
       LIVETV_READY: "Live TV is up, typically after TELEPORT LIVETV."
-      INVALID_COMMAND: "The command was not recognised."
-      COMMAND_TIMEOUT: "Arrives unprompted a few seconds after a command; harmless, ignore it."
+      MISSING_TELEPORT_NAME: "TELEPORT was sent without a screen name."
+      INVALID_COMMAND: "The command was not recognised. Reported by clients, not in TiVo's v1.1 document."
+      COMMAND_TIMEOUT: "Arrives unprompted a few seconds after a command; harmless, ignore it. Reported by clients, not in TiVo's v1.1 document."
     parse_rules:
       - "Treat any other line as informational and keep reading."
 
@@ -669,29 +684,36 @@ entities:
 
 evidence:
   documentation_review: >
+    TiVo's "TCP Remote Protocol" was read in two editions: version 1.1
+    (2011), the primary source for the commands, key names and replies, and
+    the earlier Draft 3 (2008), which lacks KEYBOARD and the shortcut keys.
     openHAB's TiVo binding (README and the Java status provider and
     handler) and McBrine's Network Remote were read on 2026-10-11 and agree
-    on the commands, the CR line ending, the single-client limit and the
-    reply tokens. The discovery beacon facts are from TiVo's 2003
+    with it on the commands and the CR line ending; they are the source for
+    later additions and observed behaviour. The single-client limit is
+    openHAB's alone. The discovery beacon facts are from TiVo's 2003
     TiVoConnect specification, cross-checked against Wireshark's dissector
     and pyTivo. The `_tivo-remote` TXT keys are IANA's registered set plus
     McBrine's use of swversion; the `_tivo-device` keys come from a 2011
     Premiere sample and were not checked on newer boxes.
   open_questions: >
-    The vendor PDF was not obtained. Whether a Mini, which has no tuner of
-    its own, accepts SETCH; the CH_STATUS padding width per generation; and
-    whether TELEPORT SEARCH and NETFLIX are official or later additions.
+    Whether a Mini, which has no tuner of its own, accepts SETCH; the
+    CH_STATUS padding width per generation, on which the vendor document
+    contradicts itself; and whether the one-client limit openHAB reports
+    applies to every box, since the vendor document speaks of "all open
+    clients".
 
 remaining_unknowns:
-  - "TiVo's own protocol PDF was not retrieved (vendor URL 404; the Internet Archive holds a 2008 edition, which this project could not fetch), so the full IRCODE and KEYBOARD tables and any reply strings beyond those the clients handle (INVALID_KEY, MISSING_TELEPORT_NAME are rumoured) are reconstructed from the clients."
+  - "Additions after TiVo's v1.1 document (2011) are known only from clients, so later key names and reply strings may be missing here. INVALID_KEY is a rumoured reply, in neither edition of the document."
+  - "Simultaneous clients: openHAB reports that one open connection locks every other client out, while TiVo's document says CH_STATUS goes to all open clients. Which boxes or software versions accept more than one is not known."
   - "TiVo Mini behaviour: whether SETCH/FORCECH work (the Mini borrows a host DVR's tuner) or always answer CH_FAILED. No source covers it."
-  - "CH_STATUS channel padding on older generations: every observed line has four digits; parse as an integer regardless."
+  - "CH_STATUS channel padding on older generations: every observed line has four digits, and TiVo's document says fixed four digits for channel and subchannel, but its own example shows 002 01; parse as an integer regardless."
   - "Line-oriented TCP has no `commands.transport` value in the schema; these commands rely on `device.transport: tcp` and carry their CR terminator in `body`."
 
 helpful_urls:
   - title: "openHAB TiVo binding"
     url: "https://www.openhab.org/addons/bindings/tivo/"
-    description: "Documents enabling the setting, the command set and the single-client caveat; the primary source for this spec."
+    description: "Documents enabling the setting, the command set and the single-client caveat."
   - title: "wmcbrine/tivoremote (Network Remote)"
     url: "https://github.com/wmcbrine/tivoremote"
     description: "Independent client; source of the full key list, KEYBOARD and the mDNS browsing details."
@@ -701,14 +723,14 @@ helpful_urls:
   - title: "TiVo Connect Automatic Machine Discovery Protocol Specification (2003)"
     url: "https://tivopod.sourceforge.net/tivoconnect.pdf"
     description: "TiVo's own specification of the port-2190 beacon, mirrored."
-  - title: "TiVo TCP Network Remote Control Protocol (2008 edition, Internet Archive)"
+  - title: "TiVo TCP Network Remote Control Protocol (Draft 3, 2008, Internet Archive)"
     url: "http://web.archive.org/web/20130122172136/http://www.tivo.com/assets/images/abouttivo/resources/downloads/brochures/TiVo_TCP_Network_Remote_Control_Protocol_073108.pdf"
     kind: "protocol_writeup"
     description: >
-      The only surviving copy of TiVo's own protocol document found: a
-      2013 snapshot of the 2008 edition. Its edition (v1.0 or v1.1) and
-      contents were not checked here; the archive replay was unreachable
-      from this project's environment.
+      TiVo's own protocol document in its earlier edition: a 2013 snapshot
+      of Draft 3 (dated 04/2007, copyright 2008). It covers IRCODE, SETCH,
+      FORCECH, TELEPORT and the replies. Version 1.1 (2011), which this spec
+      follows, adds KEYBOARD, EXIT and ACTION_A to ACTION_D.
   - title: "TiVo stops selling DVRs (The Desk, October 2025)"
     url: "https://thedesk.net/2025/10/tivo-stops-selling-dvrs/"
     description: "Coverage of TiVo's October 2025 confirmation that it no longer makes hardware; the 1 October date is from Cord Cutters News and Lifehacker."

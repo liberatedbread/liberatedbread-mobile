@@ -61,9 +61,13 @@ With upstream's default settings, trim the nickname, replace spaces with hyphens
 
 The HLS path above is the actual MediaMTX playlist path, not the bridge Web UI. No generic WebRTC template is offered: the pinned bridge's `NO_WEBRTC` set excludes six otherwise allowed models—`WYZEC1`, `HL_PANP`, `WVOD1`, `HL_WCO2`, `WYZEDB3`, and `HL_DB2`—and the stream schema cannot variant-scope an entry. Those exclusions are known; only additional WebRTC/ICE and host/network behavior remains unverified.
 
+## Firmware images
+
+Wyze links unauthenticated stock images for Cam v1, v2, v3, v3 Pro and v4, Pan v1, v2 and v3, and Outdoor v1 and v2 from its [release notes](https://support.wyze.com/hc/en-us/articles/360024852172-Release-Notes-Firmware). A microSD procedure is established here only for Cam v2, Pan v1 and standalone Cam v3; do not assume it applies to the others. OpenIPC reports that Pan v3 has secure boot enabled and does not support it. Whether any of these cameras checks a firmware signature is unknown.
+
 ## Pairing and authentication
 
-There is no camera PIN or Bluetooth-style pairing. The Wyze cloud supplies per-camera TUTK values to the bridge after account/developer-API authentication. Camera account binding and consumer-to-bridge authentication are separate gates.
+There is no camera PIN or Bluetooth-style pairing. The Wyze cloud supplies per-camera TUTK values to the bridge after account/developer-API authentication. Camera account binding and consumer-to-bridge authentication are separate gates. For an Outdoor camera whose cloud record marks a parent base station, the bridge authenticates with the base station's secret and MAC instead of the camera's own.
 
 `WB_AUTH` is **enabled by default**:
 

@@ -76,15 +76,15 @@ Serialize requests because out-of-order sequence tolerance is unknown.
 (`lv`) is 2 or more. `new_klap` appears in discovery replies but is not what
 python-kasa selects on.
 
-**Initial sequence.** The two sources disagree on which bytes of the `iv`
-digest seed the sequence. The reviewed app reads bytes 12–15 big-endian and
-masks to 31 bits; python-kasa at `347ce1ba` reads bytes 28–31 as a signed int32
-and uses signed encoding in the IV, signature and URL. Neither has been verified
-on hardware here. The spec's vectors follow the app and also record
-python-kasa's value for the same seeds; the v2 vector's raw value has its high
-bit set, so it exercises the mask. The signed derivation is documentary until a
-separate signed request variant is declared; the existing unsigned command
-contract must not be reused for it.
+**Initial sequence.** Both sources read the **same** four bytes of the `iv`
+digest — bytes 28–31, the last four — and differ only in signedness. The
+reviewed app reads them big-endian and masks to 31 bits (always non-negative);
+python-kasa at `347ce1ba` reads them as a signed int32 and uses signed encoding
+in the IV, signature and URL. Neither has been verified on hardware here. The
+spec's vectors follow the app and also record python-kasa's value for the same
+seeds; the v2 vector's raw value has its high bit set, so it exercises the mask.
+The signed derivation is documentary until a separate signed request variant is
+declared; the existing unsigned command contract must not be reused for it.
 
 ## Older securePassthrough
 
@@ -179,9 +179,17 @@ Newer firmware can advertise TPAP over **HTTPS 4433**, with SPAKE2+ login and
 passcode exchange; SPAKE2+ does **not** inherently mean a cloud-issued NOC is
 required. That statement is not a promise for every family or future firmware.
 
-`extra_crypt`, passcode composition, DAC handling and CCM additional authenticated
-data remain unresolved. The appendix is deliberately non-executable and does
-not delay or weaken the complete KLAP implementation notes.
+The appendix in the machine-readable spec now records, as reported from static
+analysis, the login flow (`discover` / `pake_register` / `pake_share`), the
+SPAKE2+ parameters (P-256, PBKDF2-derived `w0`/`w1`, the length-prefixed
+transcript and `"PAKE V1"` context), the JSON username `MD5("admin")`, the
+AES-128-CCM session (key/nonce schedule, `/ds` frame layout, `start_seq`), and
+the type-0 default passcode derivation (HKDF-SHA-256 over the device MAC) with a
+conformance vector. Still unresolved: `extra_crypt` password preparation,
+passcode composition for pake types 1/3/5, DAC proof verification and whether
+the CCM step uses additional authenticated data. The appendix is deliberately
+non-executable and does not delay or weaken the complete KLAP implementation
+notes.
 
 ## Verification
 

@@ -168,12 +168,27 @@ example, the invented raw topic `status.request.oven:ABCD-EFGH-IJKL` becomes
 | `<env>.event.backend.prefs.preference_updated.<aid>` | event | Prefs sync |
 | `<env>.event.cms.publisher.custom_cook_updated.<aid>` | event | Content sync |
 
+**Status, telemetry and camera** (from the app; no oven message has been seen):
+
+- **Status**: publish the topic alone. The reply names the current recipe and the
+  oven's software versions. The app shows the oven as offline if nothing arrives
+  within 20 seconds.
+- **Telemetry**: ask with `mode: "full"` and `rate: "oncepersecond"`. The app reads the
+  cook state, system mode, probe temperature and cook timer. The temperature unit is unknown.
+- **Camera**: ask with `transferMode: "chunked"`. Acknowledge every message, group the
+  parts by `frameNumber`, sort them by `chunk` and join them. The app shows the result as a JPEG.
+  It repeats the request every 60 seconds, which is not the frame rate.
+
+The spec lists the field names.
+
 **Control safety boundary**: all actuation details are documentary,
 **advanced, attended and `generic_binding: false`**; the spec declares no
 executable oven controls. Do not expose `remotecontrol` publishes as generic
 buttons, switches, automations or discovery-time writes. Recovered actions
 are `start`, `stop`, `pause`, `step`, `reset`, `acknowledgeStatus`, `enqueue`
-and `none`. App-sent cooks require a person at the oven to press its
+and `none`. A listed action does not show that an oven accepts it remotely. The
+app's "all ovens" option sends one message to each linked oven that is connected
+and not already active. App-sent cooks require a person at the oven to press its
 **physical start button** before heating. A replacement must preserve that
 interlock, and an ACK is not proof of heating. Begin any replacement work
 with read-only status and telemetry.
@@ -189,8 +204,9 @@ Other services include recipes (`/recipes/`, `/recipev3/`, `/publisher`),
 custom cooks (`/custom_cooks/`, `/v2/custom_cook/`, `/v3/custom_cook/`),
 cook history and metrics (`/cooking/cooklog[s]/`, `/cooking/metrics/`), push
 registration (`/notifier/api/link_device/` — not oven linking), preferences
-on `prefs.brava.com`, and a cook-camera video relay on AWS API Gateway
-(`cookvideo-prod`, us-east-2).
+on `prefs.brava.com`, and timelapse videos of past cooks on AWS API Gateway
+(`cookvideo-prod`, us-east-2). The timelapse address is separate from the live
+camera, and nobody has requested it for this project.
 
 ### Scope of the no-local-surface finding
 
@@ -231,7 +247,7 @@ hardware/firmware examination are separate follow-up tasks.
 
 - [x] jadx (native shell + manifest)
 - [x] hbc-file-parser / hbc-decompiler (Hermes v94 bundle → pseudo-JS)
-- [x] Live HTTPS probes of the vendor cloud (2026-08-18)
+- [x] Live HTTPS probes of the vendor cloud (2026-08-18 and 2026-12-27)
 - [x] Public recipe index, version list and service status (2026-12-27)
 - [x] Focused offline auth/transport/topic re-review (2026-11-30; no new requests)
 - [ ] Hardware capture of DeviceNet traffic (requires a linked oven)

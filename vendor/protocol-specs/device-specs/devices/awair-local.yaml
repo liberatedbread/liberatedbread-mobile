@@ -11,8 +11,10 @@ device:
     notes: >
       Derived from Awair's public Local API and setup/reset documentation and
       the independent python_awair and homebridge-awair-local clients and their
-      retained fixtures. No Awair hardware, account, cloud session, provisioning
-      credential or device network request was used. Tests use newly invented
+      retained fixtures, plus static analysis of the two vendor Android apps
+      for the BLE provisioning and activation facts. No Awair hardware, account,
+      cloud session, provisioning credential or device network request was used.
+      Tests use newly invented
       Element, legacy Omni and nested Surface Mount/backplate JSON on loopback;
       they are not captures and establish no hardware compatibility.
   protocol: "wifi"
@@ -48,8 +50,9 @@ device:
     notes: >
       The endpoints are vendor-documented. Two public clients independently
       corroborate token-free reads, model-response differences and the need to
-      parse JSON even when a response is labelled text/html. No private app
-      protocol is needed for this document.
+      parse JSON even when a response is labelled text/html. The local reads
+      need no private app protocol; the BLE provisioning facts under
+      protocol_details come from the vendor apps and are descriptive only.
   notes: >
     SCOPE: only plain HTTP port 80, query-free GET /air-data/latest and the two
     documented configuration reads. The Local API serves current measurements
@@ -65,8 +68,9 @@ device:
     narrower evidence for pre-1.0.1 Surface Mount.
 
     Awair 1st Edition/v1, Glow and Glow C are excluded: the vendor explicitly
-    says they do not support this Local API. Mint is not claimed either; its
-    activation and path behavior remain unestablished. No support is inferred
+    says they do not support this Local API. Mint is not claimed either: the
+    vendor app's help text hints at support, but its activation and path
+    behavior remain unestablished. No support is inferred
     from a hostname, an open port, an OUI or a generic _http._tcp answer alone.
 
     INTEGRATION: identify_only because this repository has no dedicated Awair
@@ -74,11 +78,18 @@ device:
     implementation contract, not live app telemetry. A consumer must add
     owner-selected addressing, exact model/path routing, flat/nested config
     validation and unit-aware monitoring before supported status is earned.
-    There are no controls, settings writes, BLE operations or MQTT endpoints.
+    No controls, settings writes, BLE operations or MQTT endpoints are declared
+    for a client to run; protocol_details.ble_provisioning only records what the
+    vendor apps exchange with a monitor during setup.
   identification:
     default_port: 80
     default_scheme: "http"
+    dhcp_hostnames: ["awair-elem-*", "awair-r2-*", "awair-omni-*", "awair-sm-*"]
+    mac_prefixes: ["70:88:6B"]
     notes: >
+      The lease names and MAC prefix are printed in Awair's own support
+      articles; awair-sm-* is the Surface Mount's Ethernet interface. They rank
+      candidates only.
       Prefer an owner-known address or router DHCP assignment. A .local
       hostname or generic HTTP discovery result is only a candidate until a
       model-routed configuration GET validates a supported device_uuid. No
@@ -111,7 +122,10 @@ device:
         cloud:
           provider: "Awair Home app onboarding and Local API setting"
           local_alternative: >
-            No offline Local API activation route is established. Once already
+            No offline Local API activation route is established: the app turns
+            the Local API on with an account-authorised command to the vendor
+            cloud (see cloud.notes), and neither vendor app has a LAN or BLE
+            equivalent. Enable it before the cloud is lost. Once already
             activated, the documented GET reads operate on the LAN without the
             vendor cloud; persistence across reset and network changes is unknown.
         steps:
@@ -140,7 +154,15 @@ device:
           provider: "Awair Business app onboarding"
           local_alternative: >
             Local reads need no activation toggle after the monitor is already
-            networked. No alternative initial Wi-Fi provisioning flow is asserted.
+            networked. For an Omni on a Surface Mount, Awair documents a wired
+            first setup: connect a PC directly to the mount's Ethernet port,
+            open its configuration page at the factory address (see
+            protocol_details.surface_mount_wired_setup) and save the IP settings, then use mode switch position 2 (address from
+            DHCP) or 3 (static address). Awair also says the Local API keeps
+            serving with both cloud and BACnet connectivity disabled there.
+            Untested here, and Awair recommends an internet-connected firmware
+            update of both parts first. No app-free Wi-Fi provisioning flow is
+            asserted for an Omni without the mount.
         steps:
           - action: "Provision the Omni in the official business app, or use an already networked enterprise installation."
             actor: "user"
@@ -207,7 +229,9 @@ device:
       issued_to_client: []
       notes: >
         The Local API issues and requires no client token, cookie or key.
-        Provisioning transport protection is not established. Do not treat a
+        During BLE setup the apps send the Wi-Fi password as readable JSON with
+        no application-layer encryption; whether the BLE link itself is
+        encrypted is not established, hence "unknown". Do not treat a
         device UUID, MAC or network address as a secret, and do not publish an
         owner's real values. No device token is recovered from an app backup.
   pairing:
@@ -330,7 +354,7 @@ payload_formats:
       - "Require a JSON object with string timestamp and numeric score; preserve all other present measurements as JSON numbers and ignore no documented field silently."
       - "Fields vary by model. Do not manufacture absent lux, spl_a, baselines, estimates or any other measurement, and never turn absence into zero."
       - "Use Celsius only for this query-free profile. The vendor marks temp_unit=f as coming soon and a public local client rejects it; do not infer Fahrenheit support."
-      - "Do not add current_time or other query strings in this first profile. Timestamp behavior with query parameters and after extended time-server loss is unresolved."
+      - "Do not add current_time or other query strings in this first profile. The evidence conflicts: Awair documents ?current_time=<ISO 8601 UTC> as supported, while a comment in the python_awair source (python_awair/devices.py) says any URL parameter makes a local timestamp come back as an empty string. Affected models and firmware are not stated, and behavior after extended time-server loss is unresolved."
       - "Decode the body as JSON whether Content-Type is application/json or text/html; a misleading MIME label is not an error."
     example: '{"timestamp":"2026-01-02T03:04:25.026Z","score":84,"dew_point":11.75,"temp":23.0,"humid":48.0,"abs_humid":9.1,"co2":810,"voc":140,"pm25":5,"pm10_est":6,"lux":200.0,"spl_a":45.0}'
   LocalConfiguration:
@@ -424,10 +448,23 @@ protocol_details:
       - {model: "Glow", reason: "Vendor explicitly lists no Local API support."}
       - {model: "Glow C", reason: "Vendor explicitly lists no Local API support."}
     unestablished_models:
-      - {model: "Mint", reason: "No activation default, configuration path or compatible response is established; do not route it by brand name."}
+      - {model: "Mint", reason: "The vendor app's Local API help text lists a MINT- hostname beside the supported models, which suggests support, but no activation default, configuration path or compatible response is established; do not route it by brand name."}
   addressing:
     preference: ["owner-known address", "router DHCP/hostname assignment", "validated HTTP candidate"]
     universal_mdns_assumed: false
+    vendor_hostnames:
+      verification: "reported"
+      suffix: "last 6 hexadecimal characters of the device MAC, without separators"
+      element: "AWAIR-ELEM-<suffix>"
+      r2: "AWAIR-R2-<suffix>"
+      omni: "AWAIR-OMNI-<suffix>"
+      surface: "AWAIR-SM-<suffix>"
+      notes: >
+        Awair documents hostname + .local as an mDNS name for the Element, 2nd
+        Edition and Omni forms. For the Surface Mount it documents only finding
+        the name in the router's device list. No DNS-SD service type is
+        documented for any of them. Awair says the MAC printed on the device
+        begins 70886B.
     candidate_validation:
       - "A .local hostname, Awair-looking name, OUI, open port 80 or generic _http._tcp result supplies only a candidate, never proof of model or compatibility."
       - "Use the candidate's model/firmware to select only the paths in model_routing. Unknown enterprise firmware permits the two ordered read-only candidates; consumer models get only /settings/config/data."
@@ -439,19 +476,104 @@ protocol_details:
     identity_suffix: "opaque string; no integer conversion or backup-recovery claim"
     optional_measurements: "missing means unavailable, never zero"
     xml: "Out of scope. Always request and parse JSON; do not negotiate application/xml."
+  surface_mount_wired_setup:
+    verification: "reported"
+    basis: "Awair's 'Edit Surface Mount Ethernet and BACnet Settings' and 'What is Hybrid Mode?' support articles; not run here."
+    setup_endpoint: "http://192.168.2.1"
+    factory_state: "The Surface Mount runs a DHCP server on its Ethernet port and gives a directly connected PC an address."
+    mode_switch:
+      "2": "IP address from the network's DHCP server; also the position Awair requires for Modbus TCP"
+      "3": "static IP address saved on the configuration page"
+    after_saving: "The mount drops the direct connection. Reach it again on the LAN with the switch in position 2 or 3."
+    without_cloud: "Awair says the Local API and configuration pages stay available when both cloud and BACnet connectivity are disabled."
+    firmware_note: "Awair recommends updating the Surface Mount and Omni firmware over an internet-connected Ethernet link before an offline installation."
+  ble_provisioning:
+    verification: "reported"
+    basis: "Static analysis of the Awair Home 4.14.21 and Awair Business 2.1.8 Android apps; no capture or GATT dump."
+    status: >
+      Descriptive only, not a usable setup method. It has never been run, and
+      no evidence shows that a monitor keeps new Wi-Fi settings if the cloud
+      claim that follows is skipped.
+    service_uuid: "2f2dfff0-2e85-649d-3545-3586428f5da3"
+    service_uuid_use: "Scan filter in the QR-code and business setup flows; the standard consumer flow matches the advertised name instead."
+    write_characteristic_uuid: "2f2dfff5-2e85-649d-3545-3586428f5da3"
+    notify_characteristic_uuid: "2f2dfff4-2e85-649d-3545-3586428f5da3"
+    advertised_names:
+      match: "exact, case-sensitive"
+      element: "AWAIR-ELEMENT"
+      r2: "AWAIR-R2"
+      omni: "AWAIR-OMNI"
+      mint: "AWAIR-MINT"
+      other_brands:
+        - {name: "LEARNOMETER", handling: "Handled by the consumer app as an Omni; Local API support unverified."}
+        - {name: "awair-resideo", handling: "A separate branded device type in the consumer app; Local API support unverified."}
+    framing:
+      encoding: "UTF-8 JSON text; no length prefix, checksum, sequence number or application-layer encryption"
+      write: "Slices of at most 20 bytes, split by byte offset. The standard flow sends each slice after the previous write completes successfully."
+      notify: "Append notifications to a buffer until the trimmed text ends in }, or in ] for the Wi-Fi scan. Several Wi-Fi status objects can arrive in one buffer; split them."
+    sequence:
+      - step: "device_announce"
+        write: "none; the app waits for it after connecting"
+        reply: "{connected, device_type, device_id, brand, has_battery}; connected is the string \"success\""
+        needs_server: false
+      - step: "set_country"
+        write: '{"cmd":"set_country","country_code":"CN"}'
+        reply: "{success, reboot}"
+        app_timeout_s: 5
+        needs_server: false
+        notes: "Sent only by the standard consumer flow, which always sends CN whatever the owner's country. The QR-code and business flows omit it."
+      - step: "get_fw_version"
+        write: '{"cmd":"get_fw_version"}'
+        reply: "{success, fw_version}"
+        app_timeout_s: 5
+        needs_server: false
+      - step: "wifi_scan"
+        write: '{"cmd":"wifi_setup"}'
+        reply: "array of {SSID, RSSI, security, chan}"
+        app_timeout_s: 10
+        needs_server: false
+      - step: "wifi_config"
+        write: '{"SSID":"<ssid>","password":"<password>","security":"<security string from the scan entry>"}'
+        reply: "one or more {end, success, state, device_id, reason}; end true marks the last, state TIMEOUT is a failure"
+        app_timeout_s: 31
+        needs_server: false
+        notes: "This message has no cmd key. For an open network the standard flow sends an empty password; the other flows leave the key out."
+      - step: "connection_test"
+        write: '{"cmd":"connection_test"}'
+        reply: "{success, mqtts, https-ota, https-time}; the last three are integer result codes, 0 = OK"
+        app_timeout_s: 16
+        business_app_timeout_s: 30
+        needs_server: true
+        notes: "The monitor tests its connections to vendor servers. The standard consumer flow continues only when mqtts and https-ota are both 0."
+      - step: "device_register"
+        write: '{"cmd":"device_register"}'
+        reply: "{success, device_id, device_type, sccd}; sccd is a claim secret"
+        app_timeout_s: 5
+        needs_server: true
+        notes: "The app passes this reply to the vendor cloud, which claims the monitor to the account and returns a device token."
+      - step: "set_mqtt_token"
+        write: '{"cmd":"set_mqtt_token","mqtt_token":"<device-token>"}'
+        reply: "{success}, then {mqtt-connected} as a boolean"
+        app_timeout_s: 11
+        needs_server: true
+    unknowns:
+      - "Whether the write characteristic takes writes with or without response."
+      - "Whether the announce is truly unprompted."
+      - "Link-layer security, pairing and GATT permissions; the Wi-Fi password is not encrypted at the application layer."
+      - "Whether Wi-Fi settings persist when the connection test, claim and token steps are skipped."
   excluded_surfaces:
     configuration_writes:
       declared: false
       reason: "Only configuration reads are documented here. Display, LED, BACnet and all other settings writes are excluded."
     ble_token_installation:
       declared: false
-      reason: "No BLE set_mqtt_token command, arbitrary-token installation or acceptance claim is implemented."
+      reason: "The set_mqtt_token message is recorded in ble_provisioning as a protocol fact only; no command, arbitrary-token installation or acceptance claim is implemented."
     local_mqtt:
       declared: false
       reason: "No device-local MQTT listener, credential, topic or broker redirection is established or implemented."
     offline_activation:
       declared: false
-      reason: "Element/2nd Edition require prior activation; no offline enable procedure is supplied. Omni/Surface default-enable is not a fresh-onboarding claim."
+      reason: "Element/2nd Edition require prior activation; no offline enable procedure is supplied, because the app's switch is a vendor-cloud command. Omni/Surface default-enable is not a fresh-onboarding claim."
     app_backup_token_recovery:
       declared: false
       recoverable_device_token: false
@@ -474,6 +596,7 @@ local_access:
   not_covered:
     - "Initial network provisioning or offline activation of Element/2nd Edition"
     - "Display, LED, BACnet or other configuration writes and all controls"
+    - "Modbus TCP and BACnet (IP or MS/TP), which Awair documents for an Omni on a Surface Mount with the In-Wall Mount Ethernet backpack. Modbus TCP is a server on port 502: FC03/FC04 read the sensor registers and FC02 the discrete inputs, with 0-based addresses, 16-bit big-endian integers and bit 7 of the function code set in exception replies. The register map is not recorded here."
     - "BLE token commands, arbitrary-token installation, local MQTT and firmware update"
     - "Awair v1, Glow, Glow C, Mint and unsupported response identities"
     - "Device-token recovery from app backup or cloud history APIs"
@@ -483,17 +606,27 @@ cloud:
   vendor_service: "Awair cloud/app"
   notes: >
     No cloud request is needed for the documented local GETs after enablement.
-    Element/2nd Edition nevertheless have a prior app activation prerequisite,
-    and initial provisioning may depend on the vendor app. Long cloud outages,
+    Element/2nd Edition nevertheless have a prior app activation prerequisite.
+    Static analysis of the consumer app (reported) shows the switch is a cloud
+    command, not a message to the monitor: an HTTPS POST with the account's
+    bearer token to
+    https://internal.awair.is/v1/devices/{type}/{id}/commands/sensor-server,
+    body {"payload":{"enable":true}} (false to disable). Neither vendor app has
+    a LAN or BLE equivalent, so enable it while the cloud still works.
+    Initial Wi-Fi provisioning may depend on the vendor app. An Omni on a
+    Surface Mount has a vendor-documented wired setup, and Awair says its Local
+    API keeps serving with cloud and BACnet both disabled. Long cloud outages,
     reset persistence and first-run offline behavior were not tested.
 
 remaining_unknowns:
   - "Actual model/firmware DNS-SD advertisements and unique TXT matchers; no universal mDNS behavior is asserted."
   - "The pre-1.0.1 Surface Mount configuration path is only a compatibility hypothesis; current Surface and versioned Omni paths are documented."
   - "Local API enable persistence across reboot, Wi-Fi changes, factory reset and extended cloud unavailability for each model/firmware."
-  - "Cloud-free first-run provisioning and rejoin options; reset-and-onboard is documented but not proven to be the only route."
-  - "Mint compatibility, activation default, configuration path and response shape."
-  - "Timestamp behavior after long time-server loss and with optional current_time; this profile deliberately sends no query parameters."
+  - "Cloud-free first-run provisioning and rejoin over Wi-Fi, and for the consumer models generally. Awair documents a wired route for an Omni on a Surface Mount, untested here; reset-and-onboard is documented but not proven to be the only route."
+  - "Mint: the vendor app's Local API help text lists a MINT- hostname, which suggests support, but its activation default, configuration path and response shape are unestablished."
+  - "Timestamp behavior after long time-server loss and with optional current_time: Awair documents the parameter, but python_awair's source says any query parameter blanks the timestamp, with no model or firmware named. This profile deliberately sends no query parameters."
+  - "The Modbus TCP register map (addresses, scaling and units) and the BACnet objects of an Omni on a Surface Mount."
+  - "BLE provisioning behavior on real hardware; see protocol_details.ble_provisioning.unknowns."
   - "Per-model measurement availability, valid ranges, sentinel values and firmware-specific response quirks beyond the documented fields and retained text/html examples."
   - "Whether newer firmware adds, removes or reorders configuration members; unknown fields must not weaken exact model validation."
 
@@ -513,6 +646,11 @@ evidence:
     requests and validates HTTP candidates. Their retained fixtures motivated
     text/html tolerance and nested response coverage, but no real identifiers,
     addresses, tokens or measurements were copied into this spec or its tests.
+  app_static_analysis: >
+    The vendor's consumer and business Android apps supplied the BLE
+    provisioning exchange, the advertised names, the Mint hostname hint and the
+    cloud command that enables the Local API. Neither app reads the Local API
+    itself. Nothing from this analysis was run against a monitor.
   open_questions: >
     No firmware or live monitor was inspected. Model-specific discovery,
     lifecycle persistence, older Surface routing, Mint and all write/provisioning
@@ -544,6 +682,18 @@ evidence:
       url: "https://github.com/deanlyoung/homebridge-awair-local/tree/5eb20531be9d5355af8f9b1c4ba69e4bb0241b01"
       obtained_via: "Retained public source repository"
       description: "Independent Accept-only local polling and candidate validation; no universal discovery behavior inferred."
+    - type: "vendor_documentation"
+      artifact: "Awair support articles: Edit Surface Mount Ethernet and BACnet Settings; What is Hybrid Mode?; Setting up Omni with Ethernet or BACnet for the First Time; Awair Omni Modbus Installation Guide"
+      obtained_via: "Retained clean documentation cache"
+      description: "Wired first setup, mode switch positions, AWAIR-SM- hostname, cloud-disabled Local API operation and the Modbus TCP summary."
+    - type: "static_analysis"
+      artifact: "co.bitfinder.awair 4.14.21 (versionCode 278)"
+      sha256: "dacabcaf4ae5868ea8d169ebb1e1def2f27dfdf83cf70ee93c1a8a0b02ceabb5"
+      description: "BLE provisioning, advertised names and the cloud Local API switch."
+    - type: "static_analysis"
+      artifact: "co.awair.b2b 2.1.8 (versionCode 76)"
+      sha256: "63fb82b7a82ffe0a0dbae6c374d4d9313d5a202b7a8ca8b34370ec2eb06b1efe"
+      description: "The business app's use of the same BLE service and message set."
 
 helpful_urls:
   - title: "Awair Element Local API Feature"

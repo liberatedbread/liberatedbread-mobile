@@ -210,6 +210,45 @@ itself, which needs no hostname: [Router Setup](router-setup.md) does it on
 OpenWrt and MikroTik, and the
 [Roomba worked example](https://liberatedbread.com/firewall/) covers the rest.
 
+## Samsung SmartThings appliances: block the device, keep it paired
+
+Samsung washers, dryers, combos, fridges, ovens and ACs that work with
+SmartThings order and fetch firmware over their **standing SmartThings /
+Samsung-IoT connection**, not from a separate update host a DNS list can pick
+off cleanly. You can stop updates either by **redirecting** the appliance's
+Samsung cloud/update names in DNS or by **firewalling** the appliance's own
+internet — both reach the same result. The Samsung-specific catch for the DNS
+route is coverage: no appliance-specific firmware hostname is confirmed here,
+and the OTN names that appear in TV blocklists (`samsungotn.net`,
+`otn.samsungcloudcdn.com`) are unverified for appliances, so a redirect is only
+as complete as that list — the `cloud` profile is the wider net. The firewall
+route needs no hostname at all, which is why, as with the Roomba, it is the
+zero-guesswork default; it is not that DNS is unwelcome.
+
+Two Samsung-specific catches, whichever route you pick:
+
+- **Keep it paired in SmartThings.** Removing an appliance from SmartThings
+  makes it reset its own Wi-Fi the next time it reaches Samsung, and it then
+  drops off the network until re-onboarded. Cut its updates with it still
+  paired.
+- **Expect noise offline.** Some Samsung appliances drop and rejoin Wi-Fi
+  repeatedly when they cannot reach the cloud, and energy totals stop counting
+  while offline. [Router Setup](router-setup.md) option `i` keeps the LAN and
+  the router's clock/DNS reachable, which is what local control and schedules
+  need.
+
+The motivation is not hypothetical: a 2026 Bespoke firmware update is widely
+reported to have blanked the cycle screen and disabled the start button, with
+no public rollback. The newer **Bespoke AI Laundry Combo** generation
+(`WD18DB8995BZT1` and siblings) additionally has **no supported local control**
+yet — its LAN OCF surface refuses the community certificate — so blocking its
+updates while it still washes from the panel is the whole game. See
+[its spec](devices/samsung-bespoke-ai-laundry-combo.md). Older Samsung
+appliances do answer a local session
+([OCF local-control generation](devices/samsung-smartthings-ocf-appliances.md),
+via LocalThings / `smartthings-local`), so a block there costs only the vendor
+cloud.
+
 ## After the vendor is gone
 
 A shut-down service is not a reason to drop the block. A device that still

@@ -14,7 +14,8 @@ device:
     Sine-wave (FOC) brushless motor controller used across the Chinese
     light-EV supply chain: QS Motor hub-motor kits, e-motorcycle builds, and
     classic-scooter EV conversions. Reached over BLE by the vendor "FarDriver"
-    Android app (package com.Niuding.MotorNet6), which shows live speed / pack
+    Android app (package com.FarDriver.MotorNet, version code 288; an older
+    package ID, com.Niuding.MotorNet6, also exists), which shows live speed / pack
     voltage / current / RPM / temperatures / SOC and writes tunable parameters
     (gear-mode curves, speed
     limit, regen, throttle response). This is the "connected by app" layer on
@@ -22,10 +23,23 @@ device:
     dashboard and a mode switch that do not depend on a vendor app.
 
     TELEMETRY FRAMING (derived from community RE; verification `reported`):
-    the controller free-runs 16-byte status frames as BLE notifications.
-    Layout: byte 0 = 0xAA magic; byte 1 = 6-bit block ID + 2-bit flags;
-    bytes 2..13 = 12 payload bytes; bytes 14..15 = CRC16. When the ID field is
-    < 0x37 it indexes a 55-entry table of flash addresses spanning 0x00..0xFA;
+    the controller sends 16-byte status frames as BLE notifications, all
+    starting 0xAA, in one of TWO formats depending on the controller's
+    generation. Test each frame's check bytes to tell which one you have: a
+    client that knows only one format rejects every frame of the other.
+
+    Older format: byte 1 = plain index (top two bits 0); bytes 2..13 = 12
+    payload bytes holding big-endian words; bytes 14..15 = 16-bit sum of bytes
+    0..13, stored BIG-endian. There is no address table and no memory image.
+    All 600 notifications in a published third-party capture pass this sum. The
+    known fields are in protocol_details.older_status_frame.
+
+    Newer format: byte 1 = 6-bit block ID (low bits) + 2-bit flags (top bits,
+    normally 2 on status frames);
+    bytes 2..13 = 12 payload bytes; bytes 14..15 = CRC16, little-endian. When the ID field is
+    < 0x37 it indexes a 55-entry table of flash addresses spanning 0x00..0xFA
+    (protocol_details.status_address_table; 16-bit word addresses, so image
+    byte offset = address x 2, six words per frame);
     the payload is the mirror of that region. Reassembling frames yields a
     512-byte (0x200) device-memory image from which the fields below are
     decoded by struct offset -- these are offsets into that reassembled image,
@@ -33,29 +47,40 @@ device:
     addresses, with hot blocks repeated every 3-4 frames.
     CRC16: poly 0x8005, init 0x7F3C, refin true, refout true, xorout false
     (implemented vendor-side as a dual hi/lo lookup table seeded a=0x3C,
-    b=0x7F). Writes use a shorter variable-length form (typically 8 bytes)
-    with flags=1: magic, length, address byte sent twice (addr, addr_confirm),
+    b=0x7F). Writes use a shorter variable-length form (typically 8 bytes):
+    magic, flags-and-length byte, address byte sent twice (addr, addr_confirm),
     payload, CRC.
 
     FLAG (per-unit, must be confirmed on YOUR controller): the BLE service and
     characteristic UUIDs are NOT constant across units. Fardriver controllers
     ship with different bolt-on BLE bridge modules, so the transport UUIDs vary
-    by module even when the framing above is identical. The UUIDs recorded in
+    by module even when the framing above is identical. The controller firmware
+    itself carries settings for its bridge, including the 16-bit UUID
+    (AT+TUUID=FFEC), the name (AT+NAME=CONTROLDM) and the serial speed
+    (AT+BAUD=19200). The UUIDs recorded in
     this spec are the commonly observed HM-10-style pair and are a STARTING
     POINT, not a guarantee -- confirm with an nRF Connect scan before trusting
     them. VERIFICATION: framing/CRC and field offsets `reported` (documented by
-    several independent community implementations, not reproduced by us); the
+    several independent community implementations, not reproduced on hardware
+    by us). The 55-entry address table and both CRC16 lookup tables also match
+    tables in the vendor app binary; the header layout, the flag bits and the
+    system-command bytes rest on community work alone. The
     0xFFE0 service + 0xFFEC characteristic transport and the CRC byte order are
     corroborated by a physical-unit GATT dump and CRC-verified vendor-app write
     captures, but UUIDs remain per-unit and must still be confirmed on YOUR
     controller.
 
     WRITE PATH (documented, flagged advanced): parameter writes use a shorter
-    variable-length frame with flags=1 -- magic 0xAA, computed length, address
-    byte sent twice (addr, addr_confirm), payload, CRC16 (same CRC as above,
-    computed over the frame). System commands write 0x88 XX to address 0xA0
-    (self-balance, data gather, reset).
-    Every write command in this spec carries `advanced: true`: they change
+    variable-length frame -- magic 0xAA, byte 1 = (flags << 6) | (total frame
+    length - 2), address byte sent twice (addr, addr_confirm), payload, CRC16 (same CRC as above,
+    computed over the frame). Flags 1 and flags 3 are both in use, so byte 1 of
+    an 8-byte frame is 0x46 (one open client) or 0xC6 (the vendor app frames
+    on record); whether the controller checks the flags is unknown. System commands write 0x88 XX to address 0xA0
+    (self-balance, data gather, reset). A second, older command frame carries a
+    complemented command byte and a one-byte sum instead; see
+    protocol_details.older_command_frame.
+    Every register write and system command in this spec carries
+    `advanced: true`: they change
     speed limiting, regen and current limits on a road-going vehicle. That is a
     signpost, not a gate -- consumers should keep them available behind a
     deliberate action and show the reason at that moment, not hide them.
@@ -84,8 +109,14 @@ device:
   # a Fardriver signature -- and many HM-10/BT05 bridge modules advertise by
   # NAME only (observed local names: CONTROLDM, FD-*, ND*, FARDRIVER, HMSoft,
   # BT05), with no service UUID in the advertisement at all, so a UUID
-  # hardware filter silently drops those units. 0xFFE0 is already
-  # claimed as the sole identification signal by motool-slacker.yaml, and
+  # hardware filter silently drops those units. More names are reported but
+  # have not been seen in an advertisement capture: the vendor app carries
+  # YUANQU, YUANQU0 and CONTROL next to its scan strings (and VCUFarDriverA for
+  # the separate VCU tracker), a distributor's app guide tells users to look for
+  # "YQxxx", and CONTROLDM is the name set in the controller firmware images.
+  # No matcher is built on any of them until one is captured. 0xFFE0 is also
+  # the serial service of other devices here (motool-slacker.yaml, which for
+  # the same reason matches by name only), and
   # SP107E LED controllers advertise it too, so a registry matcher keying on
   # it would classify one advertisement as several different devices -- and
   # could then associate Fardriver telemetry, or an advanced write, with
@@ -103,7 +134,7 @@ device:
       absence: no signal in the advertisement distinguishes a Fardriver
       controller from anything else. The BLE bridge modules these controllers
       ship with advertise service 0xFFE0 -- the generic HM-10/HM-19 BLE-UART
-      service, already claimed by motool-slacker and advertised by SP107E LED
+      service, also used by motool-slacker and advertised by SP107E LED
       controllers too -- and many advertise by name only, with no service UUID
       at all. Matching on what is there would associate this spec's telemetry,
       or one of its writes, with unrelated hardware. Manual selection only
@@ -113,9 +144,10 @@ device:
     required: false
     confidence: "medium"
     notes: >
-      Nothing to provision. HM-10-style BLE bridges use Just Works or no
-      pairing at all, so a client connects and subscribes with no account,
-      no key exchange and no bonding step. Confidence is medium rather than
+      Nothing to provision for telemetry. HM-10-style BLE bridges use Just
+      Works or no pairing at all, and community clients connect and subscribe
+      with no account, no key exchange and no bonding step. The vendor app adds
+      its own optional password and account binding on top; see credentials. Confidence is medium rather than
       high because this has not been confirmed on a physical unit -- and the
       bridge module varies per controller, so a unit with a different module
       could behave differently.
@@ -130,33 +162,54 @@ device:
           and the vendor app sends a login command (0x13 sub 0x07) before
           notifications flow. One open client repeats AA 13 EC 07 01 F1 A2 5D
           every 2 s and calls it a keep-alive; others send nothing after the
-          start, so it is not established that any unit needs it. A consumer must be prepared to send the start
-          command.
+          start, so it is not established that any unit needs it. That frame is the
+          status_start command below; it belongs to the older command format.
+          A consumer must be prepared to send the start command.
         verified: false
     factory_reset:
       applicable: false
       effect: >
-        No BLE-side factory reset exists. The controller has a system command
+        No BLE-side reset of the connection or ownership state is documented.
+        The controller has a system command
         that includes a reset operation, but that resets controller
         parameters, not any pairing or provisioning state -- and it is an
-        advanced, unverified write, not a recovery procedure. Nothing about
-        the connection needs clearing because nothing is stored.
+        advanced, unverified write, not a recovery procedure. There is no BLE
+        bond to clear, but a password or an owner's account binding can outlive
+        a change of owner; see credentials for how those are released.
     rejoin:
       requires_factory_reset: false
       notes: >
-        No network binding and no bonding, so a new phone simply connects.
-        Nothing to migrate when the owner or the handset changes.
+        No network binding and no BLE bonding, so a new phone can connect and
+        read telemetry. When the owner changes, two things may need handing
+        over: the controller password, if one is set, and the vendor app's
+        account binding. Have the previous owner clear the password and unbind
+        the controller in the app first.
     credentials:
       wifi_passphrase_protection: "not_applicable"
       notes: >
-        No WiFi and no account; observed units connect and subscribe with no
-        pairing, bonding or key exchange. An optional Bluetooth
-        password/binding system does exist (command 0x13 family; community RE
-        notes the fixed password is product-number related), so a unit with a
-        password set may gate writes -- telemetry clients work without it.
-        Otherwise BLE range is the access control, which is to say there is
-        effectively none -- a consideration for a device whose spec carries
-        advanced writes.
+        No WiFi. Community clients connect and subscribe with no pairing,
+        bonding or key exchange, and read telemetry without an account or a
+        password. The rest of this note is `reported`, from the vendor app and
+        the vendor's parameter manual.
+        PASSWORD: the owner can set an optional Bluetooth password of 6 to 13
+        characters; an empty one clears it. One flag in the special-frame
+        parameter (+1024) selects the password mode: 1 = fixed password related
+        to the product number, 0 (default) = user-set.
+        ROLES: the app distinguishes manufacturer, owner and slave connections,
+        and allows some parameters to be changed only by master and factory
+        users.
+        BINDING: the app can tie a controller to an account, up to 3 controllers
+        per user and 3 users per controller. Its forced unbind is a countdown,
+        which plugging and unplugging the Hall connector shortens; old
+        controllers do not support it. Pressing the brake, changing gear or
+        replugging the Hall connector 20 times is NOT an unbind: it makes the
+        app show the owner's email or phone number so a second user can ask for
+        access.
+        Whether the controller itself enforces the password or the binding, or
+        only the app does, is not established. The older command frame's
+        command 0x13 family carries both. Do not count on either as access
+        control: treat BLE range as the only limit -- a consideration for a
+        device whose spec carries advanced writes.
 
   pairing:
     required: false
@@ -179,8 +232,11 @@ services:
           0xFFE1 "Serial Data" characteristic has been observed in any
           implementation or GATT dump -- the earlier FFE1 entry here was an
           HM-10-datasheet assumption.
-          Write frames: [0xAA, length, addr, addr_confirm, payload..., crc_lo, crc_hi]
-          with flags=1 in the length/ID nibble; typically 8 bytes total. The
+          Write frames: [0xAA, length, addr, addr_confirm, payload..., crc_lo, crc_hi],
+          typically 8 bytes total. `length` is the whole of byte 1:
+          (flags << 6) | (total frame length - 2), so 0x46 (flags 1) or 0xC6
+          (flags 3) for an 8-byte frame. Both are in use; whether the receiver
+          checks the flags is unknown. The
           register address is ONE byte sent TWICE (addr, addr_confirm), not a
           16-bit hi/lo pair -- the CRC-verified vendor-app capture
           AA C6 A0 A0 88 05 04 CC writes 0x88 0x05 to address 0xA0. CRC16 is
@@ -191,8 +247,24 @@ services:
           frame, not supplied by the caller; they are declared as parameters only
           so a generic serializer knows their width. `{data}` is the caller's
           little-endian register payload.
-          All commands here are advanced: they retune a road-going vehicle.
+          Register writes and system commands are advanced: they retune a
+          road-going vehicle. status_start only asks for telemetry.
         commands:
+          status_start:
+            description: >
+              Start (or keep alive) status notifications. A fixed frame in the
+              older command format: command 0x13, sub-command 0x07, value bytes
+              0x01 0xF1. One open client repeats it every 2 s. In a third-party
+              capture the same command with other value bytes started the
+              older-format status stream, and the community documentation says
+              any value works for a little while.
+            verification: "reported"
+            value: [0xAA, 0x13, 0xEC, 0x07, 0x01, 0xF1, 0xA2, 0x5D]
+            notes: >
+              Not known to be needed on every unit. The alternative start is
+              system_command with subcommand 0x06 (data gather), which uses the
+              newer write frame. Which one a given controller generation accepts
+              is not established.
           write_parameter:
             description: >
               Generic parameter write to a controller register. The one-byte
@@ -214,7 +286,11 @@ services:
               length:
                 type: "uint8"
                 min: 4
-                max: 32
+                max: 255
+                description: >
+                  The whole of byte 1, not a plain length:
+                  (flags << 6) | (total frame length - 2). 0x46 or 0xC6 for an
+                  8-byte frame (2 data bytes).
               addr:
                 type: "uint8"
                 min: 0
@@ -253,7 +329,11 @@ services:
               length:
                 type: "uint8"
                 min: 4
-                max: 16
+                max: 255
+                description: >
+                  The whole of byte 1: (flags << 6) | (total frame length - 2).
+                  This frame is always 8 bytes, so 0x46 or 0xC6. The vendor
+                  app frames on record use 0xC6.
               subcommand:
                 type: "uint8"
                 min: 0
@@ -306,6 +386,162 @@ entities:
     name: "Ride Mode"
     state_characteristic: "0000ffec-0000-1000-8000-00805f9b34fb"
 
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        format: "vendor .bin / .hex / .heb file; application image for 0x08008000 on GD32F303/F103-class controllers"
+        notes: >
+          Three vendor .bin files examined are each 254,438 bytes (0x3E1E6).
+          File offset 0x2000 holds the Cortex-M vector table and loads at
+          0x08008000, above a resident bootloader. At 0x3E000 come 120
+          little-endian CRC32 words, one per 2048-byte packet for packets 4 to
+          123, then one more word and an AA 55 trailer. A plain CRC32 of the
+          packet data matches only 21 of the 120 words in each file, so what
+          the other words cover is unknown. Much of the code is
+          scrambled at rest. A CRC is an integrity check, not a signature;
+          whether the bootloader checks anything more is unknown.
+      enter:
+        how: "unknown"
+        notes: >
+          The community documentation lists system_command subcommands 0x05 or
+          0x0F, or an older-format shutdown command, ahead of the transfer. It
+          does not settle which one enters the bootloader, so no entry command
+          is named here.
+      dfu_mode:
+        notes: "Not recorded. The BLE bridge is a separate module, so the advertisement may not change at all."
+      recovery:
+        interrupted: "unknown"
+        notes: "No recovery procedure is recorded. A half-written controller may not drive the motor."
+      verification: "reported"
+      notes: >
+        From community documentation of the vendor tools and static reading of
+        three vendor images, not run against hardware. The image goes in
+        2048-byte packets, each with a CRC32 (reflected polynomial 0xEDB88320,
+        init 0xFFFFFFFF, inverted output) computed over the packet index byte
+        and then the data. The controller-detect bytes are left out because two
+        published versions disagree. No alternative firmware is known.
+
+cloud:
+  required: false
+  vendor_service: "FarDriver account and file services"
+  egress:
+    - host: "iot.fardriver.com"
+      contacted_by: "app"
+      roles: ["other"]
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Not tested. Probably some of account binding, remote help or the VCU
+          tracker's data in the vendor app. BLE telemetry and writes do not use it.
+      verification: "reported"
+      basis: "Host name in the vendor app binary."
+      notes: "Its exact role, port, TLS and credentials are unresolved."
+    - address: "182.92.233.85"
+      ports:
+        - {port: 6868, protocol: "tcp"}
+      contacted_by: "app"
+      roles: ["firmware_download", "content"]
+      when_blocked:
+        impact: "none"
+        effect: "Manual, app and controller firmware downloads stop. BLE telemetry and writes do not use it."
+      verification: "reported"
+      basis: "Address in the vendor app binary; the file server's contents were listed separately."
+      notes: "Plain HTTP, no TLS."
+  notes: >
+    The controller has no network interface of its own: these connections are
+    made by the phone app. Internet features are account binding, remote help,
+    app and firmware files, and data from the separate cellular VCU tracker.
+    Reading telemetry and writing parameters over BLE needs none of them.
+
+protocol_details:
+  status_address_table:
+    description: >
+      Newer status frames only. Index with the 6-bit block ID (byte 1 & 0x3F),
+      0 to 54. Each entry is a 16-bit WORD address: image byte offset =
+      address x 2, and one frame carries six words (12 bytes). The hot blocks
+      0xE2, 0xE8 and 0xEE recur through the table. Block ID 55 (0x37) is a
+      data-gathering format whose layout is unknown.
+    addresses:
+      - [0xE2, 0xE8, 0xEE, 0x00, 0x06, 0x0C, 0x12]
+      - [0xE2, 0xE8, 0xEE, 0x18, 0x1E, 0x24, 0x2A]
+      - [0xE2, 0xE8, 0xEE, 0x30, 0x5D, 0x63, 0x69]
+      - [0xE2, 0xE8, 0xEE, 0x7C, 0x82, 0x88, 0x8E]
+      - [0xE2, 0xE8, 0xEE, 0x94, 0x9A, 0xA0, 0xA6]
+      - [0xE2, 0xE8, 0xEE, 0xAC, 0xB2, 0xB8, 0xBE]
+      - [0xE2, 0xE8, 0xEE, 0xC4, 0xCA, 0xD0]
+      - [0xE2, 0xE8, 0xEE, 0xD6, 0xDC, 0xF4, 0xFA]
+    notes: >
+      Read the rows in order as one flat 55-entry list; the seventh row has six
+      entries. One open client (bobecek79) has 0xE4 at index 3; the vendor app
+      binary and the other implementations have 0x00.
+    verification: "reported"
+  older_status_frame:
+    description: >
+      16 bytes: 0xAA, index, 12 payload bytes, checksum. The index is a plain
+      number (0 to 21 seen, 5 absent) with the top two bits 0. Payload words are
+      big-endian. The checksum is the 16-bit sum of bytes 0 to 13, big-endian.
+    example: >
+      AA 01 02 F0 00 00 00 00 00 00 00 00 00 00 01 9D -- sum 0x019D; index 1,
+      word 0 = 0x02F0 = 752, so 75.2 V.
+    fields:
+      - {index: 0, payload_bytes: "2, bits 2-3", name: "gear", encoding: "0 = high or disabled, 2 = low, 3 = mid"}
+      - {index: 0, payload_bytes: "4-5", name: "motor_rpm_raw", encoding: "uint16 big-endian; scaling unsettled, see remaining_unknowns"}
+      - {index: 1, payload_bytes: "0-1", name: "pack_voltage", encoding: "uint16 big-endian x 0.1 V"}
+      - {index: 4, payload_bytes: "2", name: "controller_temperature", encoding: "uint8, degrees C"}
+      - {index: 13, payload_bytes: "0", name: "motor_temperature", encoding: "uint8, degrees C"}
+      - {index: 13, payload_bytes: "2-3", name: "throttle_adc_raw", encoding: "uint16 big-endian, raw ADC count 0 to 4095"}
+    notes: >
+      payload_bytes count from frame byte 2. The field meanings come from one
+      open client (EKSR).
+    verification: "reported"
+  older_command_frame:
+    description: >
+      8 bytes: 0xAA, cmd, ~cmd, sub, v1, v2, sum, ~sum. sum is the low byte of
+      the sum of bytes 0 to 5; ~ is the bitwise complement. No CRC16.
+    examples:
+      - "AA 13 EC 07 01 F1 A2 5D"
+      - "AA 13 EC 07 5F 5F 6E 91"
+      - "AA 13 EC 07 09 5F 18 E7"
+    notes: >
+      All three examples are command 0x13 sub 0x07 (start status). The 0x13
+      family also carries the app's login, password and binding traffic.
+    verification: "reported"
+  fault_codes:
+    description: >
+      Fault numbers as the vendor app lists them. Codes 1 to 16 are sixteen bits
+      of word 0xE3 in the newer format's image: image byte 0x1C6 bit 0 = code 1
+      up to bit 7 = code 8, then image byte 0x1C7 bit 0 = code 9 up to bit 7 =
+      code 16. Codes 17 and 18 are not in that word and have no known position.
+      The bit order comes from one community source (jackhumbert), and its
+      match to the vendor numbering is a comparison of the two lists. fd-tuner
+      reads word 0xE2 as error flags; jackhumbert puts direction, gear and phase
+      state there.
+    codes:
+      1: "motor Hall sensor error"
+      2: "throttle error"
+      3: "current protection, restarting"
+      4: "phase current surge protection"
+      5: "over-voltage"
+      6: "alarm-input protection"
+      7: "motor over-temperature protection"
+      8: "controller over-temperature protection"
+      9: "phase current overflow protection"
+      10: "phase current zero-point error"
+      11: "phase short circuit"
+      12: "line current zero-point error"
+      13: "MOSFET high-side error"
+      14: "MOSFET low-side error"
+      15: "MOE current protection"
+      16: "brake active"
+      17: "phase lost"
+      18: "under-voltage"
+    verification: "reported"
+
 helpful_urls:
   - title: "Fardriver controller manual (PDF, vendor-hosted)"
     url: "https://www.far-driver.com/wp-content/uploads/Fardriver-controller-Manual.pdf"
@@ -324,12 +560,16 @@ remaining_unknowns:
     cannot be written: each 16-byte notification is one block of a 512-byte
     device-memory image, selected by the 6-bit block ID in byte 1 through a
     55-entry address table, and the readings sit at image offsets that land
-    in different blocks — per the community implementations (bobecek79,
-    fd-tuner, EKSR, jackhumbert; they agree in substance) image 0xE8 word 0
+    in different blocks — per the community implementations of the newer
+    format (bobecek79, jackhumbert, and fd-tuner except as noted) image 0xE8 word 0
     is pack voltage in 0.1 V and word 2 the signed line current in 0.25 A
     (negative = regen), image 0xE2 word 3 is raw motor RPM, image 0xF4
     word 0 is motor temperature and byte 3 the state of charge, and image
-    0xD6 word 5 is controller temperature. A flat offset table has no way
+    0xD6 word 5 is controller temperature. fd-tuner instead reads controller
+    temperature, motor temperature and state of charge from the low bytes of
+    words 0xE9, 0xEB and 0xEC, and nobody has settled which is right on
+    hardware. EKSR is not evidence for these offsets: it decodes the older
+    status frame, which has no image. A flat offset table has no way
     to say "byte 1 selects the block"; what is missing from the schema is a
     frame/block selector and a reassembly step. Until then the entities
     keep their names and units and a consumer decodes the image itself.
@@ -337,3 +577,14 @@ remaining_unknowns:
     The scaling of throttle depth, vehicle speed (which the community derives
     from RPM and a wheel-size parameter rather than reading directly) and
     the ride-mode code have not been pinned to image offsets in this spec.
+  - >
+    Motor RPM scaling is unsettled. The vendor's parameter manual says that
+    with the pole-pair parameter at 4, motor RPM = displayed RPM x 4 / actual
+    pole pairs (a displayed 4000 is 1000 RPM on a 16-pole-pair hub motor), and
+    bobecek79 applies that to the raw word. EKSR and fd-tuner always divide by
+    4, which is the same thing only at 16 pole pairs. That the raw word equals
+    the value the vendor app displays is an inference.
+  - >
+    Which controllers or firmware versions use the older status frame and
+    which use the newer one. Detect it from the check bytes until someone
+    maps it.

@@ -43,9 +43,9 @@ replacement client is telemetry-plus-lock, exactly like the vendor's.
 
 | Property | Value |
 |----------|-------|
-| Model Number | Infinity family (`Infinity`, `SilknV_F`), Silk'n 7 (`Silkn7_App`) |
+| Model Number | Infinity family (`Infinity`, `SilknV_F`): H3103 (EU), H3104 (North America, Infinity Fast). Silk'n 7 (`Silkn7_App`): H3500 (EU), H3501 (North America) |
 | Chipset | Unknown |
-| Radio | BLE |
+| Radio | BLE, documented in the EU manuals. The North American manuals never mention Bluetooth, so whether those units have the radio is unconfirmed |
 | FCC ID | Not established |
 
 ## Initial Setup
@@ -90,7 +90,9 @@ into `device.pairing`.
 | Confidence | medium (static analysis, not yet confirmed on hardware) |
 
 **Entering pairing mode**: not applicable — the device advertises and accepts
-connections whenever powered.
+connections whenever powered. Per the EU manuals, the Silk'n 7's blue light blinks
+while connecting and stays on once paired with the app; the Infinity's blue
+Bluetooth light blinks while Bluetooth is active.
 
 **Unpairing**: not applicable — there is no bond to drop. Adopting a
 second-hand unit costs nothing but the optional lock-clearing write above.

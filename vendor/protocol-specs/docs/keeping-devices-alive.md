@@ -30,7 +30,7 @@ flashing, broker config), `High` = real engineering (emulate a cloud service),
 | Snapmaker U1 | Wi-Fi (Moonraker HTTP :80) | Unauthenticated local Klipper/Moonraker API | None | [doc](devices/snapmaker-u1.md) |
 | TVs (Android TV, LG, Sony, Panasonic, Samsung, Vizio, Philips) | Wi-Fi (varies) | Per-brand local APIs; HA `androidtv_remote`, `webostv`, `braviatv`, `panasonic_viera`, `samsungtv`, `vizio` | None–Low | see §1 |
 | Belkin Wemo | Wi-Fi (UPnP/SOAP) | Local SOAP control; HA `wemo` | None | [doc](devices/wemo-devices.md) |
-| Lutron Caseta Smart Bridge 2 | Wi-Fi (LIP telnet :23) | Local LIP after local pairing; HA `lutron_caseta` | Low | [doc](devices/lutron-caseta-smart-bridge.md) |
+| Lutron Caseta Smart Bridge 2 | Ethernet (LEAP over TLS :8081) | Local LEAP after local pairing on :8083; HA `lutron_caseta` | Low | [doc](devices/lutron-caseta-smart-bridge.md) |
 | UniFi / MikroTik / UniFi Protect | Wi-Fi/LAN | Infrastructure gear, local by design; HA `unifi`, `unifiprotect`, `mikrotik` | None | [UniFi device](devices/ubiquiti-unifi-device.md), [MikroTik](devices/mikrotik-routeros.md), [Protect](devices/unifi-protect-camera.md) |
 | Enphase Envoy | Wi-Fi (local REST/HTTPS) | Local API, but fw 7+ needs a cloud-minted JWT (~1 yr token); HA `enphase_envoy` | Medium | [doc](devices/enphase-envoy.md), §5 |
 | Rachio | Wi-Fi (HomeKit HAP) | HomeKit pairing is local; vendor app path is cloud | Low | [doc](devices/rachio-controller.md) |
@@ -108,8 +108,9 @@ mDNS discovery changes in a later firmware.
   See the individual pages under Devices → WiFi Devices.
 - **Belkin Wemo** — local UPnP/SOAP; HA `wemo`. Setup/reset quirks are in
   [devices/wemo-setup.md](devices/wemo-setup.md).
-- **Lutron Caseta Smart Bridge 2** — local LIP over telnet; pairing files are
-  generated locally. HA `lutron_caseta`. See
+- **Lutron Caseta Smart Bridge 2** — local LEAP over TLS (port 8081);
+  pairing files are generated locally over port 8083. Only the Pro bridge has LIP
+  telnet. HA `lutron_caseta`. See
   [devices/lutron-caseta-smart-bridge.md](devices/lutron-caseta-smart-bridge.md).
 - **UniFi, UniFi Protect, MikroTik** — infrastructure gear that is local by
   design; the specs here cover discovery/identification.
@@ -289,9 +290,10 @@ valuable as documenting a success — it tells you what to fix or what to avoid
 buying again.
 
 - **Kwikset Kevo** — a real post-mortem: ASSA ABLOY shut down the Kevo app
-  and portal on **2025-11-14**. Local BLE lock/unlock, tap-to-enroll of new
-  phones, history pull and even firmware-update transport all keep working
-  (the full BLE protocol is in the spec). What is *lost*: remote access, eKey
+  and portal on **2025-11-14**. Local BLE lock/unlock from an already enrolled
+  phone survives. Enrolling a new phone without a certificate signed by the
+  vendor cloud is unproven, and permissions the server checks on each use no
+  longer work (the BLE protocol is in the spec). What is *lost*: remote access, eKey
   management, and **time sync** — the lock's clock certificate is computed
   server-side (`serverTimingInformationCertificate`) and is not reproducible
   locally, so scheduled/time-bounded eKeys are untested. Lesson: record

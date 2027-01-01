@@ -85,7 +85,7 @@ class AdBanner {
         specKeys: [
           'Brother QL-1110NWB Label Printer|Brother Industries',
           'NIIMBOT D110 / B21 Thermal Label Printer|NIIMBOT (Wuhan Jingchen '
-              'Intelligent Identification Technology Co., Ltd., FCC ID 2ARXB)',
+              'Intelligent Identification Technology Co., Ltd., FCC grantee code 2ARXB)',
           'Fichero / AiYin D11 Thermal Label Printer|Xiamen Print Future '
               'Technology Co., Ltd',
           'Cat Printer Mini Thermal Printer|Unbranded / Yu Tian (YT01) / '
@@ -133,8 +133,8 @@ class AdBanner {
       priority: 20,
       match: const AdBannerMatch(
         specKeys: [
-          'Rabbit Air MinusA2 (SPA-700A/SPA-780A) / A3 (SPA-1000N) / '
-              'BioGS 2.0 (SPA-550A/SPA-625A)|Rabbit Air',
+          'Rabbit Air MinusA2 (SPA-700A/SPA-780A/SPA-780N) / A3 '
+              '(SPA-1000N) / BioGS 2.0 (SPA-550A/SPA-625A)|Rabbit Air',
         ],
       ),
     ),

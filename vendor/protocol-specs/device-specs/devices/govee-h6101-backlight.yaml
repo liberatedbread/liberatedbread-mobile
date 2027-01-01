@@ -2,7 +2,8 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Static analysis of the Govee Home Android app (v7.5.30).
+# Static analysis of the Govee Home Android app (v7.5.30) and of one H6101
+# firmware update package (hardware 1.00.00, software 1.01.17).
 # The FFE0/FFE1 GATT profile makes this the odd family out: every other
 # Govee light speaks the same protocol on 00010203-…-1910/…2b11.
 
@@ -16,8 +17,12 @@ device:
   category: "light"
   category_hierarchy: ["light", "led"]
   notes: >
-    Early BLE-only TV backlight strips (both discontinued; the app still
-    carries their modules). This is the ONLY Govee light family on the
+    Early camera-driven TV backlights: a strip behind the set follows the
+    picture that a camera sees (video mode), and can also show a fixed
+    colour or follow music. Both are discontinued; the app still carries
+    their modules. The H6101 is controlled over BLE only. The H6104 has BLE
+    plus 2.4 GHz Wi-Fi with a cloud path, which this spec does not document.
+    This is the ONLY Govee light family on the
     legacy 0xFFE0/0xFFE1 GATT profile — every other family, from the H6001
     bulb to current RGBIC strips, uses service 00010203-0405-0607-0809-
     0a0b0c0d1910 with characteristic …2b11. The wire protocol itself is the
@@ -27,10 +32,20 @@ device:
     0xFFE0 for these two models specifically; for all other families it
     uses the standard …2b11 characteristic, falling back to FFE0/FFE1 only
     when the 1910 service is absent.
-    COMMAND SET: power (33 01), brightness (33 04), color/mode (33 05)
-    with the legacy sub-modes (0x02 manual RGB, 0x04 scene, 0x0A DIY,
-    0x11 music). Query variants under 0xAA. Keep-alive AA 01 every ~2 s
+    COMMAND SET: power (33 01), brightness (33 04), color/mode (33 05).
+    Sub-modes of 33 05 on both models: 0x00 video, 0x01 music, 0x02 manual
+    RGB. The H6104 also has 0x04 scene and 0x0A DIY (followed by a 16-bit
+    little-endian DIY code). An earlier version of this spec gave music as
+    0x11, which is the number some other Govee lights use; neither model has it.
+    Camera calibration (33 08) is H6101 only.
+    Query variants under 0xAA. Keep-alive AA 01 every ~2 s
     while connected, as on all Govee BLE lights.
+    H6101 FIRMWARE (hardware 1.00.00, software 1.01.17, static analysis of
+    the update package only): Linux on a HiSilicon Hi3518E camera chip, with
+    what appears to be a separate BLE co-processor on a serial port. Its
+    boot script starts telnet and loads a Wi-Fi driver; nothing shows that
+    either can be reached on a real unit. Updates are described under
+    features.
     CONFIDENCE: MEDIUM. The GATT profile and framing are app-confirmed;
     no independent on-device capture of this pair is known to us, and the
     advertised name form is unconfirmed (contemporary Govee gear
@@ -101,8 +116,12 @@ device:
     required: false
     confidence: "medium"
     notes: >
-      No pairing or bonding required. BLE-only devices; they advertise on
-      power-up and accept open writes from any connected central.
+      No pairing or bonding required for BLE control; both models advertise
+      on power-up and accept open writes from any connected central. The
+      H6101 has nothing else to set up. The H6104 can also join a 2.4 GHz
+      Wi-Fi network: the app asks for the SSID and password and sends them
+      to the light over BLE. That is needed for the app's Wi-Fi control and
+      for calibrating the H6104 camera, and is not documented here.
     methods:
       - type: "ble_direct"
         verified: false
@@ -119,8 +138,11 @@ device:
       applicable: true
       confidence: medium
       effect: >
-        Clears the pairing and returns the strip to its advertising state so it
-        can be added again as a new device. Nothing else is stored on it.
+        Returns the strip to its advertising state so it can be added again as
+        a new device. What else the gesture clears is not known. H6101
+        firmware 1.01.17 also stores power, brightness, mode, colour, video and
+        music settings and a camera-initialisation flag, and the H6104 holds
+        Wi-Fi credentials; do not assume that any of these is erased.
       description: >
         The same power-cycle gesture Govee use across their lighting range, and
         the confirmation is the same: the light flashes and then settles into
@@ -146,15 +168,19 @@ device:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
-        BLE-only; joins no network. No bond is held: any central may
-        connect once the previous one disconnects.
+        H6101: controlled over BLE only, so there is no network to rejoin.
+        H6104: after a router change its Wi-Fi settings must be sent again
+        from the app; BLE control does not depend on them. Neither holds a
+        bond: any central may connect once the previous one disconnects.
     credentials:
-      wifi_passphrase_protection: not_applicable
-      stored_on_device: []
+      wifi_passphrase_protection: unknown
+      stored_on_device: ["H6104 only: Wi-Fi SSID and password"]
       issued_to_client: []
       notes: >
-        BLE-only; no WiFi passphrase crosses the link. Open writes from any
-        connected central are accepted.
+        H6101: no Wi-Fi passphrase crosses the link. H6104: the app sends the
+        SSID and password over BLE as a multi-packet write. The payload itself
+        shows no encryption; whether a lower layer adds any was not traced.
+        Open writes from any connected central are accepted.
 
   pairing:
     required: false
@@ -222,28 +248,90 @@ services:
                 auto: "xor_checksum"
                 checksum_start: 0
                 description: "XOR of the preceding 19 frame bytes; encoder-filled, never a control."
+            notes: >
+              Bytes 6-9 are a flag and a second R, G, B, all zero for a plain
+              colour. On the H6104, flag 0x01 selects colour temperature:
+              bytes 3-5 are FF FF FF and bytes 7-9 are the RGB rendering of
+              the chosen white. H6101 firmware 1.01.17 ignores bytes 6-9.
           set_scene:
             description: >
-              Apply a built-in scene. Packet: [0x33, 0x05, 0x04, <id_lo>,
-              <id_hi>, 0x00*14, <xor>] — 16-bit little-endian scene id.
+              H6104 only. Apply a built-in scene. Packet: [0x33, 0x05, 0x04,
+              <id>, 0x00*15, <xor>], with a one-byte scene id.
+            verification: "reported"
             encoding: "bytes"
-            template: [0x33, 0x05, 0x04, "{scene_lo}", "{scene_hi}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            template: [0x33, 0x05, 0x04, "{scene_id}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
             parameters:
-              scene_lo:
+              scene_id:
                 type: "uint8"
-                min: 0
-                max: 255
-                notes: "Low byte of the 16-bit scene id."
-              scene_hi:
-                type: "uint8"
-                min: 0
-                max: 255
-                notes: "High byte of the 16-bit scene id (0 for all built-in scenes)."
-              checksum:
+                allowed: [0, 1, 4, 5, 7, 8, 9, 15]
+                labels: ["morning", "sunset", "film", "date", "romantic", "blinking", "candlelight", "snow"]
+                notes: "The app offers snow only on firmware 1.01.35 or later."
+              checksum: &xor
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 0
                 description: "XOR of the preceding 19 frame bytes; encoder-filled, never a control."
+            notes: >
+              Do not send this to an H6101. Its firmware 1.01.17 has no scenes:
+              it acknowledges the frame as a success, stops the current effect
+              and starts nothing. Send another mode to bring the light back.
+              The id is one byte, not the 16-bit id that other Govee lights
+              use and that this spec once gave.
+          set_video_mode_h6101:
+            description: >
+              H6101 only. Follow the picture seen by the camera. Packet:
+              [0x33, 0x05, 0x00, <style>, <area>, 0x00*14, <xor>]
+            verification: "reported"
+            encoding: "bytes"
+            template: [0x33, 0x05, 0x00, "{style}", "{area}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              style: { type: "uint8", allowed: [0, 2], labels: ["soft", "dynamic"] }
+              area: { type: "uint8", min: 0, max: 1, labels: ["part", "all"], description: "How much of the picture drives the light." }
+              checksum: *xor
+            notes: "The H6104 uses a different layout; see set_video_mode_h6104."
+          set_video_mode_h6104:
+            description: >
+              H6104 only. Follow the picture seen by the camera. Packet:
+              [0x33, 0x05, 0x00, 0x00, <area>, <sensitivity>, 0x00*13, <xor>]
+            verification: "reported"
+            encoding: "bytes"
+            template: [0x33, 0x05, 0x00, 0x00, "{area}", "{sensitivity}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              area: { type: "uint8", min: 0, max: 1, labels: ["part", "all"], description: "How much of the picture drives the light." }
+              sensitivity: { type: "uint8", min: 0, max: 99, notes: "The range of the app's slider." }
+              checksum: *xor
+            notes: "The H6101 uses a different layout; see set_video_mode_h6101."
+          set_music_mode:
+            description: >
+              Follow music, on both models. Packet: [0x33, 0x05, 0x01,
+              <effect>, <sensitivity>, <R>, <G>, <B>, 0x00*11, <xor>]
+            verification: "reported"
+            encoding: "bytes"
+            template: [0x33, 0x05, 0x01, "{effect}", "{sensitivity}", "{red}", "{green}", "{blue}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              effect: { type: "uint8", min: 0, max: 3, labels: ["energic", "spectrum", "rolling", "rhythm"] }
+              sensitivity:
+                type: "uint8"
+                min: 0
+                max: 255
+                notes: "The accepted range is not established; 0-255 is only what the byte can hold. The app starts at 0 for the H6101 and 99 for the H6104."
+              red: { type: "uint8", min: 0, max: 255, default: 0 }
+              green: { type: "uint8", min: 0, max: 255, default: 0 }
+              blue: { type: "uint8", min: 0, max: 255, default: 0 }
+              checksum: *xor
+            notes: "The colour applies to spectrum and rolling only; send zeros with energic and rhythm."
+          calibrate_camera:
+            description: "H6101 only. Start camera calibration. Packet: [0x33, 0x08, 0x00*17, 0x3B]"
+            verification: "reported"
+            encoding: "bytes"
+            value: [0x33, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3B]
+            notes: >
+              Interrupts the current effect. Firmware 1.01.17 acknowledges the
+              frame before calibration ends, so the ACK does not mean it
+              worked, and no command that reads the result is known. AA 08
+              starts a calibration too on that firmware: do not use it as a
+              query. The app has no such command for the H6104 and calibrates it
+              over Wi-Fi instead.
           keep_alive:
             description: "Connection keep-alive, sent every ~2 s. Packet: [0xAA, 0x01, 0x00*17, 0xAB]"
             encoding: "bytes"
@@ -264,8 +352,34 @@ services:
             encoding: "bytes"
             value: [0xAA, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAF]
 
-features: []
-  # No schema-enum features apply; plain RGB strip with dimming and scenes.
+features:
+  # Camera-driven TV backlights with a video-follow mode. The schema has no
+  # feature for that, so it is described by the set_video_mode_* commands.
+  - type: "firmware_update"
+    variants: ["H6101"]
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        encrypted: false
+        source: "unknown"
+        format: "gzip-compressed tar archive of the application files, not a full flash image"
+        notes: >
+          The firmware compares an MD5 of the received file, which is an
+          integrity check and not a signature. No signature check was seen,
+          but its absence is not established.
+      enter:
+        how: "unknown"
+        notes: "The transfer protocol is not documented here, so no entry command is declared."
+      dfu_mode:
+        notes: "Not established."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        From static analysis of one H6101 update package (hardware 1.00.00,
+        software 1.01.17). Nothing is known about H6104 updates.
 
 entities:
   - platform: "light"

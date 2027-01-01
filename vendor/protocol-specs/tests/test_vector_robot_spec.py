@@ -14,8 +14,8 @@ BATTERY_STATES = {
 
 ONBOARDING = {
     "service": "0000fee3-0000-1000-8000-00805f9b34fb",
-    "write": "30619f2d-0f54-41bd-a65a-7588d8c85b45",
-    "read_notify": "7d2a4bda-d29b-4152-b725-2491478c5cd7",
+    "write": "7d2a4bda-d29b-4152-b725-2491478c5cd7",
+    "read_notify": "30619f2d-0f54-41bd-a65a-7588d8c85b45",
 }
 
 

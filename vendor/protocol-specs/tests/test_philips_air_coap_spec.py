@@ -323,6 +323,10 @@ def test_no_real_identifier_in_spec_or_doc():
     for path in (SPEC_PATH, DOC_PATH):
         text = path.read_text(encoding="utf-8")
         for address in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text):
+            # "All CoAP Nodes", the IANA multicast group of RFC 7252: a protocol
+            # constant, not anybody's host.
+            if address == "224.0.1.187":
+                continue
             assert address.startswith("192.168.1.5") and len(address) == 12, (path.name, address)
         # Device ids in examples are the obviously-invented counting pattern.
         for device_id in re.findall(r"\b[0-9a-f]{32}\b", text):

@@ -278,13 +278,20 @@ Seven more types arrive from both models. One firmware study of Body Smart
 | 189 | Impedance magnitude at 6.25 kHz | ohm |
 | 177 | Impedance magnitude at 50 kHz | ohm |
 | 178 | Impedance magnitude at 250 kHz | ohm |
-| 201–203 | Measured impedance phases | milliradian (exponent −3) |
+| 201 | Impedance phase at 6.25 kHz | radian after exponent −3 (raw value is milliradians) |
+| 202 | Impedance phase at 50 kHz | radian after exponent −3 (raw value is milliradians) |
+| 203 | Impedance phase at 250 kHz | radian after exponent −3 (raw value is milliradians) |
 | 207 | Status of the composition calculation | flags |
 
 That is one project's reading of the firmware, not a capture, and it is not
-confirmed for Body Comp. Keep these as raw diagnostics. The scale already
+confirmed for Body Comp. The frequency of each phase comes from static
+analysis of the vendor app. Keep these as raw diagnostics. The scale already
 sends the results it computed from them, and Body+ uses different numbers
-for the same job. TLV 2451 is still undecoded.
+for the same job.
+
+TLV 2451 is one unsigned byte giving a body position for the data object just
+before it. The vendor app reads 2 as right arm, 3 left arm, 10 left leg,
+11 right leg and 12 torso. Which positions these scales send is unrecorded.
 
 Nothing the measurement session does removes a record, so every session returns
 the whole store until the vendor app syncs and clears it. A phone in range

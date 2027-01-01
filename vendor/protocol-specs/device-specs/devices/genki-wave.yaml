@@ -221,11 +221,11 @@ services:
             value: [0x04, 0x01, 0x0B, 0x0C, 0x02, 0x01, 0x01, 0x01, 0x01, 0x01, 0x07, 0xC8, 0x43, 0x33, 0x33, 0x33, 0x3F, 0x00]
             verification: "reported"
           request_battery_status:
-            description: "Request a BatteryStatus payload (type 1, id 2, zero payload bytes), after entering API mode."
+            description: "Request a BatteryStatus payload (type 1, id 2, zero payload bytes). See protocol_details.api_framing.command_order for its position relative to enter_api_mode."
             value: [0x03, 0x01, 0x02, 0x01, 0x01, 0x00]
             verification: "reported"
           request_device_info:
-            description: "Request a DeviceInfo payload (type 1, id 3, zero payload bytes), after entering API mode."
+            description: "Request a DeviceInfo payload (type 1, id 3, zero payload bytes). See protocol_details.api_framing.command_order for its position relative to enter_api_mode."
             value: [0x03, 0x01, 0x03, 0x01, 0x01, 0x00]
             verification: "reported"
 
@@ -368,6 +368,26 @@ payload_formats:
       wire_size_verified: false
     example: "00 00 80 40 00 00 af 42 01"
 
+  ButtonEvent:
+    description: >
+      An eight-byte button payload (package id 4). The button and action codes
+      are the same in the official Python, Android and C++ sources; the float
+      at offset 4 is read by the Android decoder and declared by the C++ type,
+      while the Python decoder ignores everything after offset 1. Reported
+      from those sources and their test fixtures, not from an owner capture.
+    fields:
+      - {name: "button_id", offset: 0, length: 1, type: "uint8", values: {"0": "top", "1": "middle", "2": "bottom"}}
+      - {name: "action", offset: 1, length: 1, type: "uint8", values: {"0": "up", "1": "down", "2": "long", "3": "long up", "4": "extra long", "5": "extra long up", "6": "click", "7": "double click (marked not used upstream)"}}
+      - {name: "reserved", offset: 2, length: 2, type: "bytes", description: "Alignment padding before the float; zero in the upstream test fixtures."}
+      - {name: "timestamp", offset: 4, length: 4, type: "float32", endianness: "little", description: "Device time of the event. Seconds is inferred from the magnitude of upstream test fixtures, not stated by any source."}
+    parse_rules:
+      - "Require exactly eight payload bytes and header payload_size 8. The upstream fixtures carry these frames with header type 2 (response)."
+      - "Long is reported once a button has been held for 500 ms or more. The upstream author's guess for extra long is about 2000 ms; that threshold is not established."
+      - "In the upstream fixtures a short press arrives as down, up, then click, with up and click sharing one timestamp. Do not count the click as a second press."
+      - "The timestamp epoch and its relation to timestamp_us in the motion payloads are not established; do not treat them as one clock."
+      - "The C++ enumeration names a fourth button (3) that the Python and Android sources omit; the ring has three buttons."
+    example: "00 06 00 00 00 00 ee 41"
+
   SpectrogramData:
     description: >
       A 392-byte spectrogram column (package id 10): 96 little-endian float32
@@ -440,7 +460,31 @@ protocol_details:
       - "Subscribe to the API characteristic."
       - "Send enter_api_mode exactly once for the API session."
       - "Choose one configuration. The two fixed 8-byte examples and the extended 12-byte example document alternatives, not a sequence to send together."
-      - "Issue battery/device-info requests only in API mode, and cleanly stop notifications and disconnect at session end."
+      - "Sending battery/device-info requests after enter_api_mode is a conservative choice, not a documented requirement. The official Python client sends device-info before the mode request, and the official C++ examples send device-info (and, in one, battery) with no mode request at all. Whether the ring answers outside API mode is unverified."
+      - "Cleanly stop notifications and disconnect at session end."
+
+  usb_serial_api:
+    verification: "reported"
+    baud_rate: 921600
+    parity: "even"
+    data_bits: 8
+    stop_bits: 1
+    framing: "Same header, package ids, COBS encoding and 00 delimiter as api_framing."
+    connection_sequence:
+      - "Turn Wave off and disconnect it from Bluetooth; the official README gives this as a condition for receiving any serial data."
+      - "Open the serial port with the parameters above."
+      - "Write the enter_api_mode bytes. The official serial clients write nothing else."
+      - "Feed every read into the same buffer-and-split procedure as receive_reassembly; reads do not align with frames."
+    notes: >
+      Alternative wired route to the same API stream, taken from the official
+      Python serial clients and README; untested here. Baud rate and even
+      parity are set explicitly there. Data and stop bits are the serial
+      library's defaults, not a vendor statement. The clients look for
+      /dev/ttyUSB* on Linux and /dev/tty.usbserial* on macOS, which suggests a
+      USB-serial bridge, but the bridge chip and USB VID/PID are unknown, so
+      let the user choose the port. That the link uses the micro-USB charging
+      port is an inference; the quick-start guide names that port only for
+      charging.
 
   standalone_ble_midi:
     verification: "reported"
@@ -513,6 +557,25 @@ evidence:
       artifact: "Wave product page and official API README"
       url: "https://genki.is/wave"
       description: "Product identity and local music-control purpose. The README supplies standalone mode and connection caveats."
+    - type: "vendor_documentation"
+      artifact: "Wave for Music Quickstart Guide (17-page PDF)"
+      sha256: "bf3a7154fc1a56b055041b02028908eb94598dec4b763de94e5b14bedf61b558"
+      obtained_via: "Direct download from the vendor's site, 2026-11-25"
+      url: "https://genkiinstruments.github.io/quickstart-guides/wave-for-music.pdf"
+      description: >
+        Ring controls, micro-USB charging and Softwave use. In Softwave a long
+        press on the middle button resets the movements; that is not a factory
+        reset. No protocol, pairing or factory-reset detail is given.
+    - type: "vendor_archive"
+      artifact: "Softwave for macOS installer (Softwave_mac.zip)"
+      sha256: "4d96fbda2c016beb045ff3b68549a1118a15c93e163102774253ee94decd27dc"
+      obtained_via: "Genki's GitHub releases, 2026-12-25"
+      description: "Fetched and hashed, not opened. Nothing in this spec derives from it."
+    - type: "vendor_archive"
+      artifact: "Softwave for Windows installer (Softwave_win.exe)"
+      sha256: "d43d522d349615b6d8850324017819dc5448fe67de352c7d5ac4ebf5ade3966f"
+      obtained_via: "Genki's GitHub releases, 2026-12-25"
+      description: "Fetched and hashed, not opened. Nothing in this spec derives from it."
   open_questions: >
     No owner GATT dump or short motion/device-info capture has been checked.
     Sensor/spectrogram units and calibration, bin frequencies, timestamp epoch,
@@ -528,7 +591,9 @@ remaining_unknowns:
   - "No factory-reset procedure or universal OS pairing/bonding behavior is established."
   - "The exact advertised name across modes/firmware and whether each service UUID is advertised need an owner scan/GATT dump."
   - "No latest-firmware claim or firmware-update path is established; 1.7.4 is only the pinned source compatibility constant."
-  - "Button payload timestamp semantics and commands outside the minimal documented set are intentionally not exposed here."
+  - "The ButtonEvent timestamp's unit (seconds is inferred) and epoch need a capture. Commands outside the minimal documented set are intentionally not exposed here."
+  - "The USB serial route is untested: bridge chip, USB VID/PID and whether it uses the charging port are unknown."
+  - "Whether battery and device-info requests are answered outside API mode is unverified."
 
 helpful_urls:
   - title: "Official Genki Wave API source (pinned commit)"

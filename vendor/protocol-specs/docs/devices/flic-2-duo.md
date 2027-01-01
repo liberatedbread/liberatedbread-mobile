@@ -27,10 +27,11 @@ apps on that central use independent pairings and logical connection IDs.
 | Passphrase protection | `not_applicable` (no Wi-Fi; persistent per-app pairing key) |
 | Confidence | Medium (official protocol, no hardware replay here) |
 
-Enable **Public mode** and verify the complete advertisement. The reviewed source
-does not establish a model-neutral physical sequence for entering Public mode, so
-do not rely on an invented press count. Private mode advertises only flags and is
-not suitable for initial pairing.
+Enable **Public mode** and verify the complete advertisement. On Flic 2 the vendor
+documents a hold of at least 6 seconds, or at least 1.5 seconds on a brand-new or
+factory-reset button. Public mode lasts up to 30 seconds. The source does not name
+Duo, and the hold was not tried here. Private mode advertises only flags and is not
+suitable for initial pairing.
 
 Full Verify validates the button's Ed25519 identity, uses fresh X25519/random
 material, and creates a per-app 32-bit pairing identifier and 128-bit pairing key.
@@ -38,8 +39,12 @@ Store both securely. Later connections use Quick Verify with fresh session keys.
 Duo uses discriminator `0x40` for Quick Verify and `0x80` in Full Verify secret
 derivation.
 
-**Factory reset / unpairing**: No factory-reset or device-side per-app revocation
-procedure is established. Deleting the host's own record is always possible.
+**Factory reset / unpairing**: The vendor documents this for Flic 2: remove the
+battery, put it back, and within 5 seconds press and hold the button for at least
+10 seconds. After release a few red blinks confirm it and the button reboots. This
+removes every app's pairing. It was not tried here, and no source says whether it
+works on Duo. No way to revoke just one app's pairing is published; deleting the
+host's own record is always possible.
 Quick Verify negative response 6 is spoofable and is not proof of removal; the
 authenticated Test If Really Unpaired exchange must succeed before deleting a
 pairing.

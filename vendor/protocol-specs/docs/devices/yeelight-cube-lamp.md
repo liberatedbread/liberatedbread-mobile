@@ -57,14 +57,13 @@ cannot drive it, so which current app manages the cube is an open question.
 TCP 55443 needs **LAN Control** switched on in the vendor app first. Two
 community cube projects say so; it has not been checked on a cube here.
 
-**Factory reset**: **not recovered**. The manual text available did not
-yield a procedure and the app has no cube code to read one from. Candidates,
-both unverified: a long-press on the control-box touch button, or Matter's
-"remove from all fabrics" in the ecosystem app (which may leave Wi-Fi
-credentials behind).
+**Factory reset**: switch the lamp on and off five times, about two seconds
+in each state, then wait about five seconds for it to restart in plain white.
+This comes from Yeelight's general reset instructions and has not been tried
+on a cube.
 
-**Rebinding to a new network**: unverified. Until a reset procedure is
-confirmed, assume a router change may require re-commissioning from scratch,
+**Rebinding to a new network**: unverified. Until the reset procedure is
+confirmed on hardware, assume a router change may require re-commissioning from scratch,
 and decommission the lamp from any Matter fabric **before** retiring the old
 network.
 
@@ -140,7 +139,7 @@ queries with a default non-cube document.
 
 ## References
 
-- [Yeelight Wi-Fi Light Inter-Operation Specification (vendor PDF)](https://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf)
+- [Yeelight Wi-Fi Light Inter-Operation Specification (vendor PDF)](https://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf) (recorded as offline; [archived copy](https://web.archive.org/web/20160909063912/http://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf))
 - [Yeelight forum — CubeMatrix: set_segment_rgb parameters](https://forum.yeelight.com/t/topic/33649)
 - [VladFlorinIlie/YeelightMatrix](https://github.com/VladFlorinIlie/YeelightMatrix) — per-pixel driver + HA integration
 - [danielp370-msft/yeelight-cube](https://github.com/danielp370-msft/yeelight-cube) — modular-cube per-pixel control

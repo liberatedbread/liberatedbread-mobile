@@ -26,7 +26,11 @@ device:
       protocol_version=3, offset-34 value 33, units=2, status=0x32, flag=1,
       eight zero bytes before the response CRC and final bytes 66 00. Nonzero
       measurements, SoftAP onboarding and other response tails were not in
-      those captures.
+      those captures. Community projects report protocol v3 working on two
+      other firmware versions: 35 (helvetic) and 39 (aria-spoof at
+      1720bdaeb9fd48e42b1d5380b10be55d237bdb0f). Firmware 37 remains the only
+      version confirmed by captures and the only one this profile accepts;
+      the response layout is not shown to be identical across versions.
   protocol: "wifi"
   transport: "http"
   category: "scale"
@@ -58,6 +62,15 @@ device:
     the receiver publicly or log real credentials and health records.
   identification:
     ssid_prefix: "Aria "
+    mac_prefixes:
+      - prefix: "20:F8:5E"
+        confidence: "low"
+        notes: >
+          Carried by the one real unit in the 20 public captures and by the
+          serial-number example in helvetic's protocol notes. The block is
+          registered to Delta Electronics, not Fitbit, and is shared with
+          other products (Big Ass Fans devices use it too). It ranks a scan
+          result and identifies nothing.
     notes: >
       The open `Aria XXXXXX` SoftAP name is community-reported onboarding
       evidence only; XXXXXX is the last three MAC bytes in uppercase hex. It
@@ -66,6 +79,12 @@ device:
       an incoming upload as this profile only after checking protocol_version
       3, firmware_version 37, exact body bounds and CRC; the six-byte MAC is
       the device identity, not a documentation example or static IP.
+
+      In all 20 captures (one unit) the scale's DHCP hostname is GainSpan
+      followed directly by the last three MAC bytes in lowercase hex.
+      GainSpan is the Wi-Fi module's vendor, so other products can use the
+      same form: the name can help an owner find a lease they already expect,
+      but it does not identify an Aria.
   discovery:
     none: >
       No runtime discovery protocol or scale-hosted API is documented. DHCP
@@ -235,6 +254,7 @@ protocol_details:
       cookie_name: "token"
       transport_security: "Open setup AP and cleartext HTTP; SSID, passphrase and token are exposed."
       gateway_ip: "unknown; do not hard-code an address from a community example"
+      vendor_flow: "Reported, not in the captures: vendor onboarding starts at https://www.fitbit.com/scale/setup/start and redirects to http://1.scale.www.fitbit.com/scale/setup. The scale intercepts that name on its own setup AP, so the browser sends it the fitbit.com token cookie that links the scale to an account. A local setup supplies its own token cookie instead and does not need this redirect."
   binary_common:
     endianness: "little"
     crc:
@@ -272,6 +292,8 @@ protocol_details:
       length: 32
       verification: "reported"
       capture_boundary: "No nonzero measurement exists in the 20 captures. This layout comes only from helvetic and aria2mqtt; weight units are community-reported and the remaining raw semantics are not independently established."
+      ordering: "Reported by helvetic only: the newest measurement comes first, followed by up to 16 others oldest first. Do not rely on this order; sort by each record's timestamp. Do not enforce 16, or 17 in total, as a limit."
+      caching: "Reported by helvetic and aria-spoof: the scale keeps measurements it could not upload and sends them with a later upload. helvetic says an invalid server response also counts as a failure. One upload can therefore carry old readings from several people."
       fields:
         - {offset: 0, length: 4, name: "id2", type: "uint32", endianness: "little", reported_value: 2}
         - {offset: 4, length: 4, name: "impedance_raw", type: "uint32", endianness: "little", unit: "unknown"}
@@ -324,7 +346,7 @@ protocol_details:
       verification: "confirmed in all 20 responses (all user_count=1); equals 0x19 + 0x4d * 1, so it is count-dependent, not a constant"
       variants: "No alternate tail or update-available field is specified. Longer community response models and other final-byte values must not be emitted or parsed as this capture-backed v37 profile without new captures."
   firmware_update_boundary:
-    mechanism_reported: "Community notes say an empty upload can poll for an update and that an update response contains a NUL-terminated URL."
+    mechanism_reported: "Community notes say the scale sends an empty upload roughly daily to poll for an update, and that an update response contains a NUL-terminated URL."
     capture_boundary: "No update was present in the 20 captures. Update-field offsets, longer response variants, image URL behavior, signing, entry and recovery are not specified here."
     implementation: "Do not synthesize an update offer or firmware URL from this document. Do not fetch or ship firmware."
 
@@ -382,6 +404,8 @@ evidence:
     6f7d688c74ef811422bc4526cc0b06b4e77e0255 cross-check offsets and the
     replacement-server architecture. Their 32-byte measurement layout and
     SoftAP request remain reported because neither appears in the 20 captures.
+    aria-spoof at 1720bdaeb9fd48e42b1d5380b10be55d237bdb0f is a second source
+    for cached uploads and reports protocol v3 on firmware 39.
   documentation_review: >
     Fitbit Aria User Manual Rev C 114-0019 covers FB201/FB201B, setup AP
     naming and battery/corner-press Wi-Fi re-entry. It is not evidence for
@@ -404,6 +428,9 @@ evidence:
       artifact: "bigbadbob2003/aria2mqtt at 6f7d688c74ef811422bc4526cc0b06b4e77e0255"
       url: "https://github.com/bigbadbob2003/aria2mqtt/tree/6f7d688c74ef811422bc4526cc0b06b4e77e0255"
       description: "MIT decoder cross-check for request offsets and community-reported gram weights."
+    - type: "source_review"
+      artifact: "aria-spoof at 1720bdaeb9fd48e42b1d5380b10be55d237bdb0f"
+      description: "Readme only: author's use with firmware 39/protocol v3 and the scale's caching of failed uploads."
     - type: "vendor_documentation"
       artifact: "Fitbit Aria User Manual Rev C 114-0019 (FB201/FB201B)"
       url: "https://staticcs.fitbit.com/content/assets/help/manuals/manual_aria_en_US.pdf"
@@ -412,7 +439,7 @@ evidence:
 remaining_unknowns:
   - "Nonzero measurements, their ordering and all semantics not explicit in the community layout."
   - "SoftAP exchange verification and a fully local first-time/reset-owner flow."
-  - "Response user counts other than one, alternate tails, update fields and all firmware compatibility beyond v37."
+  - "Response user counts other than one, alternate tails, update fields and all firmware compatibility beyond v37 (35 and 39 are community-reported only)."
   - "Whether auth_code or token validation is required by particular replacement policy; the captures expose them but do not provide secure authentication."
   - "Aria 2 FB202 is not supported; Aria Air FB203 uses the separate BLE spec."
 

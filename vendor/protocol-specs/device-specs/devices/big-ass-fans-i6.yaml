@@ -67,6 +67,9 @@ device:
       hardware should start with three things: whether the fan accepts more
       than one property per commit, the humidity scaling (aiobafi6 and oogje
       disagree), and whether the fan serves several TCP clients at once.
+      Offline only, 2026-11-02: aiobafi6's own 16 tests and ten focused tests
+      passed, including one exchange over a loopback TCP socket with made-up
+      data. That exercises aiobafi6, not this file and not a fan.
   protocol: "wifi"
   category: "climate"
   pictogram: "ceiling-fan"
@@ -101,14 +104,17 @@ device:
     run from Warm 2200 K to Daylight 6500 K, including Soft White 3000 K and
     Bright White 4000 K, filtered to what the light kit reports it can do),
     and dim-to-warm. Readings: temperature, humidity, fan RPM, and two
-    occupancy flags (firmware 3.1, API version 5 and later). Schedules and
+    occupancy flags (firmware 3.1, API version 5 and later, on units that
+    report an occupancy sensor in capability flag 3). Schedules and
     sleep mode exist on the device, but their wire format is unknown.
 
     WHERE THE SENSORS ARE. On some models the temperature and humidity come
     from the Bluetooth remote or wall control, not the fan (Home Assistant's
     documentation; oogje says so for the i6). When the fan loses its remote,
     those readings and Auto Comfort stop updating while the fan itself stays
-    reachable.
+    reachable. For temperature, the vendor app agrees (reported): when a remote
+    is disconnected it tells the user to keep it connected so the fan gets
+    room-temperature updates. It does not say which models that applies to.
 
     CLOUD. api.bigassfans.com handles account claim, off-LAN control, voice
     assistants, thermostat links and firmware downloads. LAN control does not
@@ -138,7 +144,8 @@ device:
         description: >
           Model strings the vendor app recognises (i6, es6, Haiku H/I Series,
           Haiku L Series, Haiku Light, Haiku Switch, and the Turbo6, Mammoth,
-          Bison and Speakeasy fans). Home Assistant matches only `haiku*` and
+          Bison and Speakeasy fans). Haiku Switch is the Haiku wall control,
+          not a fan (reported, from the app). Home Assistant matches only `haiku*` and
           `i6*`, so its matcher misses es6.
     default_port: 31415
     service_uuids: ["e0fc1000-1fb1-4168-96df-b3f057a86e01"]
@@ -153,6 +160,11 @@ device:
           by this project. The block belongs to a large electronics maker and
           says nothing about the product on its own.
     notes: >
+      Choose the protocol from what the device advertises, not from the
+      product name: a Haiku can be on this protocol or on the legacy SenseME
+      one (big-ass-fans-senseme). An `_api._tcp` record with a usable
+      "api version" selects this spec. Prefer that to sending both message
+      formats to see which one gets an answer.
       Primary identity is the mDNS record. The BLE service UUID is what the
       vendor app filters its scan on when adding a product, so it also
       identifies a fan that is not yet on Wi-Fi. Whether a provisioned fan
@@ -185,7 +197,9 @@ device:
               description: >
                 Read by both aiobafi6 (discovery.py) and the vendor app, which
                 defaults it to 0 when absent. aiobafi6 ignores services whose
-                value is below 4. Occupancy readings need 5 or later.
+                value is below 4. Occupancy readings need 5 or later AND
+                capability sub-field 3 (occupancy sensor), which only a query
+                over the socket reveals.
             - key: "model"
               match: "regex"
               value: "^(i6|es6|Haiku|Turbo6|Mammoth|Bison|Speakeasy)"
@@ -474,6 +488,7 @@ protocol_details:
       rules:
         - "Connect to the address and port from the _api._tcp record. The vendor app uses a 10 s connect timeout and turns on TCP keepalive (reported); aiobafi6 and oogje also set keepalive."
         - "Send query_all right after connecting. The fan answers with its whole property set, spread over one or more frames."
+        - "Do not treat the first frame as the full state. aiobafi6 calls a fan ready only once fields 1, 2, 7, 8, 10, 17 and 120 (name, model, firmware version, MAC, service UUID, capabilities, IP address) have all arrived. That is aiobafi6's choice, not a documented protocol rule."
         - "Keep the socket open. The fan pushes a property set on every change, which is how commits are confirmed (aiobafi6 device.py)."
         - "Re-query now and then for values the fan does not push, such as RPM and clock. aiobafi6 defaults to every 60 s; Home Assistant uses 300 s. The vendor app repeats query group 3 on a timer, about every 15 s according to oogje."
         - "Expect the fan to drop the connection occasionally (oogje). Reconnect, and retry a command that was sent at the moment of the drop: oogje suggests after about 2 s. aiobafi6 waits 30 s between connect attempts."
@@ -549,8 +564,8 @@ protocol_details:
       - {field: 9, name: "cloud_id", type: "string", access: "r", source: "oogje", verification: "hypothesis"}
       - {field: 10, name: "service_uuid", type: "string", access: "r", source: "aiobafi6", verification: "reported", notes: "Equals the TXT uuid on _api._tcp. aiobafi6 refuses a connection whose value does not match the service it resolved."}
       - {field: 11, name: "cloud_endpoint", type: "string", access: "r", source: "aiobafi6", verification: "reported", notes: "oogje sees the vendor cloud's API host here."}
-      - {field: 13, name: "api_version", type: "string", access: "r", source: "aiobafi6", verification: "reported", notes: "Decimal string. aiobafi6 needs 4 or later; occupancy fields need 5 or later (firmware 3.1)."}
-      - {field: 15, name: "device_type_id", type: "int32", access: "r", source: "oogje", verification: "hypothesis"}
+      - {field: 13, name: "api_version", type: "string", access: "r", source: "aiobafi6", verification: "reported", notes: "Decimal string. aiobafi6 needs 4 or later; occupancy fields need 5 or later (firmware 3.1) and capability sub-field 3."}
+      - {field: 15, name: "device_type_id", type: "int32", access: "r", values: {4: "Haiku Switch", 5: "Haiku L Series", 6: "Haiku Light", 7: "Haiku H/I Series", 24: "i6, es6, Speakeasy, Turbo6, Mammoth or Bison"}, source: "oogje, vendor app", verification: "reported", notes: "The values are the vendor app's own model-to-ID table. The app stores the fan's field 15 in the same place and falls back to this table when that is 0, so it treats them as one ID space. No value sent by a real fan has been seen; use field 2 to tell models apart."}
       - {field: 16, name: "firmware_detail", type: "message", access: "r", source: "aiobafi6", verification: "reported", notes: "Sub-fields: 2 version string, 3 bootloader version, 4 MAC (aiobafi6). oogje reads sub-field 1 as the component (0 host, 1 Wi-Fi, 2 light, 3 motor), so the field may repeat once per component."}
       - {field: 17, name: "capabilities", type: "message", access: "r", source: "aiobafi6", verification: "reported", notes: "Boolean sub-fields. See capability_flags."}
       - {field: 43, name: "fan_mode", type: "int32", access: "rw", values: {0: "off", 1: "on", 2: "auto"}, source: "aiobafi6", verification: "reported"}
@@ -572,7 +587,7 @@ protocol_details:
       - {field: 63, name: "target_rpm", type: "int32", access: "r", unit: "rpm", source: "aiobafi6", verification: "reported"}
       - {field: 64, name: "current_rpm", type: "int32", access: "r", unit: "rpm", source: "aiobafi6", verification: "reported", notes: "Not pushed on change; re-query for it."}
       - {field: 65, name: "eco", type: "bool", access: "rw", source: "aiobafi6", verification: "reported", notes: "oogje: Haiku fans. Capability bit 14 per oogje."}
-      - {field: 66, name: "fan_occupancy", type: "bool", access: "r", source: "aiobafi6", verification: "reported", notes: "API version 5+. Clears about 4.5 minutes after the last detection (aiobafi6); Home Assistant says about 5 minutes."}
+      - {field: 66, name: "fan_occupancy", type: "bool", access: "r", source: "aiobafi6", verification: "reported", notes: "Needs API version 5+ AND capability sub-field 3 (occupancy sensor), as the vendor app checks (reported). aiobafi6 also asks for sub-field 1, by its own inference. Clears about 4.5 minutes after the last detection, per a comment in aiobafi6's schema that this project has not checked; Home Assistant says about 5 minutes. May vary by model or firmware."}
       - {field: 68, name: "light_mode", type: "int32", access: "rw", values: {0: "off", 1: "on", 2: "auto"}, source: "aiobafi6", verification: "reported", notes: "Acts on the light(s) chosen by field 82 on a fan with both an uplight and a downlight (oogje)."}
       - {field: 69, name: "light_brightness", type: "int32", access: "rw", unit: "%", min: 0, max: 100, source: "aiobafi6", verification: "reported", notes: "The app's brightness percentage. 0 turns the light off (oogje)."}
       - {field: 70, name: "light_brightness_level", type: "int32", access: "rw", min: 0, max: 16, source: "aiobafi6", verification: "reported", notes: "The same brightness as 17 steps. Home Assistant drives this one (level / 16 x 255)."}
@@ -586,7 +601,7 @@ protocol_details:
       - {field: 79, name: "light_coolest_color_temperature", type: "int32", access: "r", unit: "K", source: "aiobafi6", verification: "reported"}
       - {field: 82, name: "light_target", type: "int32", access: "rw", values: {0: "both", 1: "downlight", 2: "uplight"}, source: "oogje", verification: "hypothesis", notes: "Which light later light commits act on, for fans with both lights. oogje commits it before each light command."}
       - {field: 83, name: "standby_led", type: "message", access: "rw", source: "oogje", verification: "hypothesis", notes: "Sub-fields: 1 colour preset, 2 enabled, 3 percent, 4/5/6 red/green/blue."}
-      - {field: 85, name: "light_occupancy", type: "bool", access: "r", source: "aiobafi6", verification: "reported", notes: "API version 5+. Clears about 9.5 minutes after the last detection."}
+      - {field: 85, name: "light_occupancy", type: "bool", access: "r", source: "aiobafi6", verification: "reported", notes: "Same gate as field 66: API version 5+ AND capability sub-field 3. Clears about 9.5 minutes after the last detection, per a comment in aiobafi6's schema that this project has not checked. May vary by model or firmware."}
       - {field: 86, name: "temperature", type: "int32", access: "r", unit: "C", scale: 0.01, source: "aiobafi6", verification: "reported", notes: "On some models this comes from the Bluetooth remote or wall control, not the fan."}
       - {field: 87, name: "humidity", type: "int32", access: "r", unit: "%", source: "aiobafi6", verification: "reported", notes: "Disputed scaling. aiobafi6 (and so Home Assistant) reads whole percent and treats values outside 0-100 as no sensor; oogje divides by 100. Check against hardware."}
       - {field: 95, name: "fan_timer_remaining", type: "int32", access: "r", unit: "min", source: "oogje", verification: "hypothesis"}
@@ -608,7 +623,7 @@ protocol_details:
       flags:
         1: "Temperature sensor (oogje). aiobafi6 calls it comfort flag 1; Home Assistant offers Auto Comfort only when 1 and 3 are both set."
         2: "Humidity sensor (oogje)."
-        3: "Occupancy sensor (oogje). aiobafi6 calls it comfort flag 3."
+        3: "Occupancy sensor (oogje, and the vendor app, which shows occupancy only when this is set and the API version is 5 or later). aiobafi6 calls it comfort flag 3."
         4: "Downlight (oogje); has-light (aiobafi6). On an uplight-only fan it is unset, yet the light fields still drive the uplight."
         5: "Light sensor (oogje)."
         6: "CONFLICT: colour-temperature control (oogje) or has-uplight (aiobafi6, seen on Haiku H/I with an uplight module)."
@@ -712,7 +727,7 @@ payload_formats:
       - {name: "fan_return_to_auto", description: "Field 54, varint 0/1."}
       - {name: "fan_return_to_auto_timeout", description: "Field 55, varint.", unit: "s"}
       - {name: "current_rpm", description: "Field 64, varint.", unit: "rpm"}
-      - {name: "fan_occupancy", description: "Field 66, varint 0/1. API version 5+."}
+      - {name: "fan_occupancy", description: "Field 66, varint 0/1. API version 5+ and capability sub-field 3."}
       - {name: "light_mode", description: "Field 68, varint.", values: {0: "off", 1: "on", 2: "auto"}}
       - {name: "light_brightness", description: "Field 69, varint 0-100.", unit: "%"}
       - {name: "light_color_temperature", description: "Field 71, varint.", unit: "K"}
@@ -720,7 +735,7 @@ payload_formats:
       - {name: "light_return_to_auto", description: "Field 74, varint 0/1."}
       - {name: "light_return_to_auto_timeout", description: "Field 75, varint.", unit: "s"}
       - {name: "light_dim_to_warm", description: "Field 77, varint 0/1."}
-      - {name: "light_occupancy", description: "Field 85, varint 0/1. API version 5+."}
+      - {name: "light_occupancy", description: "Field 85, varint 0/1. API version 5+ and capability sub-field 3."}
       - {name: "temperature", description: "Field 86, int32 varint.", unit: "C", scale: 0.01}
       - {name: "humidity", description: "Field 87, varint. Whole percent per aiobafi6; oogje divides by 100 (unresolved).", unit: "%"}
 
@@ -1370,7 +1385,12 @@ entities:
     state_command: "query_all"
     state_mapping:
       is_on: "fan_occupancy"
-    notes: "API version 5 or later (firmware 3.1). Clears about 4.5-5 minutes after the last motion."
+    notes: >
+      Offer this only when the API version is 5 or later (firmware 3.1) AND
+      capability flag 3 (occupancy sensor) is set, as the vendor app does;
+      aiobafi6 also asks for flag 1, by its own inference. Clears about 4.5
+      minutes after the last motion per a comment in aiobafi6's schema, about
+      5 per Home Assistant. This project has not checked either.
   - platform: "binary_sensor"
     name: "Light Occupancy"
     device_class: "occupancy"
@@ -1378,7 +1398,10 @@ entities:
     state_command: "query_all"
     state_mapping:
       is_on: "light_occupancy"
-    notes: "API version 5 or later. Clears about 9.5 minutes after the last motion."
+    notes: >
+      Same gate as Fan Occupancy: API version 5 or later AND capability flag 3.
+      Clears about 9.5 minutes after the last motion, per a comment in
+      aiobafi6's schema that this project has not checked.
 
 helpful_urls:
   - title: "Big Ass Fans i6 operation and maintenance manual (PDF)"
@@ -1472,7 +1495,7 @@ helpful_urls:
 evidence:
   artifacts:
     - type: "public_implementation"
-      artifact: "jfroy/aiobafi6, main branch as of 2026-08-31"
+      artifact: "jfroy/aiobafi6 0.10.2, commit b48effd96bd59e1111d13327e7d1d1f90cf9be05 (authored 2026-08-31, committed 2026-09-08)"
       url: "https://github.com/jfroy/aiobafi6"
     - type: "public_implementation"
       artifact: "home-assistant/core homeassistant/components/baf (dev branch, 2026-09; requires aiobafi6 0.9.0)"
@@ -1502,7 +1525,9 @@ evidence:
     it by the light's warmest and coolest values. It scans BLE for service
     e0fc1000-..., writes 20-byte chunks to e0fc1003-..., takes notifications
     on e0fc1004-..., and requests a 250-byte MTU. It uploads firmware over
-    HTTP to port 31416. An earlier note in the research store said the app
+    HTTP to port 31416. It shows occupancy only for API version 5 or later
+    with capability sub-field 3 set, carries a model-to-device-type table, and
+    labels the Haiku Switch model a wall control. An earlier note in the research store said the app
     speaks only legacy UDP ASCII. That is wrong for this generation: the
     ASCII vocabulary is also present, for the legacy fans, but the 3.x path
     is the one above.
@@ -1533,4 +1558,5 @@ remaining_unknowns:
   - "Whether Matter and the 31415 API run side by side on current smart boards, and from which firmware."
   - "The connection limit, and whether the occasional drops oogje reports are the fan closing idle sockets."
   - "Whether the Turbo6, Mammoth, Bison and Speakeasy model strings in the app's table speak this protocol with the same fields. They are matched by identification but not declared as variants."
-  - "Whether the Haiku Switch model string is the Wi-Fi wall control, and what it exposes. It is matched but has no variant or entities."
+  - "What the Haiku Switch exposes over this protocol. It is the Haiku wall control (reported, from the vendor app); it is matched but has no variant or entities."
+  - "The exact occupancy hold times (fields 66 and 85) by model and firmware. The figures here come from aiobafi6's schema comments and Home Assistant's documentation."

@@ -1,4 +1,4 @@
-# Renogy BT-1 / BT-2 Solar Controllers (BLE)
+# Renogy BT-1 / BT-2 Bluetooth Modules (BLE)
 
 > **Status**: Spec Available (unverified) — active
 > **Protocol**: BLE
@@ -11,7 +11,7 @@ Renogy's BT-1/BT-2 modules bridge a Renogy charge controller (Rover/Wanderer/Adv
 
 ## Protocol Summary
 
-Write Modbus requests to characteristic 0xFFD1, responses on 0xFFF1. Read register 0x0100 (34 words) for the main telemetry block (battery %, voltage, current, PV power, charging status). Name prefix `BT-TH-`.
+Write Modbus requests to characteristic 0xFFD1 (service 0xFFD0); responses arrive on 0xFFF1 (service 0xFFF0). Read register 0x0100 (34 words) for the main telemetry block (battery %, voltage, current, PV power, charging status). Name prefix `BT-TH-`.
 
 See `device-specs/devices/renogy-bt-ble.yaml` for the full machine-readable spec.
 

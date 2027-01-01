@@ -107,6 +107,36 @@ device:
           open_network: true
           gateway_ip: "10.10.10.1"
           port: 80
+          credential_encryption:
+            algorithm: "AES-256-CBC"
+            padding: "Zero bytes to a 16-byte multiple (1 to 16 bytes, so a full zero block when already aligned), THEN PKCS#7 on top, which adds one more 16-byte block"
+            key_derivation: "MD5 hex of hardware type, uuid and MAC, all read in cleartext from Appliance.System.All"
+            algorithm_steps:
+              - "Applies to Appliance.Config.WifiX only. Appliance.Config.Wifi sends base64(UTF-8 password) with no encryption."
+              - "material = system.hardware.type || system.hardware.uuid || system.hardware.macAddress, UTF-8, exactly as reported, no separators."
+              - "key = the 32 lowercase hexadecimal ASCII characters of MD5(material), used directly as the 32-byte AES-256 key (not hex-decoded)."
+              - "iv = sixteen ASCII '0' characters (0x30)."
+              - "Append 16 - (len mod 16) zero bytes to the UTF-8 password."
+              - "Encrypt with AES-256-CBC and PKCS#7 padding, so the ciphertext is 16 bytes longer than the zero-padded password."
+              - "Base64-encode the ciphertext and send it as wifi.password."
+            encoding: "standard base64"
+            test_vectors:
+              description: "Synthetic device; a 16-byte password, so both padding layers show."
+              input:
+                type: "mss310"
+                uuid: "20000000-0000-4000-8000-020000000001"
+                mac: "02:00:00:00:00:01"
+              vectors:
+                - password: "example-password"
+                  key_ascii: "4d2cb6fce91737eada6df0679c787a4d"
+                  password_base64: "fyumgJinWr++THaKxqtG7t41LO3ClQfzZIg/QrDjVtqMGNdnt2iAlEDKfRciJrtq"
+            notes: >
+              Reported from static analysis; no device has decrypted this vector.
+              It differs from the Encrypt.Suite body transform, which has the zero
+              padding but no PKCS#7 block. Anyone who can read System.All on the
+              open setup AP can derive the key, so this hides the password from
+              casual view only. See protocol_details.wifi_provisioning for which
+              namespace to use.
         steps:
           - action: "Join the exact model's setup AP after using its manual's setup procedure."
             actor: "user"
@@ -117,14 +147,25 @@ device:
           - action: "Choose a new user ID/key and compatible owner-controlled broker; send Appliance.Config.Key with primary and secondary gateway set to that broker."
             actor: "client"
             expect: "The selected key, not a recovered Meross key, will authenticate later LAN signatures and bound-device encryption."
-          - action: "Provision Wi-Fi with the model-appropriate Config.Wifi or Config.WifiX shape, then rediscover by UUID/MAC on the LAN."
+          - action: "Optionally send Appliance.System.Time and Appliance.System.Position; the vendor app does, a working community provisioner does not."
             actor: "client"
-            expect: "The appliance joins the chosen network and answers signed local requests."
+          - action: "GET Appliance.Config.WifiList and pick the target network's entry."
+            actor: "client"
+            expect: "wifiList[] entries give the base64 ssid, bssid, channel, encryption and cipher that the next step sends back."
+          - action: "Provision Wi-Fi with Config.WifiX or Config.Wifi, chosen by the selector in protocol_details.wifi_provisioning."
+            actor: "client"
+            expect: "SETACK; the appliance then restarts and joins the chosen network."
+          - action: "GET Appliance.Config.Trace while the setup AP still answers."
+            actor: "client"
+            expect: "trace.code 0 / info \"no error\" is the reported success shape. The fields are empty once a device is configured, and the AP may already be gone."
+          - action: "Rejoin the home network and rediscover by UUID/MAC."
+            actor: "client"
+            expect: "The appliance answers signed local requests."
       - type: "cloud_account"
         name: "Official Meross app and existing account key"
         role: "alternative"
         verified: false
-        description: "Provision in the official app, then retain the account key/user ID for subsequent signed LAN requests; no cloud round trip is needed for established local control."
+        description: "Provision in the official app, then retain the account key/user ID for subsequent signed LAN requests; no cloud round trip is needed for established local control. The key and user ID are returned by account sign-in, not by the device: export them once with MerossIot or meross_lan while sign-in still works. No key-rotation mechanism was found, so a saved copy is expected to stay valid until the device is re-provisioned."
         cloud:
           provider: "Meross account onboarding"
           local_alternative: "Established LAN control uses the saved key locally. Supported legacy AP owners may instead choose new Config.Key material; neither path extracts the other path's key."
@@ -142,15 +183,78 @@ device:
           - action: "Store the account user ID/key securely and bind discovered UUID/MAC to that account before signing or deriving Encrypt.Suite keys."
             actor: "client"
             expect: "GET/SET signatures verify locally without contacting Meross cloud."
+      - type: "ble_provisioning"
+        name: "Setup over Bluetooth, on models that advertise it"
+        role: "alternative"
+        verified: false
+        description: >
+          The vendor app can carry the same JSON setup messages over GATT
+          instead of the setup AP. It accepts a device only when the
+          advertisement carries the service below AND the name starts with
+          MRBL_ or RFBL_. This is not a complete route: which models offer it
+          is not listed, and on Encrypt.Suite devices the setup traffic goes
+          through the ECDHE session whose reply is unresolved. Framing is in
+          protocol_details.ble_provisioning.
+        ble:
+          advertised_name: "MRBL_"
+          advertised_name_match: "prefix"
+          protocol: "Meross setup JSON in 55 AA frames"
+          service_uuid: "0000a00a-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000b002-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000b003-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Put the device in setup mode, connect, negotiate the MTU and subscribe to notifications on 0000b003."
+            actor: "client"
+          - action: "GET Appliance.System.All and Appliance.System.Ability; stop if Appliance.Encrypt.Suite is listed."
+            actor: "client"
+            expect: "Framed JSON replies whose CRC-32 checks."
+          - action: "Send the same Config.Key, WifiList, Config.Wifi/WifiX and Trace sequence as on the setup AP."
+            actor: "client"
+            expect: "The appliance joins Wi-Fi and answers on the LAN."
     factory_reset:
-      applicable: "unknown"
-      confidence: "low"
+      applicable: true
+      confidence: "medium"
       effect: >
-        A single cross-family reset procedure and the survival of Config.Key,
-        Wi-Fi, relay schedules and garage pairing were not established. Do not
-        substitute a short relay press, RF pairing or MQTT reconfiguration for a
-        factory reset; consult the exact MSS/MSG model guide before clearing it.
-      description: "The MSS110 and MSG100 manuals are linked below, but this spec does not generalize an unreviewed button hold to both families."
+        Returns the device to its setup state. Whether the stored key, schedules
+        and garage settings are erased is not stated by the manuals.
+      description: >
+        Two vendor manuals state a 5-second hold. The MSS110 one calls it a
+        factory reset; the MSG100 one calls it entering Wi-Fi configuration
+        mode, so whether that is a full reset is not established. Do not assume
+        either hold on another MSS or MSG model: check its own guide. A short
+        press is not a reset; it switches the plug, or moves the garage door.
+        In software, an Appliance.Control.Unbind message (method PUSH, payload
+        {}) is reported by arandall/meross to make a device reset and wait to
+        be configured.
+      procedures:
+        - name: "MSS110: hold the power button"
+          verified: false
+          basis: "Vendor manual, MSS110 user guide UG_MSS110_2307_EN, LED and Button Rules"
+          applies_to: ["MSS110"]
+          hold_seconds: 5
+          power_state: "on"
+          indicator: "The LED flashes between amber and green."
+          description: "Stated for the MSS110 only; other MSS models are not covered by this manual. A short press switches the outlet, so unplug the load first."
+          steps:
+            - action: "Unplug the load from the smart plug, leaving the smart plug itself powered."
+              actor: "user"
+            - action: "Press and hold the power button for 5 seconds."
+              actor: "user"
+              expect: "The LED flashes between amber and green."
+        - name: "MSG100: hold the Reset button"
+          verified: false
+          basis: "Vendor manual, MSG100(US) user guide UG_MSG100(US)_2307_EN, LED and Button Rules"
+          applies_to: ["MSG100"]
+          hold_seconds: 5
+          power_state: "on"
+          indicator: "The LED flashes slowly between amber and green (configuration mode)."
+          description: "WARNING: pressing this same button once opens or closes the door. Keep the doorway clear and in view, and do not let go early. The manual calls this entering Wi-Fi configuration mode, not a factory reset."
+          steps:
+            - action: "Clear the doorway of people, animals and vehicles, and keep it in view."
+              actor: "user"
+            - action: "Press and hold the Reset button for a full 5 seconds; a short press moves the door."
+              actor: "user"
+              expect: "The LED flashes slowly between amber and green."
     rejoin:
       in_place_supported: false
       requires_factory_reset: false
@@ -204,11 +308,24 @@ device:
       Encrypt.Suite setup flow whose ECDHE reply is not established.
   variants:
     - model: "MSS plugs and switches"
-      identification: { model_prefix: "MSS" }
+      identification: { model_prefix: "mss" }
       notes: "ToggleX relay channels; no energy/light capabilities are inferred."
     - model: "MSG100"
-      identification: { model_prefix: "MSG100" }
-      notes: "GarageDoor.State channel 0 plus wired contact state. MSG150/MSG200 are not asserted by this version."
+      identification: { model_prefix: "msg100" }
+      notes: "GarageDoor.State channel 0 plus wired contact state. MSG150 and MSG200 are separate, untested variants below; the channel-0 garage commands are not bound to them."
+    - model: "MSG200"
+      identification: { model_prefix: "msg200" }
+      notes: >
+        Untested here. A third-party device dump shows a three-door opener:
+        garage channels are 1, 2 and 3, never 0 (channel 0 exists only in
+        togglex). GarageDoor.State and the System.All digest return a LIST of
+        {channel, doorEnable, open, lmTime}; doorEnable 0 marks a channel not in
+        use, and that channel still reports open=1. Timings are in
+        Appliance.GarageDoor.MultipleConfig, and Appliance.GarageDoor.Config is
+        absent. The channel-0 commands in this spec are wrong for this model.
+    - model: "MSG150"
+      identification: { model_prefix: "msg150" }
+      notes: "Untested here. The vendor app treats it as a garage opener using the same Appliance.GarageDoor.State messages; no device dump exists, so its channel numbering is unknown. Do not assume channel 0."
 
 protocol_details:
   envelope:
@@ -219,7 +336,7 @@ protocol_details:
       messageId: "32 lowercase hexadecimal characters; the app uses MD5(random 16 [a-z0-9] chars || epoch seconds)."
       timestamp: "Integer epoch seconds, converted to decimal text for signing."
       sign: "MD5(messageId || account_key || timestamp) as 32 lowercase hexadecimal characters."
-      method: "GET or SET for requests; accept GETACK, SETACK, PUSH and ERROR in replies."
+      method: "GET or SET for requests; accept GETACK, SETACK, PUSH and ERROR in replies. DELETE is also a request method (timers, triggers, effects, history), but no command in this spec uses it."
       namespace: "Full Appliance.* namespace."
       payloadVersion: 1
       from: "Full request URL on LAN/AP: http://<address>/config."
@@ -233,6 +350,10 @@ protocol_details:
         - "For a normal reply, require method == GETACK when the request was GET, or SETACK when it was SET. Do not accept GET, SET, PUSH, SETACK-for-GET or GETACK-for-SET."
         - "Only after exact ID, namespace and acknowledgement method match, recompute MD5(reply.messageId || account_key || reply.timestamp) and require the reply sign and bound UUID. Only then decode or act on payload."
       error_path: "method == ERROR is a separate device-failure path. After exact ID/namespace correlation, verify its signature and UUID, then surface payload.error.code; never require an ACK method or interpret normal payload as success."
+      error_codes:
+        "5001": "Sign error: wrong key, messageId or timestamp in the signature."
+        other: "The vendor app's table holds device-side codes from 5000 to 5071; their meanings are not transcribed here."
+      provisioning_exception: "The vendor app does not check signatures on setup-AP or BLE provisioning replies, and an unconfigured device is reported not to validate the request sign. Do not fail setup on a reply signature alone; keep the ID and namespace checks."
       unsolicited_push: "PUSH has no outstanding-request correlation. Handle it separately as a state notification after UUID/signature checks, never as the answer that completes an in-flight command."
       uncorrelated_transport: "If a reply lacks the exact ID or arrives while no matching request is outstanding, reject it and serialize the next request with a fresh messageId. Never match replies by arrival order, reuse IDs to make correlation pass, or allow an old reply to complete a later write."
     test_vector:
@@ -275,17 +396,58 @@ protocol_details:
       key_ascii_hex: "6636373338663061333761613463633037353931646264316231323135636438"
       plaintext_json: '{"togglex":{"channel":0,"onoff":1}}'
       ciphertext_base64: "5DIXQIq3trBKMFNny/RAyKGMrYLuOPFTokOEUqOQF81k3Qcms51dZFypbuDyPG/I"
+  wifi_provisioning:
+    verification: "reported"
+    scan: 'GET Appliance.Config.WifiList; GETACK {"wifiList":[{"ssid":"<base64>","bssid":"<bssid>","signal":100,"channel":3,"encryption":6,"cipher":3}]}'
+    payload_shape: '{"wifi":{"ssid":"<base64 SSID>","password":"<encoded password>","channel":3,"encryption":6,"cipher":3,"bssid":"<bssid>"}}'
+    fields:
+      ssid: "base64 of the UTF-8 SSID, in both namespaces."
+      password: "Config.Wifi: base64 of the UTF-8 password. Config.WifiX: the AES transform in device.setup.methods[0].softap.credential_encryption."
+      channel_encryption_cipher: "Integers copied from the chosen wifiList entry."
+      bssid: "Copied from the chosen wifiList entry."
+    selector: "SET Appliance.Config.WifiX when System.All reports system.firmware.encrypt == 1 AND the network has a password; otherwise SET Appliance.Config.Wifi."
+    fallback_warning: "On device error 5000 the vendor app silently retries with Config.Wifi, which sends the password as plain base64 over an open AP. A client should ask first rather than copy that."
+    result: 'GET Appliance.Config.Trace with {"trace":{}}; the reply carries ssid, bssid, rssi, code and info (code 0 = no error).'
+  ble_provisioning:
+    verification: "reported"
+    service: "0000a00a-0000-1000-8000-00805f9b34fb"
+    write: "0000b002-0000-1000-8000-00805f9b34fb, write without response"
+    notify: "0000b003-0000-1000-8000-00805f9b34fb"
+    name_prefixes: ["MRBL_", "RFBL_"]
+    frame: "55 AA | length u16 big-endian | JSON bytes | CRC-32 u32 big-endian | AA 55"
+    length: "Byte length of the JSON only; the whole frame is length + 10 bytes."
+    crc: "Standard IEEE (zlib) CRC-32 over the JSON bytes only."
+    chunking: "The app tries MTU 512, 247, 186, 128, 64, then 23; each write carries MTU - 3 bytes (20 by default) with 500 ms between chunks. Reassemble notifications until length + 10 bytes have arrived."
+    frame_example: { json: "{}", hex: "55aa00027b7da3a6bf43aa55" }
+    boundary: "Carries the same signed envelope as the setup AP. On Encrypt.Suite devices the JSON is replaced by base64 ciphertext under the ECDHE session, whose reply is unresolved. Which models have this service is not established."
   config_key:
     verification: "reported"
     namespace: "Appliance.Config.Key"
     method: "SET"
     payload_shape: '{"key":{"userId":"<userid>","key":"<account-key>","gateway":{"host":"<broker>","port":443,"secondHost":"<broker>","secondPort":443,"redirect":0}}}'
     boundary: "Owner-selected replacement credentials for supported legacy AP provisioning only. It does not retrieve an existing key, authorize an unknown device, or prove arbitrary broker/TLS settings work on every firmware."
+    port_notes: "443 is the port the vendor app always sends, not a proven device limit: arandall/meross records a unit reporting port 8883 and shows 2001 in its Config.Key example."
+    topics:
+      device_publishes: "/appliance/<uuid>/publish"
+      device_subscribes: "/appliance/<uuid>/subscribe"
+    device_broker_login:
+      username: "The device MAC as reported by System.All, lowercase with colons."
+      password: "<userId> || '_' || MD5_hex(mac || key), lowercase hexadecimal."
+      notes: "This is the DEVICE's login, which an owner broker must accept if it uses authentication. The vendor app logs in differently: username userId, password MD5_hex(userId || key)."
+      test_vector:
+        user_id: "123456"
+        mac: "02:00:00:00:00:01"
+        key: "0123456789abcdef0123456789abcdef"
+        password: "123456_e2567927117fc872273a9380b06e07c8"
+    broker_tls: "One hands-on community report (arandall/meross, one older device) found TLS required and the certificate not validated, so a self-signed one was enough. Unproven for other models and firmware."
   namespaces:
     system_all: "GET Appliance.System.All with payload {}; supplies system.firmware.innerIp, system.hardware.macAddress, digest relay/garage state and identity."
     togglex: "GET/SET Appliance.Control.ToggleX with {togglex:{channel:n,onoff:0|1}}. SET changes a real mains relay."
     garage_get: "GET Appliance.GarageDoor.State with {state:{channel:0}}."
     garage_set: "SET Appliance.GarageDoor.State with {state:{channel:0,open:0|1,uuid:<device-uuid>}}. open=1 requests open, open=0 requests close; actual contact state must be read back."
+    garage_setack: 'SETACK {"state":{"channel":0,"open":1,"lmTime":0,"execute":1}} is the reported reply to a CLOSE of an open door: open is the state BEFORE the move, not the command or its result. execute is 1 when the command was acted on; 0 is reported when the door was already there.'
+    garage_reply_shape: "payload.state may be an object or, on newer firmware, a one-item list. Accept both, select by channel, and poll GarageDoor.State or System.All for the final state."
+    unbind: "PUSH Appliance.Control.Unbind with payload {}; reported to make the device reset and wait to be configured."
     multiple: "Appliance.Control.Multiple can wrap inner {header:{namespace,method},payload} messages; do not nest Multiple or System.All."
 
 http_endpoints:
@@ -307,6 +469,44 @@ http_endpoints:
         - {name: "payload", type: "object"}
       example: |
         {"header":{"messageId":"00112233445566778899aabbccddeeff","timestamp":1700000000,"sign":"74bff5fbbf209aa2a54956093e9ae9ed","method":"GETACK","namespace":"Appliance.System.All","payloadVersion":1,"from":"http://192.0.2.10/config","uuid":"20000000-0000-4000-8000-020000000001"},"payload":{"all":{"system":{"hardware":{"macAddress":"02:00:00:00:00:01"}},"digest":{"togglex":[{"channel":0,"onoff":0}]}}}}
+    verification: "reported"
+  - method: "POST"
+    path: "/?CMD=CMD4"
+    name: "Setup-AP firmware upload preparation"
+    description: "Setup AP only (http://10.10.10.1). The vendor app sends this empty request, with the same Basic credential, before the image upload to /. What it does on the device is not established."
+    status: "unverified"
+    advanced: true
+    advanced_reason: "First half of a firmware write; its effect on its own is not established. Do not send it without the matching vendor image ready. If the device stops responding, power-cycle it; no recovery has been tested."
+    verification: "reported"
+  - method: "POST"
+    path: "/"
+    name: "Setup-AP firmware upload"
+    description: >
+      Setup AP only (http://10.10.10.1). Multipart upload of a vendor image in
+      a part named MT7687_image. Needs HTTP Basic auth with the chip maker's
+      SDK-default credential, which is not reproduced here. This is the app's
+      route for every model except the mss110/mss210/mss310 case below.
+    status: "unverified"
+    request_body:
+      content_type: "multipart/form-data"
+      fields:
+        - {name: "MT7687_image", type: "file", required: true, description: "Vendor image for the exact model and hardware version."}
+    advanced: true
+    advanced_reason: "Writes firmware. A wrong or interrupted image can brick the device, and no recovery has been demonstrated: the upload page may not come back. Use only a vendor image for the exact model and hardware version."
+    verification: "reported"
+  - method: "POST"
+    path: "/do_cmd.htm"
+    name: "Setup-AP firmware upload, mss110/mss210/mss310 firmware 1.x"
+    description: "Setup AP only (http://10.10.10.1). Used by the app only for deviceType mss110, mss210 or mss310 whose firmware version starts with \"1\". The app sends no Authorization header here and bundles no image for this route."
+    status: "unverified"
+    request_body:
+      content_type: "multipart/form-data"
+      fields:
+        - {name: "CMD", type: "string", required: true, enum: ["SYS_UPG"]}
+        - {name: "GO", type: "string", required: true, enum: ["firmware.htm"]}
+        - {name: "files", type: "file", required: true, description: "Vendor image for the exact model and hardware version."}
+    advanced: true
+    advanced_reason: "Writes firmware. A wrong or interrupted image can brick the device, and no recovery has been demonstrated. The vendor app bundles no stock image for these models, so there may be nothing to restore from."
     verification: "reported"
 
 commands:
@@ -370,6 +570,7 @@ commands:
     returns:
       - {name: "state.channel", type: "integer"}
       - {name: "state.open", type: "integer", description: "0 closed / 1 open when reported; not a safety verdict."}
+    notes: "state is an object on the MSG100 firmware seen, but newer firmware may return a one-item list ([{channel,open,...}]). Accept both and select by channel."
     verification: "reported"
   garage_open:
     description: "Attended SET GarageDoor.State channel 0 open=1 with the bound UUID."
@@ -383,7 +584,7 @@ commands:
     parameters:
       account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
       device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
-    notes: "The door may open immediately and remain unattended. Confirm identity, location and obstructions; monitor actual contact state to completion."
+    notes: "The door may open immediately and remain unattended. Confirm identity, location and obstructions; monitor actual contact state to completion. The SETACK's open value is the state before the move (0 for a closed door), so poll get_garage_state for the result."
     verification: "reported"
   garage_close:
     description: "Attended SET GarageDoor.State channel 0 open=0 with the bound UUID; never an unattended-close automation."
@@ -397,7 +598,7 @@ commands:
     parameters:
       account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
       device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
-    notes: "The door can close onto a person, animal or vehicle without line of sight. Keep the opening clear and watched until physically closed; the contact sensor is not an interlock."
+    notes: "The door can close onto a person, animal or vehicle without line of sight. Keep the opening clear and watched until physically closed; the contact sensor is not an interlock. The SETACK's open value is the state before the move (1 for an open door), so poll get_garage_state for the result."
     verification: "reported"
   owner_config_key:
     description: "Legacy setup-AP-only Config.Key provisioning with deliberately selected account/broker material."
@@ -415,9 +616,62 @@ commands:
       # this one write, and a credential store must not answer for it.
       replacement_account_key: { type: "string", required: true, description: "Owner-selected replacement shared key, not recovered stock material." }
       mqtt_host: { type: "string", required: true, description: "Owner-controlled broker hostname compatible with this firmware's transport/TLS expectations." }
+    notes: "The body's port 443 is the vendor app's value, not a proven device limit; see protocol_details.config_key.port_notes."
     advanced: true
     advanced_reason: "Rebinds account and MQTT configuration on the physical appliance and invalidates clients using the old key. Use only on the supported legacy setup AP after recording recovery details."
     verification: "reported"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_cloud", "http_upload"]
+      transport: ["cloud", "wifi_softap"]
+      endpoint: "Setup-AP firmware upload"
+      image:
+        signing: "unknown"
+        encrypted: false
+        source: "device_pulls"
+        format: >
+          Vendor container, little-endian: magic 4D 4D 4D 00 at 0x00, version
+          u32 at 0x04 (1 on the MT7682 images, 2 on the MT7687 image), header
+          length u32 0x9C at 0x08, LZMA length u32 at 0x10, SHA-1 offset u32 at
+          0x18 and SHA-1 length u32 (20) at 0x1C. An LZMA-alone stream starts at
+          0x9C, followed by the SHA-1 of that compressed stream. The version 2
+          image holds a second stream directly after the first, with its offset
+          at 0x28, its LZMA length at 0x30, its SHA-1 offset at 0x38, and its
+          own SHA-1.
+        notes: >
+          Read from the three images bundled in the vendor app (mss425 hardware
+          v1; mss420f and msl210 hardware v2), whose SHA-1 trailers all
+          recompute. SHA-1 is an integrity check, not a signature; whether the
+          device also enforces a signature is unknown. The other header words
+          are not established.
+      enter:
+        how: "in_place"
+        notes: >
+          Cloud path: the app sends SET Appliance.Control.Upgrade with
+          {"upgrade":{"url":"<image-url>","md5":"<md5>"}}, optionally with an
+          mcu list, and the device downloads the image. The app sends it over
+          cloud MQTT only; whether a device accepts it on LAN /config is
+          untested. Setup-AP path: the app uploads a bundled vendor image to
+          the device at 10.10.10.1, only to rescue old stock that cannot join
+          current Wi-Fi.
+      recovery:
+        interrupted: "unknown"
+        notes: "Brick risk. Nobody has shown that the upload page returns after a failed write, and no rollback is documented."
+      verification: "reported"
+      notes: >
+        Upload route: POST /do_cmd.htm for mss110, mss210 and mss310 whose
+        firmware version starts with "1"; for everything else POST /?CMD=CMD4,
+        then POST /. All three bundled images take the second route. The
+        MT7682 images' own upload form names its part meross_mt7682_image while
+        the app always posts MT7687_image, so whether the app's upload works on
+        those models is unproven. This is vendor-image rescue only: no custom
+        image has been shown to be accepted. Silicon varies by hardware
+        revision as well as model. Third-party dumps report MT7682 and MT7686
+        for the MSG100, MT7686 for the MSG200, rtl8710cm for an mss110, and
+        MT7682 and MT7688 for the mss310. Read system.hardware.chipType before
+        choosing any image.
 
 entities:
   - platform: "switch"
@@ -455,7 +709,7 @@ local_access:
 cloud:
   required: false
   vendor_service: "Meross cloud supplies stock account onboarding and MQTT remote access; established LAN messages do not traverse it."
-  failure_mode: "A saved stock key keeps local control working. An owner-selected Config.Key installation needs its compatible owner broker only for MQTT, not for LAN /config. Unknown keys and unsupported setup flows cannot be bypassed."
+  failure_mode: "A saved stock key keeps local control working. An owner-selected Config.Key installation needs its compatible owner broker only for MQTT, not for LAN /config, once setup has finished. During setup the broker must answer: arandall/meross reports that a device whose clock request goes unanswered 10 times restarts into setup mode. The stock key and user ID come only from account sign-in, so export them once with MerossIot or meross_lan while sign-in works; without that copy, losing the cloud loses the key. No key-rotation mechanism was found. Re-provisioning a stock device through the vendor app needs the cloud again. Unknown keys and unsupported setup flows cannot be bypassed."
 
 evidence:
   app_static_analysis: >
@@ -469,8 +723,9 @@ evidence:
     linked for model setup and safety.
   open_questions: >
     No live signature/timestamp validation, UDP reply, Encrypt.ECDHE setup or
-    garage operation was captured. Cross-family reset details, Config.Trace and
-    model/firmware Encrypt.Suite availability remain open.
+    garage operation was captured. What a reset erases, the button hold on models
+    other than MSS110 and MSG100, Config.Trace failure codes and model/firmware
+    Encrypt.Suite availability remain open.
   artifacts:
     - type: "static_analysis"
       artifact: "com.meross.meross 3.41.1 (versionCode 1025)"
@@ -483,7 +738,10 @@ evidence:
       description: "Owner-selected key/broker provisioning boundary on legacy setup AP."
     - type: "vendor_documentation"
       artifact: "MSS110 and MSG100 user guides, UG_MSS110_2307_EN and UG_MSG100(US)_2307_EN"
-      description: "Official model guides linked below; no universal reset claim is inferred."
+      description: "Official model guides linked below; source of the two 5-second button holds. No universal reset claim is inferred."
+    - type: "firmware_image"
+      artifact: "mss425 v1 rc0110, mss420f v2 rc0105 and msl210 v2 rc0119 images bundled in the vendor app"
+      description: "Container layout and SHA-1 trailers recomputed; images are not redistributed."
 
 helpful_urls:
   - title: "meross_lan local integration"
@@ -505,8 +763,10 @@ helpful_urls:
     description: "Official MSG100 installation, setup and garage-safety instructions for channel-0 GarageDoor.State."
 
 remaining_unknowns:
-  - "Exact physical factory-reset procedure and state survival for each MSS switch versus MSG100; no universal hold is asserted."
+  - "The reset hold on MSS models other than the MSS110 and on MSG150/MSG200, what a reset erases (key, Wi-Fi, schedules, garage settings), and whether the MSG100's 5-second hold is a full reset or only configuration mode."
   - "The complete Encrypt.ECDHE unbound setup reply and provisioning exchange; legacy Config.Key is not a substitute."
   - "Which models/firmware enforce timestamp freshness, reply signatures and Encrypt.Suite, and whether UDP id is a strict account filter."
   - "Exact garage digest/open values during travel/fault and all timing behavior; never infer a safe completed movement from a SETACK."
-  - "Broker TLS compatibility for owner-selected Config.Key beyond the legacy flow implemented by the pinned pairer."
+  - "Broker TLS requirements by model and firmware. One community report says TLS is required and the certificate is not validated; that is one older device."
+  - "Whether firmware updates are signature-checked, whether Control.Upgrade works over the LAN, and how to recover from a failed setup-AP upload."
+  - "Which models offer Bluetooth setup, and the MSG150's garage channel numbering."

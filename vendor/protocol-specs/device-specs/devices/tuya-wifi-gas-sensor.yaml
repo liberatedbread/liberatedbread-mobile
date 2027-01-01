@@ -57,7 +57,10 @@ device:
     NOT adjustable over Wi-Fi; once tripped, the alarm latches until the
     measured level falls below half the trip point. The Wi-Fi module can only
     read state and set configuration DPs (alarm duration, melody, audible
-    on/off, muffle).
+    on/off, muffle). Other units differ: one generic Tuya gas-detector manual
+    (marked 961E, not a DY-RQ400A) prints a warning level of 1500 ppm / 3 %LEL,
+    an alarm level of 3500 ppm / 7 %LEL and a serious-alarm level of 5000 ppm /
+    10 %LEL. Those are that manual's figures; do not apply them to a DY-RQ400A.
 
     SAFETY: this is a life-safety sensor. Local control via this spec must
     never be treated as a substitute for the device's own standalone alarm
@@ -104,7 +107,7 @@ device:
         title: "ESPHome device page — Tuya DY-RQ400A combustible gas alarm"
         covers: >
           Public teardown of the canonical rqbj unit: WB2S module + RunJet
-          MCU, TuyaMCU UART wiring, and a complete 12-DP map.
+          MCU, TuyaMCU UART wiring, and a complete 9-DP map.
       - url: "https://github.com/make-all/tuya-local/issues/2434"
         title: "tuya-local issue #2434 — C2 gas sensor cloud model dump"
         covers: >
@@ -225,7 +228,15 @@ device:
           BLE-assisted pairing: the WB2S/CB2S module's BLE radio advertises
           during pairing mode and the app hands credentials over GATT before
           the device joins Wi-Fi. SDK-supported; not exercised by this
-          project.
+          project. Example from one unit: a generic Tuya gas-detector manual
+          (961E, not a DY-RQ400A) has the phone's Bluetooth and location
+          turned on and the app search for nearby devices, and enters pairing
+          by a long press of the touch key during the 3-minute warm-up after
+          plug-in, until the bi-colour LED blinks. On that unit purple means
+          pairing, blue warm-up or standby, and red alarm. The manual shows
+          Bluetooth discovery only; it does not say how the credentials
+          travel. The DY-RQ400A has physical buttons and a green LED once
+          warmed up, so neither the touch key nor these colours apply to it.
     factory_reset:
       confidence: "low"
       effect: >
@@ -243,13 +254,18 @@ device:
               notes: >
                 Generic stock-Tuya-firmware behavior (same as every Tuya Wi-Fi
                 gadget), not verified on this specific hardware; per-clone
-                button placement and LED semantics vary.
+                button placement and LED semantics vary. On the DY-RQ400A the
+                reset button is wired to the sensor MCU, which can trigger the
+                Wi-Fi module reset; it does not reset the module directly.
     rejoin:
       in_place_supported: false
       requires_factory_reset: true
       notes: >
         No documented in-place credential update; treat a router/SSID change
         as factory reset + re-pair. The old network does not need to be up.
+        A power cut is not a rejoin: the generic 961E manual says that unit
+        returns to Wi-Fi by itself when power resumes, with no re-pairing
+        (not checked on other units).
     credentials:
       wifi_passphrase_protection: "device_encrypted"
       stored_on_device:
@@ -335,13 +351,20 @@ device:
         602455; ESPHome device page). WB2S module (Beken BK7231T) + RunJet
         RJM8L151F6P6 sensor MCU, TuyaMCU UART at 9600 8N1. Gas-only DP set
         (DPs 1,2,3,5,8,9,10,12,14 documented); gas_sensor_value is a 0–100
-        scale ≈ percent of the fixed 7±3 %LEL trip point, not ppm.
+        scale ≈ percent of the fixed 7±3 %LEL trip point, not ppm. The
+        FCC-filed WB2S datasheet prints the chip as BK7231D while ESPHome and
+        OpenBeken say BK7231T; unresolved. A Zigbee variant of the DY-RQ400A
+        also exists and is out of scope here.
     - model: "RQ400A-Update"
       identification:
         product_id: "stqmzk01tbm3qwhg"
       notes: >
-        Re-spun RQ400A on a CB2S module (Beken BK7231N). DP set presumed
-        identical to DY-RQ400A; not independently verified.
+        Re-spun RQ400A on a CB2S module (Beken BK7231N); that this product
+        uses a CB2S comes from tuya-local's product label. tuya-local
+        independently maps the same nine DPs as the DY-RQ400A (1, 2, 3, 5, 8,
+        9, 10, 12, 14), with DP 3 ranging 1–180 s and DP 5 read as %LEL =
+        raw / 10 (raw 1–1000), unlike the DY-RQ400A's percent-of-trip scale.
+        Not exercised by this project.
     - model: "C2 Gas Sensor (gas + CO combo)"
       identification:
         product_id: "dskjwfinoid46aiw"
@@ -383,25 +406,32 @@ protocol_details:
     framing:
       layout: >
         Every message: 4-byte header 0x000055aa, 4-byte sequence number, 4-byte
-        command, 4-byte payload length, payload, 4-byte integrity, 4-byte
-        trailer 0x0000aa55. On 3.1 the integrity field is CRC32 of everything
-        from sequence through payload; 3.3 messages additionally prefix the
-        encrypted payload with a 12-byte version marker ("3.3" + padding) and
-        3.3/3.4 replace the CRC32 with HMAC-SHA256 truncated to 32 bytes. Same
-        framing on TCP 6668 and the UDP discovery datagrams.
+        command, 4-byte payload length, payload, integrity field, 4-byte
+        trailer 0x0000aa55. On 3.1 and 3.3 the integrity field is a 4-byte
+        CRC32; on 3.4 it is the full 32-byte HMAC-SHA256, keyed with the
+        session key (the local key during the handshake). Either one covers
+        the whole message from the 0x000055aa header through the payload, and
+        the length field counts payload, integrity and trailer. On 3.3 a
+        15-byte version marker ("3.3" + 12 zero bytes) goes in front of the
+        encrypted payload; on 3.4 the marker ("3.4" + 12 zero bytes) goes in
+        front of the JSON and is encrypted with it. Queries (0x0a, 0x10),
+        heartbeats (0x09), refresh requests (0x12) and the key handshake
+        (0x03-0x05) carry no marker. The UDP discovery datagrams use the same
+        header and trailer.
     commands:
+      "0x01": "AP_CONFIG — provisioning-time config (AP mode); newer form 0x14"
       "0x03": "SESS_KEY_NEG_START (3.4 session-key handshake)"
       "0x04": "SESS_KEY_NEG_RESP"
       "0x05": "SESS_KEY_NEG_FINISH"
-      "0x07": "CONTROL — set one or more DPs: {\"dps\": {\"<dp>\": <value>}}"
+      "0x07": "CONTROL (3.1/3.3) — set one or more DPs: {\"dps\": {\"<dp>\": <value>}}"
       "0x08": "STATUS — DP state report/push from the device"
       "0x09": "HEART_BEAT — keep-alive (device answers with the same command)"
       "0x0a": "DP_QUERY — request current DP values (3.1/3.3)"
-      "0x0d": "UDP_NEW — discovery broadcast payload"
-      "0x0e": "AP_CONFIG — provisioning-time config (AP mode)"
-      "0x10": "DP_QUERY_NEW (3.3+/3.4)"
-      "0x12": "UPDATEDPS — push of changed DPs"
-      "0x13": "CONTROL_NEW (3.3+ control)"
+      "0x0d": "CONTROL_NEW — set DPs on 3.4+ (see commands.set_dp for the body)"
+      "0x10": "DP_QUERY_NEW — request current DP values on 3.4+"
+      "0x12": "UPDATEDPS — client request that the device refresh the listed DPs"
+      "0x13": "UDP_NEW — encrypted discovery broadcast (port 6667)"
+      "0x14": "AP_CONFIG_NEW — newer form of 0x01"
     data_model: >
       State is a DPS (datapoint) map, pushed and queried as JSON
       {"dps": {"1": ..., "2": ...}} keyed by numeric DP id as a string. The DP
@@ -420,24 +450,32 @@ protocol_details:
   # page, make-all/tuya-local issue #2434 (C2 cloud model dump) and tuya-local
   # device configs (rq400a_gasalarm, digma_disenseg1_gassensor). Reported, not
   # hardware-verified by this project; per-unit DP sets differ (see variants).
+  #
+  # The codes on DPs 1, 2, 8, 9 and 10 are Tuya's published standard codes for
+  # category rqbj. Tuya's pages give no DP numbers, so they are matched to DPs
+  # here by meaning and value range; a given product may use another code. The
+  # same standard set also defines alarm_volume, temper_alarm, lifecycle and
+  # battery_percentage/_value/_state, for which no DP number is known here.
   dps:
     verification: "reported"
     table:
       - dp: 1
-        code: "self_check_result (cloud code varies per product)"
+        code: "checking_result"
         type: "enum"
         access: "ro"
         values: ["checking", "check_success", "check_failure", "others"]
         description: "Result of the most recent MCU self-test."
       - dp: 2
-        code: "gas_sensor_state"
+        code: "gas_sensor_status"
         type: "enum"
         access: "ro"
         values: ["alarm", "normal"]
         description: >
           THE safety datapoint: combustible-gas alarm status. Latched by the
           MCU at the fixed 7±3 %LEL trip point until the level falls below half
-          of trip; not clearable over Wi-Fi.
+          of trip; not clearable over Wi-Fi. Legacy products may instead use
+          the cloud code gas_sensor_state with values "1" = alarm and "2" =
+          alarm reset.
       - dp: 3
         code: "alarm_time"
         type: "value"
@@ -445,7 +483,7 @@ protocol_details:
         unit: "s"
         min: 0
         max: 180
-        description: "Alarm duration."
+        description: "Alarm duration. DY-RQ400A 0-180; tuya-local gives 1-180 for the RQ400A-Update."
       - dp: 5
         code: "gas_sensor_value"
         type: "value"
@@ -454,8 +492,9 @@ protocol_details:
         max: 1000
         description: >
           Gas level reading. Scale is variant-dependent: on the DY-RQ400A a
-          0–100 scale ≈ percent of the trip point; on the C2 combo, ppm
-          (scale 1). Check the unit before interpreting.
+          0–100 scale ≈ percent of the trip point; on the RQ400A-Update,
+          tuya-local reads %LEL = raw / 10 (raw 1–1000, so raw 70 = 7.0 %LEL);
+          on the C2 combo, ppm (scale 1). Check the unit before interpreting.
       - dp: 6
         code: "co_state"
         type: "enum"
@@ -463,18 +502,24 @@ protocol_details:
         values: ["alarm", "normal"]
         description: "CO alarm status (combo units only, e.g. C2)."
       - dp: 8
-        code: "alarm_melody (cloud code varies per product)"
+        code: "alarm_ringtone"
         type: "enum"
         access: "rw"
-        values: ["0", "1", "2", "3", "4"]
-        description: "Buzzer melody (RQ400A: 5 melodies)."
+        values: ["1", "2", "3", "4", "5"]
+        description: >
+          Buzzer melody (RQ400A: 5 melodies), "1" = melody 1 through "5" =
+          melody 5. The 0–4 seen in ESPHome configs are the enum indices on
+          the module-to-MCU UART, not the LAN strings; an earlier version of
+          this spec gave those by mistake. The strings come from tuya-local's
+          RQ400A-Update config and Tuya's standard set for the category, not
+          from a DY-RQ400A capture.
       - dp: 9
-        code: "self_check (cloud code varies per product)"
+        code: "self_checking"
         type: "bool"
         access: "rw"
         description: "Trigger an MCU self-test; result lands in DP 1."
       - dp: 10
-        code: "preheat (cloud code varies per product)"
+        code: "preheat"
         type: "bool"
         access: "ro"
         description: "Sensor warm-up in progress (readings invalid while true)."
@@ -551,11 +596,21 @@ cloud:
     account types in the past — verify current status before buying hardware
     for a local-only install. Nuclear option: the WB2S/CB2S (BK7231T/N)
     modules are UART-flashable (RX1/TX1 pads, 3.3 V) with LibreTiny/ESPHome
-    or OpenBeken via ltchiptool — a complete ESPHome config mapping all 12
+    or OpenBeken via ltchiptool — a complete ESPHome config mapping all 9
     RQ400A DPs is published (see helpful_urls) — after which no Tuya account
     or key is involved at all. CloudCutter OTA-flashing works only on
-    unpatched firmware batches; feasibility on shipped units is an open
-    question.
+    unpatched firmware batches: DY-RQ400A stock 3.1.17 is recorded as patched
+    and serial-flash only (tuya-cloudcutter issue #773); other batches are
+    untested.
+
+    Before writing anything, read out and keep a full 2 MB flash backup: no
+    stock image is archived, so that dump is the only way back. WB2S pins for
+    the job, per its datasheet: 1 = 3.3 V supply, 3 = GND, 5 = RX (UART1),
+    7 = TX (UART1), 10 = CEN (reset, active low). A serial adapter's 3.3 V is
+    enough to flash the module but not to run the MCU and gas sensor, which
+    need the unit's own mains supply. After flashing, OpenBeken's update path
+    is plain HTTP with no image-signature check, so keep the device on a
+    trusted LAN. Whether stock Tuya updates are signed is unknown.
 
 local_access:
   status: "native"
@@ -574,22 +629,30 @@ commands:
   dp_query:
     description: "Request current DP values (the state poll)."
     transport: "tcp-json"
-    command: "0x0a (DP_QUERY; 0x10 DP_QUERY_NEW on 3.3+/3.4)"
+    command: "0x0a (DP_QUERY; 0x10 DP_QUERY_NEW on 3.4+)"
     body: '{"gwId":"<device_id>","devId":"<device_id>","uid":"","t":"<unix_ts>"}'
+    notes: >
+      The body shown is for 3.1/3.3. On 3.4 (e.g. the C2 combo) send 0x10
+      with the body {}. Some 3.3 devices with 22-character ids answer the
+      query only on 0x0d.
     verification: "reported"
   set_dp:
     description: "Write one or more DPs: {\"dps\": {\"<dp>\": <value>}}."
     transport: "tcp-json"
-    command: "0x07 (CONTROL; 0x13 CONTROL_NEW on 3.3+)"
+    command: "0x07 (CONTROL; 0x0d CONTROL_NEW on 3.4+)"
     body: '{"devId":"<device_id>","uid":"","t":"<unix_ts>","dps":{"<dp>":<value>}}'
+    notes: >
+      The body shown is for 3.1/3.3. On 3.4 send 0x0d with
+      {"protocol":5,"t":<unix_ts as an integer>,"data":{"dps":{"<dp>":<value>}}}.
+      The same applies to every per-DP write below.
     verification: "reported"
   heartbeat:
     description: >
       Keep-alive ping; the device answers with the same command (0x09) and
       an empty or echoed payload. Send one every 10-20 s on an idle socket
       or the device drops the connection. The body is the two-id document
-      tinytuya's payload table sends for HEART_BEAT -- same framing, version
-      marker and cipher as dp_query (protocol_details.tuya_lan_protocol).
+      tinytuya's payload table sends for HEART_BEAT -- same framing and
+      cipher as dp_query, and like it without a version marker (protocol_details.tuya_lan_protocol).
     transport: "tcp-json"
     command: "0x09 (HEART_BEAT)"
     body: '{"gwId":"<device_id>","devId":"<device_id>"}'
@@ -643,11 +706,12 @@ commands:
     parameters:
       melody:
         type: "string"
-        enum: ["0", "1", "2", "3", "4"]
+        enum: ["1", "2", "3", "4", "5"]
         required: true
         description: >
-          Melody index as the STRING the enum DP carries on the wire —
-          "0".."4", matching the select entity's option keys.
+          Melody number as the STRING the enum DP carries on the LAN —
+          "1".."5", matching the select entity's option keys. (0–4 are the
+          module-to-MCU UART indices; see DP 8 in the DP table.)
     verification: "reported"
 
 entities:
@@ -662,7 +726,7 @@ entities:
     notes: >
       The safety entity. 0/alarm = leak detected (latched by the MCU until
       the level falls below half the fixed trip point), 1/normal = OK. Also
-      pushed live via STATUS/UPDATEDPS — subscribe, don't just poll.
+      pushed live via STATUS (0x08) — subscribe, don't just poll.
   - platform: "sensor"
     name: "Gas Level"
     # No device_class: this is a combustible-gas %LEL relative level, and no
@@ -676,7 +740,8 @@ entities:
     state_field: "dps.5"
     notes: >
       Scale is variant-dependent: DY-RQ400A reports 0–100 ≈ percent of the
-      7±3 %LEL trip point (treat as a relative level, unitless); the C2
+      7±3 %LEL trip point (treat as a relative level, unitless); the
+      RQ400A-Update is read by tuya-local as %LEL = raw / 10; the C2
       combo reports ppm. Confirm against the unit before attaching a unit.
       Left with no device_class because none fits a unitless %LEL level (the
       HA "gas" class is a gas-meter volume, and the VOC classes are ppb/µg/m³
@@ -740,14 +805,18 @@ entities:
     state_field: "dps.8"
     state_mapping:
       options:
-        "0": "Melody 1"
-        "1": "Melody 2"
-        "2": "Melody 3"
-        "3": "Melody 4"
-        "4": "Melody 5"
+        "1": "Melody 1"
+        "2": "Melody 2"
+        "3": "Melody 3"
+        "4": "Melody 4"
+        "5": "Melody 5"
     commands:
       select_option: "set_alarm_melody"
-    notes: "RQ400A: five melodies (0–4); the labels are ordinal placeholders — the firmware does not name them."
+    notes: >
+      RQ400A: five melodies, "1" to "5" on the LAN (0–4 on the internal UART).
+      The labels are ordinal placeholders — the firmware does not name them.
+      Strings from tuya-local's RQ400A-Update config and Tuya's standard set,
+      not from a DY-RQ400A capture.
   - platform: "binary_sensor"
     name: "Sensor Preheat"
     device_class: "running"
@@ -768,7 +837,7 @@ helpful_urls:
     description: >
       Teardown of the canonical rqbj unit: WB2S + RunJet MCU, UART flashing
       procedure with pin photos, and a complete ESPHome config mapping all
-      12 DPs.
+      9 DPs.
   - title: "tinytuya — Tuya LAN protocol reference implementation"
     url: "https://github.com/jasonacox/tinytuya"
     description: >
@@ -822,11 +891,35 @@ evidence:
     - type: "public_research"
       name: "ESPHome device page — Tuya DY-RQ400A combustible gas alarm"
       url: "https://devices.esphome.io/devices/tuya-dy-rq400a-combustible-gas-alarm/"
-      used_for: "Canonical-unit hardware (WB2S + RJM8L151F6P6, UART 9600 8N1), 12-DP map, fixed 7±3 %LEL threshold and latch behavior, UART flashing procedure."
+      used_for: "Canonical-unit hardware (WB2S + RJM8L151F6P6, UART 9600 8N1), 9-DP map, fixed 7±3 %LEL threshold and latch behavior, UART flashing procedure and adapter-supply limit, reset button wired to the MCU, existence of a Zigbee variant (out of scope). Read at devices.esphome.io repository commit 33aa27e5."
     - type: "public_research"
       name: "make-all/tuya-local issue #2434 + device configs"
       url: "https://github.com/make-all/tuya-local/issues/2434"
       used_for: "C2 combo-variant DP model (CO DPs, ppm scaling, protocol 3.4); rqbj DP codes corroboration."
+    - type: "public_implementation"
+      name: "make-all/tuya-local rq400a_gasalarm.yaml (commit bdd47ec9)"
+      url: "https://github.com/make-all/tuya-local/blob/bdd47ec917926603953a6eb0d827396e4811a47a/custom_components/tuya_local/devices/rq400a_gasalarm.yaml"
+      used_for: "RQ400A-Update DP set, melody strings \"1\"-\"5\", DP 3 range 1-180 s, DP 5 as %LEL = raw / 10, CB2S module label."
+    - type: "vendor_documentation"
+      name: "Tuya Developer — Instruction Set: rqbj"
+      url: "https://developer.tuya.com/en/docs/iot/f?id=K9gf47v0c3vx4"
+      used_for: "Category-standard codes and ranges for writable settings (alarm_ringtone \"1\"-\"5\", self_checking). Gives no DP numbers; its alarm_time range (1-60) is narrower than either RQ400A source and is not used."
+    - type: "vendor_documentation"
+      name: "Tuya Developer — Status Set: rqbj"
+      url: "https://developer.tuya.com/en/docs/iot/s?id=K9gf48qj3ipe7"
+      used_for: "Category-standard status codes (checking_result, gas_sensor_status, preheat) and the legacy gas_sensor_state values. Gives no DP numbers."
+    - type: "vendor_manual"
+      name: "Generic Tuya WIFI Gas Detector User Manual V1.0 (961E)"
+      obtained_via: "Source URL not recorded"
+      used_for: "Class-level example only, not a DY-RQ400A: Bluetooth-discovery pairing, LED colours, ppm/%LEL alarm levels, Wi-Fi return after a power cut."
+    - type: "community_thread"
+      name: "tuya-cloudcutter issue #773"
+      url: "https://github.com/tuya-cloudcutter/tuya-cloudcutter/issues/773"
+      used_for: "DY-RQ400A stock firmware 3.1.17 recorded as patched, serial flashing only."
+    - type: "public_implementation"
+      name: "OpenBeken 1.18.321"
+      url: "https://github.com/openshwprojects/OpenBK7231T_App/releases/tag/1.18.321"
+      used_for: "Replacement firmware for WB2S and CB2S; its update path (src/hal/bk7231/hal_ota_bk7231.c) is plain HTTP with no image-signature check."
     - type: "public_research"
       name: "tinytuya / tuyapi / housetuya"
       url: "https://github.com/jasonacox/tinytuya"
@@ -834,4 +927,4 @@ evidence:
     - type: "public_research"
       name: "FCC 2ANDL-WB2S filing"
       url: "https://fccid.io/2ANDL-WB2S"
-      used_for: "Module-level radio certification identity."
+      used_for: "Module-level radio certification identity; the filed WB2S datasheet gives the pinout, 2 MB flash and the BK7231D chip name."

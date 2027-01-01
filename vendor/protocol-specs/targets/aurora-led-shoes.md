@@ -67,7 +67,7 @@ each jtkj app must be reverse engineered individually.
    range and direction (lower appears to mean faster — inverted slider).
 2) Map the ten `07 ...` "shining" presets to their actual visual effects (send each, film the
    shoe).
-3) Confirm whether the `F0` state query is actually sent by the app or dead code; capture the
+3) Check whether the shoe answers the `F0` state query (the app never sends it); capture the
    `F0 FLAG SPEED` notify frame on a live unit (does it also arrive unsolicited on power
    toggle?).
 4) Live scan for the full advertised device name and MAC OUI.

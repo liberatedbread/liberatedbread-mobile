@@ -5,6 +5,8 @@
 # Sources (facts only):
 #   - Static analysis of the vendor's macOS apps, DENALI 2609.6 and HEX 2612.2. Both
 #     agree unless noted. The Windows apps are encrypted and were not read.
+#   - The older macOS apps, 2402.4 and 2508.4, only to check the USB ID and report
+#     layout, which are the same. Their commands were not compared.
 #   - HEX's public ezCAN user manual, for ratings and what the readings mean.
 
 device:
@@ -378,7 +380,7 @@ protocol_details:
     - {bike: "Aprilia", ids: [37, 38]}
     - {bike: "CFMoto", ids: [44, 48]}
   error_codes:
-    0x13: "The controller's memory could not be read. The app reads the memory status and tries again."
+    0x13: "The controller's memory could not be read. The app reads the last memory error (command f8), then the memory status (f4), and tries once more."
   data_version:
     offset: 8
     length: 2
@@ -571,7 +573,7 @@ protocol_details:
           - {data: [111, 113], accessory: [3, 9, 16], accessory_on: 8, horn: [9, 3, 4, 13, 23, 113, 17], brake_light: [3, 7, 14, 56], lights: [3, 14, 53, 54, 39, 24, 101, 102, 4], lights_1: [84, 69, 112], lights_2: [85, 70, 112]}
   never_send:
     commands: ["01", "06", "08", "13", "1b", "1d", "20", "26", "27", "38", "3e", "49", "76", "7e", "ad"]
-    also: "Any packet that starts with 54. Those go to the firmware loader."
+    also: "Any packet that starts with 54, which goes to the firmware loader, or with 10, which goes to accessories on the ezBUS port."
     reason: >
       These restart the controller, replace its firmware, change its identity or
       registration, or do something not fully worked out. The list may not be complete, so a client should
@@ -587,7 +589,7 @@ local_access:
     - "What each circuit does, and light brightness"
   not_covered:
     - "Options such as flashing with the horn, heated gear levels and turn signal lights"
-    - "Firmware updates, which come from the vendor's server"
+    - "Firmware updates and registration, where the vendor's server can send commands for the app to pass to the controller"
     - "Accessories on the ezBUS port"
 
 remaining_unknowns:
@@ -598,6 +600,14 @@ remaining_unknowns:
   - "Whether the power byte in circuit_on is a percentage."
   - "The full rule set for heated gear, turn signals, ezBUS and add-on lights."
   - "Whether first-generation controllers use the same USB ID and commands."
+  - "Whether Lone Rider's MotoCAN V1 is the same platform. It uses the same 2508.4 installer, so it probably is, but no unit or USB ID has been seen. MotoCAN V2 is set up from a phone app and is not covered."
+  - >
+    What these commands send and return. They are in both apps and look like reads from
+    their role there, but none has been tried, so do not send them yet: 0c status, device
+    statistics and fuse history; 1c registration state; 44 CAN error; 6f CAN bus IDs;
+    77 and 7f ezBUS accessory settings and information; 91 rules that have not triggered;
+    92 setup fault; a7 fuse slow-blow total; aa live state; ac dimming and ezBUS mode;
+    f4 memory status; f8 last memory error.
 
 helpful_urls:
   - title: "HEX ezCAN software and manual"

@@ -11,6 +11,10 @@
 #     image_encoder.py, tests/test_frame.py, examples/events.py.
 #     pycozmo's NOTICE credits Anki's own Apache-2.0 Cozmo Python SDK and
 #     cozmoclad library, which its message names follow.
+#   - Digital Dream Labs' help-centre articles on erasing, restoring and
+#     resetting, on charging and on compatible devices, for the reset and
+#     charging facts; Anki's 2018 EU declaration of conformity for the robot
+#     part numbers.
 #   - NOT used: cozmo-stack or anything else built from decompiled vendor
 #     material.
 # Every example frame below was built from the layouts in protocol_details
@@ -36,6 +40,30 @@ device:
   transport: "udp"
   integration: "identify_only"
   aliases: ["Anki Cozmo", "Cozmo Collector's Edition", "Cozmo Limited Edition"]
+  companion_apps:
+    - name: "Cozmo Robot"
+      package: "com.anki.cozmo2"
+      role: "primary"
+      platform: "ios"
+      notes: >
+        App Store id 6748243845, seller Digital Dream Labs LLC, version 3.6.7
+        (2025-07-17), iOS 12.0 or later. The listing does not say whether the
+        firmware bundled in this app is the 2381 build this spec describes.
+    - name: "Cozmo"
+      package: "com.digitaldreamlabs.cozmo2"
+      role: "primary"
+      platform: "android"
+      notes: >
+        The Digital Dream Labs package, version 3.6.6; the vendor's help page
+        calls its Google Play listing "Cozmo 2.0". Whether its bundled
+        firmware is the 2381 build this spec describes was not established.
+    - name: "Cozmo"
+      package: "com.anki.cozmo"
+      role: "historical"
+      platform: "android"
+      notes: >
+        The Anki-era package, version 3.4.0. Whether its bundled firmware is
+        the 2381 build this spec describes was not established.
   notes: >
     Cozmo is Anki's small tracked robot with a forklift-style lift, a tilting
     head with a 128x64 OLED face (used as 128x32, see display_image), a
@@ -68,6 +96,13 @@ device:
     2381 and notes fields that are absent on 2214 and older; a client should
     read the FirmwareSignature message the robot sends on connect before
     trusting any layout below.
+
+    HARDWARE: Anki's 2018 EU declaration of conformity lists three robots:
+    part 300-00046 (standard, white and red), 300-00047 (Collector's
+    Edition, grey and black) and 300-00088 (Limited Edition, white and
+    blue). The radios are 2.4 GHz only. The vendor's charging article asks
+    for a USB supply of at least 5 V / 2 A for a robot without a backpack
+    button and 5 V / 1 A for one with it.
 
   safety_advisory:
     severity: "warning"
@@ -170,20 +205,77 @@ device:
             actor: "client"
             expect: "A robot-packets frame (type 0x09) carrying a Connect packet, then HardwareInfo and FirmwareSignature commands."
     factory_reset:
-      applicable: "unknown"
-      confidence: "low"
+      applicable: true
+      confidence: "medium"
       effect: >
-        Not established. pycozmo documents no factory-reset procedure.
+        Two separate operations. Erase Cozmo, in the app, deletes the progress
+        stored on the robot and the app's backup of it. A factory-firmware
+        reset, done on the robot, returns it to its factory firmware and keeps
+        that progress. Neither is documented as changing the Wi-Fi name or
+        passphrase; the vendor says the firmware reset does not.
       description: >
-        No source read describes a button or app procedure that returns a
-        Cozmo to factory state. The robot stores app data (progress,
+        To clear a robot for a new owner, use Erase Cozmo; erased data cannot
+        be restored. The factory-firmware reset is for software faults: the
+        vendor says the robot cannot be played with afterwards until the
+        latest app connects and updates its firmware, so check that you have a
+        working app first. The app's Restore Cozmo (Settings, About, Support,
+        then hold Restore until it turns orange) is the opposite of an erase:
+        it overwrites the robot's data with the app's backup, leaves out Code
+        Lab projects, and ends with the robot going to sleep. In Education
+        Mode nothing is stored on the robot. All of this is from the vendor's
+        help centre and was not run by this project.
+
+        In the protocol, the robot stores app data (progress,
         unlocks, enrolled faces, saved cube ids) in its NV storage, which the
         NvStorageOp message (0x81) can erase entry by entry; that is a
         memory operation, not a documented reset, and is left out of this
-        spec's commands. pycozmo's flash map shows a recovery / factory
+        spec's commands. Which messages the app's erase sends is not known.
+        pycozmo's flash map shows a recovery / factory
         firmware image beside two application images, and pycozmo warns
         that a robot can fall back to it; that is a firmware state, not a
         settings reset.
+      procedures:
+        - name: "Erase Cozmo in the app (deletes progress)"
+          verified: false
+          basis: "Digital Dream Labs help centre, 'How to erase, restore or reset Cozmo'."
+          power_state: "on"
+          description: "Deletes the robot's data and the app's backup, including the onboarding. There is no undo."
+          indicator: "The next time it starts, the robot behaves like a new Cozmo."
+          steps:
+            - {actor: "user", action: "Connect the Cozmo app to the robot."}
+            - {actor: "user", action: "Open Settings in the app, then press and hold Erase Cozmo."}
+            - {actor: "user", action: "Confirm the erase.", expect: "Progress on the robot and in the app is deleted."}
+        - name: "Factory firmware, robot with a backpack button (keeps progress)"
+          verified: false
+          basis: "Digital Dream Labs help centre, 'How to erase, restore or reset Cozmo'."
+          power_state: "on"
+          description: "Leaves the robot on factory firmware, unusable for play until the app updates it."
+          indicator: "The screen and backpack light go off while the robot sits on the charger."
+          steps:
+            - {actor: "user", action: "Make sure the app is not connected to the robot."}
+            - {actor: "user", action: "Put the robot on its charging platform, with the platform powered."}
+            - {actor: "user", action: "Hold the backpack button and, while holding it, raise the lift three times."}
+            - {actor: "user", action: "Leave the robot on the platform.", expect: "The screen and backpack light go off."}
+            - {actor: "user", action: "Lift the robot off the platform and put it back on.", expect: "The light stays off while the robot is off the platform; the vendor says this is normal."}
+            - {actor: "user", action: "Connect with the latest version of the app and let it update the firmware."}
+        - name: "Factory firmware, robot without a backpack button (keeps progress)"
+          verified: false
+          basis: "Digital Dream Labs help centre, 'How to erase, restore or reset Cozmo'."
+          power_state: "on"
+          description: >
+            Uses a hidden menu on the robot's face. Moving the lift too early
+            turns the screen off and means starting again. Leaves the robot on
+            factory firmware, unusable for play until the app updates it.
+          steps:
+            - {actor: "user", action: "Disconnect the phone from the robot's Wi-Fi network."}
+            - {actor: "user", action: "Put the robot on its charging platform, with the platform powered."}
+            - {actor: "user", action: "Raise and lower the lift.", expect: "The Wi-Fi name and passphrase appear on the face."}
+            - {actor: "user", action: "Move the head down and up once, without moving the lift.", expect: "A detailed information screen appears."}
+            - {actor: "user", action: "Move the head down and up a second time.", expect: "A hidden menu appears."}
+            - {actor: "user", action: "Roll the robot's own left tread (on your right as you face it) backwards until the > cursor points to Factory Reset."}
+            - {actor: "user", action: "Raise and lower the lift to select it."}
+            - {actor: "user", action: "Lift the robot off the platform and put it back on.", expect: "The light stays off while the robot is off the platform; the vendor says this is normal."}
+            - {actor: "user", action: "Connect with the latest version of the app and let it update the firmware."}
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -257,9 +349,10 @@ protocol_details:
         - {offset: 12, length: 2, name: "ack", notes: "u16 LE. Sequence number of the latest packet received from the peer, or 0 when nothing has been received yet."}
       max_payload: >
         pycozmo's comment says the robot drops frames whose payload (the
-        bytes after the 14-byte header) exceeds 1037 bytes; pycozmo never
-        builds a frame larger than that and declares 1051 as its maximum
-        frame size.
+        bytes after the 14-byte header) exceeds 1037 bytes, and pycozmo
+        declares 1051 as its maximum frame size. It closes a frame before
+        that limit when gathering packets, but does not reject a single
+        packet that is too large by itself (sequencing.reference_client_seq).
     frame_types:
       "0x01": "Reset — engine to robot. Opens (or re-opens) a session. Header only, no payload."
       "0x02": "Reset ACK — listed for the robot in pycozmo's table, but pycozmo's protocol text and client expect the robot to answer a Reset with a 0x09 frame carrying a Connect packet instead; when the robot sends 0x02 is not documented."
@@ -313,6 +406,17 @@ protocol_details:
         its original sequence number, when no ack has arrived for 100 ms
         (three 30 fps frame times). New packets are gathered for about 11 ms
         and sent together, each frame filled up to the payload limit.
+      reference_client_seq: >
+        Do not copy pycozmo's frame splitting. When the next packet does not
+        fit, pycozmo sends the frame it has filled with seq set to the packet
+        that did NOT fit, one more than the last packet inside, and its own
+        decoder rejects such a frame. Example: 744 bytes of audio, a
+        StopAllMotors and another 744 bytes of audio, numbered 1 to 3, give a
+        first frame holding packets 1 and 2 that says seq 3. A packet too
+        large for any frame is still sent, and if it is the first of its
+        batch an empty frame carrying its sequence number goes out before it.
+        Compute seq from the packets actually in the frame, as numbering
+        says. Whether the robot tolerates the wrong value is not known.
       verification: "reported"
     handshake:
       - "Engine sends a Reset frame (type 0x01) with first_seq 1, seq 1, ack 0 and no payload (examples.reset)."
@@ -421,30 +525,44 @@ protocol_details:
       lift_height_mm: "32 to 92 mm"
       wheel_speed_mmps: "200 mm/s maximum"
       track_width_mm: 45
-      notes: "These are pycozmo's client constants (taken over from Anki's SDK); the robot's own behaviour outside them is not documented."
+      notes: "These are pycozmo's client constants (taken over from Anki's SDK); the robot's own behaviour outside them is not documented. pycozmo does not check float fields for NaN or infinity, so a client must reject non-finite values itself before packing any motion command."
     display_image:
       geometry: >
         The face is a 128x64 OLED driven as 128x32: pycozmo's docs say
         consecutive images are interleaved over alternate rows to reduce
         burn-in, so one image is 128 columns by 32 rows, one bit per pixel.
       encoding: >
-        Column-major run-length code, one opcode byte at a time. The top two
-        bits select the operation: 00 skip columns, 01 repeat the previous
-        column, 10 draw or skip a run of up to 16 pixels down the current
-        column, 11 the same for runs of 17 to 32. The low six bits hold the
-        count (and, for 10/11, the draw flag). The bit-exact rules are in
-        pycozmo's image_encoder.py; this spec carries the structure only.
+        Column-major run-length code, one opcode byte at a time, starting at
+        column 0, row 0 of a blank image. The top two bits select the
+        operation and the low six bits (low6) hold its count. These are the
+        rules of pycozmo's decoder (image_encoder.py).
+      opcodes:
+        "00": "Skip low6 + 1 columns (1-64), one column more when the previous opcode was a 10. Row returns to 0."
+        "01": "Repeat the previous column low6 + 1 times (1-64). First move on one column, unless the previous opcode was also a 01 or was a 10/11 run that reached the bottom of its column. Row returns to 0."
+        "10": "Run of (low6 >> 2) + 1 pixels (1-16) down the current column. Bits 0 and 1 are flags: either one set draws the run, both clear skips it."
+        "11": "Run of (low6 >> 2) + 17 pixels (17-32), same flags as 10."
+      runs: >
+        A 10 or 11 run that reaches the bottom (row 31) moves on to the top of
+        the next column. A skip run that goes past the bottom carries its
+        remainder into that column; pycozmo's decoder refuses a drawing run
+        that does so, so end drawing runs at row 31. pycozmo's encoder sets
+        flag bit 0 on a drawing run that stops short of the bottom and bit 1
+        instead on one that reaches it, and its author notes that how the two
+        bits differ is not clear.
       packet: >
         Command packet 04, length (u16 LE) = 3 + N, id 97, then image
         length N (u16 LE) and the N image bytes. pycozmo's table gives 4-188
-        bytes for the payload after the id, so N is 2-186.
+        bytes for the payload after the id, so N is 2-186 in what it records.
+        The frame payload limit gives a derived, untested ceiling of N <=
+        1031 (3 + 1 + 2 + N <= 1037); the size of the robot's own image
+        buffer is not known.
       blank: "The two bytes 3f 3f clear the face (pycozmo's clear_screen); see commands.display_image_clear."
       refresh: >
         pycozmo resends the current image every animation tick because the
         robot stops showing an image that is not refreshed for 30 s. Images
         are sent paced with audio (below).
     audio:
-      format: "OutputAudio carries exactly 744 8-bit u-law samples. pycozmo converts 16-bit WAV at 22050 Hz (or 48000 Hz, taking every second sample) into 744-sample frames."
+      format: "OutputAudio carries exactly 744 8-bit u-law samples. pycozmo converts 16-bit WAV at 22050 Hz (or 48000 Hz, taking every second sample) into 744-sample frames. It uses only the first channel and pads a short last block to 744 bytes with zero bytes. The 48000 Hz path has no filter and yields 24000 Hz, not 22050 Hz."
       pacing: >
         pycozmo's animation loop runs at 30 frames per second and sends,
         every tick, one OutputAudio (or OutputSilence when there is no
@@ -452,10 +570,13 @@ protocol_details:
         audio are synchronised by the audio messages; the robot plays
         nothing until EnableAnimationState has been sent.
       companding: >
-        Structure only. pycozmo's encoder is its own u-law routine; whether
-        the robot expects the standard G.711 bit inversion is not
-        established, so a client should transcribe pycozmo's encoder rather
-        than a library one until a capture settles it.
+        Which u-law form the speaker expects is not established. pycozmo's
+        own routine returns the u-law code WITHOUT the standard G.711 bit
+        inversion, plus one: sample 0 gives 0x01 (G.711: 0xff), -1 gives 0x81
+        (G.711: 0x7f) and 32767 gives 0x80 (G.711: 0x80). For samples of
+        -31612 and below it returns 256, which is not a byte, so do not copy
+        it verbatim (an earlier version of this spec advised that). Settle
+        the inverted or uninverted form by capture or by ear.
     firmware_update:
       image: >
         Updates come as "cozmo.safe" files that begin with a JSON firmware
@@ -847,6 +968,25 @@ evidence:
     - type: "public_research"
       url: "https://github.com/zayfod/pycozmo/blob/master/docs/capturing.md"
       description: "SSID form, the lift gesture that shows the Wi-Fi passphrase, and waking the robot on its charger."
+    - type: "vendor_documentation"
+      artifact: "Digital Dream Labs help centre, 'How to erase, restore or reset Cozmo' (last updated 2026-09-21)"
+      url: "https://support.anki.bot/article/240-how-to-erase-or-restore-cozmo"
+      description: >
+        Erase and Restore in the app, both factory-firmware reset procedures,
+        and the statements that the reset keeps progress and does not change
+        the SSID or passphrase. Read, not tried on a robot.
+    - type: "vendor_documentation"
+      artifact: "Digital Dream Labs help centre, 'How to charge Cozmo, playtime and battery' and 'Compatible Devices' (both last updated 2026-09-21)"
+      description: "USB supply ratings with and without a backpack button, and the store names of the current app."
+    - type: "vendor_documentation"
+      artifact: "Anki Cozmo EU Declaration of Conformity, signed 2018-05-09"
+      description: "Robot part numbers and colours for the three kits; EN 300 328, the 2.4 GHz radio standard."
+    - type: "vendor_store_listing"
+      artifact: "App Store id 6748243845, com.anki.cozmo2 3.6.7"
+      description: "Name, seller, version, release date and minimum iOS version of the current iOS app."
+    - type: "static_analysis"
+      artifact: "com.digitaldreamlabs.cozmo2 3.6.6 (versionCode 11) and com.anki.cozmo 3.4.0 (versionCode 1204)"
+      description: "Package metadata only: names and versions. No protocol fact here comes from either app."
   documentation_review: >
     pycozmo's names for messages follow Anki's own Apache-2.0 cozmoclad and
     SDK, which its NOTICE credits. cozmo-stack and other material derived
@@ -861,7 +1001,9 @@ remaining_unknowns:
   - "Whether stop-on-cliff is enabled by default, and which sign of TurnInPlaceAtSpeed.direction is clockwise."
   - "Units of the pose position, accelerometer and gyro fields, and of the RobotState timestamp."
   - "The meaning of the Ping 'last' and trailing byte, SetOrigin's unknown words, and SyncTime's second word."
-  - "The exact u-law variant the speaker expects and the bit-exact display run-length rules beyond pycozmo's encoder."
+  - "The exact u-law variant the speaker expects."
+  - "Whether the robot's display decoder matches pycozmo's in every corner, what the two draw flag bits mean separately, and how large an image it accepts."
+  - "Whether the robot tolerates the wrong seq value pycozmo writes when it splits packets across frames."
   - "The structure of cozmo.safe beyond its JSON header, whether the robot checks the per-controller signatures, and what an interrupted update leaves behind."
-  - "Any factory-reset procedure, and whether the AP passphrase can be changed."
+  - "Whether the AP passphrase can be changed at all (the vendor says a factory-firmware reset does not change it), and which protocol messages the app's Erase Cozmo sends."
   - "How layouts differ on firmware other than 2381 beyond the action_id and client_drop_count fields pycozmo notes."

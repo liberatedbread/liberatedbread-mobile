@@ -24,9 +24,11 @@ device:
       99 00 19 history start, plus 20/20/8-byte notification chunks. No PLX
       0x1822 service or live measurement stream appears in that capture.
       It contains no physical finger-state signal, so the finger-removal
-      trigger comes from the vendor manual rather than the capture. No complete
-      flow was driven against hardware by this project; record parsing,
-      page-size semantics and other firmware revisions remain open.
+      trigger comes from the vendor manual rather than the capture. Both
+      records in it satisfy the record checksum. No complete flow was driven
+      against hardware by this project; value parsing against the device's
+      display, paging (two records never fill a page) and other firmware
+      revisions remain open.
   protocol: "ble"
   category: "health"
   category_hierarchy: ["measurement", "health", "pulse_oximetry"]
@@ -63,11 +65,13 @@ device:
     to 100 measurement sessions on-device, color OLED display. Advertises as
     `PO60` (confirmed in both apps' scan filters).
 
-    The device speaks ONE custom GATT service (FF12 on the standard
+    The apps use one custom GATT service (FF12 on the standard
     0000xxxx-0000-1000-8000-00805f9b34fb base) with a write characteristic
     (FF01) for commands and a notify characteristic (FF02) for acks and
-    history data. Full GATT discovery in the reviewed capture found no
-    standard BLE Pulse Oximeter profile (0x1822 PLX), agreeing with both apps.
+    history data. Full GATT discovery in the reviewed capture (one unit) also
+    found Device Information (180A) and a second vendor service, FF00, whose
+    purpose is unknown. It found no battery service (180F) and no standard
+    BLE Pulse Oximeter profile (0x1822 PLX).
 
     The interaction model is history sync, not live streaming. After a
     measurement, removing the finger starts an approximately ten-second
@@ -156,6 +160,9 @@ device:
           pairing_required: true
           pin_source: "Random six-digit passkey shown on the PO60 display during pairing"
         steps:
+          - action: "Make sure the PO60's own Bluetooth is on. Switch it on with a brief press of the function button, then hold the button for five seconds to open the Bluetooth settings; a brief press toggles `ON` / `OFF`, and holding for five seconds again returns to measurement."
+            actor: "user"
+            expect: "The display shows `ON`. If it shows `OFF` after a measurement, Bluetooth is disabled and nothing will transfer."
           - action: "After a measurement, remove your finger to enter `SYNC`; alternatively, with the PO60 switched off, hold its function button for five seconds until `SYNC` appears. Device Bluetooth must be ON."
             actor: "user"
             expect: "The PO60 attempts to connect for approximately ten seconds."
@@ -175,8 +182,8 @@ device:
             request:
               protocol: "ble_gatt"
               action: "set_datetime"
-            expect: "Ack F3 00 notified on FF02."
-          - action: "Read storage info (90 05 15), then page the log with 99 00 19 / 99 01 1A until an E9 4x end-of-transfer record arrives. Do not keep an idle connection expecting live samples."
+            expect: "Ack F3 00 73 notified on FF02 (0x73 is the 7-bit checksum)."
+          - action: "Optionally read storage info (90 05 15), then page the log with 99 00 19, sending 99 01 1A after every 10 records, until a record starting E9 4x arrives. That last record is itself a measurement: keep it. Do not keep an idle connection expecting live samples."
             actor: "client"
             request:
               protocol: "ble_gatt"
@@ -186,24 +193,25 @@ device:
       applicable: false
       confidence: medium
       effect: >
-        There is no way to clear the oximeter's memory. Beurer's own support
-        position is that the stored measurements cannot be reset on the device:
-        the hundred measurement slots fill and roll, and deleting readings in
-        the phone app does not help because the next sync downloads them from
-        the device again.
+        Nothing to run: the manuals document no reset or memory clear on the
+        device. The current app declares a delete-records page option but
+        never sends it, and its effect is untested.
       description: >
         `false` rather than `unknown`, and this is one of the more consequential
         absences in the registry. The PO60's stored sessions are health data;
         they are held unencrypted, readable by any bonded client (see
-        `pairing`), and per the vendor there is no owner-accessible way to
-        remove them. Nothing survives a hand-over: a second-hand PO60 comes
-        with its previous owner's readings, and the only barrier to them is the
-        BLE bond.
+        `pairing`), and no owner-accessible way to remove them is documented.
+        A second-hand PO60 may come with its previous owner's readings, and
+        the only barrier to them is the BLE bond.
 
         The power button is the device's only control and carries power and
-        transfer functions; no reset function is documented on it. If a
-        procedure ever turns out to exist, this is a block worth revisiting,
-        because the privacy consequence is real.
+        transfer functions; no reset function is documented on it. The
+        current app declares a page option 0x7F meaning delete records (by
+        the command's checksum rule the frame would be 99 7F 18), but no code
+        in it ever sends that. Nobody has tested what it does, so it is
+        recorded here as a lead, not as a procedure to offer. If it turns out
+        to work, this is a block worth revisiting, because the privacy
+        consequence is real.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -232,7 +240,11 @@ device:
         The PO60 generates a random six-digit PIN and shows it on its display
         during pairing; enter that value on the phone. It is not a fixed PIN
         printed in the manual. The international manual documents this flow,
-        and the reviewed capture confirms SMP bonding with MITM.
+        and the reviewed capture confirms it: the oximeter declares a
+        display-only IO capability, the phone keyboard and display, and both
+        request bonding with MITM protection and no Secure Connections. That
+        is LE legacy passkey entry, with the code shown on the oximeter and
+        typed on the phone.
     exclusivity:
       single_connection: true
       single_bond: "unknown"
@@ -298,37 +310,40 @@ local_access:
   not_covered:
     - "Live/streaming SpO2 during a reading — no such command exists in either app; unknown whether the hardware supports it at all"
     - "Firmware update — no OTA/DFU path exists in either app and no firmware image is public"
-    - "Deleting records from the device — no such command was found"
+    - "Deleting records from the device — the current app declares a delete-records page option (0x7F) but never sends it; its effect is untested"
 
 services:
   - uuid: "0000ff12-0000-1000-8000-00805f9b34fb"
     name: "Beurer Pulse Oximeter Service"
     notes: >
-      The only application service. 16-bit alias FF12 on the standard BLE
+      The only service the apps use. 16-bit alias FF12 on the standard BLE
       base UUID. Full GATT discovery in the reviewed capture found no SIG
-      Pulse Oximeter profile (0x1822 PLX), agreeing with both apps; whether
-      a battery service exists remains unestablished. No application-layer
+      Pulse Oximeter profile (0x1822 PLX) and no battery service (0x180F) on
+      that unit. No application-layer
       encryption was found — BLE bonding is the only protection, and numeric
       values are plain 7-bit-masked integers.
     characteristics:
       - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
         name: "Command (write)"
-        properties: ["write"]
+        properties: ["read", "write", "write_without_response"]
         notes: >
-          All commands are written here. Checksum rule (both apps): low-7-bit
+          All commands are written here. The app in the reviewed capture used
+          Write Without Response for every command; Write Request is
+          advertised but was not seen in use. Checksum rule (both apps): low-7-bit
           additive — CKS = (sum of the preceding bytes) & 0x7F, except the
           0x99 page command, whose last byte is (pp - 103) & 0x7F. The
           concrete command bytes below match the third-party hardware-tested
           bleak script (Shreyan1).
         commands:
           read_storage_info:
-            description: "Query the number of stored measurement records; the device answers on FF02"
+            description: "Query the number of stored measurement records; the device answers on FF02 with a 7-byte 0xE0 frame (see FF02 notes). Optional: the current app sends it, the older app does not"
             value: [0x90, 0x05, 0x15]
             verification: "reported"
           set_datetime:
             description: >
               Set the device clock. CKS = (sum of bytes 0..7) & 0x7F. Device
-              acks on FF02 with F3 00. The legacy app wrote placeholder
+              acks on FF02 with F3 00 73: status byte 0x00 = accepted, then
+              the 7-bit sum of the first two bytes. The legacy app wrote placeholder
               05 05 05 in the seconds/pad positions; HealthManager Pro sends
               real seconds — send real time.
             template: [0x83, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", 0x00, 0x00, "{checksum}"]
@@ -370,10 +385,19 @@ services:
           get_measurements_page:
             description: >
               Request a page of the stored-measurement log on FF02. pp = 0x00
-              starts the transfer, pp = 0x01 fetches the next page (the app
-              pages every 12 records until the E9 4x end-of-transfer record).
+              starts the transfer, pp = 0x01 fetches the next page. A page is
+              10 records (240 bytes, 12 notifications of 20 bytes); keep
+              paging until the E9 4x end-of-transfer record. Earlier versions
+              of this spec said 12 records, which was the older app's
+              notification count.
               Checksum for this command is (pp - 103) & 0x7F, giving the
-              observed on-the-wire bytes 99 00 19 and 99 01 1A.
+              on-the-wire bytes 99 00 19 and 99 01 1A.
+              The current app also declares pp = 0x02 (resend last page, sent
+              after a page error), 0x7E (save records, sent after the last
+              page) and 0x7F (delete records, never sent). By the same rule
+              those are 99 02 1B, 99 7E 17 and 99 7F 18. Their effects are
+              untested, and a history transfer completed without them in the
+              reviewed capture, so they are left out of the parameter range.
             template: [0x99, "{page}", "{checksum}"]
             verification: "reported"
             parameters:
@@ -391,20 +415,29 @@ services:
 
       - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
         name: "Response / measurement data (notify)"
-        properties: ["notify"]
+        properties: ["read", "notify"]
         notes: >
           Ack and data channel. Known frame types (app-parsed):
-          - Time-set ack: F3 00.
-          - Storage-info response to 90 05 15: carries the stored-record
-            count; exact length/offset of the count byte is NOT yet pinned
-            down (open question).
+          - Time-set ack: F3 00 73. Byte 1 is the status (0x00 = accepted),
+            byte 2 the 7-bit sum of the first two bytes.
+          - Storage-info response to 90 05 15: 7 bytes. Byte 0 is 0xE0; the
+            stored-record count is the low 7 bits of byte 4, with byte 3 as
+            its high part (weight presumed 128; irrelevant up to the 100
+            records the device holds); byte 6 is (sum of bytes 0-5) & 0x7F.
+            Bytes 1, 2 and 5 are unidentified. From the current app only,
+            never seen in a capture.
           - Measurement records: stream as 20-byte notification chunks; the
             client reassembles and slices 24-byte records (see `format` for
             the record layout). A record whose byte 1 has high nibble 0x4
-            marks end-of-transfer; the app disconnects about 3 s later.
+            marks end-of-transfer and is itself a measurement to keep; the
+            app disconnects about 3 s later. Byte 23 is a checksum over bytes
+            0-22, valid in both captured records.
           All numeric fields are plain 7-bit integers (mask 0x7F); pulse-rate
-          values >= 128 escape via the flag byte at offset 14 (bit 2 -> +128
-          to PR max, bit 3 -> PR min, bit 4 -> PR avg).
+          values >= 128 escape via the flag byte at offset 14: bit 5 (0x20)
+          -> +128 to PR max, bit 4 (0x10) -> PR min, bit 3 (0x08) -> PR avg.
+          Both apps agree on these bits; earlier versions of this spec said
+          bits 2/3/4, which counted from the wrong end of the byte. The flags
+          were clear in both captured records.
         format:
           - offset: 0
             length: 1
@@ -419,7 +452,7 @@ services:
             name: "record_index"
             type: "uint8"
             role: "framing"
-            notes: "Low nibble = packet/record index. High nibble 0x4 marks end-of-transfer (no more pages; client may disconnect)."
+            notes: "Low nibble = packet/record index. High nibble 0x4 marks end-of-transfer (no more pages; client may disconnect); the record carrying it is still a real measurement."
           - offset: 2
             length: 1
             name: "start_year"
@@ -491,7 +524,33 @@ services:
             name: "pr_escape_flags"
             type: "uint8"
             role: "framing"
-            notes: "Bit 2 -> add 128 to PR max, bit 3 -> add 128 to PR min, bit 4 -> add 128 to PR avg. Escape for pulse values that exceed the 7-bit field range."
+            notes: "Bit 5 (0x20) -> add 128 to PR max, bit 4 (0x10) -> add 128 to PR min, bit 3 (0x08) -> add 128 to PR avg. Escape for pulse values that exceed the 7-bit field range. Bits 0-2 belong to the storage period (next field)."
+          - offset: 14
+            length: 1
+            name: "storage_period_high"
+            type: "uint8"
+            mask: 0x07
+            role: "framing"
+            notes: >
+              Top 3 bits of a 17-bit storage period: (byte14 & 0x07) << 14 |
+              (byte15 & 0x7F) << 7 | (byte16 & 0x7F). Layout from the current
+              app. The unit is inferred to be seconds: in both captured
+              records the value was the end time minus the start time in
+              seconds, plus one.
+          - offset: 15
+            length: 1
+            name: "storage_period_mid"
+            type: "uint8"
+            mask: 0x7F
+            role: "framing"
+            notes: "Middle 7 bits of the storage period (shift left 7)."
+          - offset: 16
+            length: 1
+            name: "storage_period_low"
+            type: "uint8"
+            mask: 0x7F
+            role: "framing"
+            notes: "Low 7 bits of the storage period."
           - offset: 17
             length: 1
             name: "spo2_max"
@@ -512,19 +571,70 @@ services:
             name: "pr_max"
             type: "uint8"
             unit: "bpm"
-            notes: "Add 128 when bit 2 of pr_escape_flags is set."
+            notes: "Add 128 when bit 5 (0x20) of pr_escape_flags is set."
           - offset: 21
             length: 1
             name: "pr_min"
             type: "uint8"
             unit: "bpm"
-            notes: "Add 128 when bit 3 of pr_escape_flags is set."
+            notes: "Add 128 when bit 4 (0x10) of pr_escape_flags is set."
           - offset: 22
             length: 1
             name: "pr_avg"
             type: "uint8"
             unit: "bpm"
-            notes: "Add 128 when bit 4 of pr_escape_flags is set."
+            notes: "Add 128 when bit 3 (0x08) of pr_escape_flags is set."
+          - offset: 23
+            length: 1
+            name: "checksum"
+            type: "uint8"
+            role: "framing"
+            notes: "(sum of bytes 0-22) & 0x7F. Valid in both captured records (one unit), and the current app drops records that fail it."
+
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information Service"
+    notes: >
+      Standard DIS, seen in GATT discovery in the reviewed capture (one unit);
+      not used by the apps for this device. The unit advertises write on the
+      model and serial strings as well; do not write them.
+    characteristics:
+      - uuid: "00002a23-0000-1000-8000-00805f9b34fb"
+        name: "System ID"
+        properties: ["read"]
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number String"
+        properties: ["read", "write"]
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial Number String"
+        properties: ["read", "write"]
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision String"
+        properties: ["read"]
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Revision String"
+        properties: ["read"]
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision String"
+        properties: ["read"]
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer Name String"
+        properties: ["read"]
+      - uuid: "00002a50-0000-1000-8000-00805f9b34fb"
+        name: "PnP ID"
+        properties: ["read"]
+
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: "Second vendor service (purpose unknown)"
+    notes: >
+      Seen in GATT discovery in the reviewed capture (one unit); neither app
+      uses it for the PO60.
+    characteristics:
+      - uuid: "0000ff03-0000-1000-8000-00805f9b34fb"
+        name: "Unknown"
+        properties: ["read", "write", "write_without_response"]
+        notes: >
+          Purpose unknown; do not write to it. It carries a CCC descriptor
+          although it advertises neither notify nor indicate.
 
 # The device's own command protocol: framing, checksum and opcode table.
 # Namespaced like every other bespoke block -- and NOT called `protocol`,
@@ -541,7 +651,8 @@ protocol_details:
       notes: >
         Notification path reassembly: measurement data arrives as 20-byte
         chunks on FF02; concatenate and slice into 24-byte records starting at
-        each 0xE9 header. Bytes 15, 16 and 23 of the record are unused/unknown.
+        each 0xE9 header. Byte 23 of each record is a checksum, (sum of bytes
+        0-22) & 0x7F; discard a record that fails it.
     session_flow:
       description: >
         Device-initiated transfer sequence:
@@ -550,27 +661,28 @@ protocol_details:
            The device attempts to connect for approximately ten seconds.
         2. Connect with a valid existing bond, or complete passkey pairing using
            the random six-digit PIN on the PO60 display. Enable FF02 notifications.
-        3. Write set_datetime (0x83 ...) to FF01; expect ack F3 00 on FF02.
-        4. Write read_storage_info (90 05 15); the FF02 response carries the
-           stored-record count (exact response layout still unpinned).
+        3. Write set_datetime (0x83 ...) to FF01; expect ack F3 00 73 on FF02.
+        4. Optional: write read_storage_info (90 05 15); the FF02 response
+           carries the stored-record count (layout in the FF02 notes). The
+           transfer in the reviewed capture completed without it.
         5. Write get_measurements_page START (99 00 19); records arrive on FF02
            as notification chunks for reassembly into 24-byte records.
-        6. Every 12 records, write NEXT (99 01 1A) to page onward (page size 12
-           is inferred from the classic app's record-index constant, not
-           hardware-confirmed).
+        6. Every 10 records (12 notifications of 20 bytes), write NEXT
+           (99 01 1A) to page onward. Both apps agree on this size; paging
+           has not been seen on hardware.
         7. Stop at the end-of-transfer record (header E9, byte 1 high nibble
-           0x4). Full-memory transfer and automatic shutdown follow. Do not
+           0x4). That record is itself a measurement: keep it. Full-memory transfer and automatic shutdown follow. Do not
            keep an idle connection expecting live samples.
       verification: "reported"
-      verification_note: "The SYNC triggers and random PIN come from the vendor manual. App analysis supplies the command sequence; an existing Android HCI capture confirms bonding, clock-set, history start and bounded notifications, but not the complete flow or inferred page size."
+      verification_note: "The SYNC triggers and random PIN come from the vendor manual. App analysis supplies the command sequence; an existing Android HCI capture confirms bonding, clock-set, history start and bounded notifications, the clock ack and the record checksum, but not the complete flow. The 10-record page size is reported from both apps; the two captured records never fill a page."
     remaining_unknowns:
-      - "Whether the PO60 exposes a battery service alongside FF12"
-      - "Exact format/length of the storage-info response to 90 05 15"
-      - "Page-size semantics of the 0x99 command (12 records/page inferred, not confirmed)"
+      - "Purpose of the second vendor service FF00 and its characteristic FF03"
+      - "Storage-info response to 90 05 15 has not been captured; bytes 1, 2 and 5 are unidentified and the weight of the count's high byte is uncertain"
+      - "Paging of the 0x99 command on hardware (10 records/page reported from both apps), and the effects of page options 0x02, 0x7E and 0x7F"
       - "Bond-reuse reliability for third-party clients and whether an unbonded client can write time-set"
       - "Behavior of other firmware/app versions, including any live-streaming path not seen in the reviewed capture"
       - "FCC ID (absent from the US manual; needs a device-label photo)"
-      - "Record bytes 15, 16 and 23"
+      - "Unit of the storage period in record bytes 14-16 (inferred to be seconds)"
 
 helpful_urls:
   - title: "Shreyan1/Beurer-PO60-PulseOximeter-Bluetooth-Integration"
@@ -642,8 +754,9 @@ evidence:
         Reviewed 2026-11-07. Confirms SMP bonding with MITM, full GATT
         discovery, the 0x83 clock write, 99 00 19 history start and 20/20/8-byte
         notification chunks. No PLX service or live stream appears. The capture
-        contains no physical finger-state signal and does not validate record
-        parsing or page-size semantics. No personal measurements, addresses,
+        contains no physical finger-state signal. Its two records confirm the
+        record checksum and the F3 00 73 clock ack, but not the pulse escape
+        bits or paging. No personal measurements, addresses,
         PIN or key material are reproduced in this spec.
     - type: "vendor_manual"
       url: "https://pim.beurer.com/images/attribut/454.20-PO60_2020-04-24_04_IM1a_BEU_DE-EN.pdf"

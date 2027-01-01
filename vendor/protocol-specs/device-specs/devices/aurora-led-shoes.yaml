@@ -4,7 +4,7 @@
 
 device:
   name: "Aurora LED Shoes"
-  manufacturer: "jtkj (app developer; shoe hardware OEM unknown)"
+  manufacturer: "jtkj (app developer; shoe hardware OEM unconfirmed)"
   manufacturer_status: "unsupported"
   testing:
     status: untested
@@ -23,6 +23,10 @@ device:
     notify. Writes are write-without-response (auto-split at MTU by the app's
     BLE wrapper). The app enables notifications ~500 ms after connect via the
     standard CCC descriptor 0x2902.
+
+    MAKER: the app's About text credits "HUIZHOU YONGHE". That string is the
+    only evidence for the name; it is not confirmed to be the shoe's
+    manufacturer.
 
     DEVELOPER FAMILY: jtkj also ships CoolLED1248 (com.jtkj.led1248). The two
     apps share the same BLE wrapper library and command-building idiom, but the
@@ -48,19 +52,21 @@ device:
     is not pinned down from code alone — treat 0-255 as the envelope and
     verify with a live capture.
 
-    STATE QUERY (MEDIUM confidence): writing `F0` is defined in the app as a
-    device-state query; the device answers with a 3-byte notify frame
-    `F0 FLAG SPEED` (FLAG 00/01 = power off/on, SPEED = current speed echo).
-    The app only logs the response, and whether it actually sends the query in
-    normal use is unconfirmed (possibly dead code). No handshake of any kind
+    STATE QUERY (LOW confidence): the app (v1.0.1) defines a one-byte `F0`
+    device-state query but never sends it. Separately, it accepts a 3-byte
+    notification `F0 FLAG SPEED` (FLAG 00/01, presumed power off/on; SPEED
+    0-255, labelled speed by the app) and only logs it. That this frame is the
+    reply to `F0` is an inference, and what triggers it is unknown — do not
+    wait on a reply until a live capture shows one. No handshake of any kind
     exists.
 
     CONFIDENCE: service/characteristic UUIDs, discovery filter (name prefix
     "FS" + advertised service 0xFFF0), and all command opcodes/framing are
     HIGH (read directly from the app's unobfuscated command-builder code).
     MEDIUM: exact speed range/direction, the visual meaning of the ten
-    `07 ...` "shining" presets, whether `F0` is live code, and the full
-    advertised name beyond the "FS" prefix — all flagged for live capture.
+    `07 ...` "shining" presets, and the full advertised name beyond the "FS"
+    prefix. LOW: whether the shoe answers `F0`, and what triggers the
+    `F0 FLAG SPEED` notification. All flagged for live capture.
     The shoe's BLE module is unidentified (0xFFF0/0xFFF1 is the classic
     cheap BLE-UART-bridge profile); no firmware/OTA capability exists.
   identification:
@@ -167,11 +173,12 @@ services:
           Single characteristic for both directions. Commands are raw
           opcode-first packets of 1-4 bytes, one GATT write per command —
           no header, length, checksum or encryption. Writes are
-          write-without-response. Notifications carry the 3-byte state frame
-          `F0 FLAG SPEED` in reply to the state_query command (FLAG 00/01 =
-          power off/on, SPEED = current speed byte). Confidence: HIGH for all
-          opcodes except where noted (speed range and the shining-preset
-          visuals are MEDIUM, pending live capture).
+          write-without-response. Notifications carry a 3-byte state frame
+          `F0 FLAG SPEED` (FLAG 00/01, presumed power off/on; SPEED = speed
+          byte, 0-255); whether it is a reply to state_query or sent
+          unprompted is unknown. Confidence: HIGH for all opcodes except where
+          noted (speed range and the shining-preset visuals are MEDIUM, and
+          the shoe's response to state_query is LOW, pending live capture).
         commands:
           music_color:
             description: >
@@ -309,11 +316,11 @@ services:
                 type: "uint8"
           state_query:
             description: >
-              Query device state. Device replies on notify with the 3-byte
-              frame `F0 FLAG SPEED` (FLAG 00/01 = power off/on, SPEED =
-              current speed byte). MEDIUM confidence: defined in the app but
-              only logged, never acted on — possibly dead code; confirm the
-              reply on live hardware.
+              Query device state. Defined in the vendor app (v1.0.1) but never
+              sent by it. The reply is presumed to be the 3-byte notify frame
+              `F0 FLAG SPEED` (FLAG 00/01, presumed power off/on; SPEED =
+              speed byte, 0-255). LOW confidence: whether the shoe answers at
+              all is unknown; confirm on live hardware.
             value: [0xF0]
 
 entities:

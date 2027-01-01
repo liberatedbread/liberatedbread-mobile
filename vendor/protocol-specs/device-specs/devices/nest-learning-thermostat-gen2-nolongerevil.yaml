@@ -87,6 +87,9 @@ device:
       not a listener on the thermostat. Do not scan a thermostat for it. Use a
       fixed owner-known server address and explicit port; no universal DNS-SD,
       SSDP, hostname, OUI or open-port identity matcher is declared.
+      The NLE Home Assistant add-on instead publishes the same device API on
+      host port 9543 by default (container port 8000; the host port is
+      configurable).
   discovery:
     none: >
       There is no broadcast/mDNS/SSDP discovery exchange in this profile. The
@@ -126,7 +129,7 @@ device:
           - action: "Confirm the unit is a Gen 2 already running the documented NLE network-layer modification and v7 userland; stop for stock firmware, Gen 1, v3/4.3.3 or any heating-critical installation."
             actor: "user"
             expect: "The strict compatibility and safety preconditions are met without changing firmware or model identity."
-          - action: "Run the host server on a fixed owner-known LAN address and explicit port (NLE default 8000), with pairing required and persistent ownership/bucket state."
+          - action: "Run the host server on a fixed owner-known LAN address and explicit port (NLE default 8000; Home Assistant add-on default 9543), with pairing required and persistent ownership/bucket state. Use a numeric IP address in the server URL, not an mDNS name such as homeassistant.local."
             actor: "client"
             expect: "The host listens on the trusted LAN; no thermostat listener is contacted and no cloud credential is needed."
           - action: "POST the form-urlencoded entry request with Basic identity and X-nl-protocol-version: 1 to the configured server."
@@ -381,6 +384,10 @@ protocol_details:
     integration: "identify_only; no consumer host integration or generic HVAC control surface"
     verification: "reported"
     trusted_boundary: "Keep the explicit-port plain-HTTP device API on the owner-controlled LAN; do not expose it to the Internet."
+    credential_exposure:
+      verification: "reported"
+      control_port: "The NLE server's separate control port (TCP 8082 by default, outside this profile) returns each thermostat's Basic-auth password without authentication and sends a wildcard CORS header. Firewall it to trusted hosts."
+      debug_logging: "Keep NLE debug logging off (its default). When enabled it writes all request headers unredacted, including Authorization, for the device port as well as the control port."
   routing:
     entry: "/nest/entry"
     passphrase: "/nest/passphrase"
@@ -392,6 +399,12 @@ protocol_details:
       put: "/nest/transport/{version}/put (including v7)"
       bucket_metadata: "/nest/transport/{version}/device/device.{serial} and catch-all legacy transport GET"
       legacy_normalization: "/entry, /passphrase, /czfe/* and /transport/* are normalized by NLE; aliases are not separate stock-firmware claims"
+    nle_helper_routes:
+      verification: "reported"
+      scope: "Operator/installer helpers on the NLE device port; not known to be called by the thermostat. The entry response's ping_url does not point at /nest/ping."
+      info: "GET /info returns JSON server, version, api_origin, cloudregisterurl, ip, port, ssl, require_device_pairing and entry_key_ttl_seconds."
+      ping: "GET /nest/ping returns {\"status\":\"ok\",\"timestamp\":<Unix epoch milliseconds>}."
+      port_caveat: "If the configured API origin has no port, /info reports port 80 or 443 and a cloudregisterurl without a port, unlike entry, which adds the server port. Configure the origin with an explicit port."
     explicit_port_required: true
     port_reason: "The community reference reports stale-port/WoWLAN failures when URLs omit the port; NLE therefore forces an explicit port."
     stock_transport_suffix:
@@ -401,6 +414,7 @@ protocol_details:
       status: "unresolved"
       reported_examples: ["Diamond-2.6", "Display-2.8"]
       rule: "Parse and retain as opaque metadata only. Do not rewrite model, switch generation or use either example as a universal matcher."
+      stock_updater_note: "The stock Gen 2 5.9.4-5 image, the newest Gen 2 stock image found, limits itself to models Display-2.0 through Display-2.19 and requires at least version 4.5d1-a. That shows the stock updater's model naming, not the value sent in the entry form."
   request_identity:
     required_headers:
       Authorization: "Basic base64(userid:password); userid normally d.{serial}.{suffix}, with serial in the second dot-segment"
@@ -480,6 +494,13 @@ protocol_details:
         - "If timestamps are equal and nonzero, treat the bucket as synchronized regardless of revisions."
         - "If client_timestamp > server_timestamp, do not push; merge only a supplied read-only inline value under the host policy."
       zero_zero_clarification: "The ordered NLE rule deliberately handles client zero first, so zero/zero requests resync rather than comparing revisions or treating the values as ordinary equal timestamps."
+    nle_server_behavior:
+      scope: "Behavior of the pinned NLE server, not a thermostat requirement"
+      verification: "reported"
+      concurrent_limit: "At most 100 concurrent held subscriptions per device by default (configurable). Over the limit the server answers {\"objects\":[]} and closes."
+      failed_push_replay: "A push whose write fails on a broken connection is kept in memory and replayed to that device's next held subscription; it does not survive a server restart. A change made while no subscription is held is not buffered and is instead found by the timestamp comparison."
+      structure_bucket_first_send: "The structure bucket is sent once per serial per server process even if timestamps match."
+      unchanged_inline_update: "An inline subscribe update with unchanged values keeps its revision but gets a new timestamp, unlike PUT, where a duplicate preserves both."
   put_receipts:
     accepted_forms:
       objects_array: "{session, objects:[{object_key, base_object_revision|if_object_revision, value:{read-only fields}}]}"
@@ -539,6 +560,10 @@ local_access:
     `identify_only` means the protocol is documented for a future dedicated host
     integration, not that this repository operates one. Manual dial/on-device
     schedule behavior after cloud loss was not observed and is not claimed here.
+    A separate community project, unfr0zen (GPLv3,
+    https://github.com/unfr0zen/unfr0zen), states Gen 2 support through a
+    USB-installed on-device service offering MQTT, Matter and Zigbee. It is a
+    different route, not analysed or tested here and not covered by this profile.
 
 cloud:
   required: false
@@ -548,7 +573,7 @@ cloud:
 
 remaining_unknowns:
   - "Exact path suffix a Gen 2/5.9.x v7 thermostat appends to transport_url for subscribe, PUT and metadata GET; accepted NLE aliases do not settle it."
-  - "Whether/when the entry model field is Diamond-* versus Display-*; no model rewrite or universal matcher is justified."
+  - "Whether/when the entry model field is Diamond-* versus Display-*; no model rewrite or universal matcher is justified. The stock 5.9.4-5 updater names Gen 2 models Display-2.0 through Display-2.19, but that does not show what the entry form sends."
   - "Actual Gen 2/v7 Basic-auth username variants and presence of x-nl-weave-device-id; do not import v3 observations into this profile."
   - "The complete device-bucket field set and units on a real Gen 2 first-boot upload; only the small read-only subset declared here is covered."
   - "Live long-poll sleep/wake, timing, reconnect, offline queueing and low-battery behavior; loopback timing checks are not hardware evidence."

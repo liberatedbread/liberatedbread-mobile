@@ -58,7 +58,11 @@ device:
           message format, and the standard command set (get_prop, set_power,
           set_bright, set_rgb, set_hsv, set_ct_abx, start_cf/stop_cf,
           set_scene, set_music, set_default, cron). The cube-specific commands
-          are NOT in this document — those are community-recovered.
+          are NOT in this document — those are community-recovered. This
+          original link is recorded as offline; use the archived copy below.
+      - url: "https://web.archive.org/web/20160909063912/http://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf"
+        title: "Yeelight Wi-Fi Light Inter-Operation Specification (archived copy, 2016)"
+        covers: "The same document, as archived in September 2016."
     source_code: "https://github.com/VladFlorinIlie/YeelightMatrix"
     notes: >
       A hybrid: the baseline is vendor-published and authoritative; the
@@ -484,8 +488,9 @@ commands:
       string, including numeric properties: the vendor's example is
       {"id":1,"result":["on","","100"]}. Parse bright/ct/rgb/hue/sat/
       color_mode from their decimal strings only after checking for "".
-      An empty string means the requested property is unrecognized or not
-      applicable in the current mode; it is unavailable, not numeric zero.
+      An empty string means the requested property is unrecognized; it is
+      unavailable, not numeric zero. An inactive colour value is not
+      necessarily empty: color_mode says which of ct, rgb and hue/sat is valid.
     transport: "tcp-json"
     body: '{"id":1,"method":"get_prop","params":["power","bright","ct","rgb","hue","sat","color_mode","name"]}'
     example_body: '{"id":1,"method":"get_prop","params":["power","bright","ct","rgb","hue","sat","color_mode","name"]}'
@@ -503,14 +508,14 @@ commands:
         description: "Decimal-string colour temperature in K (the cube's exact range is unverified; the classic Yeelight range is 1700–6500); empty when unavailable."
       - name: "rgb"
         type: "string"
-        description: "Decimal-string 24-bit RGB colour (R<<16 | G<<8 | B), valid in RGB colour mode; empty in other modes, not 0x000000."
+        description: "Decimal-string 24-bit RGB colour (R<<16 | G<<8 | B), valid only when color_mode is 1; empty when unavailable, not 0x000000."
       - name: "hue"
         type: "string"
-        description: "Decimal-string hue 0–359, valid in HSV colour mode; empty in other modes."
+        description: "Decimal-string hue 0–359, valid only when color_mode is 3; empty when unavailable."
       - name: "sat"
         type: "string"
         unit: "%"
-        description: "Decimal-string saturation 0–100, valid in HSV colour mode; empty in other modes."
+        description: "Decimal-string saturation 0–100, valid only when color_mode is 3; empty when unavailable."
       - name: "color_mode"
         type: "string"
         description: "Decimal string: 1 = RGB, 2 = colour temperature, 3 = HSV; empty when unavailable."
@@ -800,7 +805,9 @@ local_access:
 helpful_urls:
   - title: "Yeelight Wi-Fi Light Inter-Operation Specification (vendor PDF)"
     url: "https://www.yeelight.com/download/Yeelight_Inter-Operation_Spec.pdf"
-    description: "The authoritative document for the baseline LAN protocol: discovery, TCP 55443 framing and the standard command set."
+    description: >
+      The authoritative document for the baseline LAN protocol: discovery, TCP 55443 framing and the standard command set.
+      This original link is recorded as offline; the archived copy is under openness.upstream_docs.
   - title: "Yeelight forum — CubeMatrix: set_segment_rgb parameters (topic 33649)"
     url: "https://forum.yeelight.com/t/topic/33649"
     description: "The community thread that worked out set_segment_rgb; also documents the unsolved per-LED brightness question in update_leds."

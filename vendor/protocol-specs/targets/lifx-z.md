@@ -13,13 +13,13 @@
 LIFX publishes machine-readable message definitions in [LIFX/public-protocol](https://github.com/LIFX/public-protocol) (`protocol.yml`). Every device listens on **UDP port 56700** for a 36-byte header plus a typed payload, all little-endian. There is no authentication — anything on the LAN can drive a strip. The byte-exact layout of the header and the control messages is transcribed into `device-specs/devices/lifx-z.yaml` under `payload_formats`, and `tests/test_lifx_spec.py` proves the spec reproduces its own example datagrams.
 
 ### Colour is HSBK; the strip is multizone
-Colour is HSBK (hue/saturation/brightness as full-`u16` channels, kelvin the white point). LIFX Z is a multizone strip — commonly eight zones — controlled either whole (`SetColor` 102) or per zone (`SetColorZones` 501 … `StateMultiZone` 506).
+Colour is HSBK (hue/saturation/brightness as full-`u16` channels, kelvin the white point). LIFX Z is a multizone strip — eight zones per 1 m segment, 16 on the 2 m kit, up to 80 per controller — controlled either whole (`SetColor` 102) or per zone (`SetColorZones` 501 … `StateMultiZone` 506).
 
 ### Discovery: a UDP broadcast, with mDNS as a weak fallback
 A `GetService` (type 2) broadcast to `255.255.255.255:56700` is answered by every LIFX device with a `StateService` (type 3) whose header carries the device MAC. Observed strips also advertise HomeKit HAP over mDNS (`_hap._tcp`, TXT `md=LIFX Z`), but `_hap._tcp` is shared across hundreds of HomeKit products, so it identifies a strip only weakly; the UDP broadcast is the reliable, vendor-specific signal.
 
 ### Onboarding is the fragile part, and it forks by firmware
-- **Original-generation firmware (v2.x):** joined to Wi-Fi over the deprecated access-point message family (`GetAccessPoints` 0x130 / `SetAccessPoint` 0x131 / `StateAccessPoint` 0x132) on the same UDP port 56700, over the strip's own open setup AP. The passphrase is sent in plaintext; the setup AP is the only transport protection. Documented in the spec's `setup` block; **not yet replayed against hardware.**
+- **Original-generation firmware (1.x on product id 31, 2.x on 32):** joined to Wi-Fi over the deprecated access-point message family (`GetAccessPoints` 0x130 / `SetAccessPoint` 0x131 / `StateAccessPoint` 0x132) on the same UDP port 56700, over the strip's own open setup AP. The passphrase is sent in plaintext; the setup AP is the only transport protection. Documented in the spec's `setup` block; **not yet replayed against hardware.**
 - **Matter/LCM3 firmware (Sept 2025+):** onboards over BLE via the vendor app, and taking the Matter update **decommissions the HomeKit/HAP integration** — those units stop advertising `_hap._tcp`, so discover them by UDP broadcast, and expect the legacy setup messages to be ignored.
 
 ## Device discovery signals

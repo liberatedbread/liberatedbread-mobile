@@ -37,7 +37,9 @@ has not.
   timer). The same EUROprog 2 app drives both, and they use the same UUID
   base, but the protocol is not the same. See
   [Telling the siblings apart](#telling-the-siblings-apart).
-- **Comet Zero Blue.** It is in neither vendor app's device list. Do not
+- **Comet Zero Blue.** It is not in EUROprog 2's device list or in the
+  analysed ET Blue 1.0.2, but ET Blue's Google Play listing named it as of
+  2026-11-01. That does not show it uses the same GATT table, so do not
   assume it speaks this protocol.
 - **Genius BLE100.** ET Blue drives it with the same Comet Blue UUIDs, so it
   probably shares this table. That is unverified.
@@ -179,6 +181,11 @@ published a GATT dump. Match characteristics by UUID, not by handle.
 - A non-zero write status is a wrong PIN.
 - Whether a wrong PIN produces an ATT error, a disconnect or both is not
   established. Nor is whether repeated wrong PINs lock the valve out.
+- rikroe's Home Assistant custom component reads the battery
+  (`47e9ee2c-47e9-11e4-8939-164230d1df67`) after the PIN write. It treats a
+  timeout of that read as a likely wrong PIN on Linux and ESPHome Bluetooth
+  backends. So check the write status, and also confirm the PIN with a gated
+  read such as this one.
 
 ### Temperature block (`47e9ee2b-47e9-11e4-8939-164230d1df67`)
 
@@ -240,6 +247,10 @@ mean, and write them all back.
 - rikroe reports that a holiday in progress reads back hour `128` in its
   start. The manual mentions six vacation profiles, but the valve exposes
   eight slots and every client addresses all eight.
+- rikroe's library (v1.4.0 and v2.0.0) writes nine `0x00` bytes when start
+  equals end, or when the temperature is below 8.0 °C or at or above 29.0 °C.
+  That is a client artefact, not a documented way to clear a slot. What the
+  valve does with it is unknown.
 
 ### Firmware update (role level only)
 
@@ -306,17 +317,29 @@ implementations.
     0. A second-hand unit carries its previous owner's PIN.
   - On older firmware the PIN write went out too soon after connecting. Wait
     1 s and retry.
+- **The PIN write seems to go through, but reading the battery times out.**
+  This is likely a wrong PIN on Linux and ESPHome Bluetooth backends,
+  according to rikroe's Home Assistant custom component.
 - **A name-filtered scanner does not find the valve.** EUROprog 2 matches
   only the exact name `Comet Blue` and applies no UUID filter, and a rebadge
   may advertise another name. Filter on service
   `47e9ee00-47e9-11e4-8939-164230d1df67` instead, with active scanning on.
 - **The valve turns OFF after a third-party client changed only comfort or
-  eco.** This is a defect in rikroe's library. When the setpoint is not
-  supplied, it leaves `0x00` instead of `0x80` in byte 1 of the temperature
-  block. rikroe's Home Assistant component says in a code comment that the
-  valve turns OFF otherwise, and its climate entity works around the defect
-  by always resending the setpoint. Send `0x80` in every field you are not
-  changing.
+  eco.** This is a defect in rikroe's library v1.4.0, fixed in v2.0.0. When
+  the setpoint is not supplied, v1.4.0 leaves `0x00` instead of `0x80` in
+  byte 1 of the temperature block. rikroe's Home Assistant custom component,
+  which pins v1.4.0, says in a code comment that the valve turns OFF
+  otherwise, and works around the defect by always resending the setpoint.
+  Send `0x80` in every field you are not changing.
+- **Offsets or schedules look wrong in a client built on rikroe's library
+  v1.4.0.** All three defects are fixed in v2.0.0.
+  - Positive temperature offsets are written undoubled and truncated
+    (+1.5 °C is sent as `01`, not `03`), so the valve gets too small an
+    offset. Negative offsets are right.
+  - Schedule periods 3 and 4 are displayed wrongly: period 2 is repeated as
+    period 3, period 3 is shown as period 4, and the real period 4 never
+    appears. The bytes on the valve are correct.
+  - A holiday that starts or ends on day 31 is rejected when read back.
 - **Switching to manual or auto mode also clears the child lock.** rikroe's
   mode switch writes flags byte 0 as `0x01` or `0x00` without reading it
   first, which drops bit 7. Do a read-modify-write instead.

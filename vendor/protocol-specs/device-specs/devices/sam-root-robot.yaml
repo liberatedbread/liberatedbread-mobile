@@ -135,7 +135,11 @@ device:
         color-sensor logical device is absent on RT0; no color-sensor command
         is declared here.
     - model: "RT1"
-      notes: "Identified by manufacturer robot type ASCII RT1."
+      notes: >
+        Identified by manufacturer robot type ASCII RT1. The vendor product
+        guide lists vertical magnetic-whiteboard operation (not magnetic
+        whiteboard paint) and the eraser as RT1 only; no eraser command is
+        declared here.
 
   setup:
     required: false
@@ -151,26 +155,26 @@ device:
         role: "primary"
         verified: false
         description: >
-          No account or credentials. Use the Root Identifier Service to find
-          candidates, accept only RT0/RT1 manufacturer types, connect, and
-          subscribe before writing. Start with main-board versions to confirm
-          that the unit speaks Root protocol 1.0–1.3.
+          No account or credentials. Scan for company ID 0x0600 manufacturer
+          data whose payload begins RT0 or RT1, connect, confirm the Root
+          Identifier Service is present, and subscribe before writing. Start
+          with main-board versions to confirm that the unit speaks Root
+          protocol 1.0–1.3.
         ble:
           protocol: "Root BLE protocol 1.0–1.3 over Nordic UART"
-          service_uuid: "48c5d828-ac2a-442d-97a3-0c9822b04979"
+          service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
           write_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
           read_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
           pairing_required: false
         steps:
           - action: "Power on the Root robot and keep it stationary for the initial read-only checks."
             actor: "user"
-          - action: "Scan for the Root Identifier Service and accept only an RT0 or RT1 manufacturer robot type."
+          - action: "Scan for company ID 0x0600 manufacturer data whose payload begins with ASCII RT0 or RT1."
             actor: "client"
             request:
               protocol: "ble_gatt"
-              service: "48c5d828-ac2a-442d-97a3-0c9822b04979"
               action: "Scan and inspect manufacturer data for company ID 0x0600"
-            expect: "Root Identifier Service plus manufacturer payload beginning RT0 or RT1; no Ci3 match."
+            expect: "Manufacturer payload beginning RT0 or RT1; no Ci3 match."
           - action: "Connect and discover GATT services without starting OS pairing."
             actor: "client"
             expect: "Root Identifier, Device Information and Nordic UART services are present."
@@ -199,8 +203,10 @@ device:
       description: >
         Do not present stop-and-reset, disconnecting BLE, or power-cycling as a
         factory reset. A new client does not need a reset because no bond or
-        owner credential is documented. The physical reset procedure, if any,
-        remains an open research question.
+        owner credential is documented. The vendor product guide's "hard
+        reset" is only a forced power-off: hold the power button for 10 seconds
+        to turn the robot off, then press it to turn the robot on again. The
+        guide does not say that this clears any stored state.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -211,7 +217,7 @@ device:
       steps:
         - action: "Disconnect the previous BLE central, including closing any app that is holding the connection."
           actor: "user"
-        - action: "Scan for the Root Identifier Service and the same RT0/RT1 manufacturer type, then connect."
+        - action: "Scan for the same RT0/RT1 manufacturer type, connect, and confirm the Root Identifier Service is present."
           actor: "client"
         - action: "Subscribe to robot TX before issuing another request; no factory reset is needed."
           actor: "client"
@@ -234,9 +240,12 @@ device:
       single_bond: false
       recovery: >
         If another client is holding the robot, disconnect it or close its app,
-        then reconnect and subscribe. No bond needs to be forgotten. A
-        power-cycle may drop a stale connection, but it is not a documented
-        factory reset and its effect on persistent settings is unestablished.
+        then reconnect and subscribe. No bond needs to be forgotten. To
+        power-cycle an unresponsive robot, hold the power button for 10 seconds
+        to turn it off, then press it to turn it on (vendor product guide).
+        That may drop a stale connection, but the guide does not say so; it is
+        not a documented factory reset and its effect on persistent settings is
+        unestablished.
     enter_pairing_mode:
       required: false
       notes: >
@@ -469,7 +478,8 @@ services:
           length and CRC before decoding. A response repeats the request's first
           three bytes; an unsolicited event uses the robot's own independent
           event counter, so never correlate solely on packet ID. Subscribe
-          before the first write to robot RX.
+          before the first write to robot RX. Upstream says the unsolicited
+          battery event is sent whenever the level drops by more than 10%.
 
 protocol_details:
   root_ble:
@@ -731,7 +741,7 @@ remaining_unknowns:
   - "Robot State byte order: upstream names an MSB (flags) and LSB (battery) byte but not which is sent first; flags at offset 0 is assumed."
   - "No owner advertisement/GATT dump or read-only packet exchange on current RT0/RT1 firmware exists here. All wire facts remain reported, and device.testing remains untested."
   - "The pinned source is from 2024 and calls Root protocol 1.3 current and 1.4 planned. Whether current SAM-supported firmware changed the Root protocol is unknown; query versions rather than assuming continuity."
-  - "No factory-reset procedure, persistent-state clearing list or maximum simultaneous-central count is established. Stop-and-reset is not a factory reset."
+  - "No factory-reset procedure, persistent-state clearing list or maximum simultaneous-central count is established. Stop-and-reset is not a factory reset, and the vendor guide documents the 10-second power-button hold only as a way to turn the robot off."
   - "The Robot State source diagram over-counts one bit while naming bump/touch/cliff flags, so this spec exposes only the low-seven-bit battery field and leaves individual flag masks undecoded."
   - "Upstream does not specify whether manufacturer data contains bytes after the three-character robot type; discovery therefore uses an RT0/RT1 prefix, not a whole-payload equality claim."
   - "Write-without-response requires host pacing but no interval is published. Use write with response until a safe interval is measured."
@@ -750,9 +760,10 @@ evidence:
     packet claim is imported into this spec. There was no hardware session or
     new capture.
   open_questions: >
-    Current firmware/protocol support, physical reset behavior, Robot State
-    flag masks, central exclusivity and write-without-response timing need an
-    RT0/RT1 owner with hardware. A safe next experiment needs only an
+    Current firmware/protocol support, whether any factory reset exists, what
+    the 10-second power-button hard reset clears, Robot State flag masks,
+    central exclusivity and write-without-response timing need an RT0/RT1 owner
+    with hardware. A safe next experiment needs only an
     advertisement/GATT dump and version/name/battery exchanges.
   artifacts:
     - type: "vendor_documentation"
@@ -760,6 +771,11 @@ evidence:
       url: "https://github.com/PoweredBySAM/sam-root-ble-protocol/blob/8bac987096e984cb472843f8180fef142171df70/README.md"
       obtained_via: "Official successor-hosted public repository"
       description: "Source for discovery, GATT, Root protocol versions, framing, IDs and the four declared operations. Create 3 and motion/update behavior were reviewed only to exclude them."
+    - type: "vendor_documentation"
+      artifact: "Root coding robot product information guide, rev 3.B (models RT0 and RT1)"
+      url: "https://raw.githubusercontent.com/PoweredBySAM/RootDocs/main/files/Root-Product-Info-Guide.pdf"
+      obtained_via: "Official successor-hosted RootDocs repository, 2026-11-25"
+      description: "Source for the power-button on/off and 10-second hard-reset actions and the RT1-only whiteboard and eraser notes. Not a source for any wire fact."
     - type: "public_implementation"
       artifact: "Root CRC reference and BLE example code at 8bac987096e984cb472843f8180fef142171df70"
       url: "https://github.com/PoweredBySAM/sam-root-ble-protocol/tree/8bac987096e984cb472843f8180fef142171df70"

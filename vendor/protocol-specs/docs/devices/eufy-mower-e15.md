@@ -61,15 +61,40 @@ blade and bystander warnings, physical STOP, app onboarding and app reset.
 4. Start observe-only. Enable control separately only after the safety gates
    below are implemented.
 
+**Export the credentials first.** Store the host, device ID and local key
+somewhere safe while the cloud still works and before any re-pair or reset. The
+vendor app keeps its copy in keystore-protected storage with platform backup
+disabled, and recovering the key from app files alone is unproven.
+
 The app factory-reset route is in the mower's settings under Advanced Settings,
 as documented in guide section 3.1. It is marked unverified by this project.
 Reset clears user data and is not a way to stop a mower. Re-pairing changes the
 local key, so retrieve and install the new key afterwards.
 
+The 78-page E15/E18 user manual (section 4.1) also documents panel button
+holds. This project has not tried them, and the manual does not state the
+starting power state or what confirms either reset:
+
+| Hold together | Time | Effect |
+|---------------|------|--------|
+| Start + Power | 5 seconds | Restore factory settings |
+| Home + Power | 2 seconds | Reset the Wi-Fi connection; effect on the local key is not documented |
+| Home + OK | 2 seconds | Child lock on/off, **not** a reset |
+
+Power alone for 2 seconds switches a running mower off. No LAN reset is known.
+
 The guide distinguishes Wi-Fi reconfiguration from full factory reset. Use the
 vendor flow for a router change and update the manually supplied host if
 needed. **Cloud loss prevents new onboarding and replacement-key retrieval; it
 does not stop an already-keyed LAN client.**
+
+The mower also has an LTE radio, which the manual says is used where Wi-Fi is
+weak or absent and for GPS anti-theft. LAN behavior while it is on cellular is
+untested.
+
+The YAML's `protocol_details.ble_observations` records the BLE service UUIDs
+and key exchange found by static analysis of the vendor app. They have not been
+seen on air, and no BLE client can be built from them yet.
 
 ## Persistent local session
 

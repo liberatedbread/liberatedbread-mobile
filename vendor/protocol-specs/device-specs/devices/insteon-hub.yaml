@@ -17,8 +17,11 @@
 #     hub v2 on 25105 with label credentials, recovery after the 2022 outage
 #   - Insteon support knowledge base: hub factory reset
 #   - Cisco Talos TALOS-2017-0483: firmware 1012 advisories
-# No vendor app was decompiled; nothing here was needed from one. Insteon
-# device addresses in examples (1A.2B.3C, 4D.5E.6F) are invented.
+#   - Static analysis of the 2017 "Insteon for Hub" Android app, 1.9.8: the
+#     Hub v1 HTTP path, its credentials and pages, and the app's use of the
+#     cloud relay for Hub v2. The app sold since 2020 was not examined.
+#   - FCC grants SBP22452 and SBP22422, and the 2245-222 owner's manual
+# Insteon device addresses in examples (1A.2B.3C, 4D.5E.6F) are invented.
 
 device:
   name: "Insteon Hub 2245-222 (Hub v2) and 2242-222 (Hub v1)"
@@ -64,8 +67,10 @@ device:
     the modem's replies come back through a 200-character hex ring buffer
     the client polls (`/buffstatus.xml`). Hub v1 (2242-222) is the same
     modem as a raw binary byte stream on TCP 9761, framed exactly like a
-    serial PLM. Both carry the same frames (payload_formats); only the
-    wrapper differs.
+    serial PLM. Hub v1 also has an HTTP interface with the same URL
+    grammar as Hub v2 and a smaller, 100-character buffer
+    (protocol_details.hub_v1_http). All of them carry the same frames
+    (payload_formats); only the wrapper differs.
 
     ADDRESSING. Every Insteon device has a fixed 3-byte address printed on
     its label (written 1A.2B.3C). Commands name the target by that address;
@@ -98,7 +103,9 @@ device:
       and, per KRKeegan's scan, also has 443 (HTTPS with an obsolete
       RC4-MD5 cipher and a self-signed certificate; nothing extra behind
       it), 23 and 992 open; telnet on 23 accepts a connection and answers
-      nothing. Hub v1 listens on TCP 9761. A request to `/index.htm` with
+      nothing. Hub v1 listens on TCP 9761, and also serves HTTP: try 25105
+      on a hub that was once set up with the Insteon app, and 80 on one
+      that was not (protocol_details.hub_v1_http). On Hub v2, a request to `/index.htm` with
       the label credentials returns the hub's type, firmware version and
       modem address, which identifies a hub positively once its address is
       known.
@@ -109,7 +116,10 @@ device:
       Assistant, openHAB, pyinsteon and insteon-mqtt all ask the user for
       the hub's IP address (and recommend a DHCP reservation), and no
       mDNS service or SSDP target has been reported for them. Find the hub
-      in the router's DHCP client list and enter its address.
+      in the router's DHCP client list and enter its address. The 2017
+      vendor app (1.9.8) has no LAN discovery for hubs either: it takes
+      their addresses from the owner's cloud account. The current app was
+      not examined.
     static_ip_required: true
 
   variants:
@@ -139,8 +149,9 @@ device:
     notes: >
       The hub needs no app or account to come up on the LAN: it is wired
       to Ethernet and takes an address by DHCP. The local credentials are
-      the username and password printed on the hub's label (Hub v2); Hub v1
-      needs none. Devices then have to be linked to the hub, which is
+      the username and password printed on the hub's label (Hub v2). Hub v1
+      needs none on TCP 9761; its HTTP interface does use Basic auth
+      (protocol_details.hub_v1_http). Devices then have to be linked to the hub, which is
       ordinary Insteon linking with Set buttons and no server involved.
     methods:
       - type: "wired"
@@ -263,10 +274,15 @@ device:
         The hub is wired; no Wi-Fi passphrase is involved. The label
         credentials are sent as HTTP Basic auth in clear text on every
         request. Hub v1's TCP 9761 stream has no authentication at all.
+        Its HTTP interface is different: the 2017 vendor app expects user
+        `admin` with the hub's Insteon ID (six hex digits, no dots) as the
+        password, and replaces that pair with random values it keeps in the
+        owner's cloud account. A Hub v1 once set up by the app may
+        therefore refuse the default pair over HTTP.
 
   pairing:
     # Answered for Hub v2, the current hardware. Hub v1 (2242-222) has no
-    # gate at all; see notes.
+    # gate on TCP 9761, but its HTTP interface uses Basic auth; see notes.
     required: true
     confidence: "medium"
     security_mode: "app_layer"
@@ -292,7 +308,11 @@ device:
         do share one 200-character reply buffer, though, and every
         successful send clears it (protocol_details.hub_v2_http.send_clears_buffer).
         Two clients polling the same hub therefore lose each other's
-        replies. Whether Hub v1 accepts more than one TCP 9761 connection is
+        replies. The 2017 vendor app (1.9.8) reaches Hub v2 only through the
+        cloud relay, never over the LAN, but it reads and clears the hub's
+        buffer that way, so it may still disturb a LAN client; that both
+        paths share one buffer is likely but untested, and the current app
+        was not examined. Whether Hub v1 accepts more than one TCP 9761 connection is
         not documented.
     unpair:
       supported: true
@@ -301,9 +321,13 @@ device:
       notes: >
         There is one shared credential rather than one per client, so
         revoking access means changing it. The hub's /1?L=<user>=1=<password>
-        URL does this (reported by srveit, not cross-checked here), as does
-        the Insteon app. Every client then needs the new pair. Hub v1 has
-        nothing to revoke.
+        URL does this on Hub v2 according to srveit. The 2017 vendor app
+        sends the same URL to Hub v1, but changes the Hub v2 pair with a
+        command over the cloud relay, and whether that also changes the
+        login on port 25105 is unconfirmed. insteon-mqtt's documentation
+        disagrees with both, saying the Hub v2 label values cannot be
+        changed. After a change every client needs the new pair. Hub v1's
+        TCP 9761 stream has nothing to revoke.
     enter_pairing_mode:
       required: false
       notes: >
@@ -314,7 +338,9 @@ device:
       sent in clear on every request (setup method "Plug in Ethernet and
       read the label credentials"; a 401 means they are wrong). Hub v1's
       TCP 9761 modem stream has no authentication. Anything that can reach
-      the port can drive it. Neither needs the Insteon cloud or a
+      the port can drive it. Hub v1's HTTP interface is gated by Basic
+      auth, with the credentials described in
+      protocol_details.hub_v1_http. Neither hub needs the Insteon cloud or a
       subscription. That is why hubs kept working locally through the
       April 2022 outage. Linking Insteon devices to the hub is a different
       pairing: Set buttons, or start_all_linking, as described in setup
@@ -346,8 +372,8 @@ protocol_details:
       sending it — and anything unread before the send is lost. Read the
       buffer before sending if unsolicited traffic matters.
     buffer_read: >
-      GET /buffstatus.xml returns an XML document whose BS element holds
-      202 hex characters: a 200-character ring of hex ASCII (100 bytes of
+      GET /buffstatus.xml returns <response><BS>...</BS></response>, whose
+      BS element holds 202 hex characters: a 200-character ring of hex ASCII (100 bytes of
       modem output) followed by two hex characters giving the position
       (0x00-0xC8, in characters) just past the last character written.
       Writes run left to right and wrap from the end of the ring back to
@@ -363,15 +389,91 @@ protocol_details:
     other_commands: >
       /0?<cmd><group>=I=0 is the hub's group/IM shortcut form (developer
       guide): pyinsteon starts linking with /0?09<group decimal>=I=0 and
-      cancels with /0?08=I=0; /1?L=<user>=1=<password> changes the local
-      credentials (srveit); /sx.xml?<address>=<cmd1><cmd2> is a
-      synchronous status page some clients use. These are reported, not
-      cross-checked here.
+      cancels with /0?08=I=0. Those two are the only short forms with a
+      Hub v2 source; the full list is in hub_v1_http.group_short_forms and
+      is unproven on Hub v2, where the modem command 02 61 <group> <cmd1>
+      <cmd2> sent through /3? is the documented way to drive a group.
+      /1?L=<user>=1=<password> changes the local credentials (srveit; see
+      pairing.unpair). /sx.xml?<address>=<cmd1><cmd2> is a synchronous
+      status page some clients use; its reply is described in
+      hub_v1_http.direct_command_page and is not confirmed on Hub v2.
+      These are reported, not tested here.
     strong_nak_heuristic: >
       When the modem is overloaded the buffer can fill with repeated 15
       (NAK) bytes; pyinsteon treats nine or more "15" pairs as a NAK of the
       last command sent and re-sends it.
     talos_note: "Firmware 1012/1013 advisories: see device.security_advisory."
+  hub_v1_http:
+    verification: "reported"
+    basis: >
+      SmartLabs' Hub Developer's Guide (2013) for the /3?, /0?, /1?XB and
+      /buffstatus.xml URLs, and static analysis of the 2017 vendor app
+      (1.9.8) for the rest. The app's branch covers every hub older than
+      Hub v2, so some pages may be inherited from the earlier SmartLinc
+      controller. Nothing here has been exercised on a 2242-222.
+    port: >
+      Not fixed. The guide's examples give no port (so 80), apart from one
+      remote example on 8000. The vendor app falls back to 80 and, during
+      setup, moves a hub it finds on 80 to 25105, or to another port when
+      the router's UPnP mapping gives one. Try 25105 on a hub once set up
+      with the app and 80 on one that was not. That 80 is the factory
+      default is inferred, not stated.
+    auth: >
+      HTTP Basic. The guide does not mention authentication. The vendor app
+      first tries user `admin` with the hub's Insteon ID as the password
+      (six hex digits, no dots, e.g. 4D5E6F), then sets a random
+      10-character username and password and saves them in the owner's cloud
+      account. A 401 to the default pair probably means that has happened.
+    send_and_read: >
+      Same grammar as Hub v2: GET /3?<hex>=I=3 sends a whole modem frame,
+      GET /buffstatus.xml reads the replies as
+      <response><BS>...</BS></response>, and GET /1?XB=M=1 clears the
+      buffer. The vendor app sends these as HTTP/1.0.
+    buffer: >
+      Up to 100 hex characters (50 bytes of modem output), half of Hub v2's.
+      Whether it ends with a write-position byte as Hub v2's does is not
+      stated anywhere, so do not apply payload_formats.HubBuffer to it.
+    group_short_forms: >
+      GET /0?<cmd><group>=I=0 commands a whole ALL-Link group (scene). <cmd>
+      is two hex digits: 11 on, 12 fast on, 13 off, 14 fast off, 09 enter
+      linking mode, 0A enter unlinking mode; /0?08=I=0 cancels either.
+      <group> is DECIMAL: /0?1101=I=0 turns group 1 on and /0?13182=I=0
+      turns group 182 off. For 0A the sources disagree: the guide writes
+      group 239 as /0?0A239=I=0, while the vendor app sends the group as two
+      hex digits, which differs from 10 upwards; prefer the guide.
+      /0?17<group>=I=0=1 starts ramping a group up and /0?17<group>=I=0=0
+      starts ramping it down (vendor app only). /4?<cmd><group>=I=4 with
+      <cmd> 11, 12, 13 or 14 runs a scene's stored custom on or off command
+      instead (vendor app only).
+    direct_command_page: >
+      GET /sx.xml?<address>=<cmd1><cmd2>, all hex, sends a direct command
+      and returns the device's answer in the HTTP reply instead of the
+      buffer: an element <X D="<id><flags><cmd1><cmd2>"> with 6 + 2 + 2 + 2
+      hex digits. The id is read as the answering device's; the app skips
+      it. (flags & 0xA0) == 0xA0 means NAK. As in a 0x50 ACK, cmd2 carries
+      the level (0x00-0xFF) after a status request.
+    pages: >
+      /network.htm: HTML with the hub's name, Insteon ID, versions, MAC,
+      IP address, port, gateway, netmask and DHCP state.
+      /Linkstatus.xml: the Insteon ID of the last linked device, 000000 when
+      there is none. /b.xml?01=<page>=F, page as two decimal digits: a
+      device status table made of S elements whose D attribute holds either
+      a key (address and group as dotted hex, e.g. 1A.2B.3C.01) or, paired
+      with it in order, a hex flags byte (0x02 on, 0x04 off, 0x10
+      entry used, 0x20 alert). None of these is confirmed on Hub v2.
+    settings_writes: >
+      /1?MY=<name>=1 names the hub. /1?L=<user>=1=<password> changes the
+      Basic auth pair. /2?N=2=2=<ip>=<gateway>=<netmask>=<dhcp true or
+      false>=<port> rewrites the network settings; a wrong value can make
+      the hub unreachable over the LAN, so read /network.htm first and
+      treat it as an advanced write. /2?S<n>=... writes a scene's timer slot
+      and /2?C<n>=... its custom on/off commands; neither format is
+      transcribed here.
+  firmware_update: >
+    The 2245-222 owner's manual says the hub updates its firmware by itself
+    and that the app can check for updates. The 2017 vendor app can also
+    tell a Hub v2, through the cloud relay, which host and path to fetch an
+    image from. No LAN route for sending firmware to the hub was found.
   hub_v1_tcp:
     port: 9761
     framing: >
@@ -528,7 +630,7 @@ payload_formats:
       - "For 0x62 read the flags byte (offset 5) before deciding the length."
       - "An unknown command byte means the stream is out of step: discard to the next 0x02."
   HubBuffer:
-    description: "Hub v2's /buffstatus.xml BS element: 200 hex characters of ring buffer plus a 2-hex-digit position."
+    description: "Hub v2 only: the BS element of /buffstatus.xml (<response><BS>...</BS></response>), 200 hex characters of ring buffer plus a 2-hex-digit position. Hub v1's buffer is 100 characters and its layout is not known beyond that (protocol_details.hub_v1_http)."
     parse_rules:
       - "Take the text of the BS element and strip whitespace; discard a read whose length is odd."
       - "The last two characters are the position (hex) just past the newest character written; the first 200 are the ring."
@@ -553,7 +655,7 @@ http_endpoints:
     name: "Read reply buffer"
     status: "unverified"
     description: >
-      Hub v2. Returns XML with a BS element: 200 hex characters of ring
+      Hub v2. Returns <response><BS>...</BS></response>: 200 hex characters of ring
       buffer and a 2-hex-digit write position. Poll every ~0.5 s. See
       payload_formats.HubBuffer.
   - method: "GET"
@@ -845,16 +947,41 @@ evidence:
     status from SiliconANGLE (2022-04-18), TechHive/Review Geek (servers
     back, June 2022), CNX Software (2022-06-12) and insteon.com (Hub 2
     on sale, copyright 2026, fetched 2026-10-18).
+  static_analysis: >
+    The 2017 Android app "Insteon for Hub" 1.9.8 was read for the Hub v1
+    HTTP interface: port handling, default credentials, group short forms,
+    the direct-command reply and the hub's settings pages. It also shows
+    that this version drives Hub v2 only through the cloud relay and has no
+    LAN discovery for hubs. The app Insteon Technologies ships now was not
+    examined. The <response><BS> wrapper is matched by this app on Hub v1
+    and stripped by pyinsteon on Hub v2.
+  fcc: >
+    FCC ID SBP22452 is the 2245-222 (granted 2014-08-19; the owner's manual
+    prints it) and SBP22422 the 2242-222 (granted 2012-09-27). Both are
+    Part 15C grants for 914.9-915.1 MHz.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.insteon.insteon3 v1.9.8 (versionCode 236)"
+      sha256: "35f819cd2d5086f67bd1bd57f7686dbd7e4be41fa5b9fc26aa5054de05daaa1d"
+      description: "Hub v1 HTTP interface; Hub v2 only through the cloud relay."
+    - type: "vendor_documentation"
+      artifact: "INSTEON Hub Developer's Guide for the 2242-222 (2013), also bundled in the pyinsteon repository under docs/dev_guides/PLM-HUB"
+      sha256: "0b2ec31e7a0b110261d54906f357e5704ec3c1c686402ead220923c51fe2d018"
+      description: "URL forms, decimal group numbers and the 100-character buffer (page 7)."
+    - type: "fcc_filing"
+      artifact: "FCC ID SBP22452"
+      description: "2245-222, granted 2014-08-19."
+    - type: "fcc_filing"
+      artifact: "FCC ID SBP22422"
+      description: "2242-222, granted 2012-09-27."
   open_questions: >
-    Whether Hub v1 (2242-222) also serves the HTTP /3? interface (the
-    2013 developer guide describes one, with a 100-character buffer, but
-    every current client uses TCP 9761 for it); whether firmware released
-    by Insteon Technologies after 2022 changed anything on 25105; the
-    exact XML wrapper of buffstatus.xml beyond the BS element; whether the
-    modem's address appears in a fixed place on /index.htm.
+    Whether firmware released by Insteon Technologies after 2022 changed
+    anything on 25105; whether the modem's address appears in a fixed
+    place on /index.htm; whether Hub v1's 100-character buffer carries a
+    write-position byte.
 
 remaining_unknowns:
-  - "Hub v1 HTTP: the developer guide describes a /3? HTTP interface with a 100-character buffer on the 2242-222, but no current client uses it and its port is not stated; this spec binds Hub v1 only through TCP 9761 (protocol_details.hub_v1_tcp)."
+  - "Hub v1 HTTP has not been exercised on hardware. The 2013 developer guide and the 2017 vendor app agree that the 2242-222 serves /3?, /0? and /buffstatus.xml (protocol_details.hub_v1_http), on port 80 or on 25105 once the app has set it up, but the factory port is inferred. The commands and entities here are bound to Hub v2; current open-source clients use TCP 9761 for Hub v1 (protocol_details.hub_v1_tcp)."
   - "Post-2022 firmware: Insteon Technologies ships hubs again (insteon.com, 2026). Whether newer firmware keeps the 25105 API unchanged is not confirmed by a dated source; HA/openHAB users report it working."
   - "Schema gaps: no command transport carries raw binary over TCP (Hub v1), and no parameter encoding says 'two uppercase hex digits', so light_on's level is a two-character string a client must format itself."
   - "No dimmer or switch entities are declared. `instances` needs a state_command whose JSON reply is keyed by child id, and this hub's children come from walking binary All-Link Database records (get_first_link, then get_next_link until NAK, one 0x57 record per link) while state arrives as cmd2 of a 0x50 ACK in the buffer. Until the schema can express that, a per-device light (light_on_full, light_off, light_on, status_request with the device address) is something a client builds by hand from the commands above."

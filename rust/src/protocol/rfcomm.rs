@@ -796,12 +796,17 @@ impl ClassicSpec {
                 known.extend(response.and_then(|r| known_frame(name, r)));
                 commands.push(stream_command(name, command, response));
             }
-        } else if let Some(from) = serial.get("commands_from") {
+        }
+        // A Classic device borrows them too, where its stream takes the
+        // commands of a Low Energy relative: OBDLink's MX+ does.
+        if let Some(from) = serial.get("commands_from") {
             let shared = text(from, "characteristic")
                 .and_then(|uuid| spec.find_characteristic(uuid))
                 .and_then(|(_, c)| c.commands.as_ref());
             for (name, command) in shared.into_iter().flatten() {
-                commands.push(stream_command(name, command.clone(), None));
+                if commands.iter().all(|c| c.name != *name) {
+                    commands.push(stream_command(name, command.clone(), None));
+                }
             }
             if framing.text {
                 for (name, command) in obd_requests(&raw.obd) {

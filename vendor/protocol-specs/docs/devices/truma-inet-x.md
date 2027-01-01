@@ -25,26 +25,50 @@ frames to the other.
 
 | Role | UUID |
 |---|---|
-| Advertised service | `fc310001-f3b2-11e8-8eb2-f2801f1b9fd1` |
+| Advertised service, iNet X panel (reported) | `fc310000-f3b2-11e8-8eb2-f2801f1b9fd1` or `fc310001-f3b2-11e8-8eb2-f2801f1b9fd1` |
+| Advertised service, iNet X Panel 2 (reported) | `fc310006-f3b2-11e8-8eb2-f2801f1b9fd1` |
+| Advertised service, model unknown (app analysis only) | `fc310002-f3b2-11e8-8eb2-f2801f1b9fd1`, `fc310005-f3b2-11e8-8eb2-f2801f1b9fd1` |
 | Main service | `fc314000-f3b2-11e8-8eb2-f2801f1b9fd1` |
 | Control | `fc314001-f3b2-11e8-8eb2-f2801f1b9fd1` |
-| Request/write | `fc314002-f3b2-11e8-8eb2-f2801f1b9fd1` |
+| Request (write without response) | `fc314002-f3b2-11e8-8eb2-f2801f1b9fd1` |
 | Data/notification | `fc314003-f3b2-11e8-8eb2-f2801f1b9fd1` |
 | Optional additional notification | `fc314004-f3b2-11e8-8eb2-f2801f1b9fd1` |
 | Software revision | `00002a28-0000-1000-8000-00805f9b34fb` |
 
-The name prefix is `Truma iNetX`, possibly only in a scan response. Community
-evidence reports a rapidly rotating resolvable private address: **do not persist
-the MAC or weaken host privacy**.
+A panel advertises one of these services. The value does not reliably tell the
+retail model, and which one an iNet X Pro uses is not established. `fc310003`
+and `fc310004` belong to the separate iNet X Interface products and are left out.
+
+The reported name is `Truma iNetX-<6 hex digits>`, the digits being the last
+three bytes of the panel's identity address, so the full name separates panels.
+It may arrive only in a scan response, which needs an active scan. Community
+evidence reports a resolvable private address that rotates every few minutes:
+**do not persist the MAC or weaken host privacy**.
 
 Pairing is reported as Just Works, accepted only in the panel's add-device mode,
-with about four bond slots. Open that mode on the panel, scan by name/service,
-bond, then subscribe to control and data. No passkey is reported. This was not
-replayed by the project.
+with about four bond slots. Find the panel by name with an active scan first,
+then open add-device mode on the panel, connect and bond while it is open, and
+subscribe to control and data. The order matters: a first-generation panel in
+add-device mode is reported to send its service UUID but no name (a Panel 2
+keeps its name), so match an already armed panel by service UUID. No passkey is
+reported. This was not replayed by the project.
+
+The vendor manuals for both panel generations say up to 3 mobile devices can be
+connected at once. A full stored-device list is reported to reject new bonds
+silently. If a new bond fails, check that list for a full list or a stale entry
+first, then power-cycle the panel. Stored devices are managed on the panel or,
+reportedly, in the vendor app; the exact menu path is not established.
 
 Rejoin with an existing bond and rediscover by name/service rather than MAC. A
 new client needs a free add-device slot. Do not clear bonds or factory reset to
-make telemetry work; no reset or standalone-unpair procedure is established.
+make telemetry work; no reset procedure is established.
+
+After a dropped link the panel may accept connections and drop them again
+(HCI `0x3e`) before encryption, for up to about 15 minutes. It is reported to
+recover without a power-cycle, so retry with backoff. Put a timeout on every
+write and on session startup. After a host reboot, allow about 90 seconds before
+treating silence as a fault.
+
 Host-specific Linux/ESPHome reports are troubleshooting evidence, not a blanket
 claim that an adapter cannot work.
 
@@ -156,8 +180,9 @@ appeared at `0406`. Discover `Devices` and refresh device-supplied enums/ranges.
 | `GasBtl.FillLevelW` | Gas contents | Kilograms on one reported LevelControl installation |
 | `GasBtl.RemTime` | Unresolved raw value | Keep unitless; remaining-time interpretation not substantiated |
 
-Redact `CertThumb`, `Muid`, `SerialNr`, `UniqueID`, `UserName`, `Uuid`, real
-MACs, labels, raw identity responses and account data from diagnostics.
+Redact the advertised name (its suffix is part of the hardware address),
+`CertThumb`, `Muid`, `SerialNr`, `UniqueID`, `UserName`, `Uuid`, real MACs,
+labels, raw identity responses and account data from diagnostics.
 
 ## Firmware and remaining validation
 
@@ -166,8 +191,9 @@ transport is specified here. The first-generation operating guide reports a
 fallback to the last installed software after an update failure, but wrong-image
 and interrupted-transfer behavior still needs model-specific evidence.
 
-Open items are live pairing/encryption, Panel 1/Panel 2 inventory, completeness
-of the reduced strict-read sequence, ATT/MTU fragmentation, per-parameter
+Open items are live pairing/encryption, the rest of the Panel 1/Panel 2
+inventory, the service UUID an iNet X Pro advertises, completeness of the
+reduced strict-read sequence, ATT/MTU fragmentation, per-parameter
 scales/sentinels and optional remote-module behavior. Upstream build/lint/70
 tests and nine synthetic transport checks passed; they are not hardware proof.
 

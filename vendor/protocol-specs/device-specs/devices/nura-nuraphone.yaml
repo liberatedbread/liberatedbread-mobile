@@ -157,7 +157,19 @@ device:
           - action: "Use an owner-authorized existing Nura account and a reviewed relay client; do not disable TLS validation or reuse another person's credentials."
             actor: "user"
             expect: "The vendor service, not a self-hosted substitute, authorizes recovery."
-          - action: "Relay the server-provided encrypted actions to the headset until the service ends the exchange; accept only a final 16-byte device key."
+          - action: "Open an app session, log in by emailed code, then validate the token to obtain the user session id."
+            actor: "client"
+            expect: "An authenticated owner session with a user session id."
+          - action: "Send the end-to-end session start request with the headset serial, firmware version, maximum packet length and user session id."
+            actor: "client"
+            expect: "Server-issued actions of type 'u' (unencrypted GAIA) and/or 'r' (server-encrypted), optionally naming a continuation."
+          - action: "Send each 'u' action as unencrypted GAIA. Send each 'r' payload under a raw command chosen by its a (authenticated) and m (bulk) flags: 0x0009 (a=0,m=0), 0x1009 (a=0,m=1), 0x0008 (a=1,m=0) or 0x1008 (a=1,m=1)."
+            actor: "client"
+            expect: "One headset reply per action. 'r' payloads are encrypted by the server, not with the device key."
+          - action: "Return the replies to the continuation the server named. For 'u' send e=false, a=false, m=false and b = vendor, raw command and payload including the status byte. For 'r' send e=true, a and m derived from the reply's command, and b = payload without the status byte."
+            actor: "client"
+            expect: "Repeat relay and return for each continuation until the server names none; do not assume a fixed number of stages."
+          - action: "Accept only a returned device key that decodes to exactly 16 bytes."
             actor: "client"
             expect: "Store that key securely and use a fresh local nonce thereafter. Account tokens are not the device key."
           - action: "Disconnect the backend relay and verify local battery access before depending on offline operation."
@@ -357,7 +369,20 @@ protocol_details:
     version: "4.5.4 (build 1410)"
     evidence: "Static app review only; no active-session, firmware, backup-restore or hardware behavior was exercised."
     offline_gates:
-      scope: "Official-app offline-mode offering and new offline connection establishment only. Neither gate is a demonstrated active-session timer or firmware lease; the reviewed third-party local-connect path does not evaluate them."
+      scope: "Official-app offline-mode offering and new offline connection establishment only. None of these gates is a demonstrated active-session timer or firmware lease; the reviewed third-party local-connect path does not evaluate them. Nura-Windows separately asks for re-provisioning after 30 days on units the host has marked as NuraNow; that is client policy, is not auto-detected, and does not gate its local-connect path."
+      firmware_minimum:
+        controls: "Whether a new offline connection may proceed; checked before the stored key and last-online age"
+        predicate: "firmware_version >= 500"
+        minimum_firmware_version: 500
+        below_minimum: "The app refuses the offline connection with an unsupported-firmware error"
+        notes: "Original Nuraphone only; firmware 606 passes. NuraLib publishes 1000 for this limit, which matches the app's undecoded integer constant: compiled Dart stores small integers doubled, so 1000 is really 500. A client that copied 1000 would wrongly reject firmware 606."
+        test_vectors:
+          - {name: "One below the minimum", firmware_version: 499, accepted: false}
+          - {name: "Exactly the minimum", firmware_version: 500, accepted: true}
+          - {name: "Firmware 606", firmware_version: 606, accepted: true}
+      stored_state:
+        controls: "Whether a new offline connection may proceed"
+        requires: "A stored device key and a stored last-online value; if either is missing the app refuses the offline connection, so an online connection is needed first"
       token_expiry:
         controls: "Whether offline mode is offered"
         predicate: "token_expiry > now"
@@ -379,6 +404,12 @@ protocol_details:
           - {name: "One microsecond before 31 days", age_microseconds: 2678399999999, accepted: true}
           - {name: "31 days exactly", age_microseconds: 2678400000000, accepted: false}
           - {name: "Future timestamp", age_microseconds: -1, accepted: true}
+    online_key_delivery: >
+      On every online connection the app takes both the device key and the session
+      nonce from the server's response and overwrites its stored key before
+      authenticating to the headset. That the key stays the same across sessions
+      is reported only by the Nura-Windows README; rotation is neither shown nor
+      ruled out. Re-verify an exported key after any later online use of the app.
     storage:
       normal: "The key and last-online value use Keystore-backed EncryptedSharedPreferences and are non-portable; a raw secure preferences file is not an owner export."
       fallback: "A rare exception path may write/read the key in separate ordinary plaintext SharedPreferences. Attempted secure-storage deletion does not clear that separate file, so a prior plaintext fallback may survive and remain usable; trigger frequency and deletion success are unknown."
@@ -552,7 +583,7 @@ protocol_details:
             - {offset: 1, length: 1, name: "lpf_raw", type: "uint8", unit: "raw"}
             - {offset: 2, length: 1, name: "gain_raw", type: "uint8", unit: "raw"}
           level_table: {-2: [0, 4, 0], -1: [0, 4, 1], 0: [0, 4, 2], 1: [1, 2, 2], 2: [2, 2, 2], 3: [3, 0, 2], 4: [4, 0, 2]}
-          notes: "[drc_raw, lpf_raw, gain_raw] per level. Jura (firmware-606 codecs), NuraLib and OpenNura publish the same seven triplets at their pinned revisions. Negative levels lower gain_raw at the neutral DRC/LPF; positive levels raise drc_raw and lower lpf_raw."
+          notes: "[drc_raw, lpf_raw, gain_raw] per level. The official Android 4.5.4 app, NuraLib, OpenNura and Jura's Swift client carry these seven triplets. Jura's Python codecs list other values at four levels: -2 [0,6,2], -1 [0,5,2], +1 [1,3,2] and +3 [3,1,2]. Jura's command registry records firmware-606 set and readback only at 0, +2 and +4, where all sources agree. Negative levels lower gain_raw at the neutral DRC/LPF; positive levels raise drc_raw and lower lpf_raw."
       immersion_set:
         upstream_status: "CONFIRMED"
         verification: "reported"
@@ -712,21 +743,26 @@ evidence:
     profiles are removed but does not answer control-key persistence. Both URLs
     resolved during spec preparation.
   official_app_static_review: >
-    Official Android 4.5.4 (build 1410) supplied the token-offering and exact
-    last-online-age gates, pre-authentication timestamp write, secure/plaintext
-    preference behavior, and local selection/delete paths. These are host-side
+    Official Android 4.5.4 (build 1410) supplied the token-offering, offline
+    firmware-minimum and exact last-online-age gates, online key delivery,
+    pre-authentication timestamp write, secure/plaintext preference behavior,
+    the seven-level immersion table, and local selection/delete paths. These are host-side
     reported boundaries, not demonstrated active-session timers, firmware leases
     or new enrollment/profile-delete capabilities.
   negative_findings: >
     No public offline persistent-key setter or replacement provisioning backend was
     established. Firmware-606 fit data is a static placeholder and capsense can
     poison a session by never answering. No firmware image or current-backend
-    success is claimed.
+    success is claimed. Official Android 4.5.4 has a stored API-base override with
+    no host allowlist or HTTPS check where it is read, and no Nura-specific
+    certificate pin was found. How to set it in a release build, and whether
+    cleartext or a private CA is accepted, are unresolved; with no replacement
+    backend, this is not a working self-hosting or key-recovery route.
   open_questions: >
     Reset key/bond behavior, other firmware, exact SDP/A2DP behavior, hearing-signature
-    frequencies, raw cable/EU/charger/NTC fields, immersion triplets on firmware
-    other than 606 and
-    long-term settings persistence. Official token lifetime, active-session or
+    frequencies, raw cable/EU/charger/NTC fields, immersion triplets at levels
+    -2, -1, +1 and +3 on firmware 606 and at every level on other firmware, key
+    stability across online sessions, and long-term settings persistence. Official token lifetime, active-session or
     firmware expiry enforcement, plaintext-fallback triggers and local-delete
     UI/runtime outcomes remain unverified.
   artifacts:
@@ -750,6 +786,7 @@ evidence:
 remaining_unknowns:
   - "Whether factory reset preserves or rotates the device key and every Classic bond; no offline re-enrollment route is known."
   - "Behavior on firmware other than 606 and all other Nura models; no cross-model opcode should be sent speculatively."
+  - "Immersion levels -2, -1, +1 and +3 have no specific firmware-606 readback record for the listed triplets; read back after setting them."
   - "Exact hearing-signature frequency points and raw cable/EU-attenuation/charger/NTC semantics; NTC voltage is not temperature."
   - "Current backend account/key recovery success, official iOS BLE transport, A2DP conflict frequency and multi-client limits."
   - "Which settings survive reboot, firmware update, reset or model migration; no portable preference export is claimed."

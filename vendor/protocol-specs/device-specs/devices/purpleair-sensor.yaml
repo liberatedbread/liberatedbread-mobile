@@ -5,7 +5,10 @@
 # Sources: live hardware 2026-08-14 (PA firmware 7.02, hardware 2.0,
 # BME280 + PMSX003 laser counter) + the device's own served config page
 # (authoritative field labels, from firmware). Cross-referenced with the
-# Home Assistant local PurpleAir community integrations.
+# Home Assistant local PurpleAir community integrations and PurpleAir's own
+# community articles (local JSON fields, status indicators, serial output,
+# Wi-Fi setup), which are the source for anything marked as documented rather
+# than seen.
 
 device:
   name: "PurpleAir Air Quality Sensor (PA-I / PA-II family)"
@@ -93,8 +96,23 @@ device:
 
     Cloud dependency: none for local reads. The status_* flags report whether
     the device is currently reaching pool.ntp.org (NTP), googleapis (LOC),
-    update.purpleair.com (UPD), purpleair.com (PAA) and ThingSpeak (TSA/TSB),
-    but a device with all of those failing still serves /json locally.
+    update.purpleair.com (UPD), purpleair.com (PAA) and up to two optional
+    third-party data processors (3RD), but a device with all of those failing
+    still serves /json locally. The ThingSpeak flags (TSA/TSB/TSS) are
+    deprecated: PurpleAir says to ignore them, and on some sensors they may
+    show green regardless of connection.
+
+    MODELS (PurpleAir documentation; only a hardware 2.0 unit was tested
+    here): hardwareversion 1.0 is the first devices, 2.0 the Classic and PA-I
+    Indoor, 3.0 the Touch, Flex and Zen. The PurpleAir Pixel is out of scope:
+    it is a standalone, non-IoT device with no Wi-Fi setup, so none of this
+    spec applies to it.
+
+    USB SERIAL (PurpleAir documentation, not exercised here): the Wi-Fi models
+    also print readings on USB serial. One laser counter reports each second,
+    five reports from channel A and then five from channel B, and every 2
+    minutes the sensor prints the averaged data as a JSON object, a CSV header
+    and a CSV row. The baud rate and line settings are not documented.
   identification:
     default_port: 80
 
@@ -131,8 +149,10 @@ device:
       "PurpleAir-XXXX" and its /config page; that is a one-time flow, not
       required for local reads afterward.
     methods:
-      - type: "ble_direct"
-        description: "Not applicable — this is a Wi-Fi/HTTP device. Local read is a plain GET; see steps."
+      - type: "none"
+        name: "Read an already networked sensor"
+        role: "primary"
+        description: "Nothing to provision: the local read is a plain HTTP GET with no credential; see steps."
         verified: true
         steps:
           - action: "Find an Espressif host on the LAN; GET http://<ip>/json and check for a SensorId key."
@@ -140,6 +160,34 @@ device:
             expect: "A JSON object with SensorId (MAC), pm*_atm/cf_1, p_*_um and BME280 fields — unauthenticated."
           - action: "Poll /json (120 s average) or /json?live=true (instantaneous) at the desired rate; the sensor updates every ~10 s."
             actor: client
+      - type: "softap_http"
+        name: "Join the sensor to Wi-Fi through its own access point"
+        role: "alternative"
+        verified: false
+        description: >
+          For a sensor that is not on a network yet, per PurpleAir's setup and
+          Wi-Fi troubleshooting articles; not exercised here. All of it happens
+          in the sensor's own web page, so no app or account is needed. The
+          request that page sends on save (path, method, form fields) is not
+          documented, so a client should open the page for the user rather than
+          post the credentials itself. The sources do not say whether the
+          access point has a password. Old firmware (reportedly before 4.11)
+          names the access point AirMonitor_xxxx instead.
+        softap:
+          ssid_prefix: "PurpleAir-"
+          ssid_examples: ["PurpleAir-XXXX", "AirMonitor_xxxx"]
+          gateway_ip: "192.168.4.1"
+        steps:
+          - action: "Power the sensor and wait for its PurpleAir-XXXX network to appear, which can take up to 10 minutes. It does not appear while the sensor is connected to a network."
+            actor: user
+          - action: "Join the PurpleAir-XXXX network from a phone, tablet or computer. A 'no internet' warning is normal."
+            actor: user
+            expect: "The sensor's configuration page opens by itself within a few moments."
+          - action: "If the page does not open, browse to http://192.168.4.1 while still joined to the sensor's network."
+            actor: user
+          - action: "Open 'WiFi Settings', select the home network, enter its password and press '>> Save'."
+            actor: user
+            expect: "The page reports WiFi Connected, and the sensor's own network disappears shortly afterwards."
     factory_reset:
       applicable: true
       confidence: medium
@@ -152,8 +200,9 @@ device:
       description: >
         The route back in is the sensor's own AP, which it raises when it
         cannot reach a configured network — that is what makes a router
-        replacement recoverable without touching the hardware. Power-cycling
-        the sensor is what brings that AP back if it is not already up.
+        replacement recoverable without touching the hardware. The AP does
+        not appear while the sensor is connected, so to move a working sensor
+        its known networks have to be out of reach for about 10 minutes.
       procedures:
         - name: "Reconfigure over the sensor's own access point"
           verified: false
@@ -162,10 +211,9 @@ device:
             connection and reassigning a sensor's network.
           power_state: "on"
           steps:
-            - action: "Power-cycle the sensor if its own network is not already visible."
+            - action: "If the sensor's own network is not visible, switch off the Wi-Fi it knows, or move it out of range, for 10 minutes. Keep the sensor powered."
               actor: "user"
-              glyph: "generic/power-cycle.svg"
-            - action: "Join the AirMonitor_xxxx network the sensor hosts."
+            - action: "Join the PurpleAir-XXXX network the sensor hosts (AirMonitor_xxxx on old firmware, reportedly before 4.11)."
               actor: "user"
             - action: "Open the sensor's configuration page, choose the network and enter the passphrase, then save."
               actor: "client"
@@ -175,7 +223,7 @@ device:
       requires_factory_reset: false
       notes: "Re-provision via the PurpleAir-XXXX SoftAP and /config; the local /json API returns as soon as the device rejoins."
     credentials:
-      wifi_passphrase_protection: "device_encrypted"
+      wifi_passphrase_protection: "unknown"
       stored_on_device:
         - "Home Wi-Fi credentials"
         - "Optional ThingSpeak channel keys (for cloud upload only)"
@@ -183,7 +231,10 @@ device:
       notes: >
         The local JSON API is unauthenticated: anyone on the LAN can read
         measurements. No credential is needed or issued for local reads; the
-        stored ThingSpeak keys matter only to the cloud-upload path.
+        stored ThingSpeak keys matter only to the cloud-upload path. PurpleAir
+        documents the same response as including the sensor's approximate
+        registered latitude/longitude (lat, lon) and the SSID it is connected
+        to (ssid), so treat a raw /json dump as private before sharing it.
 
   pairing:
     required: false
@@ -238,7 +289,10 @@ payload_formats:
           '+'-separated SET (token order varies between firmwares): two
           PMSX003 tokens (-A and -B) = dual laser, one = single. OPENLOG +
           DS3231/RV3028 tokens mark an SD-logging model; BME280 vs BME68X
-          marks the environment sensor. This project's verified unit
+          marks the environment sensor (a BME680 appears as the literal token
+          BME680). PurpleAir's hardware 3.0 sample also carries NO-DISK next to
+          OPENLOG; the token is not defined there, but it suggests no SD card
+          was present, so do not read OPENLOG alone as proof of a card. This project's verified unit
           ('2.0+BME280+PMSX003-A', no OpenLog/RTC) is a single-laser indoor
           Classic (PA-I-Indoor)."
       - name: "version"
@@ -266,12 +320,72 @@ payload_formats:
       - name: "uptime"
         description: "Seconds since boot."
       - name: "status_0"
-        description: "Health flags (status_0..status_10): 0 not-started/idle, 1 in-progress, 2 OK, 3 error. status_0 NTP, 1 LOC(googleapis), 2 UPD(update.purpleair.com), 3 PAA(purpleair.com), 4/5/8/9 ThingSpeak. All can be failing while /json still serves locally."
+        description: "Health flags (status_0..status_10): 0 not configured, 1 in-progress, 2 OK, 3 error. status_0 NTP, 1 LOC(googleapis), 2 UPD(update.purpleair.com), 3 PAA(purpleair.com), 6 data processor #1 and 10 data processor #2 (each if set in the sensor's registration), 4/5/8/9 ThingSpeak (no longer used: ignore, they may read OK regardless of connection). Which flags are present varies, so do not require any of them; status_7 has been seen but is undocumented. All can be failing while /json still serves locally."
+      # The rest are from PurpleAir's field documentation and its firmware 7.02
+      # sample output (reported, not individually checked on hardware here).
+      - name: "DateTime"
+        description: "Device clock, UTC. Documented as ISO 8601, but the sample is '2022/12/30T22:00:59z' (slashes, lower-case z), which a strict ISO 8601 parser rejects."
+      - name: "hardwareversion"
+        description: "Board version string: '1.0' first devices, '2.0' Classic and PA-I Indoor, '3.0' Touch, Flex and Zen."
+      - name: "period"
+        unit: "s"
+        description: "Seconds of data in the last 2-minute average; normally 120, less just after boot."
+      - name: "place"
+        description: "Whether the sensor is registered as indoor or outdoor. Can be an empty string."
+      - name: "lat"
+        description: "Latitude; roughly, but not exactly, the one set at registration."
+      - name: "lon"
+        description: "Longitude; roughly, but not exactly, the one set at registration."
+      - name: "loggingrate"
+        description: "Rate at which the sensor reports data (15 in the sample); the unit is not stated."
+      - name: "wlstate"
+        description: "Wi-Fi connection state, e.g. 'Connected'."
+      - name: "ssid"
+        description: "SSID of the connected Wi-Fi network. Documented, but absent from the firmware 7.02 sample."
+      - name: "Mem"
+        description: "Free heap, from the ESP getFreeHeap() call (diagnostic)."
+      - name: "memfrag"
+        description: "Heap fragmentation, from the ESP getHeapFragmentation() call (diagnostic)."
+      - name: "memfb"
+        description: "Largest free block, from the ESP getMaxFreeBlockSize() call (diagnostic)."
+      - name: "memcs"
+        description: "Free continuation stack, from the ESP getFreeContStack() call (diagnostic)."
+      - name: "Id"
+        description: "Number of times /json has been accessed since power-on. Not a device identifier; use SensorId."
+      - name: "httpsuccess"
+        description: "Successful HTTP requests sent by the device."
+      - name: "httpsends"
+        description: "Total HTTP requests sent by the device."
+      - name: "Adc"
+        description: "Analog voltage on the control board's ADC input (diagnostic). Can be the string 'nan'."
+      - name: "response"
+        description: "HTTP response code from sending to the data processor. Present only if a data processor is set in the registration."
+      - name: "response_date"
+        description: "Time of the last response from a data processor. Present only if one is set in the registration."
+      - name: "pm2.5_aqi_b"
+        description: "US-EPA PM2.5 AQI computed on channel B. Dual-laser units only."
+      - name: "p25aqic_b"
+        description: "rgb() colour string for the channel B AQI. Dual-laser units only."
+      - name: "current_temp_f_680"
+        unit: "F"
+        description: "BME68X units only. Temperature, uncorrected. Same as current_temp_f unless the unit has both a BME280 and a BME68X."
+      - name: "current_humidity_680"
+        unit: "%"
+        description: "BME68X units only. Relative humidity, uncorrected. Same as current_humidity unless the unit has both sensors."
+      - name: "current_dewpoint_f_680"
+        unit: "F"
+        description: "BME68X units only. Dew point. Same as current_dewpoint_f unless the unit has both sensors."
+      - name: "pressure_680"
+        unit: "hPa"
+        description: "BME68X units only. Barometric pressure (documented in millibar, equal to hPa). Same as pressure unless the unit has both sensors."
+      - name: "gas_680"
+        description: "BME68X units only. VOC reading, which PurpleAir calls experimental; the unit is not stated. The string 'nan' means no reading."
     parse_rules:
       - "Raw display value: *_atm for an outdoor sensor (matches the device UI), *_cf_1 for an indoor sensor. Corrected outdoor AQI: use *_cf_1 with the Barkjohn/EPA formula and raw current_humidity. Below ~28 ug/m3 the two are equal."
       - "A single-laser unit has no *_b fields; on a dual-laser PA-II, average A and B and flag large divergence as a failing laser."
       - "/json?live=true is a single sample; /json (or ?live=false) is a `period`-second average (normally 120; shorter right after boot, so treat the first sample as partial)."
       - "Fields are hardware-optional: no BME -> no temp/humidity/pressure; single laser -> no *_b; no Data Processor -> no response/response_date."
+      - "Adc and gas_680 are normally numbers but can be the JSON string \"nan\"; treat that as no reading."
 
 entities:
   - platform: "sensor"

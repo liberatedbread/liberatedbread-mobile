@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Derived from the reviewed SugarFur Light DJ protocol report (2026-12-03) and
-# public Zengge reference captures. All SugarFur behavior is static app evidence;
-# no SugarFur garment or controller has been driven by this project.
+# public Zengge reference captures, plus an offline recomputation of the packet
+# vectors, checksum rule and hue cases (2026-12-21). All SugarFur behavior is
+# static app evidence; no SugarFur garment or controller has been driven by this
+# project.
 
 device:
   name: "SugarFur Light DJ / Zengge LEDnetWF clothing controllers"
@@ -15,8 +17,11 @@ device:
     notes: >
       No SugarFur device, firmware or live capture was used. Packet layouts
       come from the reviewed com.sugarfur.lightdj v1.0 app and two review
-      passes. Reference-device captures establish only the related Zengge
-      behavior explicitly cited below. Acceptance of the HSV checksum/hue flip,
+      passes. On 2026-12-21 the packet vectors, the HSV checksum rule and the
+      hue rounding cases were recomputed offline from the app's formulas and
+      agreed; that is still static evidence. Reference-device captures
+      establish only the related Zengge behavior explicitly cited below.
+      Acceptance of the HSV checksum/hue flip,
       99-byte scene, remote-set command and headerless small-MTU slices needs
       owner hardware validation.
   protocol: "ble"
@@ -38,6 +43,14 @@ device:
     security enforcement and command acceptance are unknown. Keep the HSV,
     scene and remote behavior independently selectable rather than applying
     them to every LEDnetWF device.
+
+    Per the vendor's setup and care guide, the garment also has a handheld
+    remote and a manual mode button next to the battery in the zipper pocket,
+    which cycles modes without the remote. Coats and jackets run from a 5 V
+    USB-A power bank and must not be connected to a wall outlet or wall
+    charger, which can permanently damage the LEDs. Accessories are either
+    rechargeable with the included cable or use AA/AAA batteries, depending on
+    the product.
   openness:
     status: "undocumented"
     reverse_engineered: true
@@ -287,7 +300,9 @@ protocol_details:
       - "Convert the reordered RGB back to HSV, producing the recovered hue."
       - "Send floor(((240 - recovered_hue) mod 360) / 2); never apply the reflection directly to the slider's original hue."
     example: "Hue 14 degrees with S=V=100 and RGB order rounds to (255,60,0), recovers about 14.1176 degrees, and emits 0x70, not 0x71."
-    scope: "This is the hue-control path. Direct-RGB controls use a different rounding path."
+    scope: "The steps above are the app's hue-control path. Brightness is the V input of the first step, so it is applied before RGB rounding; the recovered S and V are rounded to whole numbers and sent."
+    direct_rgb_path: "Direct RGB color: reorder the channels, convert to HSV, truncate S and V to whole numbers, then send V * brightness / 100 using integer division. The hue byte uses the same reflection of the recovered hue. Exception: some app-driven animation steps truncate S the same way but send the supplied brightness unchanged as the V byte."
+    direct_formula_error: "Skipping the RGB round trip gives a different hue byte for 46, 85 and 144 of the 360 whole-degree hues at V = 100, 50 and 10 respectively (S = 100, RGB order)."
   scene_layout:
     raw_bytes: 99
     total_bytes: 107
@@ -300,7 +315,7 @@ protocol_details:
       - {offset: 96, length: 1, name: "brightness", range: [1, 100], unit: "%"}
       - {offset: 97, length: 1, value_hex: "00", meaning: "Unknown fixed trailing field."}
       - {offset: 98, length: 1, name: "checksum", rule: "C(raw)"}
-    palette_inventory: "The app has 17 scene presets with 30 colors each. Their RGB inventory is not reproduced here."
+    palette_inventory: "The app has 17 scene presets, IDs 1-17, named 'Scene 1' to 'Scene 17', with 30 colors each, stored before channel reordering. The full inventory was extracted and cross-checked but is deliberately not reproduced here. The preset ID is not sent; only the colors are."
   mtu:
     requested: 517
     fallback: 23
@@ -314,13 +329,30 @@ protocol_details:
     mode_offset: 9
     validation: "Require cmdId 0x15, exact length and mode 1-3; a stricter client also checks opcode 0x2b, sequence and checksum. A JSON reply is not accepted by the app."
     outcomes: "Plain read timeout or unknown mode => Unsupported. Set verification with different known mode or no usable reply after two attempts => Failed. A different known mode in a plain read is still Ready."
-    timing: "The app starts 350 ms and 1.5 s timers at queue insertion, with at most two query attempts. A client should start its timer after the final chunk is written and track every chunk; final-chunk success alone does not prove complete delivery."
+    timing: "The app starts 350 ms and 1.5 s timers at queue insertion, with at most two query attempts. A client should start its timer after the final chunk is written and track every chunk; final-chunk success alone does not prove complete delivery. Each queued chunk write has a 2 s limit in the app; on expiry it counts that chunk as failed and continues with the next one, so earlier queued writes can use up the query timer and a split packet can be sent with a gap."
   reference_scope:
     standard_scene: "The 150-byte/48-color scene belongs to a different captured reference layout. Cross-acceptance with SugarFur's 99-byte form is untested."
     music_source: "Source 0x27 comes from the reference builder. Captures/notes also show 00 and 26."
     family_identification: "The 0x56/0x80 controller-family match is only a hypothesis from effect/music commands, not from scene opcode 0x59."
     acknowledgements: "The app has no general lighting ACK parser and does not prove the controller changed anything. A successful final chunk is not proof that every chunk or command was accepted."
-    firmware: "No firmware update path was identified in the SugarFur app."
+    firmware: >
+      No firmware update path was identified in the SugarFur app. Unverified
+      lead only: the stock Zengge Magic Home Pro app (not the SugarFur app)
+      carries a BLE updater on a separate service,
+      0000fe00-0000-1000-8000-00805f9b34fb, writing
+      0000ff11-0000-1000-8000-00805f9b34fb and receiving notifications on
+      0000ff22-0000-1000-8000-00805f9b34fb. It sends an enter operation (1),
+      data chunks (2) that start with a uint16 big-endian chunk index, and a
+      final uint32 big-endian CRC32 (3; polynomial 0x04C11DB7, initial value 0,
+      MSB first, no final XOR). The length field after the operation byte is
+      1 byte, or 2 bytes big-endian from BLE version 8. That app selects an
+      image by chip byte, product ID, firmware version and firmware flag, and
+      requires an update-eligibility bit in the advertisement. Service FE00 has
+      not been observed on a SugarFur controller, no matching image has been
+      identified, and whether the device checks an image is unknown, so do not
+      attempt an update. The next check is a passive capture of the
+      advertisement's manufacturer and service data plus a read-only GATT
+      service list.
 
 remaining_unknowns:
   - "Controller product ID, firmware, circuit generation, security enforcement and actual acceptance of every command."

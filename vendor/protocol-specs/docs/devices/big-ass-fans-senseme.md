@@ -47,9 +47,10 @@ units.
 
 Nothing here has been run against hardware by this project, and no capture of
 real traffic is held. The protocol facts come from open-source clients that
-were written against real fans. The rest comes from a static reading of the
-current vendor Android app (3.3.4, cross-checked against 3.4.0), which still
-has a legacy-device handler. Everything is marked `reported`.
+were written against real fans. The rest comes from the vendor's 2014–2015
+guides for the first-generation Haiku and a static reading of the current
+vendor Android app (3.3.4, cross-checked against 3.4.0), which still has a
+legacy-device handler. Everything is marked `reported`.
 
 Select this profile only after observing a legacy UDP discovery reply such as
 `FAN,HAIKU,SENSEME`, or an established owner firmware history. A usable
@@ -62,10 +63,10 @@ name, not a reliable protocol selector.
 | Property | Value |
 |----------|-------|
 | Model Number | Identified on the wire by model string, not part number: `FAN,HAIKU,SENSEME` (Haiku with SenseME), `FAN,HAIKU,HSERIES` (Haiku H), `FAN,LSERIES` (Haiku L with Wi-Fi module; the current guide lists FR112C-U1H, FR127C-U1H/J, FR150C-U1H/J), `LIGHT,HAIKU` (Haiku Light, discontinued), `SWITCH,SENSEME` (Haiku Wall Control) |
-| Firmware | Legacy SenseME 2.x. Families `FW000003` (Haiku fan), `FW000004` (wall control), `FW000005` (Haiku L), `FW000006` (Haiku Light) in the published dumps |
+| Firmware | Legacy SenseME 2.x. Families `FW000003` (Haiku fan), `FW000004` (wall control), `FW000005` (Haiku L), `FW000006` (Haiku Light) in the published dumps. The vendor app ties `FW000007` to its Haiku H/I Series type; no published legacy dump shows it |
 | Chipset | Not identified. Published device MACs sit in `20:F8:5E`, a block registered to Delta Electronics, most likely the Wi-Fi module's maker |
-| Radio | Wi-Fi (band not established). Legacy fans shipped with an infrared remote |
-| Sensors | Occupancy (motion) on the Haiku fan and the wall control; optional on the Haiku L (`DEVICE;OPTION;SENSORS`). The fan uses a temperature reading internally for Smart Mode, but no legacy client reads it |
+| Radio | Wi-Fi. The 2015 owner's manual needs "B" or mixed mode enabled on the router, so 802.11b (2.4 GHz). Legacy fans shipped with an infrared remote |
+| Sensors | Occupancy (motion) on the Haiku fan and the wall control; optional on the Haiku L (`DEVICE;OPTION;SENSORS`). The first-generation Haiku also has a temperature and humidity sensor that Smart Mode uses, but no legacy client reads it |
 | FCC ID | Not found. No Big Ass Fans or Delta T grantee turned up, and none is printed in the held manuals |
 
 ## Initial Setup
@@ -74,9 +75,9 @@ name, not a reliable protocol selector.
 |----------|-------|
 | Setup required | Yes |
 | Method | `softap_udp`: the device's own setup access point, then a join request over the SenseME protocol |
-| Setup AP / advertised name | Not established |
+| Setup AP / advertised name | `Haiku_XX:XX:XX`, default password `B1gA55Fans` (first-generation Haiku fan, per the vendor's 2014–2015 guides). Not established for the Haiku L, Haiku Light or wall control |
 | Passphrase protection | plaintext |
-| Confidence | low (inferred from the protocol keys and the vendor app; not replayed) |
+| Confidence | low (from the vendor guides, the protocol keys and the vendor app; not replayed) |
 
 A legacy device joins Wi-Fi from its own access point. `GETALL` reports
 `NW;AP;STATUS` and `NW;DHCP`, and both read `OFF` once the device is
@@ -85,7 +86,10 @@ scan and can send it a join request. Onboarding runs over the same protocol
 and port as normal control:
 
 1. Power a device with no network stored and join its setup access point.
-   Its name and security are not established.
+   On a first-generation Haiku fan the network is `Haiku_XX:XX:XX` (the
+   manual's placeholder, presumably the end of the MAC) and the password is
+   `B1gA55Fans`. The security type and the fan's address on that network are
+   not established.
 2. Broadcast `<ALL;DEVICE;ID;GET>` to UDP 31415. The device answers
    `(name;DEVICE;ID;mac;model)`.
 3. Optionally send `<mac;NW;SCAN>`. The reply format is not established.
@@ -97,8 +101,25 @@ The alternative is the vendor's older **Haiku by BAF** app (earlier **Haiku
 Home**). The current app names it as the app legacy products are designed
 for. Whether it can still be installed is not established.
 
-**Factory reset**: no reset procedure specific to legacy firmware is held.
-The candidate is the current app's remote-control reset:
+**Without a router**: the 2014 guide documents controlling a first-generation
+Haiku with the phone joined directly to the fan's own network, after the
+network reset below or by skipping the home-network step during setup. The
+protocol on that link is expected to be the same one, but the guide does not
+say.
+
+**Factory reset**: the vendor's 2014 app guide gives two sequences for the
+first-generation Haiku, pressed on its infrared remote. Neither has been
+tried on hardware (`verified: false`), and the guide gives no timing and no
+confirming light or beep:
+
+- **Network reset**: Whoosh, Whoosh, Clear, Timer, Power. The fan leaves the
+  home Wi-Fi and reappears as its own network under its original default
+  name. The custom fan name is lost.
+- **Reset all fan settings to defaults**: Whoosh, Whoosh, Clear, Timer,
+  Speed Down. Whether this also clears Wi-Fi is not stated.
+
+No legacy procedure is documented for the Haiku L, Haiku Light or wall
+control. The remaining candidate is the current app's remote-control reset:
 
 1. Hold **Fan Power** for about 5 s, until the LEDs blink and the fan beeps.
 2. Tap **Speed Minus** or **Speed Plus**. The app shows one or the other,
@@ -117,7 +138,8 @@ that resets the device is known.
 **Rebinding to a new network**: in place, while the old network is still
 up. Send `NW;JOIN` with the new credentials and the device moves; the current
 app does exactly this. Once the old router is gone, the only route is a
-factory reset and the setup-access-point flow.
+reset (the network reset, on a first-generation Haiku) and the
+setup-access-point flow.
 
 ## Pairing
 
@@ -274,6 +296,11 @@ the update is effectively one-way.
   (observed by aiosenseme).
 - **TCP 31415 is open but nothing answers the ASCII.** It is probably a 3.x
   device, which uses the same port for protobuf. Check for a UDP probe reply.
+- **The fan never joins the home network.** The 2015 owner's manual requires
+  "B" or mixed mode on the router. Expect a first-generation Haiku to fail on
+  a 5 GHz-only network or one with 802.11b rates disabled.
+- **The LEDs flash repeatedly.** The fan has lost its home Wi-Fi connection
+  (2015 owner's manual).
 - **Setup fails at the join step.** Owners of the vendor app report having to
   take the phone off Wi-Fi by hand while the fan joins the network. A phone OS
   that holds on to the setup network, or prefers mobile data, can hide the
@@ -292,6 +319,9 @@ the update is effectively one-way.
 - [x] Vendor manuals held in the research store (current-generation Haiku,
   Haiku L, i6 and SenseME board guides) for the remote reboot sequence and
   hardware context
+- [x] Vendor guides for the first-generation Haiku with SenseME (2014 app user
+  guide, 2015 owner's manual) and the 2018 fact sheet, for the setup network,
+  infrared-remote resets, router requirement and sensors
 - [ ] Wireshark on a legacy fan's port 31415, setup access point and join:
   **still needed**
 

@@ -8,13 +8,19 @@
 #     cflbinary.ts, util.ts, src/types/*.ts, src/test/*.ts
 #   - x56/airpyrt-tools (MIT, 2016; archived): acp/message.py, keystream.py,
 #     property.py, client.py, session.py, encryption.py, cflbinary.py, README
+#   - stellar-aria/ha-airport (MIT, 2026; AirPort Express A1264, firmware
+#     7.8.1): acp/srp.py, session.py, element.py, properties.toml, and its
+#     published handshake capture and SRP/cipher test vectors
+#   - jackhumphries/airport-utility (MIT, 2026): backend/srp.py, acp.py,
+#     modern.py, legacy.py, airport_backend.py, firmware.py, README
+#   - Apple's public AirPort firmware catalogue and image headers
 #   - Apple Support "How to reset your AirPort base station" (archived)
 #   - Apple Technical Q&A QA1312 (retired): the _airport._tcp service type
 # Every frame below and in tests/test_apple_airport_acp_spec.py was built
 # from the rule in protocol_details with the invented admin password
 # "example-owner-pw". The rule was first checked against node-acp's own
 # published unit-test vectors (password "testing"); none is copied here.
-# Firmware image decryption and the flashing procedure that both community
+# Firmware image decryption and the flashing procedure that community
 # projects contain are deliberately left out (see remaining_unknowns).
 
 device:
@@ -26,9 +32,12 @@ device:
     notes: >
       Not driven against hardware by this project. The header, checksum,
       key-obfuscation and property-element rules reproduce node-acp's
-      published unit-test vectors; the SRP and session-encryption steps are
-      transcribed from node-acp's client, which its README presents as
-      working against real base stations.
+      published unit-test vectors. The SRP and session-key rules reproduce
+      ha-airport's published vectors, and its handshake capture (AirPort
+      Express A1264, firmware 7.8.1) decodes with the framing given here.
+      That is third-party hardware evidence: ha-airport's author runs it on
+      the A1264, and airport-utility's author lists A1088, A1392, A1034,
+      A1354, A1521, A1254 and A1470 as tested.
   protocol: "lan"
   transport: "tcp"
   category: "network"
@@ -39,7 +48,7 @@ device:
     disk) and AirPort Express (802.11n). Apple confirmed in April 2018 that it
     had discontinued the line; the archived support pages remain, and the
     last firmware named by the community tooling is 7.9.1 for the 802.11ac
-    Extreme / Time Capsule and 7.8.1 for the 802.11n Express. Without
+    Extreme / Time Capsule and 7.8.1 for the 802.11n models. Without
     Apple's own configuration tool, an owner has no management client
     unless a third party speaks ACP.
 
@@ -66,8 +75,12 @@ device:
     admin password, so anyone who can see one legacy request on the network
     has the password. A client should authenticate with SRP first and only
     fall back to the legacy key when the owner accepts that, on a trusted
-    wired segment. Keep "setup over WAN" off (property waNM) so TCP 5009 is
-    not reachable from the internet.
+    wired segment. Require SRP on every unit that supports it: the base
+    station itself still accepts legacy requests, and no setting that
+    refuses them is known. The encrypted session has no message
+    authentication, and the Bonjour TXT data shows the unit's MACs, network
+    name and firmware version to anyone on the LAN. Keep "setup over WAN"
+    off (property waNM) so TCP 5009 is not reachable from the internet.
 
   security_advisory:
     severity: "reported"
@@ -78,6 +91,13 @@ device:
       format" and that the newer SRP authentication with session
       encryption fixed this. A client must prefer SRP (commands.authenticate_start
       and the stage-3 message) and leave legacy mode as an explicit opt-in.
+      SRP-capable firmware still accepts header-password requests, and no
+      setting that refuses them is known, so the protection has to come from
+      the client. The SRP session is encrypted but not authenticated:
+      AES-CTR with only an Adler-32 checksum inside it does not stop an
+      on-path attacker from altering messages. Separately, the Bonjour TXT
+      data gives the unit's MAC addresses, Wi-Fi network name and firmware
+      version to anyone on the LAN without a password.
       Disable setup over the WAN port on any base station that faces the
       internet.
     advisory_url: "https://github.com/x56/airpyrt-tools#notes"
@@ -86,13 +106,16 @@ device:
     status: "undocumented"
     reverse_engineered: true
     source_code: "https://github.com/samuelthomas2774/node-acp"
-    license: "MIT (both community implementations)"
+    license: "MIT (all four community implementations)"
     notes: >
-      Apple never published ACP. Two independent community implementations
-      (Python, archived 2022; TypeScript, last active 2020) agree on the
-      header, checksums, key keystream and property framing. node-acp adds
-      working SRP authentication and session encryption; airpyrt only
-      experimented with SRP through a platform library.
+      Apple never published ACP. Four community implementations agree on
+      the header, checksums and property framing: airpyrt-tools (Python,
+      archived 2022), node-acp (TypeScript, last active 2020),
+      stellar-aria/ha-airport (Python, 2026) and
+      jackhumphries/airport-utility (Swift and Python, 2026, whose author
+      reverse-engineered Apple's own tool). The last three implement SRP
+      authentication and session encryption; airpyrt only experimented with
+      SRP through a platform library.
 
   identification:
     default_port: 5009
@@ -137,8 +160,13 @@ device:
           channel), raSt (0 create a network, 1 join a network, 3 Wi-Fi off),
           raNA (NAT on, 0/1), syFl (hex flags, meaning unknown, e.g. 0x820C),
           syAP (product id), syVs (firmware version, e.g. 7.8), srcv (build,
-          e.g. 78000.12), bjSd (meaning unknown), prob (optional, meaning
-          unknown). The service port is assumed to be 5009; both clients
+          e.g. 78000.12), bjSd (configuration-change counter; goes up by 1
+          per change, observed on an A1264), prob (optional, meaning
+          unknown). ha-airport's published record from an A1264 shows the
+          merged single entry. It also carries syDs, a free-text description
+          ("Apple Base Station V7.8.1" there, so not reliably a model name;
+          use syAP), and has no raM2, raCh, rCh2 or prob: treat those four
+          as optional. The service port is assumed to be 5009; the clients
           connect there regardless.
     identity:
       stable_keys: ["mac"]
@@ -149,17 +177,37 @@ device:
   variants:
     - model: "AirPort Extreme 802.11ac / AirPort Time Capsule 802.11ac"
       notes: >
-        syAP 120 is the AirPort Extreme 802.11ac (node-acp util.ts). The
-        Time Capsule 802.11ac's product id is not given in the sources.
-        Last firmware named by node-acp's scripts: 7.9.1.
+        syAP 120 is the AirPort Extreme 802.11ac (A1521), 119 the Time
+        Capsule 802.11ac (A1470); the model numbers are inferred from family
+        and generation. Newest firmware in Apple's catalogue: 7.9.1 for both.
     - model: "AirPort Express 802.11n (2nd generation)"
-      notes: "syAP 115 (node-acp util.ts). Last firmware named by node-acp's scripts: 7.8.1."
-    - model: "Earlier 802.11n and 802.11b/g base stations"
+      notes: "syAP 115 (node-acp util.ts); model number A1392, inferred. Newest firmware in Apple's catalogue: 7.8.1."
+    - model: "AirPort Express 802.11n (A1264)"
       notes: >
-        Not established. Both parsers accept header version 0x00000001 as
-        well as 0x00030001, and airpyrt lists "protocol v1 (for old
-        firmwares/devices)" as unimplemented, so older units may speak an
-        older ACP that this spec does not describe.
+        syAP 107. The model ha-airport was run on, with firmware 7.8.1,
+        which is also the newest in Apple's catalogue; its published
+        handshake capture is from this model.
+    - model: "AirPort Extreme / AirPort Time Capsule 802.11n"
+      notes: >
+        syAP 104, 105, 108, 114 and 117 are AirPort Extreme; 106, 109, 113
+        and 116 are Time Capsule (airport-utility's product table). Which
+        model number belongs to which id is not given. airport-utility's
+        author lists an Extreme A1354 and a Time Capsule A1254 as tested
+        with the SRP protocol. Newest firmware in Apple's catalogue: 7.8.1.
+    - model: "Earlier 802.11g base stations (AirPort Extreme syAP 3, AirPort Express syAP 102)"
+      notes: >
+        No SRP support is known, so commands.authenticate_start is not
+        expected to work: these units take only the obfuscated header
+        password. airport-utility first runs an unauthenticated
+        Diffie-Hellman exchange (command 0x17) and encrypts what follows; it
+        does so for both ids, and reports seeing Apple's own tool do the same
+        with both. An active attacker can sit in the middle of that exchange,
+        and the header password is recoverable to them. Model numbers A1034
+        (syAP 3) and A1088 (syAP 102) are inferred. Newest firmware in
+        Apple's catalogue: 5.7 for syAP 3, 6.3 for syAP 102. Whether the
+        older 802.11b units speak ACP at all is not established; the parsers
+        also accept header version 0x00000001, which airpyrt describes as an
+        unimplemented protocol for old firmware.
 
   setup:
     required: false
@@ -213,8 +261,12 @@ device:
         a new one; nothing else changes. A hard reset returns the unit to
         an unconfigured state but keeps the last saved configuration and
         profiles, which can be restored. A factory-default reset erases the
-        saved configurations and profiles. None of them erases data on a
-        Time Capsule's internal disk or an attached USB disk.
+        saved configurations and profiles. After a hard or factory-default
+        reset the base station password is "public", the unit asks for an
+        address by DHCP, its name is "base station" and its network name
+        "Apple Network", each followed by the last six digits of its MAC
+        address. None of the three erases data on a Time Capsule's internal
+        disk or an attached USB disk.
       description: >
         From Apple's archived support article "How to reset your AirPort
         base station", for the 802.11n and 802.11ac models. The reset
@@ -248,8 +300,9 @@ device:
           indicator: "Status light flashes amber rapidly."
           description: >
             Wait about a minute after release; the unit then appears as an
-            unconfigured base station. The previous configuration is kept
-            and can be restored with Apple's tool.
+            unconfigured base station that takes the password "public". The
+            previous configuration is kept and can be restored with Apple's
+            tool.
           steps:
             - action: "With the base station powered on, hold the reset button for about 5 seconds, then release."
               actor: "user"
@@ -265,7 +318,8 @@ device:
           description: >
             Unplug the base station, hold the reset button, plug it back in
             and keep holding for about six seconds. Erases the saved
-            configurations and profiles; disk contents survive. Apple's
+            configurations and profiles; disk contents survive. The base
+            station password is then "public". Apple's
             article ties this procedure to firmware 7.9.1 on the 802.11ac
             Extreme and Time Capsule; whether it works on other models or
             firmware is not stated there.
@@ -290,13 +344,19 @@ device:
       stored_on_device:
         - "Base station (admin) password, property syPW"
         - "Wi-Fi network passwords inside the WiFi configuration plist"
-        - "PPPoE user name and password (peUN, pePW)"
-        - "Disk-sharing users and passwords (usrd) on units with disks"
+        - "PPPoE user name and passwords (peUN, pePW, pdPW)"
+        - "Disk-sharing users and passwords (usrd) and disk password (fssp) on units with disks"
+        - "AirPlay password (auNP), modem password (moPW)"
+        - "Wide-area Bonjour TSIG password and key (wbHP, wbHU)"
+        - "Other password properties whose exact use is not established (syGP, Pass, wbRP)"
       issued_to_client:
         - "None persistent. SRP yields a per-connection session key."
       notes: >
-        Reading syPW, pePW, the WiFi plist or usrd returns secrets in the
-        reply; a client must not log property replies verbatim.
+        Reading any of these properties, or the full profile Prof, returns
+        secrets in the reply; a client must not log property replies
+        verbatim, and should not request the password properties at all
+        unless it needs them. syPR, raWE, raCr, raGK and raKT may also hold
+        key material (ha-airport hides them; not established).
   pairing:
     required: true
     confidence: "medium"
@@ -311,9 +371,10 @@ device:
         configuration tool. SRP always uses the fixed user name "admin", so
         the password is the whole secret. Each connection proves it again
         and gets only a per-connection session key; error -6754 on the
-        AUTHENTICATE reply means the password is wrong. What an
-        unconfigured unit accepts before an owner sets a password is not
-        described by the sources.
+        AUTHENTICATE reply means the password is wrong. After a hard or
+        factory-default reset the password is "public" until the owner sets
+        a new one (Apple's reset article). The article does not say that of
+        the soft reset.
     exclusivity:
       single_connection: "unknown"
       single_bond: false
@@ -326,8 +387,11 @@ device:
       notes: >
         node-acp sends one request at a time on a connection and warns that
         a MONITOR session drops the connection if anything else is sent on
-        it. Whether the base station accepts several management connections
-        at once is not stated by either community client.
+        it. An A1264 on firmware 7.8.1 closes the connection after replying
+        to any set, so a client there reconnects and authenticates again
+        after each write; other models are not established, so a client
+        should cope either way. Whether the base station accepts several management
+        connections at once is not stated by the community clients.
     unpair:
       supported: true
       requires_factory_reset: false
@@ -354,17 +418,22 @@ protocol_details:
   acp:
     transport: >
       TCP 5009 on the base station. One request, then its reply, on one
-      connection; node-acp serialises requests through a queue. Integers in
-      the header and property elements are big-endian.
+      connection; node-acp serialises requests through a queue. An A1264 on
+      firmware 7.8.1 closes the connection after replying to a set (0x15):
+      open a new one and authenticate again for the next operation. Whether
+      every model and every kind of set does this is not established (one
+      client sends several streamed sets on one session during a firmware
+      update), so handle both. Integers in the header and property elements
+      are big-endian.
     header:
       size: 128
       fields:
         - "offset 0, 4 bytes: magic, ASCII \"acpp\" (61 63 70 70)."
-        - "offset 4, 4 bytes: version, 0x00030001 in every request both clients send. Both parsers also accept 0x00000001."
+        - "offset 4, 4 bytes: version, 0x00030001 in every request the clients send. Parsers also accept 0x00000001 and 0x00030000."
         - "offset 8, 4 bytes: header checksum = Adler-32 (zlib) of all 128 header bytes with this field set to zero."
         - "offset 12, 4 bytes: body checksum = Adler-32 of the body bytes. A header without a body (body size -1) carries 1, the Adler-32 of nothing."
-        - "offset 16, 4 bytes: body size, signed. The body length in bytes, or -1 (FF FF FF FF) when no body follows (GET_FEATURES request)."
-        - "offset 20, 4 bytes: flags. The clients send 4 on GET_PROPERTY and AUTHENTICATE and 0 on SET_PROPERTY, GET_FEATURES, MONITOR and RPC; node-acp's server emulator answers with 5. Meaning of the bits not established."
+        - "offset 16, 4 bytes: body size, signed. The body length in bytes, or -1 (FF FF FF FF) = no declared length: either nothing follows (GET_FEATURES request) or property elements are streamed up to the end marker (GET_PROPERTY and SET_PROPERTY, requests and replies). With -1 the body checksum is 1. A client must handle both sized and streamed replies."
+        - "offset 20, 4 bytes: flags. The clients send 4 on GET_PROPERTY and AUTHENTICATE and 0 on SET_PROPERTY, GET_FEATURES, MONITOR and RPC; airport-utility sends 0 on plain reads, so 0 and 4 both appear to work there. Base station replies carry 5 (all 10 AUTHENTICATE replies in ha-airport's published A1264 capture). Meaning of the bits not established."
         - "offset 24, 4 bytes: unused, 0."
         - "offset 28, 4 bytes: command id; see commands."
         - "offset 32, 4 bytes: error code, signed; 0 in requests. See error_codes."
@@ -397,29 +466,34 @@ protocol_details:
     commands:
       "0x01 ECHO": "Listed by both clients; payload echoed. Not used by either."
       "0x03 FLASH_PRIMARY": "Firmware upload to the primary flash partition. Out of scope here; see features.firmware_update."
+      "0x04": "Accepted by node-acp's parser; name and purpose unknown."
       "0x05 FLASH_SECONDARY": "Firmware upload to the secondary partition. Out of scope."
       "0x06 FLASH_BOOTLOADER": "Bootloader upload. Out of scope."
       "0x14 GET_PROPERTY": "Body: one property element per property wanted, value 4 zero bytes. Request flags 4. Reply: a header, then property elements up to an end marker; see property_element."
       "0x15 SET_PROPERTY": "Body: one property element per property to write, carrying the new value. Request flags 0. Reply: a header, then one element per written property (an error element if it failed), then the end marker."
       "0x16 PERFORM": "Named by both clients; payload and purpose unknown."
-      "0x17": "Accepted by both parsers; name and purpose unknown."
+      "0x17": "Legacy key exchange for the 802.11g units (syAP 3 and 102), per airport-utility: an unauthenticated Diffie-Hellman exchange, 304-byte body each way, flags 4, after which the connection is encrypted. The header still carries the obfuscated password. Not described further here."
       "0x18 MONITOR": "Starts a monitor session: body is 4 zero bytes then a CFB0 plist of filters. The base station then pushes frames starting \"XE\" (8-byte header: 4-byte magic, 4-byte big-endian length, then a CFB0 plist). node-acp warns that sending any other message after starting one makes the base station disconnect."
-      "0x19 RPC": "Body: CFB0 plist {function: name, inputs: {...}}; reply {status, outputs}. node-acp lists function names such as acpd.system.show, dhcp.client.lease.action, wsc.start, syslogd.flush, acpd.checkConnection. Not exercised in this spec."
+      "0x19 RPC": "Body: CFB0 plist {function: name, inputs: {...}}; reply {status, outputs}. node-acp lists function names such as acpd.system.show, dhcp.client.lease.action, wsc.start, syslogd.flush, acpd.checkConnection. acprpc.show and acpmon.show list the unit's own functions and monitors; acpd.system.interfaces returns interface data. To write configuration, airport-utility calls acpd.parseDirtyPlist (validate; header flags 4) and then acpd.setDirtyPlist (apply; header flags 0), both with inputs {drTY: {code: value, ...}, allowMinimal: true}; the unit may restart after the second. node-acp spells the second acp.setDirtyPlist in its enum, probably a typo. diskd.eraseDisk and diskd.archiveDisk act on a Time Capsule's disk and eraseDisk destroys its contents; no command is declared for them. Not exercised in this spec."
       "0x1A AUTHENTICATE": "SRP exchange; see srp_authentication."
       "0x1B GET_FEATURES": "Header only (body size -1, flags 0, unauthenticated key). Reply body is a CFB0 plist of supported features; works without authentication (node-acp README)."
+      "0x1E": "Named as a legacy reboot by airport-utility, which never sends it: its own legacy restart is a set of acRB. Use commands.reboot."
     property_element:
       layout:
         - "4 bytes: property name, four ASCII characters (case-sensitive, e.g. syNm)."
         - "4 bytes: flags, big-endian. Requests send 0. In a reply, bit 0 set means the value is a 4-byte signed error code instead of the property's value."
         - "4 bytes: value size, big-endian."
         - "size bytes: the value, in the property's type (value_types)."
-      request_value: "GET_PROPERTY asks for a property with value size 4 and four zero bytes."
+      request_value: "GET_PROPERTY asks for a property with value size 4 and four zero bytes (16 bytes per entry). airport-utility, which its author tested on several models, sends 12-byte entries instead: value size 0 and no value."
       end_marker: >
         A reply's list ends with an element whose name and value are both
         four zero bytes: 00000000 00000000 00000004 00000000. The clients
         read elements one by one until they see it, rather than trusting
-        the reply header's body size. Neither client appends the marker to
-        a request.
+        the reply header's body size. In SET_PROPERTY requests airport-utility
+        ends the list with the same marker, while node-acp and ha-airport
+        omit it when the header states the body size (ha-airport's reboot
+        works that way on an A1264). It is therefore optional on a sized set;
+        a streamed set (body size -1) needs it.
       example_hex: "73794e6d000000000000000400000000"
       example_notes: "syNm, flags 0, size 4, value 0: the GET_PROPERTY request element for the device name."
     value_types:
@@ -461,26 +535,47 @@ protocol_details:
         SRP-6a with SHA-1 and the 1536-bit group (fast-srp-hap's
         params[1536], i.e. RFC 5054's; generator 2), user name "admin",
         password = the base station password. node-acp's client uses a
-        24-byte random private value.
+        24-byte random private value, ha-airport's a 32-byte one. The rules
+        below reproduce ha-airport's published test vectors, and ha-airport
+        logs in to an A1264 on firmware 7.8.1 with them.
+      verification: "reported"
+      verification_notes: "Exercised by a third party's client on an A1264 / 7.8.1, not by this project; the padding question below is open."
+      notation: "H = SHA-1; || = concatenation; PAD(n) = n big-endian, left-padded with zero bytes to 192 bytes; N, S, A, B big-endian."
+      x: "H(salt || H(\"admin:\" || password))"
+      k: "H(N || PAD(g)), g = 2 padded to 192 bytes"
+      u: "H(PAD(A) || PAD(B))"
+      S: "(B - k * g^x) ^ (a + u * x) mod N"
+      M1: "H((H(N) XOR H(g)) || H(\"admin\") || salt || A || B || K). Here g is hashed as the single byte 02, unlike in k."
+      M2: "H(A || M1 || K)"
       stage_1:
         sends: "AUTHENTICATE (0x1A), flags 4, unauthenticated key, body CFB0 {state: 1, username: \"admin\"}."
-        receives: "AUTHENTICATE reply, error 0, body CFB0 {salt: data(16), generator: data (02), publicKey: data(192) = B, modulus: data = N}."
+        receives: "AUTHENTICATE reply, error 0, body CFB0 {salt: data(16), generator: data (02), publicKey: data(192) = B, modulus: data = N}. The salt is chosen per connection (five different salts in five captured connections), so do not cache x."
       stage_3:
         sends: "AUTHENTICATE, flags 4, unauthenticated key, body CFB0 {iv: data(16) random client IV, publicKey: data(192) = A, state: 3, response: data(20) = M1}."
         receives: "Reply with error 0 and body CFB0 {response: data(20) = M2, iv: data(16) server IV}. Error -6754 = wrong password."
-      key: "K = the SRP session key as fast-srp-hap computes it (SHA-1 of the shared secret S, 20 bytes). Verify M2 before using it."
+      key: "K is 40 bytes: SHA1(S || 00000000) || SHA1(S || 00000001) (MGF1-SHA1 of the shared secret S). A plain 20-byte SHA-1 of S, as an earlier revision of this spec had it, gives wrong proofs and wrong AES keys. Verify M2 before using K."
+      padding_uncertainty: >
+        The implementations differ on whether S (inside K) and A (inside M1
+        and M2) are hashed padded to 192 bytes (ha-airport) or without their
+        leading zero bytes (airport-utility). The results differ only when S
+        or A happens to start with a zero byte, about 1.3% of handshakes, and
+        no published vector covers that. Recommendation for clients, not a
+        protocol rule: on error -6754, reconnect and try once more with a
+        fresh private value before telling the user the password is wrong.
     session_encryption:
+      integrity: "None beyond the Adler-32 checksums inside the encrypted stream; there is no message authentication code."
       cipher: "AES-128-CTR, one keystream per direction, continuing across messages for the life of the connection; it covers headers and bodies alike."
       client_to_server: "key = PBKDF2-HMAC-SHA1(K, salt F072FA3F66B410A135FAE8E6D1D43D5F, 5 iterations, 16 bytes); initial counter = client IV."
       server_to_client: "key = PBKDF2-HMAC-SHA1(K, salt BD0682C9FE79325BC73655F4174B996C, 7 iterations, 16 bytes); initial counter = server IV."
       example:
-        K: "101112131415161718191a1b1c1d1e1f20212223"
-        client_key: "f68af1ea5cefb5f6e135b6039c54f232"
-        server_key: "86c7e9956cefb97409ee955fd67fed3e"
-        notes: "Invented K, to check a PBKDF2 implementation; not from a real session."
+        K: "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031323334353637"
+        client_key: "f02b7059f708ad42a5fd41eab15f6575"
+        server_key: "98f94e998d91cafbfcad57fc9be88816"
+        notes: "Invented 40-byte K, to check a PBKDF2 implementation; not from a real session."
     error_codes:
       "0": "Success"
       "-10 (0xFFFFFFF6)": "Property not available / not readable (property element error)"
+      "-11 (0xFFFFFFF5)": "Advisory; airport-utility accepts it as success, only for property ra1C on legacy units"
       "-16 (0xFFFFFFF0)": "Invalid key"
       "-6754 (0xFFFFE59E)": "Incorrect password (AUTHENTICATE)"
       "-6772 (0xFFFFE58C)": "Unknown; node-acp saw it from raNm"
@@ -491,11 +586,17 @@ protocol_details:
         there). The property "prop" returns the list of property names a
         given unit supports. A selection follows; read-only status reads
         first.
+      do_not_read:
+        FlSu: "Reading it hangs the reply on an A1264 with firmware 7.8.1. Leave it out even when prop lists it."
+        dirf: "Takes about 9 s to answer on the same unit, long enough to hit a 10 s timeout."
+      writes_that_can_cut_off_access:
+        codes: ["raNm", "raSt", "laIP", "laSM", "waIP", "raWM"]
+        notes: "Wi-Fi name, radio mode, LAN address and mask, WAN address and joined-network security (raWM: 4 WPA/WPA2 Personal, 5 WPA2 Personal). A wrong value can leave the unit unreachable; save the current value and have the reset button within reach."
       status_reads:
         syNm: "str: device (base station) name"
         syVs: "str: firmware version"
         srcv: "str: source / build version"
-        syAP: "u32: product id (115 AirPort Express 802.11n 2nd gen, 120 AirPort Extreme 802.11ac)"
+        syAP: "u32: product id. AirPort Express: 102, 107, 115. Time Capsule: 106, 109, 113, 116, 119 (802.11ac). AirPort Extreme: 3, 104, 105, 108, 114, 117, 120 (802.11ac). See device.variants."
         syAM: "str: model identifier"
         sySN: "str: serial number (private; do not log)"
         syUT: "u32: uptime, seconds"
@@ -512,7 +613,8 @@ protocol_details:
         raSL: "cfb: connected Wi-Fi clients"
         dhSL: "cfb: DHCP leases"
         logm: "log: system log"
-        feat: "str: supported features"
+        feat: "str: supported features (afup = firmware update through properties)"
+        Prof: "cfb: full configuration profile; contains secrets"
         prop: "str: valid ACP property names on this unit"
       writable_settings:
         syNm: "str: device name"
@@ -648,7 +750,9 @@ commands:
       each written property (or an error element), then the end marker.
       Whether a written setting takes effect at once or needs a reboot
       (acRB) is not established; Apple's tool restarts the base station
-      after most changes.
+      after most changes. An A1264 on firmware 7.8.1 closes the connection
+      after its reply to a set, so reconnect and authenticate again before
+      the next request; other models are not established.
     body: "SET_PROPERTY 0x15, flags 0, key from {admin_password}, element syNm = {name}"
     parameters:
       admin_password:
@@ -672,10 +776,11 @@ commands:
       the network, including the client doing the writing. Read and save
       the current value first. If the base station becomes unreachable, a
       hard reset (reset button about 5 s) returns it to an unconfigured
-      state that keeps the previous configuration for restoring.
+      state, password "public", that keeps the previous configuration for
+      restoring.
     verification: "reported"
   reboot:
-    description: "Restart the base station by writing acRB = 0 (both clients do this). The connection drops and the network is down until it has restarted."
+    description: "Restart the base station by writing acRB = 0 (the community clients do this). The connection drops and the network is down until it has restarted."
     body: "SET_PROPERTY 0x15, flags 0, key from {admin_password}, element acRB = 00000000"
     parameters:
       admin_password:
@@ -687,7 +792,10 @@ commands:
     example_body: "61637070000300015db1129a13d7015d00000010000000000000000000000015000000000000000000000000000000006b419968b46d306263dbeb18f4a7c5603e09c835f431657f3c9cb56d969aa50700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000061635242000000000000000400000000"
     notes: >
       Takes the whole network offline while the base station restarts, and
-      the client loses its own connection. A Time Capsule restarting in the
+      the client loses its own connection. The unit may hang up before it
+      replies; ha-airport, run on an A1264 with firmware 7.8.1, treats that
+      as success. It is back in about a minute (ha-airport waits 90 s before
+      polling again); times on other models are not recorded. A Time Capsule restarting in the
       middle of a backup interrupts it. It comes back on its own with the
       same settings; if it does not, power-cycle it.
     verification: "reported"
@@ -711,19 +819,28 @@ features:
         source: "vendor_cloud"
         format: "Apple .basebinary file, per model (syAP) and version."
         notes: >
-          Apple served the images from its own update servers; node-acp's
-          README names one public URL for product 120 / 7.9.1. Both
-          community projects can decrypt and unpack the images; that
-          material is deliberately not transcribed here. Whether the
-          bootloader checks a signature is not established.
+          Apple's catalogue is https://apsu.apple.com/version.xml, an XML
+          plist with 110 firmware entries (product id, version, size,
+          location), fetched without authentication on 2026-09-28; the images
+          themselves are linked over plain HTTP, and one was still served on
+          2026-11-27. Each image starts with ASCII APPLE-FIRMWARE, has the
+          product id (syAP) as a big-endian u32 at offset 16, and ends with a
+          big-endian Adler-32 of everything before the last 4 bytes (checked
+          on the newest image of all 15 product ids). Adler-32 is a
+          transfer check, not a signature; whether the bootloader checks a
+          signature is not established. Community projects can decrypt and
+          unpack the images; that material is deliberately not transcribed
+          here.
       enter:
         how: "in_place"
         notes: >
-          Both community clients send the image to the running ACP service
-          in a FLASH_PRIMARY (0x03) message on TCP 5009, with no separate
-          entry step; FLASH_SECONDARY (0x05) and FLASH_BOOTLOADER (0x06)
-          also exist. No flashing command is declared in this spec. The
-          property fugp reports update progress and cks0-cks2 the flash
+          The image goes to the running ACP service on TCP 5009, with no
+          separate entry step. Units whose feat property lists afup take it
+          through properties (airport-utility): fuup carries the image, fust
+          starts the update and fugp reports progress. The older path is a
+          FLASH_PRIMARY (0x03) message; FLASH_SECONDARY (0x05) and
+          FLASH_BOOTLOADER (0x06) also exist. No flashing command is
+          declared in this spec. The properties cks0-cks2 hold the flash
           partition checksums; SUEn turns on the base station's own update
           check.
       dfu_mode:
@@ -746,8 +863,8 @@ local_access:
   status: "native"
   summary: >
     ACP on TCP 5009: property reads and writes, reboot, features, logs, with
-    SRP authentication and an encrypted session. Two open-source clients
-    exist (node-acp, airpyrt-tools).
+    SRP authentication and an encrypted session. Four open-source clients
+    exist (node-acp, airpyrt-tools, ha-airport, airport-utility).
   covers:
     - "Device name, firmware version, model, uptime, Wi-Fi name and addresses"
     - "System log, connected clients, DHCP leases"
@@ -766,21 +883,35 @@ evidence:
     and advertisement-data source files and node-acp's unit tests. The
     header/checksum/keystream/element rules were checked against
     node-acp's unit-test vectors by a script. Apple's archived reset
-    article and retired QA1312 were read the same day.
+    article and retired QA1312 were read the same day. On 2026-12-30 the
+    protocol sources of stellar-aria/ha-airport and
+    jackhumphries/airport-utility (both MIT, 2026) were read and compared
+    with them.
+  published_capture: >
+    ha-airport publishes a capture of five SRP handshakes with an AirPort
+    Express A1264 on firmware 7.8.1. Decoded with this spec's rules by a
+    script: the body checksums of all 10 base station replies verify, all
+    carry flags 5 and error 0, the group is the same 1536-bit one each time,
+    and the five salts differ. Its SRP test vectors reproduce from the
+    formulas in srp_authentication, including the 40-byte session key. The
+    client messages in it were re-sealed before publication, so they prove
+    nothing about the key field.
   open_questions: >
-    The flags field, the GET_FEATURES reply keys, how a factory-fresh unit
-    is set up, and which older models speak ACP version 1.
+    The flags field, the GET_FEATURES reply keys, SRP padding, how a
+    factory-fresh unit is set up, and what the 802.11b units speak.
 
 remaining_unknowns:
-  - "Meaning of the header flags field (4 on GET_PROPERTY and AUTHENTICATE requests, 0 elsewhere, 5 in node-acp's emulated replies)."
-  - "Whether the base station sets the reply header's body size to the stream length or to -1; both clients ignore it and read elements to the end marker."
+  - "Meaning of the header flags field (4 on GET_PROPERTY and AUTHENTICATE requests, 0 elsewhere, 5 in base station replies), and whether 0 and 4 differ on a read."
+  - "Which reply form (declared body size, or -1 and streamed elements) a given model and firmware uses for property reads and writes."
+  - "Whether S (in the SRP session key) and A (in the proofs) are hashed padded to 192 bytes or without leading zero bytes; the implementations differ, which affects about 1.3% of handshakes. A handshake where either starts with a zero byte would settle it."
+  - "Whether models other than the A1264 (firmware 7.8.1) close the connection after every set."
   - "The keys of the GET_FEATURES reply plist."
   - "Which settings take effect on write and which need a reboot; whether writes are persisted immediately."
-  - "Commands 0x16 PERFORM and 0x17: payloads and purpose."
-  - "Product ids (syAP) other than 115 (Express 802.11n 2nd gen) and 120 (Extreme 802.11ac)."
-  - "Whether pre-802.11n base stations speak this ACP or the older version 0x00000001, and how that differs."
+  - "Commands 0x04 and 0x16 PERFORM: payloads and purpose."
+  - "Which model number belongs to each 802.11n Extreme and Time Capsule product id; the model numbers for 3, 102, 115, 119 and 120 are inferred."
+  - "Whether 802.11b base stations speak this ACP or the older version 0x00000001, and how that differs. The 802.11g units (syAP 3 and 102) need the 0x17 exchange, which is not fully described here."
   - "First-time setup of a factory-fresh base station: not described by the sources."
-  - "The meanings of syFl, bjSd and prob in the Bonjour TXT data, and whether every model advertises the merged single-entry form."
+  - "The meanings of syFl and prob in the Bonjour TXT data, and whether models other than the A1264 advertise the merged single-entry form."
   - "Whether firmware images are signed, and what an interrupted flash leaves behind. Flashing and image decryption are deliberately out of scope."
   - "How the base station treats a password longer than 32 bytes or with non-ASCII characters in legacy mode."
   - "The command vocabulary has no envelope for a 128-byte binary header with Adler-32 checksums or for an SRP handshake, so `body` describes the message and protocol_handler names the encoder; the property catalogue lives in protocol_details."

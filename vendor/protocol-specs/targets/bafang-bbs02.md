@@ -63,16 +63,16 @@
    characteristic UUIDs, and check whether it tunnels these opcodes verbatim.
 
 ## Protocol hypotheses (to validate)
-- Block field order, sizes and encodings are `reported` — corroborated across three
-  independent implementations (OpenBafangTool and two bafang-python forks) but not read
+- Block field order, sizes and encodings are `reported` — corroborated across two
+  independent implementations (OpenBafangTool and bafang-python) but not read
   back from a physical unit by us. Confirm against what the vendor tool renders.
 - Assist limits in the basic block are **two arrays of 10**, not 10 interleaved
   `(current, speed)` pairs: current limits at payload offsets 2–11, speed limits at 12–21.
   An earlier revision of this sheet had it as pairs — that was wrong, and it is the kind of
   error that produces plausible values on the wrong assist level rather than an obvious
   failure. Verify by changing one level and diffing the block.
-- Write length byte is ambiguous across sources (`0x24`/`0x11` vs the read responses'
-  `0x18`/`0x0B`). Capture a vendor-tool write to settle it.
+- The write length byte is the data length (`0x18`/`0x0B`/`0x06`) in both projects' code; the
+  bafang-python README's `0x24`/`0x11` are 24 and 11 miswritten as hex.
 - Whether the bus tolerates a passive listener while a display is attached (needed for a
   non-invasive capture) is unknown — test before assuming.
 
@@ -100,7 +100,7 @@
   `style: request_response`. Every read/write catalogued with field tables; the four writes
   flagged `advanced`. The assist-limit arrays are encoded as two `array_len: 10` fields, so
   the interleaved-pairs misreading is structurally impossible. The write length byte is
-  deliberately not asserted while it remains ambiguous.
+  asserted as the data length.
 
 ## Open questions
 - Does the EggRider V2 tunnel these opcodes verbatim over BLE, or re-encode them?

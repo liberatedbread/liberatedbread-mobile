@@ -4,6 +4,7 @@
 
 device:
   name: "iTag BLE Key Finder"
+  aliases: ["iSee", "Quintic PROXR"]
   manufacturer: "Unbranded / various OEMs"
   manufacturer_status: "unsupported"
   testing:
@@ -27,12 +28,17 @@ device:
       notifications. Nearly every iTag manufacturer uses this quasi-standard
       characteristic for button events.
     Some units additionally expose the standard Link Loss service (0x1803)
-    — a candidate extra identification signal (itracing2).
+    — a candidate extra identification signal (itracing2). Its alert level
+    sets whether the tag beeps by itself when the connection drops.
 
     BUTTON NOTIFICATIONS: subscribe to 0xFFE1 notifications. Device sends
     data on each button press. The CCCD descriptor (0x2902) may not exist
     — some firmware requires direct subscribe calls. Double-click detection
     uses a ~300ms debounce window.
+
+    OUT OF RANGE: one open-source client (itracing2) treats a disconnect
+    with GATT status 8 (supervision timeout) as the tag going out of range.
+    That is a client convention, not something the tag reports.
 
     BONDING: community reports that some models drain batteries rapidly
     if NOT bonded. Bonding is recommended but not strictly required for
@@ -40,14 +46,36 @@ device:
     models might crash when you try to do so" and uses BONDING_STYLE_ASK
     because some iTag devices do not support bonding.
 
-    DISCOVERY: advertised name patterns vary ("iTAG", "itag", "ITAG",
-    etc.). Service UUIDs 0x1802, 0x180F, and 0xFFE0 are present.
+    DISCOVERY: scan by name. Advertised names vary in case ("iTAG", "itag",
+    "ITAG", etc.); Gadgetbridge matches "itag.*" case-insensitively. The
+    itracing2 app says its "iSee" tag should be named "Quintic PROXR" (one
+    author's statement, not a scan seen here). Services 0x1802, 0x180F and
+    0xFFE0 are known from the GATT table after connecting; whether any unit
+    advertises 0x1802 is unverified, so do not rely on a service-UUID scan
+    filter alone.
 
-    HARDWARE VARIES across units: Beken BK3431 or Lenze ST17H25/ST17H26
-    (Telink TLSR8266-compatible) SoCs, with multiple PCB revisions in the
-    wild. Gadgetbridge warns that many different chipsets and software
+    HARDWARE VARIES across units: Beken BK3431, Lenze ST17H25/ST17H26
+    (claimed to be Telink TLSR8266-compatible, unverified) or Lenze ST17H66
+    (known from community replacement firmware aimed at iTags; no teardown
+    seen), with multiple PCB revisions in the wild. Inspecting a tag over
+    BLE cannot reliably tell these apart: open the shell and read the chip
+    marking. Gadgetbridge warns that many different chipsets and software
     versions ship under the iTag name — per-unit behaviour/stability is
     not guaranteed.
+
+    FIRMWARE: no stock image has been found, and the documented GATT table
+    has no update service; other hardware revisions are unknown.
+    Third-party firmware is known only for ST17H66 boards (a Find My beacon
+    port, biemster/st17h66_FindMy on GitHub). It needs a wired first flash
+    and is one-way unless the original flash is dumped first, and whether a
+    full dump works is unverified. Do not flash it to a tag whose chip is
+    not marked ST17H66. Not tested by this project.
+
+    APPS AND MANUALS: phone apps used with these tags include iSearching
+    (named in a Dutch iTag manual) and iTracing (which itracing2 was written
+    to replace). The FCC filing 2ABQE-ITAG (2014) includes a user manual for
+    one iTag: CR2032 cell, 75 ft (about 23 m) open-air range. It is
+    representative of the type, not of every unit sold under the name.
 
     CONFIDENCE: HIGH for alert service, button service, battery service
     UUIDs and characteristics — sourced from thejeshgn.com RE blog,
@@ -55,6 +83,8 @@ device:
     MEDIUM: exact name patterns (vary by manufacturer).
 
   identification:
+    local_name_prefixes: ["iTag", "iTAG", "ITAG", "ITag", "Itag", "itag"]
+    local_names: ["Quintic PROXR"]
     service_uuids:
       - "00001802-0000-1000-8000-00805f9b34fb"
 
@@ -62,8 +92,15 @@ device:
     methods:
       - type: "ble_scan"
         ble:
+          local_name:
+            match: "regex"
+            value: "(?i)^(itag.*|quintic proxr$)"
           service_uuids:
             - "00001802-0000-1000-8000-00805f9b34fb"
+        verification: "reported"
+        notes: >
+          The name match is the documented route. Advertising of 0x1802 is
+          unverified; it is kept as an alternative match for units that do.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -84,8 +121,9 @@ device:
         # `verified` claims. Hence false, matching the block's medium confidence.
         verified: false
         description: >
-          Scan for 0x1802 Immediate Alert service, connect, optionally bond.
-          Subscribe to 0xFFE1 for button notifications.
+          Scan by name (or for 0x1802 Immediate Alert if the unit advertises
+          it), connect, confirm the 0x1802 service is present, optionally
+          bond. Subscribe to 0xFFE1 for button notifications.
         ble:
           pairing_required: false
         steps:
@@ -94,8 +132,9 @@ device:
             request:
               protocol: "ble_gatt"
           - action: >
-              Scan for 0x1802 (Immediate Alert) service in advertisements
-              and connect.
+              Scan for an iTag-style or "Quintic PROXR" name, or for 0x1802
+              (Immediate Alert) if advertised. Connect, then confirm 0x1802
+              in the discovered services.
             actor: "client"
           - action: >
               Write alert level to 0x2A06 (0x02 = high alert for buzzer/LED).
@@ -168,6 +207,27 @@ services:
       Standard BLE Link Loss service. Present on some units only
       (itracing2 BluetoothLEService.java) — candidate additional
       identification signal.
+    characteristics:
+      - uuid: "00002a06-0000-1000-8000-00805f9b34fb"
+        name: "Link Loss Alert Level"
+        properties: ["read", "write"]
+        notes: >
+          Sets whether the tag beeps by itself when the link drops; writing
+          it does not sound the tag now. UUID and properties are from the
+          Bluetooth SIG service definition. itracing2 writes one byte, 0x02
+          or 0x00, to this service's first characteristic without checking
+          its UUID; no source shows a tag obeying the write. 0x2A06 also
+          appears under Immediate Alert (0x1802), so select it by service:
+          the Alert switch entity means the 0x1802 one.
+        commands:
+          link_loss_off:
+            description: "Do not alert when the connection drops (level 0x00, No Alert)."
+            verification: "reported"
+            value: [0x00]
+          link_loss_high:
+            description: "Sound the tag when the connection drops (level 0x02, High Alert)."
+            verification: "reported"
+            value: [0x02]
 
   - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
     name: "Button Service"
@@ -182,20 +242,20 @@ services:
           Button press notifications. CCCD descriptor 0x2902 may not exist
           on all models — use direct subscribe if CCCD write fails.
           Double-click detection with ~300ms debounce window.
-          Each press produces one notification carrying a single byte; the
-          open-source clients (itracing2, thejeshgn's write-up, ESPHome's
-          ble_client examples) treat the arrival of the notification as the
-          press and report the byte as 0x01. Reported, not confirmed on
-          hardware by this project. There is no release event — a consumer
-          should latch the press and clear it itself.
+          Each press produces a notification. itracing2 and the Edzelf/Itag
+          ESP32 project ignore the payload and count any notification as a
+          press, so they are no evidence for a particular byte value.
+          Reported, not confirmed on hardware by this project. There is no
+          release event — a consumer should latch the press and clear it
+          itself.
         format:
           - offset: 0
             length: 1
             name: "button_event"
             type: "uint8"
             notes: >
-              0x01 on a press. If a unit sends a different non-zero value,
-              treat any notification as a press rather than matching the
+              Expected to be 0x01 on a press, but that value is unverified.
+              Treat any notification as a press rather than matching the
               byte.
 
   - uuid: "0000180f-0000-1000-8000-00805f9b34fb"

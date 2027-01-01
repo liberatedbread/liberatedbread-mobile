@@ -107,18 +107,65 @@ next session.
   (8–13), raw BMR/AMR (16–19; units unresolved), and BMI in 0.1 (20–21).
   BF800 live records can set timestamp bit 31 as a flag; mask it with
   `0x7fffffff` before decoding Unix seconds.
+  See [Beurer / Sanitas session](#beurer-sanitas-session) for how to get one.
 - **Trisa Body Analyze 4.0:** service **`0x7802`**, not `0x78b2`, with an XOR
   challenge-response. Its compact layout uses 24-bit little-endian mantissas
   and signed exponents. The public `df 28 1e 00 fe …` example decodes to
   mantissa 7720 and exponent −2, or 77.20 kg. Timestamp, R1, R2, user and
   status fields occur in that order only when their flags are present. The
   complete example is 20 bytes; shorter records compact rather than retaining
-  fixed offsets.
+  fixed offsets. R1 seems to be always 0; R2 carries the value, with no
+  documented unit. Status bit 0 means the weight is stable, and
+  `status & 0x0e` is the impedance state: 0 idle, 2 processing, 4 shoes,
+  6 barefoot, 8 finished, 0x0a error.
+
+Both the Medisana BS444 and the Trisa report the manufacturer name "Transtek",
+which suggests a shared OEM. That is an inference; their protocols still differ.
+The BS444's documented MAC prefix is `E4:54:EB`, a weak hint only.
+
+### Beurer / Sanitas session
+
+Frames start with `e7` or `f7` (`<sb>` below). A few use `e6`/`e9`/`ea` or
+`f6`/`f9`/`fa` instead. Which models use the `e` family and which the `f` family
+is unresolved.
+
+1. Enable notifications on `0xffe1`.
+2. Write `e6 01` (or `f6 01`) and wait for `e6 00 20` (or `f6 00 20`).
+3. Write `e9` (or `f9`) and the current Unix time, 4 bytes.
+4. Write `<sb> 4f` and the 8-byte big-endian user id. The reply carries a raw
+   battery value (scale unknown), thresholds, unit and whether the user exists.
+
+To weigh, write `<sb> 40 <user id>`. The scale sends live weights as
+`<sb> 58 <status> <weight>`; answer each with
+`<sb> f1 58 <status> <weight high byte>`. Status 0 means stable. It then sends
+`<sb> 59 <count> <current> …`; answer each with `<sb> f1 59 <count> <current>`.
+The first of these is a header with the user id. The following ones each carry
+11 bytes, and two make the 22-byte record. Saved records (`0x41`, delivered as
+`0x42`) work the same way without the header.
+
+The YAML also lists the user, threshold, unit and unknown-measurement commands.
+`0x32`, `0x43` and `0x49` delete data from the scale.
+
+### Trisa session
+
+For first contact, hold the scale's button for several seconds; which button
+and the exact time are not documented. All three indications (`0x8a21`,
+`0x8a22`, `0x8a82`) must be enabled after connecting.
+
+- **Pairing:** `0x8a82` delivers `a0` and a 4-byte password. Store it, write
+  `21 <password>` and then `22` to `0x8a81`, and disconnect.
+- **Reading:** `0x8a82` delivers `a1` and a 4-byte challenge. Write
+  `20 <challenge XOR password>`, then `02` and the seconds since 2010-01-01 UTC
+  as uint32 little-endian. Measurements arrive on `0x8a21`. Write `22` to finish.
+
+The scale advertises as `11257B*` until a host sets that id, then as `01257B`
+followed by the id in uppercase hex.
 
 ## Setup, pairing and rebinding
 
 Local clients connect directly. Beurer/Sanitas register a user, Medisana accepts
-its clock write, and Trisa completes its application-layer challenge-response;
+its clock write, and Trisa completes its application-layer challenge-response
+(after a button hold on first contact);
 those are distinct from BLE bonding. The reviewed Medisana clients use ordinary
 GATT without a proprietary account exchange. Exact bonding behavior on every
 model remains a hardware-validation item.

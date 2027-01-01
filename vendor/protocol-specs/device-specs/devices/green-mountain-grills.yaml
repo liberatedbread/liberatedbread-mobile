@@ -20,6 +20,9 @@
 #     HallyAus/Green-Mountain-Grills (MIT, afcd047, 2026-11-10): cross-checks.
 #   - Home Assistant community thread 149007 (2019-2026): firmware and Server
 #     Mode reports, the Prime 2.0 update path.
+#   - Vendor app guides (legacy 2019, Choice 2024, GMG Prime 03/2025): the
+#     setup network and its passphrase, the control-board reset, the Prime
+#     connection modes.
 # Every example frame below is built here from invented values. The serial
 # GMG12345678 is a placeholder, not a real grill.
 
@@ -55,19 +58,29 @@ device:
     - "Trek Prime 2.0"
   companion_apps:
     - name: "Green Mountain Grills (legacy Wi-Fi app)"
+      package: "com.grillus.main.ui"
       role: "historical"
       platform: "android"
       notes: >
         The original app. It has a LAN mode that speaks the same UDP protocol
         this spec documents, and it is the app that switches the grill
         between point-to-point, Wi-Fi and Server Mode. One 2025 owner report
-        says it installs only on older Android releases.
+        says it installs only on older Android releases; that looks out of
+        date, because version 2.7.3 (listing updated 2025-12-08) targets
+        Android API level 36 with a minimum of 21. Installing it was not
+        tested here.
     - name: "GMG Prime"
+      package: "com.greenmountaingrills.prime"
       role: "primary"
       platform: "android"
       notes: >
-        The current app for Prime-generation controllers. It sets a grill up
-        in local mode over Bluetooth and carries firmware updates. The
+        The current app for Prime-generation controllers. It finds and adds
+        a grill over Bluetooth and carries firmware updates. The vendor's 2025
+        manual describes two connection modes. Local Mode controls the grill
+        directly over Bluetooth, with no Wi-Fi. Server Mode uses Wi-Fi to
+        reach the vendor server, and starting the grill there still needs the
+        phone in Bluetooth range. The Bluetooth protocol is not documented in
+        this spec. The manual does not mention a Wi-Fi LAN mode, but the
         community thread reports a Trek Prime 2.0 answering the LAN protocol
         after it was put in Wi-Fi mode and updated.
   notes: >
@@ -214,14 +227,18 @@ device:
           controllers are set up by the GMG Prime app, over Bluetooth, in
           local mode.
         softap:
+          ssid_prefix: "GMG_"
+          passphrase_source: "The grill's serial number, digits only (leave out any letters), printed on the plate on the back of the grill."
           gateway_ip: "192.168.16.254"
           port: 8080
           ssid_notes: >
-            The grill's own network. One 2025 owner report says its passphrase
-            is the grill's serial number. FeatherKing/grillsrv treats the grill
-            as 192.168.16.254 on that network and detects it by the
-            192.168.16.x address it is handed. The SSID pattern is not
-            recorded in any source read for this spec.
+            The grill's own network. The vendor's app guides for the legacy
+            and Choice controllers document both the GMG_ name and the
+            serial-number passphrase (reported; not tried here). The GMG Prime
+            manual describes no such network, so do not expect one on Prime
+            2.0. FeatherKing/grillsrv treats the grill as 192.168.16.254 on
+            that network and detects it by the 192.168.16.x address it is
+            handed.
           credential_encryption:
             algorithm: "none"
             encoding: "raw"
@@ -230,10 +247,10 @@ device:
               plain text inside the datagram. Whether the vendor apps use the
               same frame is not documented.
         steps:
-          - action: "With the grill plugged in and switched off, join the grill's own Wi-Fi network from the phone."
+          - action: "Legacy and Choice controllers: with the grill plugged in and switched off, join the grill's own Wi-Fi network (GMG_...) from the phone. The passphrase is the digits of the grill's serial number."
             actor: "user"
             expect: "The phone is on the grill's network; the grill is at 192.168.16.254."
-          - action: "In the GMG app (legacy app for older controllers, GMG Prime for Prime 2.0), choose Wi-Fi mode and pick the home 2.4 GHz network."
+          - action: "In the legacy GMG app, choose Wi-Fi mode and pick the home 2.4 GHz network. Prime 2.0 grills use GMG Prime instead, whose current manual describes only Local Mode (Bluetooth) and Server Mode (Wi-Fi to the vendor server); that these grills also answer on the LAN is known from owner reports, not from the manual."
             actor: "user"
             expect: "The grill leaves point-to-point mode and joins the home network. One owner had to retry and enable phone location services before the network list appeared."
           - action: "In the app's Wi-Fi settings, make sure Server Mode is off."
@@ -301,18 +318,93 @@ device:
             expect: "The grill leaves its own network and joins the home network (reported by one 2017 client only)."
             timeout_seconds: 60
     factory_reset:
-      applicable: "unknown"
-      confidence: low
+      applicable: true
+      confidence: medium
       effect: >
-        Not established. No source read for this spec gives a controller
-        reset for the Wi-Fi settings; the vendor app's mode switch
-        (point-to-point, Wi-Fi, Server Mode) is the documented way to change
-        how the grill is reached.
+        Returns the control board to its default settings. On legacy Wi-Fi
+        controllers the grill then broadcasts its own GMG network again.
+        Whether saved Wi-Fi credentials are erased is not stated.
       description: >
-        The open-source clients never reset a grill. A Prime 2.0 controller
-        that hangs is power-cycled (unplugged with the grill switched off),
-        which is not a reset. The owner's manual for the specific model is the
-        authority on any reset; it is not transcribed here.
+        From the vendor's guides; not run on hardware here. The button depends
+        on the model: Probe 1 on the grills with two food probes, Food on the
+        portables. The legacy app's help offers this as the way to reset the
+        Wi-Fi controller, and says to allow about 30 seconds afterwards for
+        the grill's own network to come back. No source says what the reset
+        does to the Wi-Fi or Bluetooth settings of a Prime 2.0 grill. Do it
+        only with the grill off and the fan cool-down finished, never to stop
+        a fire. Plain power-cycling, the reported fix for a Prime 2.0
+        controller whose Wi-Fi hangs, is not a reset.
+      procedures:
+        - name: "Hold Probe 1 while plugging in (Daniel Boone, Jim Bowie)"
+          verified: false
+          basis: >
+            Vendor's 2019 app guide for the legacy Wi-Fi controllers, page 103.
+            The guide predates Prime 2.0. Not run on hardware by this project.
+          applies_to:
+            - "Daniel Boone (Choice / Prime / Prime+)"
+            - "Jim Bowie (Choice / Prime / Prime+)"
+          hold_seconds: 15
+          power_state: "booting"
+          indicator: "The display counts 0 to 999, then shows off."
+          description: >
+            Written for the legacy Wi-Fi controllers. Whether it also holds
+            for Prime and Prime+ units of these models is not stated.
+          steps:
+            - action: "With the grill off and its cool-down finished, unplug the power cord from the back of the grill."
+              actor: "user"
+            - action: "Hold the Probe 1 button and plug the power cord back in without letting go. Keep holding for about 15 seconds."
+              actor: "user"
+              expect: "The display counts up from 0 to 999, then shows off."
+        - name: "Hold Food while plugging in (Davy Crockett)"
+          verified: false
+          basis: >
+            Vendor's 2019 app guide for the legacy Wi-Fi controllers, page
+            103, and the legacy app's built-in help, which gives the same Food
+            button procedure. Not run on hardware by this project.
+          applies_to:
+            - "Davy Crockett"
+          hold_seconds: 15
+          power_state: "booting"
+          indicator: "The display counts 0 to 999, then shows off."
+          steps:
+            - action: "With the grill off and its cool-down finished, unplug the power cord from the back of the grill."
+              actor: "user"
+            - action: "Hold the Food button and plug the power cord back in without letting go. Keep holding for about 15 seconds."
+              actor: "user"
+              expect: "The display counts up from 0 to 999, then shows off."
+        - name: "Hold Probe 1 while plugging in (Ledge, Peak)"
+          verified: false
+          basis: >
+            Vendor's GMG Prime app manual (03/2025), page 17. It gives no hold
+            time beyond "until the count starts". Not run on hardware by this
+            project.
+          applies_to:
+            - "Ledge Prime 2.0"
+            - "Peak Prime 2.0"
+          power_state: "booting"
+          indicator: "The display counts 0 to 999, then shows off."
+          steps:
+            - action: "With the grill off and its cool-down finished, unplug the power cord from the back of the grill."
+              actor: "user"
+            - action: "Hold the Probe 1 button and plug the power cord back in without letting go. Keep holding until the display starts counting."
+              actor: "user"
+              expect: "The display counts up from 0 to 999, then shows off."
+        - name: "Hold Food while plugging in (Trek)"
+          verified: false
+          basis: >
+            Vendor's GMG Prime app manual (03/2025), page 17. It gives no hold
+            time beyond "until the count starts". Not run on hardware by this
+            project.
+          applies_to:
+            - "Trek Prime 2.0"
+          power_state: "booting"
+          indicator: "The display counts 0 to 999, then shows off."
+          steps:
+            - action: "With the grill off and its cool-down finished, unplug the power cord from the back of the grill."
+              actor: "user"
+            - action: "Hold the Food button and plug the power cord back in without letting go. Keep holding until the display starts counting."
+              actor: "user"
+              expect: "The display counts up from 0 to 999, then shows off."
     rejoin:
       requires_factory_reset: false
       notes: >
@@ -626,6 +718,7 @@ protocol_details:
         - "Firmware strings seen over UN!: DB020002_1.2 (Daniel Boone Prime), DB02SUF0_2.3 (Daniel Boone), JB02SUF0_2.3 (Jim Bowie). App-reported versions: v7.0 DB API v6, v7.0F DB API v6."
         - "Trek Prime 2.0 answered the LAN protocol in Wi-Fi mode after a 2025 firmware update done through the GMG Prime app (community thread, post 67)."
         - "A 2024 owner on v7.0F could not reach the grill and found only TCP 80 and 8081 open; the thread does not resolve it, and Server Mode is the usual cause."
+        - "The vendor keeps separate Prime and legacy firmware lines. The GMG Prime app installs the Prime line and can move original Prime 1.0 units (only those) back to legacy firmware for use with the older app (GMG Prime manual, page 11). Which line answers UDP 8080 is not established."
     http_status_page: >
       Port 80 serves the Wi-Fi module's own configuration page, not a grill
       API: it lists serial-bridge channels (Serial 0 on local port 8080 with
@@ -949,8 +1042,10 @@ evidence:
     gating); moskovskiy82/ha-gmg-grill at 2a5a5ff (constants, API);
     tabre/libgmg at eec04ab (messages); HallyAus/Green-Mountain-Grills at
     afcd047 (PROTOCOL.md, MODELS.md, INSTALL.md); the Home Assistant community
-    thread 149007, posts 1-69. All facts are derived; no code is transcribed.
-    The status vectors in this spec were built here from invented values.
+    thread 149007, posts 1-69. Read on 2026-12-30: the vendor's app guides for
+    the legacy (2019), Choice (2024) and GMG Prime (03/2025) apps, the
+    manifests of both Android apps, and the legacy app's built-in help. All
+    facts are derived; no code is transcribed. The status vectors in this spec were built here from invented values.
   artifacts:
     - type: community_repo
       artifact: "brandenco/green-mountain-grill, commit 51d9b44 (Apache-2.0)"
@@ -986,23 +1081,53 @@ evidence:
       artifact: "Home Assistant community: 'Green Mountain Grill' (149007)"
       url: "https://community.home-assistant.io/t/green-mountain-grill/149007"
       description: "Firmware strings shown by the app, Server Mode, port-80 module page, Trek Prime 2.0 working after update."
+    - type: vendor_documentation
+      artifact: "GMG Smart Control app user guide, legacy Wi-Fi controllers (2019), GMG_App_Manual_2019.pdf"
+      sha256: "eb2bb41c254099dd7d43f46b04c2d9a15e6e57c8e60c5f16595ade2217628cfa"
+      url: "https://greenmountaingrills.com/wp-content/uploads/2019/11/GMG_App_Manual_2019.pdf"
+      obtained_via: "Wayback Machine snapshot 20220314223000, fetched 2026-09-23; the original URL now redirects"
+      description: "GMG_ setup network and serial-number passphrase (pages 83-84); control-board reset for Daniel Boone, Jim Bowie and Davy Crockett (page 103)."
+    - type: vendor_documentation
+      artifact: "GMG Smart Control app user guide, Choice controllers (2024), Choice-App-Manual-Web.pdf"
+      sha256: "f13aaa6cfd1c641a4349d1998c593e596a936461217d6b9e34f5f6b3ad41763d"
+      url: "https://www.greenmountaingrills.com/wp-content/uploads/2024/04/Choice-App-Manual-Web.pdf"
+      obtained_via: "Vendor website, 2026-09-23"
+      description: "The same GMG_ setup network and serial-number passphrase on the Choice controllers."
+    - type: vendor_documentation
+      artifact: "GMG Prime app user manual (03/2025), PRIME-APP-MANUAL-WEB.pdf"
+      sha256: "28b7313c5d4c3c7a167b513ccfc44427bb91ba535b26b363f4d42f8bc2aba247"
+      url: "https://www.greenmountaingrills.com/wp-content/uploads/2025/03/PRIME-APP-MANUAL-WEB.pdf"
+      obtained_via: "Vendor website, 2026-09-23"
+      description: "Local and Server connection modes (pages 5-7), the C/F setting (page 10), Prime and legacy firmware lines (page 11), control-board reset for Peak, Ledge and Trek (page 17). Describes no setup network and no Wi-Fi LAN mode."
+    - type: static_analysis
+      artifact: "com.grillus.main.ui 2.7.3 (versionCode 115)"
+      sha256: "ffd0ee776698e279bfa086236b3ed1e37539dd8dbf51d9d1c64d9022f2d5d4c5"
+      obtained_via: "third-party APK mirror (XAPK), 2026-09-23"
+      description: "Package id and target Android level; the built-in help's Wi-Fi controller reset, after which the grill broadcasts its own network again."
+    - type: static_analysis
+      artifact: "com.greenmountaingrills.prime 1.4.0 (versionCode 58)"
+      sha256: "13904a17180767110a713df81056f899cbc4cdfcb68bc2f4dabe29a8b5a93188"
+      obtained_via: "third-party APK mirror (XAPK), 2026-09-23"
+      description: "Package id only; its protocol was not analysed for this spec."
   open_questions: >
     The meaning of every warn_state bit other than 0x80; the profile
     remaining-time encoding; bytes 9-15, 31, 34 and 35-40; whether the wire
     stays in Fahrenheit when the controller displays Celsius; whether the
     controller rejects out-of-range set points itself; the length of the
     shutdown cool-down per model; whether UH works on Prime-era controllers;
-    how the current apps provision Wi-Fi and push firmware; the SSID pattern
-    of the grill's own network; whether any controller still answers TCP 8080.
+    how the current apps provision Wi-Fi and push firmware; whether the
+    control-board reset erases stored Wi-Fi credentials; which firmware line
+    (Prime or legacy) answers UDP 8080; whether any controller still answers
+    TCP 8080.
 
 remaining_unknowns:
   - "warn_state: only byte 24 = 0x80 (low pellet) has been observed. Three incompatible encodings for the other seven warnings exist in clients."
-  - "Temperature unit on the wire when the grill is set to Celsius. Every client assumes Fahrenheit."
+  - "Temperature unit on the wire when the grill is set to Celsius. Every client assumes Fahrenheit. The GMG Prime app's C/F setting changes the unit on the controller as well as in the app (GMG Prime manual, page 10); what the wire carries after that is still unknown."
   - "Whether the controller clamps or rejects set points outside 150-500 F (grill) or 32-257 F (probe). Prime-generation grills are marketed to 550 F; this spec stops at 500."
   - "Length of the shutdown fan cool-down, per model."
   - "Write reply: 'OK' (emulator, libgmg) versus a status frame (one client's notes)."
   - "Profile (multi-step cook) remaining time at bytes 20-23: never seen with a profile running."
   - "Bytes 9-15 (inferred stored settings), 31, 34, 35-40."
   - "Wi-Fi provisioning on current controllers: the UH frame is from 2017; the Prime app uses Bluetooth; neither is documented byte-for-byte for Prime 2.0."
-  - "Factory reset of the Wi-Fi settings: not found in any source read."
+  - "Whether the control-board reset erases stored Wi-Fi credentials, and what it does to the Wi-Fi and Bluetooth settings of a Prime 2.0 grill."
   - "Firmware update transport: through the vendor apps only, mechanism unknown."

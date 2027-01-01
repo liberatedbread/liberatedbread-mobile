@@ -18,7 +18,9 @@ device:
     notes: >
       Not driven against hardware by this project. Command bytes, the port-5577
       transport and the additive checksum are transcribed from flux_led's
-      protocol.py and vikstrous/zengge-lightcontrol.
+      protocol.py and vikstrous/zengge-lightcontrol. The vendor app
+      (com.zengge.wifi 1.9.8, static reading) uses the same TCP 5577 and UDP
+      48899 ports, the same hello string and the same 14-byte state reply.
   protocol: "wifi"
   category: "light"
   category_hierarchy: ["light", "led"]
@@ -48,8 +50,11 @@ device:
       device config query (addressable): 63 ... returns LED count, segments,
                    IC type (WS2812B/SK6812/...) and wiring order.
 
-    HARDWARE: legacy units are Hi-Flying HF-LPB100/LPT120 modules; newer ones
-    are ESP8285-based.
+    HARDWARE: the module names the vendor app knows are HF-LPB100, HF-A11 (both
+    Hi-Flying) and AK001-ZJ. The chip inside is not confirmed and varies, so
+    open the unit before flashing anything: ESP8285 is claimed for newer ones,
+    and OpenBeken's README (1.18.321) lists a BL602 over-the-air flashing route
+    for some Magic Home devices without saying which models.
 
   openness:
     status: "undocumented"
@@ -123,10 +128,11 @@ device:
       A factory-fresh module hosts its own AP; joining it to the home Wi-Fi uses
       the Hi-Flying UDP 48899 config channel (ASCII AT-style commands set the
       SSID and passphrase after the HF-A11ASSISTHREAD handshake). No cloud
-      account is needed for local control. The exact AT sequence is not replayed
-      here — low.
+      account is needed for local control. The exact AT sequence is in
+      protocol_details.zengge_lan_protocol.wifi_setup; it comes from static
+      reading of the vendor app and has not been tried on hardware, hence low.
     methods:
-      - type: "softap_http"
+      - type: "softap_udp"
         verified: false
         description: >
           Join the module's setup AP and drive the UDP 48899 config channel:
@@ -258,7 +264,7 @@ device:
       exposes it as enable/disable remote access) is independent of local
       control, so blocking the controller from the internet changes nothing
       here. The status page some modules serve on port 80 is not the control
-      path either. Onboarding is setup method 'softap_http'.
+      path either. Onboarding is setup method 'softap_udp'.
 
 # The Zengge/Magic Home LAN protocol. Lives under `protocol_details`, the
 # schema's namespace for single-spec protocol blocks (the top level is closed).
@@ -299,9 +305,29 @@ protocol_details:
         other_modules: {"=": '\\3D', ",": '\\2C'}
         note: "Two backslashes, then the two hex digits. The module name is the third value of the hello reply. The SSID is not escaped."
       cloud_command: "The app may also send AT+SOCKB, which points the module at the vendor's cloud. Leave it out."
+    config_queries:
+      verification: "reported"
+      basis: "Static reading of the Magic Home Android app (com.zengge.wifi) 1.9.8. Not tried on hardware."
+      transport: "UDP, port 48899. Each ends in one CR (0d)."
+      commands:
+        - {send: "AT+WMODE\r", reads: "Wi-Fi mode; '+ok=STA' once set to join a network"}
+        - {send: "AT+WSLK\r", reads: "link state; the app looks for 'Disconnected', 'RF Off', or text containing '(' when joined"}
+        - {send: "AT+WSSSID\r", reads: "home network name, '+ok=<ssid>'"}
+        - {send: "AT+WSKEY\r", reads: "home network security, '+ok=<auth>,<cipher>,<key>'"}
+        - {send: "AT+WAP\r", reads: "the module's own access point; the second of three comma-separated values is its SSID"}
+        - {send: "AT+WAKEY\r", reads: "the access point's security, '+ok=<auth>,<cipher>,<key>'"}
+        - {send: "AT+LVER\r", reads: "module firmware version, '+ok=<version>'"}
+        - {send: "AT+FVEW\r", reads: "a flag, '+ok=Enable' when set; its meaning is not established"}
+        - {send: "AT+MACID\r", reads: "the ID the app registers with the vendor cloud for remote access, '+ok=<id>'"}
+      stored_passphrases: "The app reads the stored passphrases back with AT+WSKEY and AT+WAKEY, so treat this port as able to disclose the home Wi-Fi passphrase to anyone on the same network."
+      reset_command: "AT+RELD (with CR) is used by the app for a reset; its effect was not observed."
     cloud_note: >
       Cloud path (not needed locally): bulbs tunnel to wifi.magichue.net:8805,
       AES256 with a shared secret. Local TCP 5577 is wholly independent of it.
+      The vendor app's REST service starts at wifij01us.magichue.net or
+      wifij01cn.magichue.net over plain HTTP, and its login reply can hand out
+      another host, so those two names are not a complete block list (static
+      reading of app 1.9.8; reported).
 
 http_endpoints:
   - method: "GET"
@@ -390,6 +416,37 @@ commands:
         - {offset: 12, length: 1, name: "color_mode", type: "uint8", notes: "0xF0 colours were set, 0x0F whites, 0x00 both."}
         - {offset: 13, length: 1, name: "checksum", type: "uint8", role: "framing"}
     verification: "reported"
+
+# Not offered as a command: the URL and check code come from the vendor cloud.
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_cloud"]
+      image:
+        signing: "unknown"
+        source: "device_pulls"
+        notes: >
+          The module downloads the image itself from a URL the vendor cloud
+          hands the app at login. No signature or digest is visible in the
+          app; whether the module checks one is unknown.
+      enter:
+        how: "unknown"
+        notes: "The app's trigger is the AT+UPURL datagram in the notes below. What the module does while updating is not recorded."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        From static reading of the vendor app (com.zengge.wifi 1.9.8); never
+        run here. The client sends, to UDP 48899,
+        AT+UPURL=<url>?version=<new>&old=<current>&type=<device type, two hex
+        digits>,<check code>
+        as one line ending CR LF (0d 0a), unlike the lone CR of the other AT
+        commands. HF-LPB100 and HF-A11 modules get the HF-A11ASSISTHREAD hello
+        and '+ok' first; AK001-ZJ modules do not. The app expects a reply
+        starting '+ok=', waits 15 s, then sends AT+LVER (one CR) every 10 s
+        until the new version is reported. The check code is a one-time value
+        from the vendor cloud, and the app will not proceed without one;
+        whether the module enforces it is untested.
 
 entities:
   - platform: "light"

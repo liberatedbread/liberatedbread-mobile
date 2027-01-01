@@ -28,7 +28,7 @@ SGS01B; the latter is not production-ready.
 | Model Number | SGS01 / HZ-SL05: `gvygg3m8` (current), `aao3yzhs` (older); SGS01B: `gpkyrocn` |
 | Chipset | SGS01: Tuya BT3L; SGS01B: Tuya BTU; both Telink TLSR8250 with 512 KB flash, plus a separate measurement MCU |
 | Radio | BLE (single-point, connectable; NOT mesh, NOT passive beacon) |
-| FCC ID | None at device level for the white-label goods |
+| FCC ID | None at device level for the white-label goods; module-level grants `2ANDL-BT3L-G` / `2ANDL-BT3L-A` cover the BT3L only (suffix used by SGS01 unknown, SGS01B's BTU not covered) |
 
 Internals per the haraldapp/SGS01BTHome teardown: the Tuya module owns the
 radio and runs stock Tuya BLE firmware; a third-party MCU owns measurement,
@@ -36,6 +36,12 @@ button and LED over a Tuya MCU serial UART. Flashing pads are Vcc/GND/SWS
 (Telink single-wire, chip type B85); flash above 0x70000 holds factory
 MAC/calibration — preserve it when reflashing. SGS01B uses the BTU module, not
 BT3L or the ambiguous “BTH” label previously recorded here.
+
+The replacement firmware's development source (not stock firmware) lays the
+512 KiB flash out as: `0x40000` alternate OTA bank, `0x74000` pairing storage,
+`0x76000` MAC, `0x77000` calibration, `0x78000` master pairing (unused) and
+`0x7c000` its own configuration. Do not erase `0x70000` and above when flashing
+the application.
 
 ## Initial Setup
 
@@ -54,6 +60,19 @@ six local-key characters as `secret`: `login_key = MD5(secret)` and
 secret and device ID padded to 44 bytes, but UUID is not a session-key input.
 For third-party local access, extract the device ID and local key once via a
 Tuya IoT developer account (tuya-iot-py-sdk / ha_tuya_ble automate it).
+`roquerodrigo/tuya-ble-sdk` (protocol 3, app-account login) and
+`redphx/tuya-local-key-extractor` (Tuya OpenAPI) are alternatives; neither
+provisions a device offline. Reading keys from the app's stored data is not a
+general recipe: the storage is protected and Smart Life 7.9.0 disables backups.
+
+**Newer security level (reported)**: the vendor app also implements a level,
+for protocols 3 and 4, that uses the full local key and a second cloud-issued
+value, `secKey`. Security flag 14 uses `MD5(local_key || secKey)` for the
+device-info exchange on reconnect; flag 15 uses
+`MD5(local_key || secKey || device_random)` for session frames. It is selected
+when advertised capability bits `0x200` and `0x400` are both set. Which level a
+real SGS01 or SGS01B uses is unknown, and the community clients listed here are
+not known to export or use `secKey`.
 
 **Factory reset**: remove the device in the vendor app — the app drives an
 UNBIND (function code `0x0005`) or DEVICE_RESET (`0x0006`) frame over GATT and
@@ -62,6 +81,11 @@ likely exists (generic Tuya BLE behaviour) but is undocumented for this family �
 unverified. Flashing SGS01BTHome over SWS removes Tuya state. Use the stable
 SGS01 image only on SGS01; SGS01B has a separate **V1.1Pre2 development image**
 which is not production-ready and needs its BTU-specific precautions.
+
+**Before replacing firmware**, read out and verify the full 512 KiB
+(`0x00000`–`0x7ffff`). The only known public stock file is a 128 KiB application
+dump (`0x00000`–`0x1ffff`) for SGS01, so without your own backup a full return
+to stock should not be expected. Restoring has not been tested.
 
 **Rebinding to a new account**: unbind + re-pair; a new device id / local key
 pair is issued. There are no network credentials to rotate (the device is
@@ -139,13 +163,20 @@ Phone nearby: direct BLE, no hub. Remote access / Alexa / Google / cloud
 automations: requires a Tuya Bluetooth (or multi-mode) gateway. Without Tuya
 cloud, stock firmware cannot be (re)paired — the local key is cloud-issued —
 but an already-paired unit with extracted keys keeps working locally forever
-(ha_tuya_ble). SGS01BTHome removes keys, pairing and cloud on SGS01. For
+(ha_tuya_ble). Upstream reports that SGS01BTHome removes Tuya keys, pairing and
+cloud on SGS01; this project has not replayed it. The first install needs wired
+SWS access, and stock Tuya function is lost afterwards. For
 SGS01B, only the V1.1Pre2 development image is available; do not describe that
-work-in-progress as a production-ready rescue path.
+work-in-progress as a production-ready rescue path. Its flash "Unlock" step is
+unvalidated.
+
+The stock SGS01 image contains version, length, packet-number and final-CRC
+checks for updates. No signature check was found, which is not proof of absence.
 
 ## Tools Used
 
 - [ ] jadx decompile of Smart Life 7.9.0 (BLE SDK transport constants)
+- [ ] jadx decompile of Smart Life 7.10.6 (newer BLE security level)
 - [ ] Community sources: python-tuya-ble, garnser/ha_tuya_ble, haraldapp/SGS01BTHome, Home Assistant Tuya integration
 
 ## References

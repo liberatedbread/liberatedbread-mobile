@@ -15,9 +15,10 @@ locally over BLE with no account and no cloud; the vendor cloud
 
 The family is already reverse engineered by the open-source
 [UniLED](https://github.com/monty68/uniled) Home Assistant integration, whose five
-BanlanX modules are the primary citation for everything on this page. What is
-**new** here: SceneX 3.3.2 adds an authenticated BLE channel ("ELS") on recent
-firmware that UniLED does not cover — see [Open Questions](#open-questions).
+BanlanX modules are the primary citation for everything on this page. SceneX
+3.3.2 also contains a connect-time authentication feature that UniLED does not
+cover; where it runs, and whether any firmware requires it, is unknown — see
+[Open Questions](#open-questions).
 
 !!! note "One app, five frame formats"
     Every model uses the same GATT service (`0xFFE0`) and characteristic
@@ -42,10 +43,10 @@ of the same eleven functions.
 | Property | Value |
 |----------|-------|
 | Models | SP601E/602E/608E, SP611E/613E/614E/617E/620E/621E/623E/624E, SP630E–SP63AE, SP641E–SP64AE |
-| Chipset | Custom firmware on a generic BLE SoC (no chip-vendor SDK in the app) |
+| Chipset | Custom firmware on a generic BLE SoC (no chip-vendor native library in the app) |
 | Radio | BLE; 2.4 GHz Wi-Fi on SP64xE dual-mode models |
 | LED support | WS2812-family pixels (SPI models) and analog PWM strips (mono/CCT/RGB/RGBW/RGBCCT) |
-| Audio | Built-in mic music-reactive modes; aux/player inputs on some models |
+| Audio | Music-reactive modes; SP630E/SP63xE/SP64xE select internal mic, player or external mic |
 
 ## Initial Setup
 
@@ -69,6 +70,12 @@ connection, which is also the remedy for the common failure mode of the
 controller already being connected to another phone. On SP64xE units a reset
 would clear the stored Wi-Fi credentials; the physical procedure is unknown.
 
+**2.4 GHz remote or wall panel**: separate from BLE, and not needed for it. Per
+the SP630E and SP648E manuals, long-press ON on the remote within 20 seconds of
+powering the controller to bind or unbind it. The SP639E and SP648E manuals allow
+up to 5 remotes per controller. On SP648E, within 20 seconds of power-on, turn the
+lights fully off and then long-press OFF to clear all bound remotes.
+
 **Rebinding to a new network**: BLE models bind to nothing — just connect from
 the new controller (remove the OS-level Bluetooth entry on the old phone first,
 so it stops auto-reconnecting and holding the single link). For SP64xE Wi-Fi,
@@ -83,7 +90,7 @@ network needs to be online.
 |------|------|-------------|
 | `0000ffe0-0000-1000-8000-00805f9b34fb` | BanlanX LED Control | Primary service on all models |
 | `0000ffe1-0000-1000-8000-00805f9b34fb` | Control | Write-without-response commands + status notifications |
-| `5833ff01..04-9b8b-5191-6142-22a4536ef123` | ELS vendor characteristics | New authenticated channel in SceneX 3.3.2 — **unmapped**, see Open Questions |
+| `5833ff01-9b8b-5191-6142-22a4536ef123` | PhyPlus SHB OTA | In the app, with command `ff02`, notify `ff03` and data `ff04`; **not established on this hardware** |
 
 ### Discovery
 
@@ -91,7 +98,8 @@ network needs to be online.
 |--------|---------|
 | Manufacturer data, company id `0x5053` ("SP" LE) | BanlanX/SPLED family member |
 | …payload `[model_id, 0x10]` | SP63xE/SP64xE; model_id `0x1F`–`0x35` identifies the exact model (`0x1F` SP630E … `0x35` SP64AE) |
-| …other first bytes (`0x01`, `0x02`, `0x05`, `0x17`, `0x1B`…) | Older families (SP601E, SP602E, SP608E, SP617E, SP620E per UniLED) |
+| …first byte `01`; `04` or `10`–`15`; `0A`; `17`; `0D` or `16` | SP601E; SP611E; SP614E; SP617E; SP621E (per UniLED) |
+| …both bytes `02 02`; `05 02`; `09 00`; `1B 10`; `0E 00`; `0F 00` | SP602E; SP608E; SP613E; SP620E; SP623E; SP624E (per UniLED) |
 | Service `0xFFE0` advertised | Command service present |
 
 ### SP6xxE commands (SP630E, SP63xE/SP64xE)
@@ -111,7 +119,7 @@ parse). Written verbatim to `0xFFE1`.
 | CCT | `53 60 00 01 00 02 CC WW` | Cold/warm (`0x61` in static modes) |
 | Effect speed / length | `53 54 … VV` / `53 55 … VV` | |
 | Direction / loop / play | `53 56 …` / `53 58 …` / `53 5D …` | |
-| Audio input / gain | `53 59 …` / `53 5A …` | Gain 1–16 |
+| Audio input / gain | `53 59 …` / `53 5A …` | Input 0 internal mic / 1 player / 2 external mic; gain 1–16 |
 | On/off animation | `53 08 00 01 00 05 01 EE SS PH PL` | Effect 1–4, speed 1–3, pixels 1–600 BE |
 | Power-restore | `53 0B … MM` | 0 off / 1 on / 2 last state |
 | Coexistence | `53 0A … XX` | Drive SPI + PWM simultaneously |
@@ -119,7 +127,9 @@ parse). Written verbatim to `0xFFE1`.
 | Light type (SP630E) | `53 6A 00 01 00 02 01 TT` | **Advanced** — re-maps output hardware |
 
 The ~53-byte status payload carries the firmware version string, the light-type
-config byte (decode this first — it selects SPI/PWM and channel count), power,
+config byte (decode this first — it selects SPI/PWM and channel count; SP630E
+reports `0x81`–`0x8E`, the single-function models the same codes without the high
+bit), power,
 mode, effect, color/white levels, speed/length/direction, audio gain/input and
 more; the full offset table is in the machine-readable spec
 (`device-specs/devices/banlanx-sp6xxe.yaml`).
@@ -145,30 +155,33 @@ modules `banlanx_60x.py`, `banlanx2.py`, `banlanx3.py`.
 
 ### OTA and cloud
 
-Firmware updates are a custom BLE OTA (no Nordic DFU service). The app checks
+The app can update firmware over BLE, but the transport was not recovered. There
+is no Nordic DFU service in it; it does carry the PhyPlus SHB OTA UUIDs, which
+makes that the leading candidate, unproven for this family. The app checks
 `https://app.ledhue.com/spiot/device/check-update`, which returns the firmware
 download. No firmware is mirrored here — query the endpoint on your own unit.
 
 ## Open Questions
 
-- **ELS authenticated channel (new in SceneX 3.3.2).** Four vendor
-  characteristics `5833ff01–04-…` carry a connect-time auth handshake and an
-  encrypted session backed by `https://app.ledhue.com/spiot/els/v1`. Cipher and
-  message format unknown, and — critically — whether new firmware *requires* it
-  or still accepts the legacy plaintext framing is untested. Needs an HCI snoop
-  of a first-pairing session on a recent SP63xE/SP64xE.
+- **Connect-time authentication in SceneX 3.3.2.** The app's strings describe an
+  auth handshake, an encrypted session and `https://app.ledhue.com/spiot/els/v1`.
+  Its GATT location, cipher and message format are unknown, and — critically —
+  whether new firmware *requires* it or still accepts the legacy plaintext framing
+  is untested. Needs an HCI snoop of a first-pairing session on a recent
+  SP63xE/SP64xE.
 - All command bytes on this page are community-sourced (UniLED), not captured by
   this project — spot-verify on hardware.
-- Roles of `0000ff12/ff14/ff15` (likely an accessory/remote family) and of each
-  `5833ff0x` characteristic.
+- Roles of `0000ff12/ff14/ff15` (likely an accessory/remote family), and whether
+  any SP6xxE exposes the `5833ff01` OTA service.
 - SoftAP provisioning exchange and the on-Wi-Fi control path of SP64xE models
-  (local or cloud-relayed?).
+  (local or cloud-relayed?). The app contains the mDNS service type `_spled._tcp`,
+  but which Wi-Fi models answer to it, and on what port, is not known.
 
 ## Tools Used
 
 - [x] Community open-source implementation (UniLED, five BanlanX modules)
 - [x] APK static analysis (SceneX 3.3.2 — jadx + Dart snapshot strings)
-- [ ] HCI snoop of ELS first-pairing (pending — highest priority)
+- [ ] HCI snoop of first pairing on recent firmware (pending — highest priority)
 - [ ] Live capture of command set + SoftAP provisioning
 
 ## References

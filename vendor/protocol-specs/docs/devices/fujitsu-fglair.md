@@ -59,7 +59,7 @@ does not report room temperature.
 |----------|-------|
 | Setup required | Yes |
 | Method | FGLair app, by WPS (`wps`) or the adapter's setup AP (`softap_http`), then a one-time cloud fetch of the LAN key (`cloud_account`) |
-| Setup AP | `AC-UTY-` plus 12 characters; the password is the PIN printed on the adapter's label |
+| Setup AP | `AC-UTY-` plus the adapter's MAC (12 characters, no separators); type F units use `<oem_model>-<MAC>`, such as `AP-WF1E-XXXXXXXXXXXX`. The password is the PIN printed on the adapter's label |
 | Passphrase protection | unknown |
 | Confidence | medium (vendor manual for the app steps; open-source clients for the key fetch) |
 
@@ -71,10 +71,15 @@ setting manual. Power the indoor unit and wait at least 60 s, until LED 1
   mode. Press the router's WPS button, then hold the adapter's **Setting**
   button for 3 s. LED 2 speeds up, and then both LEDs stay lit. Tap
   Register. When it works, both LEDs flash twice.
-- **Manual mode.** In FGLair choose Manual mode. Join the `AC-UTY-…` network
-  using the label's PIN, then pick the home network and enter its password.
-  The HTTP exchange the app performs on that AP has not been documented by
-  anyone, so this step cannot be done without the app.
+- **Manual mode.** In FGLair choose Manual mode. Join the `AC-UTY-…`
+  (type F: `AP-WF…`) network using the label's PIN, then pick the home
+  network and enter its password. The HTTP exchange the app performs on that
+  AP is known from static analysis of the app and is untested on hardware:
+  `GET /status.json`, `POST /wifi_scan.json`, `GET /wifi_scan_results.json`,
+  `POST /wifi_connect.json`, then `GET /wifi_status.json`. If the first
+  request returns 404, the same resources travel over the encrypted LAN
+  channel, keyed by an RSA exchange. Which variant FGLair adapters use is
+  unknown. The spec has both.
 
 **Stage 2: fetch the LAN key (cloud, once).** Sign in to the regional Ayla
 user service (`/users/sign_in.json`). The request carries the FGLair account

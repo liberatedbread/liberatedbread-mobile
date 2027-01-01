@@ -30,9 +30,10 @@ device:
     status: untested
     detail: capture-verified
     notes: >-
-      Key facts checked against first-party captures of real hardware
-      (research store: wemo-devices/captures/, ten models incl. Insight,
-      Maker, Dimmer, Crock-Pot setup). No flow has been driven end-to-end from
+      Key facts checked against captures of real hardware published by the
+      pywemo project (research store: wemo-devices/captures/, ten files
+      covering nine device families incl. Insight, Maker, Dimmer, Link,
+      Humidifier and Crock-Pot setup). No flow has been driven end-to-end from
       this spec by this project.
   protocol: "wifi"
   category: "switch"
@@ -64,7 +65,7 @@ device:
 
     Port instability: Wemo Mini and related devices may change HTTP ports after
     a power cycle or reconnect. Always rediscover with SSDP or probe ports
-    49152-49159 in the pywemo order recorded below.
+    49151-49159 in the pywemo order recorded below.
 
     CONFIDENCE: SSDP discovery and SOAP action values HIGH (verified by pywemo,
     Home Assistant, ouimeaux lineage, and APK decompilation). Per-device command
@@ -80,6 +81,10 @@ device:
     SSDP/SOAP control and the documented WiFiSetup-only provisioning flow do
     not call the Belkin cloud. PairAndRegister, remote access and other cloud
     registration features are not local-control substitutes.
+
+    F7C064 (Wemo HomeKit Bridge) is on Belkin's HomeKit list but has no
+    variant here. Whether it answers Wemo SSDP/SOAP is not established, so do
+    not assume that it does.
   identification:
     # The flat key is the one a scanner reads. The full M-SEARCH recipe lives
     # in `discovery.methods` (and, as a reader's catalogue, under
@@ -245,8 +250,8 @@ device:
               collect unicast replies on the same socket.
             mx: 2
             mx_notes: >
-              pywemo sends MX 1, and the identification.ssdp.headers block
-              above shows that value. This request block shows 2 because the
+              pywemo sends MX 1, and the protocol_details.ssdp.headers block
+              below shows that value. This request block shows 2 because the
               repo's own verification scaffolding (scripts/wemo_discover.py)
               uses 2 and tests/test_wemo_scaffolding.py parity-pins this
               field to it. Both are legal SSDP — MX is only the device's
@@ -334,6 +339,11 @@ device:
           Join the device's own setup AP and drive the WiFiSetup SOAP service.
           This is the only known way to give a Wemo device WiFi credentials
           without the (now defunct) Belkin app.
+          Very early units may differ: the 2011 regulatory-filing manuals for
+          F7C027 and F7C028 show a setup network whose name starts with "B."
+          instead of "Wemo.". Shipped units may not match those manuals, so
+          have the user pick such a network by hand and never auto-join on
+          "B." alone.
         softap:
           ssid_prefix: "Wemo."
           ssid_examples: ["WeMo.Switch.A1B", "Wemo.Mini.4A2", "WeMo.Insight.7C4"]
@@ -575,6 +585,10 @@ device:
                 On plug-style devices the Restore button must be held THROUGH
                 power-on; pressing it on a running device does nothing. Watch
                 the LED rather than timing the hold.
+              - >
+                On a very early F7C027 or F7C028, look for an open network
+                whose name starts with "B.": the 2011 regulatory-filing
+                manuals show that name. Identify it by hand; do not auto-join.
           - symptom: "Setup AP is joinable but HTTP times out."
             causes:
               - "The client fell back to cellular or another interface. Pin the route to 10.22.22.0/24."
@@ -851,7 +865,7 @@ device:
       and that half is dead. Two other gates sit outside this surface. The
       HomeKit-capable models (WLS0403, WDS060, WSP080 and others) pair with
       a HomeKit controller using their HomeKit setup code. The Thread models
-      (WLS0503, WSC010, WSP100) do not speak this protocol at all. Linking
+      (WLS0503, WSC010, WSP100, WDC010) do not speak this protocol at all. Linking
       bulbs to a Wemo Link bridge is a separate Zigbee join, opened with the
       bridge service's OpenNetwork action.
 
@@ -1081,6 +1095,11 @@ device:
         friendly_name_pattern: "Bridge"
       characteristics:
         - "Zigbee bridge for Wemo Link bulbs and groups."
+        - >
+          Read the children with basicevent#GetMacAddr, then
+          bridge#GetEndDevicesWithStatus (see http_endpoints). Each bulb's
+          state is a capability list; see payload_formats.LinkCapabilities.
+        - "Bulb level is 0-255, not the 1-100 the Wemo Dimmers use. No bulb write has been captured."
       services:
         basicevent:
           control_url: "/upnp/control/basicevent1"
@@ -1200,6 +1219,16 @@ device:
         friendly_name_pattern: "Heater"
       characteristics:
         - "Uses Jarden/deviceevent appliance attributes."
+        - >
+          Reported attribute names: Mode, Temperature, SetTemperature,
+          AutoOffTime, RunMode, TimeRemaining, WemoDisabled, TempUnit. No
+          capture of a heater exists, so take the exact spelling from the
+          device's own GetAttributes reply. Mode values are in
+          payload_formats.HeaterMode.
+        - >
+          TempUnit is unresolved: the app labels 0 Celsius and 1 Fahrenheit,
+          but other sources conflict. Do not write a temperature until a real
+          unit settles it.
       services:
         deviceevent:
           control_url: "/upnp/control/deviceevent1"
@@ -1220,8 +1249,14 @@ device:
       characteristics:
         - "pywemo supports humidifier attributes for fan mode, desired humidity, current humidity, water level, and filter life."
         - "The retained hardware capture and native app constants use Humidifier:1; widget mocks also carry lowercase variants."
-        - "App/capture fan values are 0=off, 1=minimum, 2=low, 3=medium, 4=high, 5=maximum; DesiredHumidity is 0=45%, 1=50%, 2=55%, 3=60%, 4=always-on."
-        - "Current pywemo's FanMode.LOW alias is 3 while its legacy Low value and the app/capture agree on 2; use the app/capture table, not that alias."
+        - >
+          The captured GetAttributes reply holds exactly seven attributes:
+          FanMode, DesiredHumidity, CurrentHumidity (percent, as a decimal
+          such as 42.0), WaterAdvise, NoWater, FilterLife and
+          ExpiredFilterTime. The unit of FilterLife is not established;
+          pywemo treats it as a fraction of 60480.
+        - "Value tables are in payload_formats.FanMode and payload_formats.DesiredHumidity."
+        - "Current pywemo's FanMode.LOW alias is 3 while its legacy Low value and the app agree on 2; use the table, not that alias."
       services:
         deviceevent:
           control_url: "/upnp/control/deviceevent1"
@@ -1272,6 +1307,13 @@ protocol_details:
       - "urn:Belkin:device:sensor:1"
       - "urn:Belkin:device:outdoor:1"
       - "ssdp:all"
+      - "urn:Belkin:device:coffeemaker:1"
+      - "urn:Belkin:device:crockpot:1"
+      - "urn:Belkin:device:purifier:1"
+      - "urn:Belkin:device:heater:1"
+      - "urn:Belkin:device:humidifier:1"
+      - "urn:Belkin:device:Humidifier:1"
+      - "urn:Belkin:device:humidifierb:1"
     response_headers:
       location: "URL to fetch, normally http://<ip>:<port>/setup.xml"
       usn: "UDN plus matching search target"
@@ -1560,6 +1602,49 @@ soap_common:
         Present in the Crock-Pot and Bridge SCPDs with SCPDURL
         /remoteaccess.xml. The app's in-argument list differs slightly by
         firmware generation (both orders recorded above).
+    firmwareupdate:
+      service_type: "urn:Belkin:service:firmwareupdate:1"
+      control_url: "/upnp/control/firmwareupdate1"
+      event_sub_url: "/upnp/event/firmwareupdate1"
+      scpd_url: "/firmwareupdate.xml"
+      actions: ["UpdateFirmware", "GetFirmwareVersion"]
+      action_details:
+        UpdateFirmware:
+          args_in: ["NewFirmwareVersion", "ReleaseDate", "URL", "Signature", "DownloadStartTime", "WithUnsignedImage"]
+          args_in_older_firmware: ["NewFirmwareVersion", "ReleaseDate", "URL", "Signature", "DownloadStartTime"]
+          args_notes: >
+            The oldest captured firmware (Switch, 2.00.2769) has no
+            WithUnsignedImage input; the other eight descriptions do.
+          description: >
+            Tells the device to fetch and install a firmware image. Listed so
+            the service is recognisable, not to be called: no call has been
+            captured, a bad image can brick the device, and no recovery path
+            is known. The signature-check flaw CVE-2023-33768 is shown for
+            the WSP080 only; do not assume it on other models.
+        GetFirmwareVersion:
+          args_out: ["FirmwareVersion"]
+          description: >
+            Never exercised in a capture. The firmwareVersion element of
+            setup.xml already gives the version.
+      availability: >
+        Advertised in all nine captured device descriptions.
+      verification: "reported"
+    manufacture:
+      service_type: "urn:Belkin:service:manufacture:1"
+      control_url: "/upnp/control/manufacture1"
+      event_sub_url: "/upnp/event/manufacture1"
+      scpd_url: "/manufacture.xml"
+      actions: ["GetManufactureData"]
+      action_details:
+        GetManufactureData:
+          args_out: ["ManufactureData"]
+          description: >
+            Listed so the service is recognisable, not to be called. No reply
+            has been captured, so the content of ManufactureData is unknown.
+      availability: >
+        Advertised in eight of the nine captured device descriptions; absent
+        on the oldest firmware (Switch, 2.00.2769).
+      verification: "reported"
   eventing:
     description: >
       Wemo devices push state changes over standard UPnP eventing, to the
@@ -1758,6 +1843,72 @@ payload_formats:
       - "The app omits the distinct state-2 label and labels states 6/7 more generically; the names here follow pywemo's GetAttributeList-derived enum."
       - "Do not use basicevent#GetBinaryState for this appliance; pywemo reports that it always returns 0."
     example: "3"
+  FanMode:
+    description: >
+      Fan setting of the Holmes Smart Humidifier (F7C046), from the FanMode
+      attribute of deviceevent#GetAttributes. The attribute name and the value
+      2 were captured from real hardware; the meanings are reported, from the
+      app's labels and pywemo.
+    values:
+      "0": "off"
+      "1": "minimum"
+      "2": "low"
+      "3": "medium"
+      "4": "high"
+      "5": "maximum"
+    example: "2"
+  DesiredHumidity:
+    description: >
+      Target relative humidity of the Holmes Smart Humidifier (F7C046), from
+      the DesiredHumidity attribute of deviceevent#GetAttributes. The value is
+      an index, not a percentage. The attribute name and the value 0 were
+      captured from real hardware; the meanings are reported, from the app's
+      labels and pywemo.
+    values:
+      "0": "45%"
+      "1": "50%"
+      "2": "55%"
+      "3": "60%"
+      "4": "always on (the app labels it Max%)"
+    example: "0"
+  HeaterMode:
+    description: >
+      Mode attribute of the Holmes Smart Heater (F7C047/F7C048). Reported from
+      the app's labels, low confidence: no heater has been captured.
+    values:
+      "0": "off"
+      "1": "frost protect"
+      "2": "high"
+      "3": "low"
+      "4": "eco"
+    example: "0"
+  LinkCapabilities:
+    description: >
+      State of the bulbs and groups behind a Wemo Link (F7C031), inside the
+      DeviceLists value of bridge#GetEndDevicesWithStatus. The IDs and the
+      value layout come from a published recording of a real Link. The names,
+      the level range, the units and the unreachable rule are reported, from
+      pywemo; the app also names 10006 and 10008. `values` below is keyed by
+      capability ID.
+    delimiter: ","
+    values:
+      "10006": "on/off (0 = off, 1 = on)"
+      "10008": "level; first part is the level, 0-255"
+      "10300": "color; first two parts are CIE x and y, each scaled 0-65535"
+      "30008": "sleep fader"
+      "30009": "level move"
+      "3000A": "level stop"
+      "30301": "color temperature; first part is in mireds"
+    parse_rules:
+      - "XML-unescape DeviceLists once, then parse it as an XML document of its own."
+      - "Each DeviceInfo is a bulb: DeviceID, FriendlyName, CapabilityIDs, CapabilityValue. Each GroupInfo is a group: GroupID, GroupName, GroupCapabilityIDs, GroupCapabilityValues. A group also nests a DeviceInfo for each of its bulbs."
+      - "Split the ID list and the value list on ',' and pair them by position. Keep empty values, or the later ones shift. IDs are strings, not numbers (3000A)."
+      - "A value may have several parts separated by ':'. Split it before converting to a number."
+      - "The level is 0-255, not the 1-100 the Wemo Dimmers use."
+      - "All values empty means the Link cannot reach the bulb; the recorded one also has available=\"NO\" on its DeviceID. A single empty value on a reachable bulb is normal."
+    example: |
+      <CapabilityIDs>10006,10008,10300,30008,30009,3000A,30301</CapabilityIDs>
+      <CapabilityValue>0,120:0,11534:42859:0,,,,478:0</CapabilityValue>
   AttributeList:
     description: >
       Appliance attributes returned by deviceevent#GetAttributes (and
@@ -2558,13 +2709,134 @@ http_endpoints:
           required: true
           description: "XML-escaped attribute elements in payload_formats.AttributeList form."
 
+  # Wemo Link: GetMacAddr, then GetEndDevicesWithStatus, reads every bulb and
+  # group. Both calls appear in a published recording of a real Link.
+  - method: "POST"
+    path: "/upnp/control/basicevent1"
+    name: "GetMacAddr"
+    service: "urn:Belkin:service:basicevent:1"
+    description: >
+      Identity read that starts the Wemo Link sequence. Required SOAPACTION
+      header: "urn:Belkin:service:basicevent:1#GetMacAddr". Takes no
+      arguments.
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "MacAddr"
+          type: "string"
+          description: "Device MAC address."
+        - name: "SerialNo"
+          type: "string"
+          description: "Device serial number."
+        - name: "PluginUDN"
+          type: "string"
+          description: "The Link's own UDN. Send it as DevUDN in the bridge reads below."
+
   - method: "POST"
     path: "/upnp/control/bridge1"
-    name: "Bridge Device Control"
+    name: "GetEndDevicesWithStatus"
     service: "urn:Belkin:service:bridge:1"
     description: >
-      Wemo Link bridge actions for paired bulbs and groups, including
-      GetEndDevicesWithStatus, GetDeviceStatus, and SetDeviceStatus.
+      Wemo Link only. Lists the paired bulbs and groups with their current
+      state. Required SOAPACTION header:
+      "urn:Belkin:service:bridge:1#GetEndDevicesWithStatus". The recorded
+      firmware's SCPD declares only DevUDN for this action, yet the recorded
+      call sends ReqListType as well and succeeds, so send both.
+    request_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DevUDN"
+          type: "string"
+          required: true
+          description: "The PluginUDN returned by basicevent#GetMacAddr."
+        - name: "ReqListType"
+          type: "string"
+          required: true
+          enum: ["PAIRED_LIST"]
+          description: "Which list to return. PAIRED_LIST is the only value recorded."
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DeviceLists"
+          type: "string"
+          description: "XML-escaped document of bulbs and groups; see payload_formats.LinkCapabilities."
+
+  - method: "POST"
+    path: "/upnp/control/bridge1"
+    name: "GetEndDevices"
+    service: "urn:Belkin:service:bridge:1"
+    status: "unverified"
+    description: >
+      Wemo Link only. Fallback for firmware that does not advertise
+      GetEndDevicesWithStatus; use it only then. Required SOAPACTION header:
+      "urn:Belkin:service:bridge:1#GetEndDevices". Reported from pywemo and
+      the Link's SCPD; no call has been captured.
+    request_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DevUDN"
+          type: "string"
+          required: true
+          description: "The PluginUDN returned by basicevent#GetMacAddr."
+        - name: "ReqListType"
+          type: "string"
+          required: true
+          enum: ["PAIRED_LIST"]
+          description: "As for GetEndDevicesWithStatus."
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DeviceLists"
+          type: "string"
+          description: "XML-escaped document, as for GetEndDevicesWithStatus."
+
+  - method: "POST"
+    path: "/upnp/control/bridge1"
+    name: "GetDeviceStatus"
+    service: "urn:Belkin:service:bridge:1"
+    status: "unverified"
+    description: >
+      Wemo Link only. Reads the state of named bulbs or groups. Required
+      SOAPACTION header: "urn:Belkin:service:bridge:1#GetDeviceStatus".
+      Argument names come from the Link's SCPD; no call has been captured.
+    request_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DeviceIDs"
+          type: "string"
+          required: true
+          description: "DeviceID or GroupID from the DeviceLists document."
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DeviceStatusList"
+          type: "string"
+          description: "XML-escaped DeviceStatus elements."
+
+  - method: "POST"
+    path: "/upnp/control/bridge1"
+    name: "SetDeviceStatus"
+    service: "urn:Belkin:service:bridge:1"
+    status: "unverified"
+    description: >
+      Wemo Link only. Writes bulb or group state. Required SOAPACTION header:
+      "urn:Belkin:service:bridge:1#SetDeviceStatus". Argument names come from
+      the Link's SCPD. No write has been captured, so nothing here confirms
+      the payload; pywemo's ouimeaux_device/bridge.py is the implementation
+      to compare against.
+    request_body:
+      content_type: "text/xml"
+      fields:
+        - name: "DeviceStatusList"
+          type: "string"
+          required: true
+          description: "XML-escaped DeviceStatus element."
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "ErrorDeviceIDs"
+          type: "string"
+          description: "IDs of devices the write failed for, going by its name; not captured."
 
 # The controls and readings a client draws, in the vocabulary a consumer
 # already speaks for BLE devices: a platform, a place to read state from, and

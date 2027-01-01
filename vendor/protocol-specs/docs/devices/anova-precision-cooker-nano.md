@@ -27,8 +27,11 @@ compatibility. No Nano was driven by this project.
 !!! warning "Remote immersion heating"
     Before starting a cook or changing its setpoint, confirm
     the current unit, value, timer and physical setup with the owner present and
-    keep stop available. No authentic Nano manual was recovered, so no safe
-    temperature range or water-depth rule is asserted. A raw response or the
+    keep stop available. Anova's quick start guide says to keep the
+    water between the MIN and MAX lines on the cooker and to press stop before
+    unplugging. It gives no temperature range, so none is asserted. Anova says
+    the Nano turns itself off after 99 hours of running, which does not make
+    unattended use safe. A raw response or the
     reference client's optimistic local cooking flag is not proof of heating or
     stopping.
 
@@ -42,6 +45,11 @@ compatibility. No Nano was driven by this project.
 | Companion app | Anova Culinary, Android `com.anovaculinary.android`; 3.6.6 checked statically for UUIDs only |
 | Verification | Official executable source/schema plus offline checks; no live test |
 | Out of scope | Mini, original cooker, Nano 3.0/Wi-Fi, bulk transfer, firmware/reset, cloud |
+
+The light is solid white when idle, pulsing blue while warming up, solid blue at
+the target and flashing red on an error (Anova support). The target, timer and
+start/stop can also be changed on the cooker itself, so re-read the unit, target
+and timer rather than cache them.
 
 ## Initial Setup
 
@@ -74,9 +82,14 @@ an old bond must be removed, and how, is unknown; no reset is asserted necessary
 |----------|-------|
 | Pairing required | **Unknown** |
 | Security mode / bonding | Unknown / unknown |
-| PIN or app key | None documented |
+| PIN or app key | No fixed PIN or key documented; the vendor app asks for a 4-digit code shown on the cooker |
 | One central / one bond | Unknown / unknown |
 | Confidence | low |
+
+For the vendor app, Anova support says to hold the **Target Temp** button for
+3 seconds and type the 4-digit code the cooker shows into the app. This has not
+been tried here. No source shows a plain BLE client needing it, and no time
+limit is given.
 
 The official client does not demonstrate whether every command works unbonded.
 Do not inherit the original cooker's `0000` PIN or the Mini's explicit pairing
@@ -183,7 +196,8 @@ Bulk transfer, system reset, message spoof and firmware operations are excluded.
 - [x] Independent standard-library COBS/varint/sensor vectors and malformed-input
   checks
 - [x] Static UUID check of the unified Android app bundle
-- [ ] Authentic Nano manual, read-only hardware capture, pairing/ASYNC
+- [x] Vendor quick start guide and support articles
+- [ ] Read-only hardware capture, pairing/ASYNC
   confirmation and attended stop/start verification — still needed
 
 ## References

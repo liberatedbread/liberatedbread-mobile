@@ -7,14 +7,16 @@
 
 ## Overview
 
-The first **Anova Precision Cooker Mini** has a phone-direct BLE protocol that
+The **Anova Precision Cooker Mini** has a phone-direct BLE protocol that
 needs no Anova account or cloud API. It uses UTF-8 JSON objects wrapped in
 standard padded Base64, with separate characteristics for setpoint, current
 temperature, timer, state, clock and system information.
 
 This is a different protocol from both the original Precision Cooker's ASCII
 commands and the [Nano's COBS/protobuf protocol](anova-precision-cooker-nano.md).
-It does not cover later Mini/Lite hardware, Wi-Fi models or Anova's cloud API.
+It does not cover Wi-Fi models or Anova's cloud API. Whether the Mini in Anova's
+BLE documentation is the same hardware as the Mini / Lite with Wi-Fi (FCC ID
+`2APBOAN300`, which also has BLE) is unresolved.
 The full machine-readable profile is
 `device-specs/devices/anova-precision-cooker-mini.yaml`.
 
@@ -26,9 +28,10 @@ Nobody on this project has driven a Mini from this document.
 
 !!! warning "Remote immersion heating"
     Before starting a cook or changing the setpoint, confirm the current unit, value, timer and physical setup with the
-    owner present, and keep stop immediately available. No authentic Mini manual
-    was recovered, so this page gives no safe temperature range or water-depth
-    rule. Follow the cooker's own vendor instructions. A successful BLE write is
+    owner present, and keep stop immediately available. Anova's guide for
+    the Mini / Lite marks MIN and MAX water lines and says not to unplug the
+    cooker while it runs. It gives no temperature range, so neither does this
+    page. Follow the cooker's own vendor instructions. A successful BLE write is
     not proof that heating started or stopped; read STATE afterwards.
 
 ## Hardware and evidence boundary
@@ -40,7 +43,12 @@ Nobody on this project has driven a Mini from this document.
 | Cloud | Not used by the documented BLE protocol |
 | Companion app | Anova Culinary, Android `com.anovaculinary.android`; 3.6.6 checked statically for UUIDs only |
 | Verification | Official docs/client plus offline fake-transport checks; no hardware capture or live test |
-| Out of scope | Original cooker, Nano, A2/A3, later Mini/Lite, Wi-Fi/cloud, firmware update |
+| Out of scope | Original cooker, Nano, A2/A3, Wi-Fi/cloud, firmware update |
+
+The Mini / Lite guide gives these light modes: white is idle, pulsing blue is
+preheating, solid blue is cooking, red is low water or an error, and pulsing
+white is pairing. The matching `state` words for preheating and errors are
+unknown.
 
 ## Initial Setup
 
@@ -81,7 +89,8 @@ is unknown.
 | One central / one bond | Unknown / unknown |
 | Confidence | medium for the requirement, low for those details |
 
-No separate pairing-mode button window is documented. Closing other clients is
+No separate pairing-mode button window is documented. The Mini / Lite guide lists
+pulsing white as pairing but gives no steps to start it. Closing other clients is
 the first recovery step. No standalone unpair procedure was found, and the
 original cooker's fixed `0000` PIN does not apply here.
 
@@ -165,7 +174,8 @@ additional synthetic vectors using only the standard library and the spec.
 - [x] Anova Mini developer documentation and pinned MIT reference client
 - [x] Offline fake-transport and standard-library vector checks
 - [x] Static UUID check of the unified Android app bundle
-- [ ] Authentic Mini manual, real GATT/notification capture and attended hardware
+- [x] Mini / Lite quick start guide from the FCC filing (`2APBOAN300`)
+- [ ] Real GATT/notification capture and attended hardware
   verification — still needed
 
 ## References

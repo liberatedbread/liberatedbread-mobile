@@ -142,10 +142,20 @@ def test_model_ids_and_gatt_map():
     assert service["characteristics"][1]["role"] == "command"
 
 
+def test_wifi_commands_that_name_a_network_carry_its_ssid():
+    commands = _commands()
+    for name, opcode in {"forget_connection": 54, "connect_remembered_wifi": 57}.items():
+        assert "value" not in commands[name]
+        assert commands[name]["template"] == [opcode, 0x7F, "{ssid}"]
+    for name, opcode in {"connect_hidden_wifi": 58, "connect_wifi": 59}.items():
+        assert commands[name]["template"] == [
+            opcode, 0x7F, "{ssid}", *b" password ", "{password}"
+        ]
+        assert commands[name]["advanced"] is True
+
+
 def test_unknown_payload_opcodes_are_not_made_executable():
     commands = _commands()
-    assert "connect_hidden_wifi" not in commands
-    assert "connect_wifi" not in commands
     assert "activate_gita" not in commands
     assert "disable_ssh" not in commands
 

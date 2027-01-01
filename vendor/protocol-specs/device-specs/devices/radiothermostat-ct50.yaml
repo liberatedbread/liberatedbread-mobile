@@ -38,7 +38,12 @@ device:
       /tstat/led        energy_led: 0 off / 1 green / 2 yellow / 4 red
       /tstat/program/<heat|cool>/<mon..sun>   per-day schedule
       /tstat/program/<heat|cool>              whole-week schedule
-      /sys, /sys/name, /sys/command (reboot), /sys/mode, network config
+      /tstat/version    thermostat API version
+      /tstat/remote_temp   substitute room temperature
+      /tstat/pma        price message area (numbers only)
+      /tstat/hvac_settings read-only wiring/stage configuration
+      /sys, /sys/services, /sys/name, /sys/command (reboot), /sys/mode,
+      /sys/network (GET)
       /cloud            POST {"enabled":0} to stop the dead-cloud callbacks
     Values: tmode 0 OFF / 1 HEAT / 2 COOL / 3 AUTO; fmode 0 AUTO / 1
     AUTO-CIRCULATE / 2 ON; tstate 0/1/2 (OFF/HEAT/COOL); temp is a float °F.
@@ -47,9 +52,42 @@ device:
     single-threaded (one connection at a time) and does not support chunked
     encoding.
 
-    CAVEAT: t_heat is settable only in HEAT mode (the thermostat auto-switches);
-    AUTO mode and humidity control are CT80-only. Recall the CT80 Rev A/Rev B
-    and CT-30/CT50 feature differences before assuming a field exists.
+    CAVEAT: t_heat is settable only in HEAT mode and t_cool only in COOL mode
+    (the thermostat auto-switches). it_heat / it_cool write the same
+    temporary setpoints without the automatic mode switch.
+
+    MODEL DIFFERENCES. The API document compares the CT-30 with the CT80
+    Rev A and Rev B and also names the 3M50; it never names the CT50. Reading
+    its CT-30 column as true of a CT50 is an inference, not a documented fact.
+      - Program slots per day: 4 on the CT-30, 7 on the CT80.
+      - Fan mode 1 (AUTO-CIRCULATE) and tmode 3 (AUTO): CT80, not CT-30. The
+        CT50's own operation guide does document an AUTO heat/cool mode on
+        its MODE button, so whether a CT50 accepts tmode 3 over the API is
+        unverified.
+      - override: the CT-30 reads back 0 even after the API set a temporary
+        setpoint (a known thermostat firmware fault); the CT80 reports 1.
+      - Humidifier (/tstat/thumidity, /tstat/humidifier): CT80 only. The user
+        message area (/tstat/uma) is CT80 only too.
+      - CT80 Rev B only: /tstat/dehumidifier, /tstat/ext_dehumidifier,
+        program_mode, /tstat/lock, /tstat/simple_mode, /tstat/save_energy,
+        /tstat/tswing, /tstat/night_light, /tstat/heat and /tstat/cool
+        (temp_diff), /tstat/stage_delay, /tstat/fan_ctime, /tstat/time/format,
+        /tstat/air_baffle, and it_heat / it_cool / ttarget while in AUTO.
+
+    MODULE FIRMWARE. The document describes module firmware 1.04.82 and later
+    (system API 113, thermostat API 100). Before 1.04 a successful POST is
+    answered with a plain text string, not JSON. 1.04.64 and lower report
+    success even when a posted field is invalid, so read the state back. For
+    an unknown URL the document gives two answers, a 404 HTML page and the
+    JSON {"error_msg":"Invalid HTTP API"}; handle both.
+
+    HARDWARE. The CT50 has no radio of its own. It has two USNAP slots on the
+    back, and Wi-Fi comes from a plug-in module. Two Wi-Fi modules were
+    certified for it (evidence.artifacts); which one shipped with a given
+    unit is unknown. A radio module needs constant power, from the C wire or
+    an 18-24 V transformer, not the AA batteries alone. Power the thermostat
+    off before inserting or removing a module; doing it live can damage
+    either part.
 
   openness:
     status: "documented_api"
@@ -66,85 +104,118 @@ device:
 
   identification:
     default_port: 80
-    ssdp_search_targets:
-      - "urn:schemas-marvell-com:device:thermostat:1"
+    lan_protocols: ["rtcoa-wm-discover"]
 
   discovery:
     methods:
-      - type: "ssdp"
-        ssdp:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 1900
           multicast_group: "239.255.255.250"
-          multicast_port: 1900
-          search_targets:
-            - "urn:schemas-marvell-com:device:thermostat:1"
-          response_mapping:
-            location:
-              url: "LOCATION"
-              action: "fetch_json"
-              parse:
-                device_identity:
-                  stable_keys:
-                    - source: "http:/sys#uuid"
-                      key: "uuid"
-                  display:
-                    source: "http:/tstat/name#name"
-          match:
-            description: "A Marvell/USNAP thermostat answering WM-DISCOVER; confirm with GET /tstat."
+          probe_hex: "545950453a20574d2d444953434f5645520d0a56455253494f4e3a20312e300d0a0d0a73657276696365733a20636f6d2e7274636f612e74737461742a0d0a0d0a"
+          response_format: "http"
+          response_match:
+            - source: "header:type"
+              match: "exact"
+              value: "WM-NOTIFY"
+            - source: "header:service"
+              match: "contains"
+              value: "com.rtcoa.tstat"
         notes: >
-          The module implements a Marvell "WM-DISCOVER" SSDP variant on
-          239.255.255.250:1900; the reply's Location points at the device. openHAB
-          auto-discovers this way. Confirm a hit with GET /tstat (its shape is
-          unmistakable).
+          This is Marvell's own discovery protocol. It borrows SSDP's group
+          and port but is not SSDP: there is no M-SEARCH line and no ST
+          header, so an ordinary SSDP search target finds nothing. probe_hex is the ASCII of
+          "TYPE: WM-DISCOVER", "VERSION: 1.0", a blank line,
+          "services: com.rtcoa.tstat*" and a blank line, with CRLF line ends.
+          That is the framing of the vendor document's sample program. Its
+          message table instead puts SERVICES straight after VERSION with no
+          blank line between; try that form if the first gets no answer. The
+          trailing * is a prefix wildcard, and commas separate several names.
+
+          The reply is unicast to the sender: TYPE, VERSION, then one or more
+          SERVICE / LOCATION pairs, with no HTTP status line. Service names
+          are com.rtcoa.tstat:1.0 and devices.controller.tstat:1.0, separated
+          by a semicolon when one service carries both. LOCATION is the base
+          URI, e.g. http://192.168.1.50/tstat. The reply holds no unique id;
+          read uuid from GET /sys and the name from GET /sys/name. The boot
+          announcement (WM-PRESENCE) is described as not implemented, so a
+          client has to probe. Paraphrased from the vendor document; not
+          replayed here.
     identity:
       stable_keys: ["uuid"]
       display: "name"
+      notes: >
+        uuid is a field of GET /sys (12 hex digits in the document's
+        examples); name is a field of GET /sys/name. The default name is
+        "thermostat-XX-XX-XX", from the last six hex digits of the MAC.
     static_ip_required: false
 
   setup:
     required: true
     confidence: "low"
     notes: >
-      Wi-Fi provisioning uses the module's own system/network resources (its
-      setup AP + network configuration). No account is needed. Because the
-      vendor cloud is dead, a newly reset unit should have its cloud callbacks
-      disabled with POST /cloud {"enabled":0}. Provisioning wire steps are not
-      transcribed here.
+      Wi-Fi provisioning runs on the plug-in module, so it depends on which
+      module is fitted. The Marvell-based adapter (RTMV-01) hosts a setup AP
+      with a web page. That page's flow is documented and given below; the
+      HTTP request behind its form is not, so an app cannot yet send it. The
+      manual of the other module (Golden Power RTWG-01) names micro-USB,
+      ad-hoc Wi-Fi and WPS instead, without steps. No account is needed.
+      Because the vendor cloud is dead, a newly set-up unit should have its
+      cloud callbacks disabled with POST /cloud {"enabled":0}.
     methods:
       - type: "softap_http"
         verified: false
         description: >
-          Join the thermostat's setup AP and configure the home Wi-Fi through
-          the module's network-configuration resource; then disable the dead
-          cloud with POST /cloud {"enabled":0}.
+          For the Marvell-based Wi-Fi adapter. Join the thermostat's setup AP,
+          choose the home Wi-Fi on its web page and confirm with the PIN shown
+          on the thermostat; then disable the dead cloud with POST /cloud
+          {"enabled":0}. From the adapter's manual; not replayed here.
+        softap:
+          ssid_prefix: "tstat"
+          ssid_examples: ["tstat-XX-XX-XX"]
+          gateway_ip: "192.168.10.1"
+          port: 80
         steps:
-          - action: "Join the thermostat's setup AP."
+          - action: "Power up the thermostat with the Wi-Fi module fitted."
             actor: "user"
-          - action: "Set the home Wi-Fi via the module's network configuration resource."
-            actor: "client"
-            expect: "The thermostat joins the LAN and answers GET /tstat."
+            expect: "The yellow LED blinks."
+          - action: "Join the Wi-Fi network whose name starts with \"tstat\"."
+            actor: "user"
+            expect: "The phone or computer gets a 192.168.10.x address."
+          - action: "Open http://192.168.10.1 in a browser and press Scan Wireless Networks."
+            actor: "user"
+          - action: "Select the home network, enter its password and press Next."
+            actor: "user"
+          - action: "Enter the 5-digit PIN shown at the top left of the thermostat's display and press Set Network."
+            actor: "user"
+            expect: >
+              After a short delay the LED blinks green and "Link" appears
+              under the radio tower icon. A blinking red LED means it failed,
+              usually a wrong password or PIN; start again.
+          - action: "Reconnect to the home Wi-Fi."
+            actor: "user"
+            expect: "The thermostat answers GET /tstat on the LAN."
           - action: "POST /cloud {\"enabled\":0} to stop the (now dead) cloud callbacks."
             actor: "client"
     factory_reset:
-      applicable: true
+      applicable: "unknown"
       confidence: low
-      effect: >
-        Clears Wi-Fi and schedule configuration, returning the thermostat to
-        setup. Performed from the on-device menu; the exact key sequence is
-        model-specific.
-      procedures:
-        - name: "On-device factory reset"
-          verified: false
-          basis: "Documented in the thermostat's own menu / vendor manual; not replayed here."
-          steps:
-            - action: "Use the thermostat's on-screen menu to factory reset / clear Wi-Fi."
-              actor: "user"
-              expect: "The thermostat returns to Wi-Fi setup."
+      effect: "Not established: no reset that clears Wi-Fi, schedule or settings is documented."
+      description: >
+        The CT50 operation and install guides document no factory reset. The
+        RESET button under the top cover is not one: it restarts the
+        thermostat's processor (and applies changed HVAC switches) and leaves
+        the stored programs alone. To put the Wi-Fi module back into setup,
+        POST {"mode":0} to /sys/mode while it is reachable; whether that also
+        erases the stored Wi-Fi credentials is not documented.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
-        Wi-Fi can be reconfigured through the module's network resource while the
-        thermostat is reachable.
+        While the thermostat is reachable, POST {"mode":0} to /sys/mode returns
+        the module to provisioning; then run setup again for the new network.
+        /sys/network is documented for reading only: the module's handler
+        list says it accepts POST, but no request body is documented.
     credentials:
       wifi_passphrase_protection: "plaintext"
       stored_on_device:
@@ -153,8 +224,12 @@ device:
       issued_to_client: []
       notes: >
         The local REST API is unauthenticated on the LAN — anything on the
-        network can read and set the thermostat. Provisioning passes the Wi-Fi
-        passphrase over the module's setup network.
+        network can read and set the thermostat (CVE-2013-4860). A web page
+        open in a browser on the LAN can also be used to reach it, by DNS
+        rebinding (CVE-2018-11315). Provisioning passes the Wi-Fi passphrase
+        over the module's setup network, and system API versions before 112
+        also returned the passphrase in GET /sys/network. Check api_version in
+        GET /sys. The CVE numbers come from secondary sources.
 
   pairing:
     required: false
@@ -189,6 +264,7 @@ http_endpoints:
       Current mode/fan/temperature and setpoints. Fields: tmode (0 OFF/1 HEAT/
       2 COOL/3 AUTO), fmode (0 AUTO/1 AUTO-CIRC/2 ON), temp (float °F), tstate
       (0/1/2), fstate (0/1), t_heat, t_cool, override, hold, time {day,hour,minute}.
+      Only the setpoint of the current mode is returned, and neither in OFF.
     response_body:
       content_type: "application/json"
       fields:
@@ -204,19 +280,36 @@ http_endpoints:
         - name: "t_cool"
           type: "number"
           description: "Cool setpoint °F (present in COOL/AUTO)."
+        - name: "fmode"
+          type: "int"
+          description: "0 AUTO, 1 AUTO-CIRCULATE (not on CT-30), 2 ON."
+        - name: "tstate"
+          type: "int"
+          description: "What the HVAC is doing now: 0 off, 1 heating, 2 cooling. May be absent on some models."
+        - name: "fstate"
+          type: "int"
+          description: "Fan running: 0 off, 1 on. Documented as available only with the CT-30."
+        - name: "override"
+          type: "int"
+          description: "Read-only: 1 while a temporary setpoint is in force. The CT-30 reads 0 after a setpoint made through the API."
+        - name: "hold"
+          type: "int"
+          description: "0 hold off, 1 hold on."
   - method: "POST"
     path: "/tstat"
     name: "Set thermostat state"
     description: >
       Accepts a partial object, e.g. {"tmode":1,"t_heat":68} or {"tmode":2,
       "t_cool":75}. Setting t_heat requires HEAT mode (the thermostat
-      auto-switches). {"hold":1}/{"override":1} pin a temporary setpoint.
+      auto-switches). {"hold":1} keeps the target until hold is set back to
+      0. override is not writable: it is a read-only status that a temporary
+      setpoint turns on. Success is {"success":0}.
     request_body:
       content_type: "application/json"
       fields:
         - name: "tmode"
           type: "int"
-          description: "0 OFF, 1 HEAT, 2 COOL, 3 AUTO (CT80)."
+          description: "0 OFF, 1 HEAT, 2 COOL, 3 AUTO (documented for the CT80, not the CT-30; unverified on a CT50)."
           required: false
         - name: "t_heat"
           type: "number"
@@ -226,10 +319,221 @@ http_endpoints:
           type: "number"
           description: "Cool setpoint °F (mode auto-switches to COOL)."
           required: false
+        - name: "it_heat"
+          type: "number"
+          description: "Heat setpoint °F, like t_heat but without switching the mode."
+          required: false
+        - name: "it_cool"
+          type: "number"
+          description: "Cool setpoint °F, like t_cool but without switching the mode."
+          required: false
+        - name: "fmode"
+          type: "int"
+          description: "0 AUTO, 1 AUTO-CIRCULATE (not on CT-30), 2 ON."
+          required: false
+        - name: "hold"
+          type: "int"
+          description: "0 hold off, 1 hold on."
+          required: false
   - method: "GET"
     path: "/tstat/model"
     name: "Model + firmware"
     description: "The model and firmware string — a quick identity check."
+    response_body:
+      content_type: "application/json"
+      example: '{"model":"CT80 V2.14T"}'
+  - method: "GET"
+    path: "/tstat/version"
+    name: "Thermostat API version"
+    description: "Integer version of the thermostat API; the vendor document describes version 100."
+  - method: "GET"
+    path: "/tstat/program/{mode}/{day}"
+    name: "Read one day's program"
+    description: >
+      mode is heat or cool; day is mon, tue, wed, thu, fri, sat or sun. The
+      reply maps the day number (0 = Monday to 6 = Sunday) to a flat list of
+      alternating start time (minutes after midnight) and setpoint (°F).
+      Without the day segment the reply holds all seven days.
+    response_body:
+      content_type: "application/json"
+      example: '{"0":[360,70,480,62,1080,70,1320,62]}'
+  - method: "POST"
+    path: "/tstat/program/{mode}/{day}"
+    name: "Set one day's program"
+    description: >
+      Same body as the GET returns. The day number in the body must match the
+      day in the path (1 for tue). 4 time/setpoint pairs a day on the CT-30,
+      7 on the CT80.
+    request_body:
+      content_type: "application/json"
+      example: '{"1":[360,70,480,62,1080,70,1320,62]}'
+  - method: "GET"
+    path: "/tstat/remote_temp"
+    name: "Read remote-temperature mode"
+    description: "rem_mode: 1 while a remote temperature replaces the built-in sensor, else 0."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "rem_mode"
+          type: "int"
+          description: "0 disabled, 1 enabled."
+  - method: "POST"
+    path: "/tstat/remote_temp"
+    name: "Set or clear the remote temperature"
+    description: >
+      Posting rem_temp makes the thermostat regulate to that value instead of
+      its own sensor and turns remote mode on. No timeout is documented, so
+      keep it refreshed, and post {"rem_mode":0} to go back to the built-in
+      sensor.
+    advanced: true
+    advanced_reason: >
+      The thermostat then ignores its own sensor. If the posted value goes
+      stale, heating or cooling can run on regardless of the real room
+      temperature. Post {"rem_mode":0} to return to the built-in sensor.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - name: "rem_temp"
+          type: "int"
+          description: "Room temperature to use, whole °F."
+          unit: "F"
+          required: false
+        - name: "rem_mode"
+          type: "int"
+          description: "Only 0 (disable) is accepted."
+          enum: [0]
+          required: false
+  - method: "GET"
+    path: "/tstat/humidity"
+    name: "Read humidity"
+    description: "Relative humidity. The vendor document does not say which models have the sensor."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "humidity"
+          type: "number"
+          description: "Relative humidity, 0-100."
+          unit: "%"
+  - method: "GET"
+    path: "/sys"
+    name: "Read module identity and versions"
+    description: "The unique id and the versions that decide which behaviours apply."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "uuid"
+          type: "string"
+          description: "Unique id of the module; the stable key."
+        - name: "api_version"
+          type: "int"
+          description: "System API version; the vendor document describes 113."
+        - name: "fw_version"
+          type: "string"
+          description: "Wi-Fi module firmware, e.g. 1.04.64."
+        - name: "wlan_fw_version"
+          type: "string"
+          description: "Firmware of the Wi-Fi radio itself."
+  - method: "GET"
+    path: "/sys/services"
+    name: "List services and URLs"
+    description: >
+      service_names is the list the discovery reply draws on. httpd_handlers
+      maps each URL to [GET allowed, POST allowed] as 1/0; outside /sys only
+      top-level URLs are listed.
+  - method: "GET"
+    path: "/sys/name"
+    name: "Read the device name"
+    description: "The name, by default \"thermostat-XX-XX-XX\" from the last six hex digits of the MAC."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "name"
+          type: "string"
+          description: "Device name."
+  - method: "POST"
+    path: "/sys/name"
+    name: "Set the device name"
+    request_body:
+      content_type: "application/json"
+      fields:
+        - name: "name"
+          type: "string"
+          description: "New device name."
+          required: true
+  - method: "POST"
+    path: "/sys/command"
+    name: "Run a system command"
+    description: "Reboot is the only command the vendor document supports."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - name: "command"
+          type: "string"
+          enum: ["reboot"]
+          required: true
+  - method: "GET"
+    path: "/sys/mode"
+    name: "Read the module's operating mode"
+    description: "0 provisioning (Wi-Fi setup), 1 normal."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "mode"
+          type: "int"
+          description: "0 provisioning, 1 normal."
+  - method: "POST"
+    path: "/sys/mode"
+    name: "Return the module to Wi-Fi setup"
+    description: "{\"mode\":0} puts the module back into provisioning mode."
+    advanced: true
+    advanced_reason: >
+      Posting 0 takes the thermostat off the home Wi-Fi and into setup, so
+      apps lose it until Wi-Fi is set up again at the thermostat. Have the
+      Wi-Fi password to hand first.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - name: "mode"
+          type: "int"
+          description: "0 provisioning, 1 normal."
+          enum: [0, 1]
+          required: true
+  - method: "GET"
+    path: "/sys/network"
+    name: "Read the network configuration"
+    description: >
+      The Wi-Fi and IP settings in use. System API versions before 112 also
+      returned the Wi-Fi passphrase here, to anyone on the LAN.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "ssid"
+          type: "string"
+        - name: "bssid"
+          type: "string"
+        - name: "channel"
+          type: "int"
+          description: "Wi-Fi channel."
+        - name: "security"
+          type: "int"
+          description: "Security mode code; the values are not listed in the vendor document."
+        - name: "ip"
+          type: "int"
+          description: "0 static address, 1 DHCP."
+        - name: "ipaddr"
+          type: "string"
+        - name: "ipmask"
+          type: "string"
+        - name: "ipgw"
+          type: "string"
+          description: "Gateway."
+        - name: "ipdns1"
+          type: "string"
+        - name: "ipdns2"
+          type: "string"
+        - name: "rssi"
+          type: "string"
+          description: "Signal strength, as a string; the unit is not stated."
   - method: "POST"
     path: "/cloud"
     name: "Disable cloud callbacks"
@@ -267,6 +571,39 @@ commands:
     path: "/tstat"
     body: '{"tmode":0}'
     verification: "reported"
+  set_fan_mode:
+    description: "Set the fan mode: 0 AUTO, 1 AUTO-CIRCULATE (not on CT-30), 2 ON."
+    transport: "http"
+    method: "POST"
+    path: "/tstat"
+    body: '{"fmode":{mode}}'
+    parameters:
+      mode:
+        type: "int"
+        enum: [0, 1, 2]
+        required: true
+        description: "0 AUTO, 1 AUTO-CIRCULATE, 2 ON."
+    verification: "reported"
+  set_hold:
+    description: "Turn hold on (1), which keeps the current target and ignores the program, or off (0)."
+    transport: "http"
+    method: "POST"
+    path: "/tstat"
+    body: '{"hold":{hold}}'
+    parameters:
+      hold:
+        type: "int"
+        enum: [0, 1]
+        required: true
+        description: "0 off, 1 on."
+    verification: "reported"
+  reboot:
+    description: "Restart the system through the module's command handler."
+    transport: "http"
+    method: "POST"
+    path: "/sys/command"
+    body: '{"command":"reboot"}'
+    verification: "reported"
   disable_cloud:
     description: "Stop the dead-cloud callbacks."
     transport: "http"
@@ -282,7 +619,9 @@ entities:
     max_temp: 95
     temp_step: 1
     state_endpoint: "/tstat"
-    notes: "Setpoints in °F; mode via tmode (0 OFF/1 HEAT/2 COOL/3 AUTO on CT80)."
+    notes: >
+      Setpoints in °F; mode via tmode (0 OFF/1 HEAT/2 COOL/3 AUTO). AUTO is
+      documented for the CT80 and not the CT-30; unverified on a CT50.
   - platform: "sensor"
     name: "Temperature"
     device_class: "temperature"
@@ -290,6 +629,47 @@ entities:
     state_endpoint: "/tstat"
     state_mapping:
       value: "temp"
+  - platform: "sensor"
+    name: "HVAC State"
+    state_endpoint: "/tstat"
+    state_mapping:
+      value: "tstate"
+      options:
+        0: "Off"
+        1: "Heating"
+        2: "Cooling"
+    notes: "What the system is doing now, not the selected mode. The field may be absent on some models."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Radio Thermostat Company of America, Wi-Fi USNAP Module API v1.3, 2012-03-22"
+      sha256: "bd3004f0b0aef08c62f9a7e1e798a90552fcf18650e62f1f721f48b583b434f2"
+      obtained_via: "Wayback Machine copy of the vendor's site"
+      description: >
+        The endpoints, fields, discovery protocol, and model and firmware
+        differences. Names the CT80 Rev A/B, CT-30 and 3M50, never the CT50.
+    - type: "vendor_documentation"
+      artifact: "Radio Thermostat CT50 operation guide"
+      sha256: "4440f902ccfc9e583912ebd1cae30a539bfbe3add467f5bc52942f8459840254"
+      description: "The AUTO mode button, what RESET does, the two USNAP slots and the power-off warning. No factory reset."
+    - type: "vendor_documentation"
+      artifact: "Radio Thermostat CT50 install guide"
+      sha256: "9f9821f836020408ddcb30991f7b591d7aee30127e78800a8120551f7a2a5088"
+      description: "Constant power for radio modules, and RESET to apply the HVAC switches."
+    - type: "fcc_filing"
+      artifact: "FCC ID QO8-WIFI-M-0210, Wi-Fi thermostat adapter (RTMV-01, Marvell-based), granted 2010-10-18"
+      description: "The user-manual exhibit is the source of the setup-AP steps."
+    - type: "fcc_filing"
+      artifact: "FCC ID QO8-WIFIG0325, USNAP Wi-Fi module (Golden Power RTWG-01), granted 2010-06-09"
+      description: "The user-manual exhibit names micro-USB, ad-hoc and WPS provisioning, without steps."
+
+remaining_unknowns:
+  - "Which of the two Wi-Fi modules shipped with a given CT50 or 3M50."
+  - "The HTTP request the setup page sends to store the Wi-Fi network, and the body POST /sys/network takes."
+  - "Whether POST /sys/mode 0 erases the stored Wi-Fi credentials, and whether the CT50 has any factory reset."
+  - "Whether a CT50 accepts tmode 3 (AUTO) over the API, and which of the document's CT-30 limits apply to it."
+  - "Which of the two discovery framings in the vendor document a real module answers."
 
 helpful_urls:
   - title: "openHAB — RadioThermostat binding"

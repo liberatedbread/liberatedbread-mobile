@@ -35,7 +35,7 @@ not contain the community client's `000c` service map.
 |----------|-------|
 | Setup required | No |
 | Method | `ble_direct` — connect, enable indications, wait for a car |
-| Advertised | Local name `HWiD` (service UUIDs in the advertisement not recorded) |
+| Advertised | Local name `HWiD`; match the whole name, then check for the `000c` service after connecting (service UUIDs in the advertisement not recorded) |
 | Passphrase protection | not_applicable |
 | Confidence | medium (one open implementation) |
 
@@ -90,8 +90,22 @@ bytes. The community client's protocol notes separately record a 148-byte
 read on its unit. That observation matches neither format and is unexplained
 (a third format, a truncated read or a firmware difference), so a parser goes
 by the token's own version and lengths, never a fixed size.
-Later packets on `0002` are encrypted. The complete session state machine and
-outer official command envelope remain out of scope.
+Later packets on `0002` are encrypted.
+
+The token's key id selects one of 12 manufacturing public keys built into the
+app, and an unknown id aborts the setup. The portal proves itself to the app;
+nothing recovered shows the portal authenticating the app, and no key comes
+from the cloud. The app's native library uses ECDH on NIST P-256 and
+AES-128-CTR for the session, and SHA-256 with ECDSA to check signatures. How
+the shared secret and salts become the AES key and counter block, the packet
+framing and the complete state machine are still unknown.
+
+**Application model** (static analysis, not sendable): the app's protobuf
+messages cover car, accessory and infrared-gate events, speed with four
+infrared timings, device information, offline sessions and commands such as
+fast/normal mode, LED colour and clear bonding. The app's track-data parser
+uses a frame with a start-of-package marker, a payload length, multipart
+handling and a CRC, but the exact bytes were not recovered.
 
 **OTA** requests MTU 247 in the recovered app and verifies an image signature
 before sending it. Commands cover new image, request/response, block, chunk,
@@ -105,7 +119,8 @@ register `00 fe 00 fe 02`, then serial, then `04`+UID, then the NDEF record.
 indicate empty values; control register `00 72 9b fe 00`.
 
 **Speed** is an IEEE 754 binary32, little-endian (`b0 1c 14 3e` → 0.1446),
-decoded by the schema's `float32` field type. Its unit is unconfirmed: the
+decoded by the schema's `float32` field type. Reject NaN and infinity before
+counting a pass. Its unit is unconfirmed: the
 community source hedges between metres per second and a passage time, while
 the official descriptor proves only a float named speed. The dashboard's
 "scale mph" is raw value × 64 with a label, not a settled conversion.
@@ -128,4 +143,4 @@ machine-readable spec.
 
 - [mtxmiller/hotwheels-portal](https://github.com/mtxmiller/hotwheels-portal) — MIT client; `PROTOCOL.md` has the captured layouts
 - [Mattel: Hot Wheels id System Discontinuation FAQs](https://shop.mattel.com/pages/hot-wheels-id-faqs)
-- [Mattel consumer service: FXB53 product page](https://service.mattel.com/us/productDetail.aspx?prodno=FXB53) — no instruction sheet is hosted
+- [Mattel consumer service: FXB53 product page](https://m.service.mattel.com/us/Technical/productDetail?prodno=FXB53&siteid=27) — no instruction sheet is hosted

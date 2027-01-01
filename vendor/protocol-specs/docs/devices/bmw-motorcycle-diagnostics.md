@@ -9,7 +9,13 @@
 
 The same problem as the [Triumph Tiger 900](triumph-tiger-900.md): a service interval an
 owner cannot reset from the bike. The tool that does it is MotoScan
-(`de.wgsoft.motoscan`, WGSoft.de), and the findings below come from decompiling it.
+(`de.wgsoft.motoscan`, WGSoft.de), and the findings below come from decompiling version
+1.108. Version 1.110, on Google Play since August 2026, has not been analysed.
+
+The app covers bikes from about 1998 (Motronic MA2.4) and BMW-era Husqvarna models such as
+the Nuda 900. Older bikes with a 3-pin plug and Motronic MA2.2 only report faults by blink
+code. That is the app's coverage: the UDS frames below do not apply to the older KWP2000
+bikes, which have [their own set](#older-kwp2000-clusters).
 
 There is a neat structural tell here. **MotoScan's vendor also sells the UniCarScan
 UCSI-2100 adapter**, whose headline feature is accepting messages up to 255 bytes where a
@@ -66,7 +72,7 @@ Three consequences worth stating plainly:
 
 ## Service interval model
 
-MotoScan exposes four reset scopes (`Cu$m` in the decompile):
+MotoScan exposes four reset scopes:
 
 | Value | Meaning |
 |-------|---------|
@@ -82,7 +88,8 @@ The service data itself is named in the embedded diagnostic database:
 
 | Identifier | Holds |
 |------------|-------|
-| `STAT_SERVICE_KMSTAND_DATA` | Odometer reading at last service |
+| `STAT_RESTWEG_WERT` | Distance remaining to the next service (`E1 2D`) |
+| `STAT_SERVICE_KMSTAND_DATA` | Service odometer reading; not tied to a DID (`E1 19` is the total distance) |
 | `STAT_SERVICE_DATUM_DATA` | Service date (composite) |
 | `STAT_SERVICE_JAHR_WERT` / `_MONAT_WERT` / `_TAG_WERT` | Service year / month / day |
 | `STAT_VENTILSPIELSERVICE_RESTWEG_WERT` | Distance remaining to the valve-clearance service |
@@ -98,15 +105,25 @@ means the bike remembers how often it has been zeroed.
 The embedded database uses BMW's SGBD naming (`STAT_*` results, `ECU_ID*` identity).
 Motorcycle modules seen include:
 
-| Short name | Module |
-|------------|--------|
-| `KOMBI` | Instrument cluster — owns the service and odometer data |
-| `ZFE` | Central body electronics |
-| `BMS` | Engine management |
-| `ABS` | Brake modulator |
-| `RDC` | Tyre pressure monitoring |
-| `DWA` | Alarm system |
-| `ILAF` | Adaptive headlight |
+| Short name | Module | Address (UDS) |
+|------------|--------|---------------|
+| `KOMBI` | Instrument cluster — owns the service and odometer data | `0x60` |
+| `ZFE` | Central body electronics / body controller | `0x72` |
+| `BMS` | Engine management | `0x12` |
+| `ABS` | Brake modulator | `0x29` |
+| `RDC` | Tyre pressure monitoring | `0x20` |
+| `DWA` | Alarm system | `0x41` |
+| `ESA` | Electronic suspension adjustment | `0x38` |
+| `EWS4` | Immobiliser | `0x40` |
+| `TPM` | Telematics platform module | `0x61` |
+| `OBC` | On-board charger | `0x15` |
+| `AUDIO` | Audio/radio | `0x63` |
+| `RBT` | Radio operating unit (older KWP2000 bikes only) | `0x73` (KWP2000) |
+
+The addresses come from the app and have not been tried on a bike. Older KWP2000 units
+mostly share them, except that tyre pressure monitoring is at `0x41` and some ABS units are
+at `0x28`. An earlier revision listed `ILAF` as an adaptive headlight module; it is a
+microcontroller status bit, not a module.
 
 Also present: oil level and oil temperature sensing (`STAT_OELNIVEAU`,
 `STAT_OELSTANDSANZEIGE`, `STAT_TEMPERATUR_OEL_WERT`, ADC voltages for the level and temp
@@ -127,15 +144,18 @@ The app distinguishes a **clone** from an **original** ELM327 at runtime and tre
 differently. A tool shipping clone detection is the strongest possible statement that the
 tier distinction is real and load-bearing.
 
+Old FTE ABS modules (some R1150GS-generation bikes with Motronic MA2.4) are a special case.
+If pin 2 is present in the bike's diagnostic connector, the ABS module reports by blink
+codes only. If it is absent, only a UCSI-2000/2100 or an OBDLink LX/MX/MX+ can read it.
+
 ## The service reset — plain UDS on a BMW DID family
 
 The reset payloads turned out **not** to be in the native library. `libmotoscan-helper.so`
 holds the ECU description database — job and result names, localised parameter text — but
-the frames themselves are built in Kotlin, in the control-unit class for the UDS-capable
-cluster family. Only that one family implements the reset; the older families return
-"not supported".
+the frames themselves are built in Kotlin. One routine serves every UDS module; the older
+KWP2000 clusters have [a second one](#older-kwp2000-clusters).
 
-Every operation is standard UDS against the manufacturer DID range `0xE1xx`:
+On the UDS clusters every operation is standard UDS against the manufacturer DID range `0xE1xx`:
 
 ### Writes
 
@@ -143,10 +163,21 @@ Every operation is standard UDS against the manufacturer DID range `0xE1xx`:
 |-------|---------|--------|
 | `SI_DATE_CAR`, `SI_ALL` | `2E E1 2B <hh> <mm> <ss> <dd> <MM> <yyyy hi> <yyyy lo>` | Sets the cluster clock from the current time |
 | `SI_DATE`, `SI_ALL` | `2E E1 2C <dd> <MM> <yyyy hi> <yyyy lo>` | Next service date |
-| `SI_MILEAGE`, `SI_ALL` | `2E E1 2D <km hi> <km lo>` | Service distance, **plain uint16 kilometres** |
+| `SI_MILEAGE`, `SI_ALL` | `2E E1 2D <km hi> <km lo>` | Distance remaining to the next service, **plain uint16 kilometres** |
 
 Each write is issued with a 2000 ms timeout and a 1500 ms settle before the next, so a
 `SI_ALL` reset is three writes spread over roughly five seconds.
+
+What to write, per the app vendor's own instructions:
+
+- **Distance** is what is left to ride, not an odometer target. For a normal interval write
+  10000, whatever the odometer reads.
+- **Date** is normally one year ahead.
+- **Clock** matters because the bike works out the interval from its own date. A wrong clock,
+  common after a battery disconnect, keeps the SERVICE message lit.
+- The cluster refuses intervals much beyond 1 year or 10000 km, and some models need the
+  ignition switched off and on before the message clears. The service display exists on
+  bikes from August 2007.
 
 ### Reads
 
@@ -158,7 +189,25 @@ check available without a bike. Payload starts at offset 3 in every reply:
 | `22 E1 19` | 7 | uint32 at offset 3 — odometer |
 | `22 E1 2B` | 10 | `hh` @3, `mm` @4, `ss` @5, `dd` @6, `MM` @7, `yyyy` @8–9 — clock |
 | `22 E1 2C` | 7 | `dd` @3, `MM` @4, `yyyy` @5–6 — service date |
-| `22 E1 2D` | 5 | uint16 at offset 3 — service distance |
+| `22 E1 2D` | 5 | uint16 at offset 3 — distance remaining to the next service |
+| `22 F1 90` | 20 | 17 ASCII characters at offset 3 — VIN; a first byte of `00` or `FF` means none stored |
+
+### Older KWP2000 clusters
+
+The same data, under one-byte local identifiers. Each request has a 3000 ms timeout and
+there is no settle delay.
+
+| Request | Fields or reply |
+|---------|-----------------|
+| `3B 10 <hh> <mm> <ss> <dd> <MM> <yyyy hi> <yyyy lo>` | Set the cluster clock |
+| `3B 11 <dd> <MM> <yyyy hi> <yyyy lo>` | Next service date |
+| `3B 12 <km hi> <km lo>` | Distance remaining to the next service |
+| `21 10` | 9-byte reply: `dd` @5, `MM` @6, `yyyy` @7–8 — clock date |
+| `21 11` | 6-byte reply: `dd` @2, `MM` @3, `yyyy` @4–5 — service date |
+| `21 12` | 4-byte reply: uint16 at offset 2 — distance remaining |
+
+These clusters can be reached over K-line or over the `6F1` CAN path. Which one a given bike
+uses is not settled, and the K-line setup is not recovered here.
 
 ### At the bench
 
@@ -177,7 +226,7 @@ ATCEA<aa>  ATCM7FF  ATCF6<aa>  ATST90  ATBI
 # 3. Reset — the tool writes the clock first, then the values
 2E E1 2B hh mm ss dd MM yy yy      set cluster clock
 2E E1 2C dd MM yy yy               next service date
-2E E1 2D km_hi km_lo               service distance (plain km)
+2E E1 2D km_hi km_lo               distance to next service (plain km, e.g. 27 10)
 
 # 4. Read back
 22 E1 2C   /   22 E1 2D
@@ -186,7 +235,8 @@ ATCEA<aa>  ATCM7FF  ATCF6<aa>  ATST90  ATBI
 Allow ~1.5 s between writes; MotoScan does, and the sequence is three writes over roughly
 five seconds. Ignition on, engine off.
 
-**Module addresses are not published, so scan for them.** The `6F1` scheme makes this
+**Scan to check the module addresses.** The cluster should be at `0x60`, but none of the
+addresses above has been tried on a bike. The `6F1` scheme makes this
 cheap: every module is reached identically with only `<aa>` changing, so sweeping the
 address space and asking each for the standard VIN DID finds the live ones. Anything that
 answers — positively *or* with a negative response code — is a module that exists.
@@ -200,7 +250,7 @@ python scripts/obd_discover.py --port /dev/rfcomm0 --bmw-module 0x60
 ```
 
 That closes the gap between "we know the frames" and "a volunteer can use this": the scan
-supplies the one value the decompile did not.
+confirms on the bike what the decompile only reports.
 
 ### Why this matters against the Triumph result
 
@@ -211,7 +261,7 @@ Same owner-facing function, opposite mechanism:
 | Mechanism | Proprietary 2-byte frame, no ISO-TP | Standard UDS `2E` WriteDataByIdentifier |
 | Address | Cluster on its own CAN ID `0x701` | Cluster via BMW `6F1` extended addressing |
 | Distance encoding | `distance / 100` in one byte | Plain uint16 kilometres |
-| Session / security | None | None observed for the service DIDs |
+| Session / security | None | None for the service DIDs; ECU coding uses SecurityAccess (`27 01` / `27 02`) |
 | Clock | Must be set beforehand, by the rider | Written by the tool as part of the reset |
 
 **My earlier four hypotheses were wrong for Triumph and right for BMW.** The
@@ -229,7 +279,9 @@ Also recovered from the same code:
 - **Other writes**: `2E 62 40 …` and `2E 64 40 …`.
 - **RoutineControl** used extensively in the form `31 FA <routine> <sub>` — note the
   BMW-specific `FA` sub-function byte where UDS would normally carry `01`/`02`/`03`.
-  Routine groups `FA 0C`, `FA 0D`, `FA 13` (sub-IDs 1–21) and `FA 14` appear.
+  Routine groups `FA 0C`, `FA 0D`, `FA 13` (sub-IDs 1–21) and `FA 14` appear. The cluster
+  tests in the spec come from two older KWP2000-family clusters; support on the newer UDS
+  clusters is not established.
 - Utility identifiers `UTIL_UDS_BMSX_ADAPTION_RESET` and `UTIL_UDS_BMSX_ADAPTION_EARN_DONE`
   for engine adaption resets.
 
@@ -240,7 +292,7 @@ modules formally, in EDIABAS SGBD files — `KOMBI.prg` and friends, selected by
 group files. The result names in MotoScan's embedded database are SGBD result names, which
 means the cluster SGBD defines, authoritatively:
 
-- the module address (the `<aa>` this page still lists as unknown)
+- the module address (the `<aa>` this page has only from the app)
 - the job that each frame implements, and the results it returns
 - scaling and units for every result, rather than the offsets decoded here
 - DTC text
@@ -252,7 +304,8 @@ files are vendor copyright — reference them, never redistribute them.
 
 ## What is still unknown
 
-1. **Module addresses** — the `<aa>` values MotoScan probes for each ECU.
+1. **Module addresses on a real bike** — the `<aa>` values above come from the app and are
+   untested.
 2. **The `31 FA` routine semantics.** The frames are recorded above; what each routine
    does is not, and RoutineControl executes things, so these must not be guessed at
    against a vehicle.
@@ -269,7 +322,8 @@ files are vendor copyright — reference them, never redistribute them.
 - [x] Native-library string survey and ELF structure (`libmotoscan-helper.so`: 3.7 MB
       `.rodata` against 1.8 MB `.text`, stripped, string-in/string-out JNI surface)
 - [x] Recovered the service reset and read frames from the Kotlin control-unit classes
-- [ ] Module address enumeration and `31 FA` routine semantics
+- [x] Recovered module addresses from the app
+- [ ] Module address check on a bike and `31 FA` routine semantics
 - [ ] Hardware confirmation with read-back
 
 ## References

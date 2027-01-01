@@ -175,13 +175,19 @@ device:
       research, recorded by NVD) is scoped to Furbo 360 firmware through
       FB0035_FW_036 and Furbo Mini firmware through MC0020_FW_074. It covers
       cleartext BLE provisioning and BLE disclosure of the P2P UID and
-      DeviceToken (CVE-2025-11640, -11646, -11647), an SSRF in an account
-      endpoint (CVE-2025-11648), one static MQTT client certificate shared
+      DeviceToken (CVE-2025-11640, -11646, -11647), an endpoint SSRF
+      (CVE-2025-11648), one static MQTT client certificate shared
       by every unit (CVE-2025-11643), missing certificate validation in a
       legacy log-upload script that the researchers say the replacement
       upload binary does not share (CVE-2025-11633), and physical
       UART/root-password findings (CVE-2025-11634, -11644, -11649, -11650).
-      The UID and token disclosure does not reveal the AV key. TWCERT
+      One more, an SSRF in the account handler (CVE-2025-11636), is listed
+      for the Furbo 360 through FB0035_FW_036 only, not the Mini.
+      The UID and token disclosure does not reveal the AV key. Separately,
+      the vendor's Android app through 7.57.0a leaves account and P2P
+      credentials in the phone's memory (CVE-2025-11645); that is an app
+      finding, not a camera one, and whether later versions fix it was not
+      checked. This is not a complete list of the 2025 CVEs. TWCERT
       TVN-202305006 (CVE-2023-28704) reports a BLE device-log command
       injection on firmware 542 (package 237.144) without naming the model.
       The FB0030 on firmware 108 that the P2P half of this spec rests on is
@@ -408,8 +414,8 @@ device:
               "-8": "cloud registration failed"
               "-21": "registration could not be confirmed"
               "-30": "system error on the camera"
-              "-101": "Wi-Fi change requested but no ownership proof was written"
-              "-102": "Wi-Fi change ownership proof rejected"
+              "-101": "Wi-Fi change requested but no AuthKey was written"
+              "-102": "Wi-Fi change AuthKey rejected"
             parse_rules:
               - "Decode the value as ASCII and parse a signed integer."
               - "On the first read of a connection, a value below 0 or above 4 means a stale setup: restart it through the reset-setup characteristic before going on."
@@ -550,7 +556,7 @@ device:
         - name: "Furbo Mini (non-rotating): pinhole, 5-10 seconds"
           verified: false
           basis: "Furbo help centre, 'Hard Reset Your Furbo Mini and Furbo Mini 360°'."
-          applies_to: ["MC0010", "MC0020", "MC0030"]
+          applies_to: ["MC0010", "MC0020"]
           hold_seconds: 10
           power_state: "on"
           glyph: "generic/pinhole-reset.svg"
@@ -563,6 +569,7 @@ device:
         - name: "Furbo Mini 360 (rotating): button under the device"
           verified: false
           basis: "Furbo help centre, 'Hard Reset Your Furbo Mini and Furbo Mini 360°', which gives no hold time."
+          applies_to: ["MC0030"]
           power_state: "on"
           glyph: "generic/hold-button.svg"
           indicator: "The light starts blinking yellow."
@@ -578,18 +585,20 @@ device:
         camera without a hard reset (the vendor says the light shows blinking
         blue when the camera has lost its network). In the current-generation
         set the app writes '2' instead of '1' to the reset-setup
-        characteristic and, with the new credentials, writes an ownership
-        proof it holds for that camera, encrypted, to
-        d6f178c9-8137-4d18-8ced-0b62d7e3e7f2; a missing or wrong proof ends
-        with status -101 or -102. Where the app gets that proof was not
-        traced. P2P sessions need no change afterwards: the UID is the
-        camera's, not the network's.
+        characteristic and, with the new credentials, writes the camera's
+        AuthKey, as held by the app for that camera, encrypted, to
+        d6f178c9-8137-4d18-8ced-0b62d7e3e7f2; a missing or wrong AuthKey ends
+        with status -101 or -102. It is the cloud-issued AuthKey in the app's
+        device record, the same one the P2P credential fetch returns, not the
+        P2PAccountKey or P2PAccessToken. If the app holds none, it skips the
+        write (reported, from static analysis of app 7.83.1). P2P sessions
+        need no change afterwards: the UID is the camera's, not the network's.
       steps:
         - action: "Plug the camera in near the new router (blinking blue light when it cannot reach its old network)."
           actor: "user"
         - action: "In the vendor app choose the camera, then 'Reset Wi-Fi', and let the phone connect over Bluetooth."
           actor: "user"
-        - action: "Write '2' to 2c259f9c-4a57-4c74-830e-2013e4466c2c, then run the scan and credential steps of the primary method, adding the encrypted ownership proof to d6f178c9-8137-4d18-8ced-0b62d7e3e7f2 before the ready flag."
+        - action: "Write '2' to 2c259f9c-4a57-4c74-830e-2013e4466c2c, then run the scan and credential steps of the primary method, adding the encrypted AuthKey to d6f178c9-8137-4d18-8ced-0b62d7e3e7f2 before the ready flag."
           actor: "client"
     credentials:
       wifi_passphrase_protection: "device_encrypted"
@@ -601,7 +610,7 @@ device:
         - "Nothing locally. A P2P credential (the camera's UID, an 8-character AuthKey, a P2P account id and a P2P account key) is issued by the cloud on each request, and each request invalidates the previous key."
       notes: >-
         On the current-generation set the passphrase, the account value, the
-        registration token and the Wi-Fi-change proof travel AES-256-CBC
+        registration token and the Wi-Fi-change AuthKey travel AES-256-CBC
         encrypted under a key and IV that are constants in the app, the same
         for every install. That hides them from a casual BLE sniffer and from
         nobody who has the app; the BLE link itself is unencrypted and
@@ -660,18 +669,20 @@ device:
 
   variants:
     - model: "FB001"
-      name: "Furbo Dog Camera, first generation (hypothesis)"
+      name: "Furbo Dog Camera, first generation"
       notes: >-
-        Cloud ProductId FB001 speaks the V2 opcode set per ha-furbo. Which
-        product it is and how it advertises are not established; a BLE name
+        Cloud ProductId FB001 speaks the V2 opcode set per ha-furbo, and the
+        app's model table makes it generation 1 (reported). Which retail
+        hardware carries it and how it advertises are not established; a BLE name
         containing 'Furbo' and shorter than 8 characters is what the app
         treats as first generation and refuses.
     - model: "FB002"
-      name: "Furbo Dog Camera 2 (hypothesis)"
+      name: "Furbo Dog Camera 2"
       identification:
         local_name_prefix: "F2"
       notes: >-
-        V2 opcode set. The cloud issues it no AuthKey, P2PAccountId or
+        V2 opcode set; generation 2 in the app's model table (reported).
+        The cloud issues it no AuthKey, P2PAccountId or
         P2PAccountKey; it authenticates with the account id and the device
         record's P2PAccessToken in the clear (ha-furbo issue 3, verified on
         FB002 hardware by a contributor, with sustained video). The camera
@@ -683,8 +694,8 @@ device:
     - model: "FB0025"
       name: "Furbo Dog Camera 2.5T (model label 'Furbo2.5T', FCC ID 2AIBVTFFBV3)"
       notes: >-
-        V2 opcode set per ha-furbo. The FCC label exhibit reads MODEL
-        Furbo2.5T, 5 V 2 A input. That the label model and cloud ProductId
+        V2 opcode set per ha-furbo; generation 2.5 in the app's model table
+        (reported). The FCC label exhibit reads MODEL Furbo2.5T, 5 V 2 A input. That the label model and cloud ProductId
         FB0025 are the same product is a hypothesis. BLE name rule not
         established (possibly 'F2', like the Furbo 2).
     - model: "FB0030"
@@ -703,18 +714,36 @@ device:
         "Furbo 360" firmware through FB0035_FW_036 (library 002.046 in the
         advisory evidence), and the vendor's public app configuration lists
         an FB0035 firmware version of 036, so FB0035 is a Furbo 360 line
-        (reported). Which retail hardware carries it, its BLE name rule and
-        whether it is what the app's 'Furbo4' setup type covers are not
-        established. Do not merge it with FB0030: no independent client
+        (reported). The app treats it as part of the Furbo 3 family: it
+        labels it "Furbo 3", uses its Furbo 3 setup type, and separates it
+        internally as a 3.5 generation, which is not a confirmed retail
+        name. Furbo 4 is FB0040. Which retail hardware carries FB0035 and
+        its BLE name rule are not established. Do not merge it with FB0030: no independent client
         result exists for FB0035.
     - model: "FBC0030"
-      name: "Furbo 360 Cat Camera (sticker model 'FurboCat', hypothesis)"
+      name: "Furbo 360 Cat Camera"
       identification:
         local_name_contains: ["Furbo3C"]
-      notes: "V3 opcode set per ha-furbo. The 'C' ProductIds are taken to be the cat cameras; unverified."
+      notes: >-
+        V3 opcode set per ha-furbo. The app's model table labels it "Furbo 3
+        for cat" (reported). That it is the sticker model 'FurboCat' and
+        advertises as 'Furbo3C...' are hypotheses.
     - model: "FBC0035"
-      name: "Furbo 360 Cat Camera, later revision (hypothesis)"
-      notes: "V3 opcode set per ha-furbo. Product not identified."
+      name: "Furbo 360 Cat Camera, later revision"
+      notes: >-
+        V3 opcode set per ha-furbo. The app labels it like FBC0030 ("Furbo 3
+        for cat") and separates it internally as a 3.5-generation cat camera
+        (reported). Its BLE name rule is not established.
+    - model: "FB0040"
+      name: "Furbo 4"
+      identification:
+        local_name_contains: ["Furbo4"]
+      notes: >-
+        V3 opcode set per the vendor app's model table (app 7.83.1,
+        reported). That table is the only source: ha-furbo does not list
+        this ProductId and there is no hardware result. The 'Furbo4' BLE name
+        mapping is a hypothesis from the app's name rules. No reset
+        procedure has been found for it.
     - model: "MC0010"
       name: "Furbo Mini, original (FCC ID 2AIBV-MINICAM)"
       identification:
@@ -726,13 +755,14 @@ device:
         link is still a hypothesis. Somerset Recon's firmware update
         findings and its no-listening-service result concern this model.
     - model: "MC0020"
-      name: "Furbo Mini, second ProductId (Mini 2, hypothesis)"
+      name: "Furbo Mini 2"
       identification:
         local_name_prefix: "M2-"
       notes: >-
         V3 opcode set per ha-furbo. NVD's 2025 Furbo CVE records scope
         "Furbo Mini" firmware through MC0020_FW_074, so MC0020 is a Mini
-        (reported); which Mini is not established. The 'M2-' BLE prefix
+        (reported); the app's model table maps it to Furbo Mini 2 (reported).
+        The 'M2-' BLE prefix
         mapping is a hypothesis from the app's name rules.
     - model: "MC0030"
       name: "Furbo Mini 360 (Mini 3)"
@@ -742,11 +772,22 @@ device:
         V3 opcode set per ha-furbo. The offleash project reports an MC0030
         labelled Furbo Mini 360 on firmware 045 serving H.264 Main 2560x1440
         at 15 fps over a LAN P2P session, with pan and settings working;
-        audio and treat toss were not tried on hardware (reported). That it
-        is the app's 'Mini 3' setup type and uses the 'M3-' BLE prefix is
-        still a hypothesis. The app pans a Mini 3 by 50 degrees per press
-        instead of 60. The app also knows an 'M4-' name and a 'Mini 2K'
-        setup type with no ProductId seen yet.
+        audio and treat toss were not tried on hardware (reported). The
+        app labels it "Furbo Mini 360" and uses its Mini 3 setup type for it
+        (reported); that it advertises with the 'M3-' BLE prefix is still a
+        hypothesis. The app pans a Mini 3 by 50 degrees per press instead of
+        60. offleash cites FCC ID 2BPVM-MINICAM3 for the Mini 360; the filing
+        and its grantee were not reviewed here.
+    - model: "MC0040"
+      name: "Furbo Mini 2K"
+      identification:
+        local_name_prefix: "M4-"
+      notes: >-
+        V3 opcode set per the vendor app's model table (app 7.83.1,
+        reported). That table is the only source: ha-furbo does not list
+        this ProductId and there is no hardware result. The 'M4-' BLE prefix
+        mapping is a hypothesis from the app's name rules. No reset
+        procedure has been found for it.
 
 services:
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
@@ -1009,7 +1050,7 @@ protocol_details:
     pacing: "ha-furbo waits up to 0.4 s per reply on a V3 state sweep and moves on; on a LAN session replies arrive in milliseconds."
 
   ioctrl_v3:
-    applies_to: ["FB0030", "FB0035", "FBC0030", "FBC0035", "MC0020", "MC0030"]
+    applies_to: ["FB0030", "FB0035", "FBC0030", "FBC0035", "FB0040", "MC0020", "MC0030", "MC0040"]
     verification: "reported"
     notes: >-
       Opcode numbers were cross-checked against the vendor app's V3 command
@@ -1017,6 +1058,8 @@ protocol_details:
       reply decoding, some of which ha-furbo established empirically on the
       FB0030. Names are ours. Hardware-verified by ha-furbo: state read,
       set volume (reads back), pan (moves and returns), one treat toss.
+      FB0040 and MC0040 are listed on the vendor app's model table alone;
+      ha-furbo does not know either ProductId.
     opcodes:
       - {opcode: "0x10001", name: "get_device_info", request: "4 x 0x00", reply: "[0] status; [1] camera on (1/0); [5] speaker volume; from [9] four NUL-padded ASCII fields of equal width: current firmware, new firmware, library, new library; then flags and the Wi-Fi SSID as hex of hex text. Offsets partly empirical."}
       - {opcode: "0x10003", name: "set_device_token", request: "not sent on V3", reply: "-"}
@@ -1164,6 +1207,8 @@ protocol_details:
         password. There is no vendor export API: offleash's harvest step
         logs in once, writes the four values to a mode-0600 local JSON file
         and deletes the cloud session, which is a pattern, not an export.
+        The finding that older vendor app versions leave credentials in
+        phone memory (CVE-2025-11645) is not a supported export mechanism.
         Do not copy a whole flash or configuration: advisories report the
         owner's Wi-Fi passphrase in /mnt/flash/config.json and
         /tmp/wpa_supplicant.conf on the camera, and app and camera logs can
@@ -1206,7 +1251,7 @@ protocol_details:
       - {uuid: "303a469f-7ca4-4cd5-bd79-1203774c719c", role: "Wi-Fi mode", use: "read after status -2", value: "ASCII; vocabulary not recorded"}
       - {uuid: "8518174e-c27c-4b20-8b9c-96a855773795", role: "Wi-Fi error code", use: "read after status -2", value: "ASCII; vocabulary not recorded"}
       - {uuid: "2c259f9c-4a57-4c74-830e-2013e4466c2c", role: "reset setup", use: "write + indicate", value: "write '1' to start a fresh setup, '2' to change Wi-Fi on a bound camera; the camera indicates '0' when done, after which the app refreshes its GATT cache and rediscovers services"}
-      - {uuid: "d6f178c9-8137-4d18-8ced-0b62d7e3e7f2", role: "Wi-Fi change ownership proof", use: "write", value: "base64 of the proof, encrypted (see field_encryption)"}
+      - {uuid: "d6f178c9-8137-4d18-8ced-0b62d7e3e7f2", role: "camera AuthKey (Wi-Fi change only)", use: "write", value: "base64 of the AuthKey, encrypted (see field_encryption)"}
       - {uuid: "3c2c5dea-35aa-4540-94be-0bd5d9e72793", role: "Wi-Fi scan ready", use: "read + indicate + write", value: "reads '1' when a scan result is ready; write '0' to start a new scan"}
       - {uuid: "e92543cb-08c6-4b2b-a395-1824cdbd4417", role: "AP list chunk 1", use: "read", value: "text, part of a JSON array"}
       - {uuid: "a43251f9-1d8c-41d0-9804-879b992d4748", role: "AP list chunk 2", use: "read", value: "text"}
@@ -1235,7 +1280,7 @@ protocol_details:
       every install; they are not reproduced here. The ciphertext is sent as
       base64 without line breaks. For the passphrase the plaintext is its
       lowercase-hex string, not the passphrase itself; for the account, the
-      token and the ownership proof it is the raw text. The app writes the
+      token and the AuthKey it is the raw text. The app writes the
       encrypted form whenever the camera exposes the encrypted
       characteristic.
     notification_setup: "The app enables indications (CCCD 0x0002, bytes 02 00), not notifications, on every characteristic it subscribes to."
@@ -1303,7 +1348,10 @@ evidence:
     advertised-name rules and the 12-character device id extraction. Its
     P2P command layer (one implementation per opcode set) confirmed the V3
     opcode numbers ha-furbo publishes, the toss and pan request payloads and
-    the app's 60/50 degree pan step. An earlier research pass called the
+    the app's 60/50 degree pan step. Its model table gave the ProductId to
+    generation mapping and the opcode set of each, including FB0040 and
+    MC0040, and the value written during a Wi-Fi change was traced to the
+    AuthKey in the app's device record. An earlier research pass called the
     camera cloud-only; the app in fact carries the ThroughTek TUTK SDK, and
     the local P2P path is ha-furbo's finding. Nothing was replayed. A
     second static pass (2026-11-11) read the app's network security
@@ -1424,15 +1472,26 @@ evidence:
       obtained_via: "git clone, read 2026-11-11"
       description: "Pure-Python TUTK client validated on a CuboAI Gen 3 with security mode 0. Negative finding: no AuthKey/DTLS, no Furbo IOCTRL map, WAN relay unreversed, so not a Furbo client."
     - type: "public_research"
-      artifact: "Software Secured, Hacking Furbo: a hardware research project, parts 1-6 (2025), and NVD records CVE-2025-11633/-11634/-11640/-11643/-11644/-11646/-11647/-11648/-11649/-11650"
+      artifact: "Software Secured, Hacking Furbo: a hardware research project, parts 1-6 (2025), and NVD records CVE-2025-11633/-11634/-11636/-11640/-11643/-11644/-11645/-11646/-11647/-11648/-11649/-11650"
       url: "https://www.softwaresecured.com/post/hacking-furbo-a-hardware-research-project-part-6-the-finale"
       obtained_via: "read 2026-11-11"
-      description: "CVE scope (Furbo 360 through FB0035_FW_036, Mini through MC0020_FW_074), no default-open ports on the tested newer units, the W25N02KV chip-off recovery and the brick from an in-circuit read."
+      description: "CVE scope (Furbo 360 through FB0035_FW_036, Mini through MC0020_FW_074 where listed; CVE-2025-11645 is the Android app through 7.57.0a), no default-open ports on the tested newer units, the W25N02KV chip-off recovery and the brick from an in-circuit read."
     - type: "public_research"
       artifact: "TWCERT TVN-202305006 (CVE-2023-28704)"
       url: "https://www.twcert.org.tw/tw/cp-132-7153-68f52-1.html"
       obtained_via: "read 2026-11-11"
       description: "BLE device-log command injection on Furbo firmware 542, package 237.144; the advisory does not resolve the model."
+    - type: "public_research"
+      artifact: "dead1nfluence/Furbo-Advisories @ 4a0c7e63"
+      url: "https://github.com/dead1nfluence/Furbo-Advisories"
+      obtained_via: "git clone, 2026-11-06"
+      description: "Source for the on-camera credential files (p2p_auth.json, setup_info.json) and their regeneration after deletion, the Wi-Fi passphrase stored in plain files on the camera, and the vendor app leaving credentials in phone memory. The pages carry a vendor credential and exploit steps; neither is reproduced here."
+    - type: "public_research"
+      artifact: "Hacking Furbo: A Pet Project, DeepSec 2025 slides (PDF)"
+      url: "https://deepsec.net/docs/Slides/2025/Hacking%20Furbo_%20A%20Pet%20Project_Julian_B._Calvin_S.pdf"
+      sha256: "aba65cf133d1f4cb1761ee97c727c371db5cf84079235891e807aa58e616d4f9"
+      obtained_via: "PDF download, 2026-11-06"
+      description: "Source for the credential-request flow only: at boot the camera asks the cloud for TUTK credentials when it holds none. The slides do not name the on-camera files."
 
 remaining_unknowns:
   - "Whether a P2P session can be opened, or an open one survives, with the internet down, using a credential fetched earlier. Test the layers separately: Furbo cloud down with TUTK up; ThroughTek masters and relays down on an isolated LAN; reconnect after a credential refresh; reboot and re-registration. Record session mode, relay fallback and AV authentication for each. Current evidence shows direct LAN video only in normal TUTK operation."
@@ -1441,9 +1500,10 @@ remaining_unknowns:
   - "Which GATT service holds the current-generation setup characteristics, and the characteristics' declared property bits."
   - "Whether a camera joins Wi-Fi and stays usable if the registration step (status 20) is never answered, i.e. whether any cloud-free setup exists."
   - "The vocabularies of the Wi-Fi mode, Wi-Fi error, HTTP return code and service error characteristics, and of the AP list's mode field; whether signal is dBm or percent."
-  - "What the account value written during registration is (email or account id), and where the app's Wi-Fi-change ownership proof comes from."
+  - "What the account value written during registration is (email or account id)."
+  - "Whether the camera checks the AuthKey written during a Wi-Fi change against its stored one (inferred from statuses -101 and -102, not observed), and what a legacy camera with no AuthKey does when the app skips that write."
   - "The native transform the older BLE generations apply to their JSON, and the roles of commands '0022' and '0023' and the reply keys e, v, f, i, dt, md."
-  - "Which hardware maps to which ProductId, BLE name rule, GATT generation and opcode set: every variants entry except FB0030's opcode set is a hypothesis."
+  - "Which retail hardware, BLE name rule and GATT generation go with each ProductId. The product generation and opcode set come from the app's model table; only FB0030, FB002 and MC0030 have a third-party hardware result."
   - "Behaviour without a Furbo Nanny subscription, and whether 'Subscription Required' units do anything before activation."
   - "The microphone codec (FB0030 labels it 135) and whether it is the same on other models."
   - "Whether go2rtc's SDK-free TUTK client can open the Furbo's DTLS AV channel with the P2P account/key identity (cuboai-tutk cannot: it has no AuthKey or DTLS). Whether any self-hosted Kalay service can accept a Furbo UID."

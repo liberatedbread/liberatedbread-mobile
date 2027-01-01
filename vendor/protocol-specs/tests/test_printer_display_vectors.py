@@ -202,7 +202,7 @@ def test_brother_ql_page_description():
     )
     assert page == b"\x1biz" + struct.pack("<BBBBIBB", 0x8E, 0x0B, 102, 153, 300, 0, 0)
     assert fill(known["margin_amount"], dots=35) == b"\x1bid" + struct.pack("<H", 35)
-    assert fill(known["invalidate"]) == bytes(200)
+    assert fill(known["invalidate"]) == bytes(350)
     assert fill(known["raster_line"], n=162, row=bytes(162)) == b"g\x00\xa2" + bytes(162)
 
 

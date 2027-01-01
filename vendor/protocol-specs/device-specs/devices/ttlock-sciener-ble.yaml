@@ -63,9 +63,21 @@ device:
 
     FRAME: [12-byte header][16-32 byte data][3-byte tail]. Header bytes 0-1 are
     the fixed magic 7F 5A; byte 2 protocol type, byte 3 sub-version, byte 4
-    scene, bytes 5-6 groupId, bytes 7-8 orgId, byte 9 command id, byte 10
-    encryption flag, byte 11 data length. Tail = 1 byte CRC-8/MAXIM over
-    header+payload, then CRLF (0D 0A) terminating every packet. The header
+    scene, bytes 5-6 groupId, bytes 7-8 orgId (both big-endian), byte 9 command id,
+    byte 10 a sender byte, byte 11 data length. Tail = 1 byte CRC-8/MAXIM over
+    header+payload, then CRLF (0D 0A) terminating every packet. The CRC starts
+    at 0 and is table-driven, and the table is the standard reflected
+    CRC-8/MAXIM one (polynomial 0x8C) except for one entry: index 0x21 holds
+    0x07, not 0x7D. The official app's native code and ttlock_ble carry the
+    same altered table, so a stock CRC-8/MAXIM routine yields a different
+    checksum whenever a frame hits that entry (reported). Byte 10 is NOT
+    an AES marker (an earlier version of this spec called it an encryption
+    flag): V3 app frames carry 0xAA there even though the payload is AES, and
+    older generations use it as the seed of the XOR codec below (a random byte
+    for protocol type 3). Locks with a protocol type below 5 use a 6-byte
+    header instead: 7F 5A, protocol type, command id, the same sender byte,
+    data length. Write each frame in chunks of at most 20 bytes, cut after the
+    CRLF is appended (all reported). The header
     values are per lock: ha-ttlock-ble defaults to protocol type 5,
     sub-version 3, scene 2, groupId 1, orgId 1 and describes those as right
     for most V3 locks, not for every TTLock variant (reported). The lock
@@ -74,11 +86,16 @@ device:
     value shows up as a lock that never answers.
 
     CRYPTO: data is AES/CBC/PKCS5, 16-byte blocks, with the IV equal to the key
-    (16 bytes). A pre-AES XOR obfuscation is applied per byte using a 256-entry
-    CRC table. Encryption is confirmed for protocol 5 / sub-version 3; the per-lock
-    16-byte AES key is retrieved from the lock after successful pairing (it is
-    NOT one global constant). Auth is a custom multi-packet key exchange, not
-    standard BLE bonding.
+    (16 bytes), on protocol type 5 sub-versions 3 and 4. There is no XOR step
+    before the AES; an earlier version of this spec said there was. Older
+    generations (protocol type 3, and type/sub-version 5/1, 10/1 and 11/1) use
+    an XOR codec INSTEAD of AES: every data byte is XORed with
+    table[data length] XOR header sender byte, where table is the
+    256-entry CRC table above and the sender byte is byte 10 (byte 4 of the
+    6-byte header). Reported, from static analysis. The per-lock 16-byte AES
+    key is retrieved from the lock after successful pairing (it is NOT one
+    global constant); protocol_details.runtime_session has the session layer.
+    Auth is a custom multi-packet key exchange, not standard BLE bonding.
 
   openness:
     status: "undocumented"
@@ -90,9 +107,10 @@ device:
         covers: "The GATT UUIDs, the 7F 5A frame layout, CRC-8/MAXIM + CRLF tail, and the AES-CBC (IV=key) crypto."
     notes: >
       Sciener publishes a closed SDK (black-box native lock core) and a
-      registered-developer cloud API, but not the BLE frame/crypto. The community
-      RE is the only open wire documentation and is incomplete (the AES
-      key-exchange is not fully solved).
+      registered-developer cloud API, but not the BLE frame/crypto. Fusseldieb's
+      write-up reports that its AES key exchange is not fully solved; the
+      exchange is described in protocol_details from static analysis, and has
+      not been run against a lock by this project.
 
   security_advisory:
     severity: "reported"
@@ -134,19 +152,37 @@ device:
         ...ef:cd:ab). Many rebadged models advertise an "S2xx" style name.
 
         Manufacturer data carries lock state, so status can be tracked
-        passively with no connection (reported, roquerodrigo/ha-ttlock-ble):
-        protocol type, sub-version and scene (the first three frame-header
-        values), the bolt position and battery level, an indication that
-        unsynced operation-log records are waiting, and the lock's own MAC,
-        which that integration checks against the advertiser address before
-        trusting a payload. A dormant lock advertises without a usable bolt
-        position (battery only). The lock stops advertising while a session
-        is held open. The byte offsets live in that project's separate
-        ttlock-ble SDK and are not recorded here yet. Its Bluetooth matcher
-        keys on manufacturer ID 773 (0x0305); hypothesis, not checked: that
-        is not a SIG company assignment but protocol type 5 / sub-version 3
-        sitting in the company-ID slot (05 03 on the wire), so it would miss
-        locks on other protocol versions -- do not use it as a sole matcher.
+        passively with no connection. The lock stops advertising while a
+        session is held open. Layout (reported, from the ttlock_ble client
+        and static analysis of the official app); every field is one byte
+        and offsets count from the first company-ID byte on the wire:
+
+        If bytes 0-1 are 05 03 (protocol type 5, sub-version 3): scene [2],
+        flags [3], battery percent [4]. Otherwise: protocol type [4],
+        sub-version [5], scene [7], flags [8], battery percent [9].
+
+        Flags: 0x01 unlocked (clear = locked), 0x02 unsynced operation-log
+        records waiting, 0x04 setting mode (ready to initialise), 0x08
+        touched/awake (read by the official app on V3 only), 0x10 dormant.
+        While 0x10 is set the 0x01 bit is invalid: a sleeping lock looks
+        locked wherever the bolt is, but its battery value still holds. 0x02
+        and 0x10 come from ttlock_ble alone.
+
+        The last six bytes are the lock's MAC in reversed byte order; compare
+        it with the advertiser address before trusting a payload. The official
+        app reads the MAC at a fixed offset instead ([7..12] in the 05 03
+        form, [12..17] otherwise), which ttlock_ble reports does not hold on
+        real scans.
+
+        Bytes 0-1 of 12 19 or FF FF mean firmware-update mode, with no state.
+        Protocol types below 5, and type 5 / sub-version 1, carry no state
+        either.
+
+        The ha-ttlock-ble Bluetooth matcher keys on manufacturer ID 773
+        (0x0305). Reported: that is not a SIG company assignment but protocol
+        type 5 / sub-version 3 sitting in the company-ID slot (05 03 on the
+        wire), so it misses locks on other protocol versions -- do not use it
+        as a sole matcher.
 
   discovery:
     methods:
@@ -401,6 +437,8 @@ protocol_details:
     numeric_values: "The stock app creates the numeric admin and unlock values locally after receiving the AES value; those initial numeric values are not cloud-generated."
     cloud_sequence: "Cloud binding follows local initialization and persistence of the credential record. The bind upload is not the source of the initial AES or numeric values."
     vendor_token_boundary: "The full app may obtain a vendor token from cloud-cached CID state before initialization. This is not a universal cloud-free initialization claim; fallback token behavior does not prove acceptance by every lock."
+    aes_key_exchange: "Command 0x19 is sent AES-encrypted under a bootstrap key built into the official app and carries the vendor token. In the decrypted reply, byte 1 = 1 means success and bytes 2 onward are the per-lock AES key; it must be 16 bytes to be usable, but the app does not check the length on receipt. Neither the bootstrap key nor the token is reproduced here."
+    add_admin: "Command 0x56 follows, encrypted under the new per-lock key. Its 15-byte V3 payload is the admin value (int32 big-endian), the unlock value (int32 big-endian), then a fixed 7-byte ASCII literal that is not the 0x19 token. Both values are parsed as signed 32-bit; the stock app stays within 0..999999999. The app checks that the reply echoes the literal, then sets the lock's clock (0x43), so 0x56 is not the last step of the stock sequence."
     rotation: "Unknown whether factory reset/reinitialization returns the same, a preloaded, or a fresh AES value; no captured reset/reinitialize cycle establishes rotation."
   owner_archival:
     verification: "reported"
@@ -424,9 +462,40 @@ protocol_details:
     admin_material:
       - "adminPwd in original encoded form and adminPs decoded where available; admin operations may require both admin and unlock material."
       - "noKeyPwd, deletePwd, pwdInfo and other model-specific admin/passcode records where available."
-    encoding_note: "Preserve both original and decoded forms. The numeric-field wrapper is Base64 around a decimal-byte representation of codec-transformed bytes, not plain Base64 text; AES text also has source/client-specific hex formatting."
+    encoding_note: "Preserve both original and decoded forms. The numeric-field wrapper is Base64 around a decimal-byte representation of codec-transformed bytes, not plain Base64 text. In the transformed bytes the last byte is a trailer, not data: XOR every byte before it with table[number of bytes before it] XOR trailer, table being the 256-entry CRC table described under FRAME in device.notes, to get the ASCII decimal digits. AES text also has source/client-specific hex formatting."
     reduced_client_limits: "The reduced manual client defaults uid and lockFlagPos to zero and uses permanent-date defaults; those choices are not universal protocol rules. Its reduced user-time path does not honor imported validity dates, so archival completeness is not a tested time-limited-key recipe."
     sensitivity: "All encoded/decoded keys, numeric admin/unlock values and complete records are live owner secrets. Store encrypted, never log or publish them, and use only placeholders in examples."
+  runtime_session:
+    verification: "reported"
+    basis: "ttlock_ble 0.3.4 source and static analysis of the official app agree on these layouts; nothing here was sent to a lock by this project."
+    scope: "Protocol type 5 / sub-version 3 (V3). Payloads are the plaintext before AES. All integers are big-endian; sizes are in bytes."
+    lock_unlock:
+      - "Send 0x55 (17 bytes): validity start (5), validity end (5), lockFlagPos (3), uid (4). Each date is yy MM dd HH mm, one byte per field holding the plain number (26 is 0x1A, not BCD 0x26)."
+      - "The reply data starts with a 4-byte token issued by the lock."
+      - "Send 0x47 to unlock or 0x58 to lock (8 bytes): (token + unlockKey) mod 2^32 (4), then the current Unix time in seconds (4)."
+    admin_operations:
+      - "Send 0x41 (11 bytes): adminPs (4), lockFlagPos (3), uid (4). The reply data starts with a 4-byte token."
+      - "Send 0x30 (4 bytes): (token + unlockKey) mod 2^32. The admin command itself follows."
+    state_query: "0x14 needs no 0x55 or 0x41 handshake, but is still AES-encrypted with the per-lock key. Its payload is a fixed 7-byte ASCII literal, not reproduced here (see the state-query payload in ttlock_ble commands/control.py). Reply data: battery percent (1), then bolt state (1): 0 locked, 1 unlocked."
+    reply_envelope: "Decrypted replies are [request opcode echo (1)][status (1): 1 ok, 0 failed][data]; on failure the first data byte is an error code. The reply frame's header command byte is 0x54, so match a reply to its request by the echoed opcode. Exception: the 0x19 reply carries 0x19 in the header."
+  opcodes:
+    verification: "reported"
+    scope: "Header command byte on V3 frames, as named by role in both ttlock_ble 0.3.4 and the official app. Not the full command set."
+    table:
+      "0x01": "Search the lock's supported features"
+      "0x14": "Query battery and bolt state"
+      "0x19": "Get the per-lock AES key (initialization)"
+      "0x25": "Read the operation log"
+      "0x30": "Check random: answer the admin token"
+      "0x41": "Check admin: start an admin operation"
+      "0x43": "Set the lock's clock"
+      "0x47": "Unlock"
+      "0x54": "Response (lock to client)"
+      "0x55": "Check user time: start a lock or unlock"
+      "0x56": "Add admin (initialization)"
+      "0x58": "Lock"
+      "0x62": "Lock sound setting"
+      "0x90": "Read device information"
 
 services:
   - uuid: "00001910-0000-1000-8000-00805f9b34fb"
@@ -520,8 +589,7 @@ remaining_unknowns:
   - "Which factory-state locks require cloud-supplied CID vendor-token state before initialization, and which accept fallback behavior; no universal cloud-free route is established."
   - "Which previously reset/shared/time-limited keys reject the reduced client's zero uid/lockFlagPos or permanent-date defaults; preserving metadata does not make that client honor validity."
   - "Account-free initialisation of an arbitrary factory-state lock by a maintained tool: ttlock-sdk-js reports it for V3 locks, but the add-on built on it says it is unmaintained; ha-ttlock-ble only consumes keys from a prior initialisation."
-  - "Byte offsets of the advertised state (bolt position, battery, records-pending, protocol header values, MAC); they live in the ttlock-ble SDK, which was not inspected."
-  - "Whether manufacturer ID 773 (0x0305) is really protocol type 5 / sub-version 3 in the company-ID slot, and what non-V3 locks advertise there."
+  - "What locks other than protocol type 5 / sub-version 3 advertise in the company-ID slot (bytes 0-1 of the manufacturer data)."
   - "Which locks the V3 frame-header defaults (5, 3, 2, 1, 1) do not fit, and what they use instead."
   - "Whether Schlage Breeze locks accept the manual-key path; they are known only as a second TTLock-platform account type."
   - "A safe, generic factory-reset procedure across rebrands; the two procedures above are model-specific and unexecuted."
@@ -553,6 +621,15 @@ evidence:
         lock/event/battery behaviour and the coverage of the V3 defaults. No
         lock was driven and no key entered; the upstream test suite could not
         be run offline (a Home Assistant transitive dependency was missing).
+    - type: "public_implementation"
+      artifact: "ttlock_ble 0.3.4 (Python wheel, ttlock_ble-0.3.4-py3-none-any.whl)"
+      sha256: "bc2e4b1d65fee6d8c366e19bf2ee8b7f10b7428cb865a38ca91042ed4f027e99"
+      obtained_via: "PyPI; the library version ha-ttlock-ble pins"
+      description: >
+        Source read only; no lock was driven here. Source of the advertisement
+        layout, the V3 opcodes, the lock/unlock and admin handshakes, the reply
+        envelope and the numeric-field decoding. Its docstrings report results
+        from its author's own lock; those remain upstream reports.
     - type: "community_repo"
       artifact: "kind3r/hass-addons @ 46a4be3a55afbb23cb06cecd66af78afe89ec0ab (2022-07-26)"
       url: "https://github.com/kind3r/hass-addons/tree/46a4be3a55afbb23cb06cecd66af78afe89ec0ab"
@@ -572,7 +649,10 @@ evidence:
         derived facts are that the lock returns the per-lock AES value, the app
         creates numeric admin/unlock values locally, cloud binding follows, and
         cloud-cached CID state may supply a vendor token first. Owner-archival
-        and reduced-client limits are reported, not hardware-verified. Update
+        and reduced-client limits are reported, not hardware-verified. Frame
+        building, the per-generation choice of AES or XOR (including the native
+        codec), opcodes, session payloads and the advertisement parser were
+        read from the same build on 2026-12-30. Update
         metadata is requested per lock, so there is no reusable public image
         link. No lock, account, cloud transaction, initialization or DFU command
         was run. The sha256 is of the XAPK bundle.

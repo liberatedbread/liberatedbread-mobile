@@ -6,8 +6,9 @@
 - device class: e-bike mid-drive motor + integrated controller
 - transport(s): UART (9600 baud TTL, 6-pin Tongsheng display connector)
 - local-only viability: **very high, and already mostly achieved.** The protocol is public
-  and open-source firmware already replaces the stock firmware. The remaining gap is
-  wireless access — nothing bridges this serial link to a phone or hub today.
+  and open-source firmware already replaces the stock firmware. Wireless access needs an
+  add-on: the DIY nRF52840 TSDZ2_wireless board bridges motors running OSF to BLE; nothing
+  is known to bridge the stock firmware's link.
 
 ## Known facts (public + observed)
 - 9600 baud TTL, 8N1. **Not** the BBS02's 1200 baud — different family entirely.
@@ -40,7 +41,7 @@
 - Not safety-critical: nothing here is a substitute for mechanical brake service.
 
 ## First experiments (do these first)
-1) Passive capture only: USB-TTL adapter on the brown line, 9600 8N1, confirm 9-byte
+1) Passive capture only: 5V-tolerant USB-TTL adapter on the brown line, 9600 8N1, confirm 9-byte
    `0x43` packets at ~8 Hz. Two minutes of capture is enough.
 2) Verify the 8-bit sum checksum against those captured frames — this validates framing and
    byte order at once, exactly as it does on the BBS02.
@@ -51,14 +52,14 @@
    control-flag bit positions, which are the least precisely documented part.
 
 ## Protocol hypotheses (to validate)
-- Display packet bytes 2 and 4 are undocumented even in the sources. Unknown, not zero —
-  capture and see.
+- Display packet byte 2 is listed upstream as unused, byte 4 as unknown. Unknown is not
+  zero — capture and see.
 - Control-flag bit assignments (assist levels, walk mode, hidden level) are described but
   the exact bit order is worth confirming by diffing.
 - Whether the motor tolerates a passive listener while the stock display is attached — a
   shared line may or may not permit a third party. Test before assuming.
-- Torque tara vs current value: the pair should yield applied torque, but the scaling to
-  real units is not documented.
+- Torque tara vs current value: the pair should yield applied torque. Upstream's estimate
+  (about 2.7 units per kg on a 17 cm crank) is untested.
 
 ## Control surface inventory (what the replacement app must support)
 - Onboarding: serial port selection; no pairing exists.
@@ -82,12 +83,13 @@
 - `device-specs/devices/tsdz2-tongsheng.yaml` — `bus` spec, `protocol: uart`,
   `style: stream`. Both packet shapes with `start_byte`/`length`/`rate_hz` and full field
   tables; `display_control` marked `writes: true` + `advanced` because in stream style a
-  control packet writes by existing. Entities bind via `state_field`. The two undocumented
-  display bytes are recorded as `hypothesis` fields rather than omitted.
+  control packet writes by existing. Entities bind via `state_field`. The unused and unknown
+  display bytes are recorded as fields rather than omitted.
 
 ## Open questions
-- Does a bridge already exist? Nothing found that puts this link on BLE — an ESP32 bridge
-  is the obvious small project and would serve the BBS02 too.
+- A BLE bridge exists for OSF motors (TSDZ2_wireless, see
+  `protocol_details.wireless_bridge` in the spec). Nothing found does the same for the stock
+  link — an ESP32 bridge is the obvious small project and would serve the BBS02 too.
 - Do TSDZ2B controllers use the same packet layout?
 - Does OSF's protocol diverge enough to need its own page, or a variants section here?
 

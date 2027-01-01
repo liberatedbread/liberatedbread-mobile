@@ -40,7 +40,7 @@ app can turn it off again.
 | Wi-Fi module | Behaves like a serial-to-Wi-Fi bridge: its own page on HTTP port 80 lists a "Serial 0" socket on port 8080 (one owner's report) |
 | Food probes | Two on the Daniel Boone, Jim Bowie, Ledge and Peak; one on the Davy Crockett and Trek |
 | Category | `appliance` |
-| Companion apps | Green Mountain Grills (legacy, has a LAN mode); GMG Prime (current, Bluetooth setup and firmware updates) |
+| Companion apps | Green Mountain Grills (legacy, has a LAN mode); GMG Prime (current: direct Bluetooth control in Local Mode, Wi-Fi to the vendor server in Server Mode, firmware updates) |
 
 ## Initial Setup
 
@@ -48,13 +48,16 @@ app can turn it off again.
 |----------|-------|
 | Setup required | Yes. The open-source clients assume the grill is already on Wi-Fi. |
 | Method | `softap_udp`: the grill's own network (point-to-point mode), then Wi-Fi mode from the vendor app |
-| Grill's own network | The grill sits at a fixed address on its own network (the spec's `softap.gateway_ip`). One owner reports the passphrase is the grill's serial number. |
+| Grill's own network | The grill sits at a fixed address on its own network (the spec's `softap.gateway_ip`). On legacy and Choice controllers the network name starts with `GMG_` and the passphrase is the digits of the serial number on the back of the grill (vendor guides). The GMG Prime manual describes no such network. |
 | Passphrase protection | unknown for the current apps. The 2017 `UH` frame sends it in plain text. |
 | Confidence | low |
 
-1. With the grill plugged in and switched off, join its own Wi-Fi network.
-2. In the vendor app (the legacy app for older controllers, GMG Prime for
-   Prime 2.0), choose **Wi-Fi mode** and pick the home 2.4 GHz network.
+1. On legacy and Choice controllers, with the grill plugged in and switched
+   off, join its own `GMG_...` Wi-Fi network.
+2. In the legacy vendor app, choose **Wi-Fi mode** and pick the home 2.4 GHz
+   network. Prime 2.0 grills use GMG Prime, whose manual describes only Local
+   Mode (Bluetooth) and Server Mode (vendor server); that they also answer on
+   the LAN is known from owner reports.
 3. In the app's Wi-Fi settings, make sure **Server Mode is off**.
 4. Optionally update the firmware from the app. One owner had to step
    through each release in turn, and unplug and retry when the display hung
@@ -67,10 +70,23 @@ SSID and passphrase, and `!` to the grill's fixed address on port 8080. Nobody h
 on a Prime-generation controller, and one 2026 client says no LAN command
 does this. The spec records it as an alternative, not the main route.
 
-**Factory reset**: not found in any source read for this spec. The vendor
-app's mode switch (point-to-point, Wi-Fi, Server Mode) is how the network
-connection is changed. A Prime 2.0 controller whose Wi-Fi hangs is
-power-cycled with the grill switched off, which is not a reset.
+**Factory reset** (from the vendor's guides, not tried by this project): with
+the grill off and its cool-down finished, unplug it, hold the button below,
+and plug it back in while holding. The display counts 0 to 999 and then shows
+off.
+
+| Model | Button | How long |
+|-------|--------|----------|
+| Daniel Boone, Jim Bowie (legacy Wi-Fi controllers) | Probe 1 | about 15 seconds |
+| Davy Crockett | Food | about 15 seconds |
+| Ledge, Peak (Prime 2.0) | Probe 1 | until the count starts |
+| Trek (Prime 2.0) | Food | until the count starts |
+
+This returns the control board to its default settings. A legacy grill then
+broadcasts its own network again after about 30 seconds. The guides do not
+say whether saved Wi-Fi credentials are erased, or what happens to the Wi-Fi
+and Bluetooth settings on Prime 2.0. Power-cycling a Prime 2.0 controller
+whose Wi-Fi hangs (with the grill switched off) is not a reset.
 
 **Rebinding to a new network**: put the grill back in point-to-point mode and
 run Wi-Fi mode again from the app. Whether that needs the old network to
@@ -202,6 +218,9 @@ raw.
   switched on.
 - A Trek Prime 2.0 answered the LAN protocol in Wi-Fi mode after a 2025
   firmware update through the GMG Prime app.
+- The vendor keeps separate Prime and legacy firmware lines, and the GMG Prime
+  app can move original Prime 1.0 units back to legacy firmware. Which line
+  answers UDP 8080 is not established.
 - A 2017 client sent short commands over TCP 8080. Every later client uses
   UDP, and a 2024 TCP scan of a v7.0 grill found only ports 80 and 8081 open.
 
@@ -213,7 +232,9 @@ controller is not documented, and no LAN command for it is known.
 ## Open Questions
 
 - What the other seven warning bits look like on the wire.
-- Whether the wire stays in °F when the controller displays °C.
+- Whether the wire stays in °F when the controller displays °C. The GMG Prime
+  app's °C/°F setting does change the controller's own unit.
+- Whether the control-board reset erases stored Wi-Fi credentials.
 - Whether the controller rejects out-of-range set points itself.
 - How long the shutdown cool-down runs, per model.
 - The profile-time encoding (bytes 20-23) and bytes 9-15, 31 and 34-40.

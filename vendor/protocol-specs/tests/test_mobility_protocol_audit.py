@@ -110,13 +110,16 @@ def test_bluetti_ac_outlets_carry_a_mains_safety_advisory():
     assert advisory["acknowledge_required"] is False
 
 
-def test_victron_second_ctr_block_and_sentinel_before_sign_rules():
+def test_victron_single_ctr_block_and_sentinel_before_sign_rules():
+    # Victron's 20-byte record maximum counts the 4-byte header (type, nonce,
+    # key check): every table in its format document runs to bit 160 from the
+    # start of the record.
     def counter_blocks(record_length: int) -> int:
-        return (record_length + 15) // 16
+        return (record_length - 4 + 15) // 16
 
-    assert counter_blocks(16) == 1
-    assert counter_blocks(17) == 2
-    assert counter_blocks(20) == 2
+    assert counter_blocks(5) == 1
+    assert counter_blocks(20) == 1
+    assert counter_blocks(21) == 2
 
     frame = bytes.fromhex("34 12 50 fb ff ff ff ff 02 77 f8 39 30 c0 36")
     layout = (
@@ -158,22 +161,30 @@ def test_victron_second_ctr_block_and_sentinel_before_sign_rules():
     assert values["state_of_charge"] == 876
 
     def signed_or_unavailable(raw: int, bits: int) -> int | None:
-        sentinel = 0x7FFF if bits == 16 else (1 << bits) - 1
-        if raw == sentinel:
+        # The vendor app tests the largest positive value; Victron's document
+        # prints all-ones for the 22-bit current, so both are rejected there.
+        sentinels = {(1 << (bits - 1)) - 1}
+        if bits == 22:
+            sentinels.add((1 << bits) - 1)
+        if raw in sentinels:
             return None
         return raw - (1 << bits) if raw & (1 << (bits - 1)) else raw
 
     assert signed_or_unavailable(0x7FFF, 16) is None
+    assert signed_or_unavailable(0x1FFFFF, 22) is None
     assert signed_or_unavailable(0x3FFFFF, 22) is None
+    assert signed_or_unavailable(0x1FFFFE, 22) == 0x1FFFFE
     assert signed_or_unavailable(0x3FFFFE, 22) == -2
     assert signed_or_unavailable(0xFFFF, 16) == -1
     assert (None if values["consumed_ah"] == 0xFFFFF else -values["consumed_ah"] / 10) == -1234.5
     assert values["state_of_charge"] / 10 == 87.6
 
     text = spec("victron-instant-readout-ble")
-    assert "17-20 byte record" in text
-    assert "second counter block" in text
-    assert text.count('bit_order: "lsb_first"') == 2
+    normalized = " ".join(text.split())
+    assert "maximum record length INCLUDES the 4-byte record header" in normalized
+    assert "one AES block covers every documented record" in normalized
+    assert "17-20 byte record" not in normalized
+    assert text.count('bit_order: "lsb_first"') == 12
     assert frame.hex(" ") in text
     assert "16-bit SIGNED, 0.01 V" in text
     assert "valid full bitmask, NOT an unavailable sentinel" in text
@@ -181,7 +192,12 @@ def test_victron_second_ctr_block_and_sentinel_before_sign_rules():
     assert "22-bit SIGNED" in text
     assert "20-bit UNSIGNED, then negate" in text
     assert "10-bit UNSIGNED" in text
-    assert "raw 0x3FFFFF = unavailable before 22-bit sign extension" in text
+    for layout_name in ("battery_monitor_0x02", "dc_energy_meter_0x0d"):
+        fields = yaml.safe_load(text)["payload_formats"][layout_name]["fields"]
+        current = next(f for f in fields if f["name"] == "battery_current")["description"]
+        assert "raw 0x1FFFFF = unavailable" in current
+        assert "treat raw 0x3FFFFF as unavailable too" in current
+        assert "Check both before 22-bit sign extension" in current
     assert (
         "https://www.victronenergy.com/upload/documents/"
         "Manual_SmartSolar_MPPT_75-10_up_to_100-20/"
@@ -499,3 +515,34 @@ def test_m365_register_writes_say_they_act_mid_ride():
         frame = bytes(command["value"])
         checksum = (sum(frame[2:-2]) ^ 0xFFFF) & 0xFFFF
         assert frame[-2:] == checksum.to_bytes(2, "little"), name
+
+
+def test_urevo_start_needs_no_input_and_speed_names_no_unit():
+    urevo = yaml.safe_load(spec("urevo-walking-pad"))
+    commands = {
+        name: command
+        for service in urevo["services"]
+        for char in service["characteristics"]
+        for name, command in (char.get("commands") or {}).items()
+    }
+    start = commands["ur_training_prepared"]
+    frame = bytearray()
+    for part in start["template"]:
+        if isinstance(part, int):
+            frame.append(part)
+        elif part == "{checksum}":
+            frame.append((sum(frame[1:]) & 0xFF) ^ 0x5A)
+        else:
+            frame += start["parameters"][part.strip("{}")]["default"].to_bytes(2, "little")
+    assert frame == bytes.fromhex("02 53 01 00 00 00 00 00 00 00 00 0e 03")
+
+    entities = {
+        e["key"]: e for e in urevo["entities"] if e.get("variants") == ["UR"] and "key" in e
+    }
+    assert entities["start"]["commands"]["press"] == "ur_training_prepared"
+    # The same byte is km/h on one pad and mph on another, so neither the
+    # control nor its parameter may claim one, and 4.0 is safe as either.
+    speed = commands["ur_set_speed_and_slope"]["parameters"]["speed"]
+    assert speed["scale"] == 0.1
+    assert "unit" not in speed and "unit" not in entities["speed"]
+    assert (entities["speed"]["min"], entities["speed"]["max"]) == (1.0, 4.0)

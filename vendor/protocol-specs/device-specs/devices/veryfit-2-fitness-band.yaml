@@ -79,8 +79,14 @@ device:
     (03 01) request; see payload_formats and the command below. These remain
     `reported`, not hardware-confirmed. Calorie and active-time units/scales,
     battery voltage/status/use-time meanings, health-record layouts and
-    notification text encoding remain unknown. The newer Ksix Compass HCI
-    capture is a different dialect and was not used for this ID107 family.
+    notification text encoding remain unknown.
+
+    A 2025 HCI capture of a Ksix Compass band shows the same 00000af0
+    service and command/key scheme, but an apparently newer, variable-length
+    frame format (values up to 180 bytes, short unpadded requests, extra
+    long-frame and file-transfer commands). It is used here only to
+    corroborate layouts the two share (set-time, battery bytes 0-6, bind
+    ack); it is not proof of anything on an ID107-class band.
 
     Health-data sync (cmd 0x08 on the af1/af2 channel) keys: sync request
     0x01, sync success 0x02, per-type data: sports-today 0x03,
@@ -179,8 +185,11 @@ device:
           glyph: "generic/on-screen-menu.svg"
           verified: false
           basis: >
-            The ID107 Plus HR user guides shipped with the band, which give
-            this as the answer to 'how to restore factory defaults'. The app
+            Two user guides for the ID107Plus HR, a sibling model this spec
+            does not cover, used with the VeryFitPro app; both give this as
+            the answer to 'how to restore factory defaults'. Carrying it over
+            to the ID107 / ID107 HR / ID111 with the Veryfit 2.0 app is an
+            assumption. The app
             wording differs between guide revisions — 'reboot device' in one,
             'Restart Device' in the other — for what is presented as the same
             menu item.
@@ -191,6 +200,7 @@ device:
             - action: "In the vendor app, open Device, then More, and choose the device restart/reboot item."
               actor: "user"
               notes: >
+                The menu path is VeryFitPro's and may differ in Veryfit 2.0.
                 This is almost certainly the same over-the-air command as the
                 candidate below, reached through the vendor's UI instead of by
                 writing the frame — which makes it the practical route for
@@ -267,12 +277,16 @@ payload_formats:
     description: >
       Twenty-byte get-info battery response (02 05). Byte 6 is the percentage
       shown by the app's UI. Voltage, status and use-time meanings/units remain
-      unresolved and are deliberately raw.
+      unresolved and are deliberately raw. A Ksix Compass capture (apparently
+      newer dialect, 15-byte reply) matches bytes 0-6: voltage_raw read 3726
+      and 3723 with byte 6 at 15 %, so millivolts is the likely unit but is
+      unproven. Its bytes 7-14 (seven zeros, then 0x01) do not clearly fit
+      the use-time counters, so they do not corroborate those fields.
     fields:
       - {name: "command", offset: 0, length: 1, type: "uint8", values: {2: "get info"}}
       - {name: "key", offset: 1, length: 1, type: "uint8", values: {5: "battery"}}
       - {name: "battery_type", offset: 2, length: 1, type: "uint8", description: "Raw type code; enum unknown."}
-      - {name: "voltage_raw", offset: 3, length: 2, type: "uint16", endianness: "little", description: "Raw u16; voltage unit and scale unknown."}
+      - {name: "voltage_raw", offset: 3, length: 2, type: "uint16", endianness: "little", description: "Raw u16; probably millivolts, but unit and scale are unproven."}
       - {name: "status", offset: 5, length: 1, type: "uint8", description: "Raw status code; enum unknown."}
       - {name: "battery_percent", offset: 6, length: 1, type: "uint8", unit: "%", description: "Battery level substituted by the app's UI for its battery display."}
       - {name: "current_use_time_counter", offset: 7, length: 4, type: "uint32", endianness: "little", description: "Raw counter; unit and scale unknown."}
@@ -283,7 +297,12 @@ payload_formats:
       - "Expose battery_percent from byte 6. Do not infer volts, charging-state labels or time units from the other fields."
 
   SetTimeRequest:
-    description: "Twenty-byte settings set-time request (03 01), app-backed but not hardware-confirmed (reported)."
+    description: >
+      Twenty-byte settings set-time request (03 01), app-backed but not
+      hardware-confirmed on an ID107-class band (reported). A Ksix Compass
+      capture shows the same u16le year, field order and Monday=0 weekday on
+      the wire, acknowledged with 03 01, though in a 16-byte frame; the
+      20-byte length here is the ID107 app's.
     fields:
       - {name: "command", offset: 0, length: 1, type: "uint8", values: {3: "settings"}}
       - {name: "key", offset: 1, length: 1, type: "uint8", values: {1: "set time"}}
@@ -327,7 +346,9 @@ services:
               byte 2 = 0x02 (platform marker, Android), byte 3 = the phone's
               Android API level (Build.VERSION.SDK_INT), bytes 4-5 = magic
               55 AA; the band acks on af7 with the same cmd/key and byte 2 =
-              0x00 on success.
+              0x00 on success. A captured Ksix Compass also acks with
+              04 01 00, but its app sends a different request payload, so
+              this template is for the ID107 dialect only.
             command_id: 0x04
             verification: "reported"
             fixed_length: 20
@@ -420,7 +441,9 @@ services:
               command builder. Payload is u16le year, month, day, hour,
               minute, second, weekday; Monday=0 and Sunday=6. Zero-pad the
               resulting 10 bytes to 20. This is app-backed and `reported`,
-              not a hardware-confirmed procedure.
+              not a hardware-confirmed procedure. A Ksix Compass capture
+              shows the same field order and weekday numbering, acknowledged
+              with 03 01, in a 16-byte frame; keep 20 bytes for ID107.
             command_id: 0x03
             verification: "reported"
             fixed_length: 20
@@ -464,14 +487,15 @@ services:
 
       - uuid: "00000af7-0000-1000-8000-00805f9b34fb"
         name: "Normal Notify (response channel)"
-        properties: ["notify"]
+        properties: ["read", "notify"]
         notes: >
           Responses and band-initiated events for the af6 channel (the app's
           normal-channel notify; CCCD 00002902). Same 20-byte frame format:
           byte 0 echoes the command ID, byte 1 the key; success/failure
           status lives in the payload (e.g. bind ack byte 2 = 0x00 success;
           the app maps outcomes to bind-success 0x12 / unbind-success 0x14
-          internally).
+          internally). Also readable: the g7smy.co.uk session read a 20-byte
+          02 A0 frame from it on a real ID107 HR.
 
       - uuid: "00000af1-0000-1000-8000-00805f9b34fb"
         name: "Health Write (health-sync command channel)"
@@ -587,10 +611,13 @@ helpful_urls:
     url: "https://www.manualslib.com/manual/1698696/Veryfit-Id107plus-Hr.html"
     kind: "manual"
     description: >
-      Manual for the ID107-class band this spec covers; the ODM is unidentified and the app is abandoned.
+      Manual for the ID107Plus HR, a sibling model this spec does not cover, used with the
+      VeryFitPro app. Its FCC ID, 2AHFTID107PLUS, belongs to grantee Shenzhen DO Intelligent
+      Technology Co., Ltd.; the maker of the ID107 / ID107 HR / ID111 is not established.
   - title: "ID107Plus HR user guide (FCC exhibit PDF)"
     url: "https://fccid.io/2AHFTID107PLUS/User-Manual/Users-Manual-3387049.pdf"
     kind: "manual"
     description: >
       Manufacturer-submitted FCC exhibit for the ID107Plus HR, including the
-      app-driven factory-default restoration procedure in this spec.
+      app-driven factory-default restoration procedure this spec carries over
+      from that sibling model.

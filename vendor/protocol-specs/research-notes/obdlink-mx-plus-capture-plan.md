@@ -57,16 +57,17 @@ Generic background: `device-specs/devices/obd2-bluetooth-adapter.yaml`
 
 1. **Advertising dump.** With adapter powered, before pairing: record BLE
    advertising (local name, service UUIDs, manufacturer data, whether it
-   advertises at all before the button is pressed). Question answered: does the
-   BLE side advertise cold, or only in/after the pairing window?
+   advertises at all before the button is pressed). Question answered: is there a
+   BLE side at all (vendor documents list the MX+ as Classic only), and if so
+   does it advertise cold, or only in/after the pairing window?
 2. **Pairing flow capture.** HCI-snoop the full vendor-app pairing: press
    Connect button → pair in OS settings → app connects. Record: which link
    comes up first (Classic L2CAP/SPP vs BLE), whether the button press is
    strictly required, window duration, whether encryption/bonding is negotiated
    on BLE too, and what the Auto vs Manual pairing mode changes
    (`OBDLinkMXPPairingMode`).
-3. **GATT discovery dump.** Connect over BLE (nRF Connect): full service list.
-   Confirm `FFF0/FFF1/FFF2`, CCCD 0x2902, any Device Information / Battery /
+3. **GATT discovery dump.** If it advertises, connect over BLE (nRF Connect):
+   full service list. Look for `FFF0/FFF1/FFF2`, CCCD 0x2902, any Device Information / Battery /
    vendor services beyond the serial pipe. This directly verifies the
    `services` block of the spec.
 4. **Classic channel.** Note RFCOMM channel and whether SPP is open without
@@ -74,7 +75,7 @@ Generic background: `device-specs/devices/obd2-bluetooth-adapter.yaml`
 
 ## Session 2 — Command round-trips (read-only)
 
-Over each link in turn (BLE, then Classic), with HCI snoop running:
+Over each link the adapter offers (Classic, and BLE if session 1 finds it), with HCI snoop running:
 
 1. `ATZ` → banner; `ATI` → ID string; `ATRV` → voltage.
 2. `STI` → STN chip ID + firmware version (expected: STN2255/2256 + 5.x).
@@ -94,16 +95,16 @@ Over each link in turn (BLE, then Classic), with HCI snoop running:
    available. Note the `api.obdlink.com` traffic (HTTPS — observe endpoints
    only, e.g. via app strings; do not MITM).
 2. If an update is offered: HCI-snoop the entire update. Identify: which link
-   it uses (Classic suspected — `DualModeRequiresClassicBluetoothException`
-   hints some operations demand Classic), the bootloader entry command, chunk
+   it uses (Classic expected: the app refuses to connect to a dual-mode adapter
+   over BLE), the bootloader entry command, chunk
    size (`OBDLinkFirmwareLoader.DefaultChunkSize`), and the validation pass.
 3. Do **not** interrupt the upload. If it fails, follow the vendor recovery
    path and capture that too.
 
 ## Open questions to close
 
-- Does the MX+ BLE pipe carry the full ST command set, or a subset (is firmware
-  update Classic-only)?
+- Does the MX+ have a BLE pipe, and if so does it carry the full ST command set
+  or a subset (is firmware update Classic-only)?
 - Is BLE pairing/bonding enforced on the MX+ (CX bonds with PIN 123456; MX+
   model unknown)?
 - Auto vs Manual pairing mode: what actually changes on-air?

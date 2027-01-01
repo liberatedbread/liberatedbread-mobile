@@ -3,9 +3,10 @@
 #         analysis of the vendor Android app (Kinsa, com.kinsa.polaris.app
 #         3.16.0, versionCode 9812), first read 2026-09-01 and re-derived from
 #         the app's own encoders and decoders on 2026-09-28, plus the two
-#         user-manual exhibits filed with the FCC grants. Nothing has been run
-#         against a thermometer or seen in a capture of real traffic, so every
-#         protocol fact is `reported` at best.
+#         user-manual exhibits filed with the FCC grants and the QuickCare
+#         and QuickScan instructions from Kinsa's help centre. Nothing has
+#         been run against a thermometer or seen in a capture of real traffic,
+#         so every protocol fact is `reported` at best.
 # Scope: the read surface only (live readings, cache sync and clear, clock
 #         set, display units, battery, serial, firmware version, name). The
 #         headphone-jack Smart Stick, the vendor's account/GraphQL API and
@@ -23,8 +24,8 @@ device:
     reverse_engineered: true
     notes: >
       Kinsa has published nothing about the thermometers' radio protocol.
-      Everything here comes from reading the vendor's Android app and the
-      manuals filed with the FCC. No open-source client for any of these
+      Everything here comes from reading the vendor's Android app, the
+      manuals filed with the FCC and two more from Kinsa's help centre. No open-source client for any of these
       thermometers was found.
   testing:
     status: untested
@@ -55,8 +56,10 @@ device:
     "QuickCare" artwork ("oral, underarm and rectal readings"), and Forehead
     with its "QuickScan" artwork ("forehead readings"). The QuickScan was
     filed with the FCC as 2AFEONC1 (2021) and its filed instructions call it
-    the "CareScan"; the first Smart Ear is 2AFEOE1 (2015). No grant was found
-    for the QuickCare or for a second Smart Ear generation. Identify a unit by
+    the "CareScan"; the first Smart Ear is 2AFEOE1 (2015). The QuickCare
+    instructions (L-10285 Rev. C) print FCC ID 2AFEOQC2, but the grant itself
+    was not found or read, and which stick generation it covers is unknown.
+    No grant was found for a second Smart Ear generation. Identify a unit by
     the service UUID it advertises, not by the box.
 
     TWO PROTOCOLS.
@@ -131,8 +134,11 @@ device:
       advertised service list, and by nothing else. Its scan also lets through
       devices whose name CONTAINS "Kinsa", "KS_" or "AViTA", but a
       name-only match gets no family and cannot be driven. "AViTA" is the
-      Taiwanese maker named on the QuickScan's FCC antenna listing, so that
-      substring is not Kinsa-specific and is left out of the matcher here.
+      Taiwanese maker named on the QuickScan's FCC antenna listing, and the
+      QuickScan instructions name Avita (Wujiang) Co, Ltd as the
+      thermometer's manufacturer. That the substring refers to this maker is
+      an inference. It is not Kinsa-specific, so it is left out of the
+      matcher here.
       The advertised names themselves have not been recorded. A device
       advertising 0000fe59-0000-1000-8000-00805f9b34fb is treated by the app as
       a thermometer sitting in its DFU bootloader (see features).
@@ -159,15 +165,33 @@ device:
       Nothing to provision: no network, no credentials, no account on the
       device. The vendor app demands an account and location permission
       before it will look for a thermometer. Neither is needed at the radio,
-      so a local client skips both. Two behaviours reported by owners
-      (Google Play reviews, 2020-2025) matter to a client: some units show
-      "APP" and refuse to measure until they have been connected to the app
-      once, and a "double press" of the power button is described as a
-      standalone bypass that does not always work. What clears the "APP"
-      state is not established. The vendor's per-connection handshake ends
-      with a clock set, which is the obvious candidate (hypothesis). Confidence
-      medium: the flow is read from the vendor app and the two FCC-filed
-      manuals, and has not been replayed.
+      so a local client skips both.
+
+      THE "APP" DISPLAY. The QuickCare and QuickScan instructions give it
+      four meanings: initial setup, pair with the app; battery critically
+      low; fever guidance available in the app; and queued readings waiting
+      to sync. Their battery sections also show it for a battery that is
+      merely low. The last meaning probably refers to the reading cache, and
+      the battery ones to the voltages in
+      payload_formats.BatteryVoltageReply (both inferred). A client can check
+      those two by reading the cache and the voltage. The Smart Ear uses a
+      blinking phone icon for waiting readings instead.
+
+      STANDALONE USE. The QuickCare instructions say a new thermometer shows
+      "APP" until it is connected with the Kinsa app, and that it can be
+      activated without the app: press ON/OFF once to turn it on, then twice
+      more in rapid succession. The same gesture changes the display unit;
+      the instructions do not say how the thermometer tells the two uses
+      apart. The QuickScan instructions give the gesture for units only.
+      Owners (Google Play reviews, 2020-2025) report that some units refuse
+      to measure in the "APP" state and that the bypass does not always work.
+      Which protocol step clears the first-run state is not established. The
+      vendor's per-connection handshake ends with a clock set, which is the
+      obvious candidate (hypothesis).
+
+      Confidence medium: the flow is read from the vendor app, the two
+      FCC-filed manuals and the two help-centre manuals (QuickCare and
+      QuickScan), and has not been replayed.
     methods:
       - type: "ble_direct"
         name: "Binary-opcode families: direct BLE connection, no bond"
@@ -265,7 +289,7 @@ device:
       requires_factory_reset: false
       notes: >
         No network, so the question is "new phone". CareScan/QuickScan
-        manual: on the original phone open the Kinsa app, go to More, pick
+        and QuickCare manuals: on the original phone open the Kinsa app, go to More, pick
         the thermometer and choose Forget Thermometer, then connect from the
         new phone. Smart Ear manual: an additional phone is added by holding
         the Bluetooth pairing button for 3 seconds and accepting the phone's
@@ -724,9 +748,10 @@ services:
               stays Celsius in every reply (the app decodes all readings as
               Celsius whatever it last sent). The older connection code
               writes the phone's unit after reading a firmware version above
-              0.0.23; the current code never sends it, and the CareScan
-              instructions have users toggle units by pressing the power
-              button twice more after power-on instead.
+              0.0.23; the current code never sends it, and the
+              CareScan, QuickScan and QuickCare instructions have users
+              toggle units by pressing the power button twice more in rapid
+              succession after power-on instead.
             template: [0x7a, "{units}"]
             verification: "reported"
             parameters:
@@ -1523,7 +1548,7 @@ protocol_details:
       - family: "Stick-1"
         family_byte: 0x6a
         app_product_label: "stick, 1st generation"
-        retail: "Kinsa QuickCare (QuickCare artwork; oral, underarm and rectal placements). No FCC grant found."
+        retail: "Kinsa QuickCare (QuickCare artwork; oral, underarm and rectal placements). The QuickCare instructions print FCC ID 2AFEOQC2 without saying which stick generation it covers; no grant was found."
         service: "00000000-006a-746c-6165-4861736e694b"
         temperature: "u16 BE x 0.1 C"
         live_opcode: 0x46
@@ -1659,8 +1684,9 @@ evidence:
       url: "https://fccid.co/fcc/2AFEONC1"
       description: >
         Test report: model KNC-001, Bluetooth 5.0 LE, PCB antenna supplied
-        by AViTA. The grantee holds only these two grants on fccid.co; no
-        grant was found for the QuickCare.
+        by AViTA. Only these two grants were found for the grantee on
+        fccid.co. The QuickCare instructions print a third ID, 2AFEOQC2,
+        whose grant was not found or read.
     - type: "vendor_documentation"
       artifact: "Kinsa Smart Ear Thermometer instructions for use (FCC 2AFEOE1 user-manual exhibit, 5 pages, mostly images)"
       url: "https://fccid.co/api/files/s1/2afeoe1_usersmanual_2760044_3c434d9492.pdf"
@@ -1678,6 +1704,28 @@ evidence:
         45-second auto-off, unit toggle by pressing the button twice more
         after power-on, "APP" and "ERR" display codes, Forget Thermometer
         before moving to another phone.
+    - type: "vendor_documentation"
+      artifact: "Kinsa QuickCare Thermometer instructions for use, L-10285 Rev. C (copyright 2017, 2 pages, image-only)"
+      sha256: "387a69e2a3255f310c179effb62587fa4c7f4f9ea99e23a159075a26e9ead1db"
+      obtained_via: "Kinsa help-centre attachment, 2026-09-27"
+      description: >
+        Bluetooth Low Energy 5.0, one CR2032 (which agrees with the app's
+        stick battery table), readings in about 8 seconds, 30-second
+        auto-off, 2-second hold to power off. The four meanings of "APP" and
+        "Err" (check the app), activation without the app, the unit toggle
+        by the same button gesture, Forget Thermometer before moving to
+        another phone, and the printed FCC ID 2AFEOQC2. It does not say
+        which stick generation it describes.
+    - type: "vendor_documentation"
+      artifact: "Kinsa QuickScan Non-Contact Thermometer instructions for use, L-10298 Rev A (copyright 2020, 2 sheets, image-only)"
+      sha256: "bc2f63e9100893703cfb09c319752eee9be048a14cb0db206849c1394ac58522"
+      obtained_via: "Kinsa help-centre attachment, 2026-09-27"
+      description: >
+        The QuickScan-branded edition of the CareScan exhibit above, with the
+        same document number and revision and the same FCC ID, 2AFEONC1. It
+        gives a 1-second reading where the CareScan exhibit says 2 seconds,
+        lists the four meanings of "APP", gives the unit toggle and Forget
+        Thermometer, and names Avita (Wujiang) Co, Ltd as manufacturer.
     - type: "community_thread"
       artifact: "Google Play reviews of com.kinsa.polaris.app, 227 harvested 2026-09-22"
       description: >
@@ -1725,10 +1773,12 @@ evidence:
       0.0.23. With the current code the thermometer keeps whatever unit its
       button or switch selects.
     - >
-      The out-of-box "APP" state and what clears it (first connection? the
-      clock set that ends the handshake?), and why a paired thermometer
-      stops measuring while its phone is away. Both come from owner reviews
-      and are unexplained by the app code.
+      The first-run "APP" state. The QuickCare instructions say it stays
+      until the thermometer is connected with the app or activated by button
+      (see setup.notes), but not which protocol step clears it (the first
+      connection? the clock set that ends the handshake?). Also open: why a
+      paired thermometer stops measuring while its phone is away, which
+      rests on an owner review. The app code explains neither.
     - >
       Advertised local names. The app's name filter suggests they contain
       "Kinsa", "KS_" or "AViTA", but no name has been recorded.
@@ -1748,8 +1798,8 @@ remaining_unknowns:
   - "What 0x42 intermediate frames look like on the infrared families, if they send them at all."
   - "The role of the 3893b28b-c868-423a-9dc2-e9c2fcb4ebb5 service and its characteristic 38930001 on the Smart Ear."
   - "How the thermometer enters its DFU bootloader, the bootloader's name and address offset, and what an interrupted update really leaves behind."
-  - "The chipset of the binary families (the init packets' hardware version 52 suggests nRF52), and FCC IDs for the QuickCare and the second-generation ear."
-  - "What clears the out-of-box APP display, and the paired-phone-away failure owners report."
+  - "The chipset of the binary families (the init packets' hardware version 52 suggests nRF52), which stick generation FCC ID 2AFEOQC2 (printed on the QuickCare instructions) covers, and the FCC ID of the second-generation ear."
+  - "Which protocol step clears the first-run APP display, and the paired-phone-away failure owners report."
 
 helpful_urls:
   - title: "Kinsa Smart Ear Thermometer instructions for use (PDF, FCC exhibit)"

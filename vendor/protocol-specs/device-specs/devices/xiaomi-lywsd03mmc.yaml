@@ -94,7 +94,8 @@ device:
     (where XXXXXX are last 3 bytes of MAC). Standard services:
       0x180A — Device Information (manufacturer, model, firmware version)
       0x180F — Battery Service (battery level)
-    Configuration is done via proprietary characteristics on the ATC service.
+    Configuration goes through the firmware's own command service 0x1F10,
+    characteristic 0x1F1F (see services) — not through 0x181A.
     Set defaults command: write 0x56, disable Long Range: write 0xDD.
 
     ALSO SUPPORTS: MHO-C401/C401N, MJWSD05MMC, Qingping CGG1-M/CGDK2,
@@ -119,8 +120,8 @@ device:
     5.9 changes any default was not checked.
 
     STOCK FIRMWARE DISCOVERY: name "LYWSD03MMC", service UUID 0xFE95
-    (MiBeacon), random address (custom firmware uses the public address;
-    pvvx, reported). Data is encrypted; decryption requires the bindkey —
+    (MiBeacon); the stock address type is not established (custom firmware
+    uses the public address; pvvx, reported). Data is encrypted; decryption requires the bindkey —
     the Mi Home-issued one, or one set by Telink Flasher activation.
 
     MI HOME APP EVIDENCE (static-analysis audit, 2026-08): the app contains
@@ -294,21 +295,26 @@ device:
           provider: "Xiaomi Mi Home"
           local_alternative: "Flash custom firmware for fully local control."
     factory_reset:
-      confidence: "high"
-      effect: "Clears bindkey, PIN, comfort settings, and measurement history. Returns to custom firmware defaults."
+      confidence: "medium"
+      effect: "Returns the device configuration (advertising, display, measurement options) to custom-firmware defaults. Bindkey, PIN, comfort settings, trigger settings, device name and measurement history are stored separately and are kept."
+      description: >
+        Custom firmware only, read from the pvvx/ATC_MiThermometer source
+        (src/cmd_parser.c, src/flash_eep.h, src/app.c) and not run on a unit
+        here. Pulling the battery is NOT a reset:
+        saved settings are reloaded from flash at power-up, and only the LE
+        Long Range option is switched off. What 0x56 keeps has its own
+        command on 0x1F1F: 0x70 with PIN 0 removes the PIN, 0x36 clears the
+        history, and 0x01 with a single zero byte restores the default name.
       procedures:
         - name: "Send 0x56 command via GATT"
+          verified: false
+          basis: "pvvx/ATC_MiThermometer README and the command handler in src/cmd_parser.c."
           steps:
             - action: "Connect to ATC_XXXXXX device via GATT."
               actor: "client"
-            - action: "Write 0x56 to the configuration characteristic."
+            - action: "Write 0x56 to the command characteristic 0x1F1F (service 0x1F10)."
               actor: "client"
-              expect: "Device resets to defaults."
-        - name: "Remove and reinsert battery"
-          steps:
-            - action: "Remove CR2032 battery for 10+ seconds, then reinsert."
-              actor: "user"
-              expect: "Device advertises with default settings."
+              expect: "The device configuration returns to defaults and is notified back; bindkey, PIN and history are unchanged."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -351,14 +357,16 @@ device:
     enter_pairing_mode:
       required: false
     notes: >
-      Nothing bonds on either firmware — this is a broadcast sensor, and no
-      client ever pairs with it at the link layer. What the stock firmware
+      By default nothing bonds on either firmware — this is a broadcast
+      sensor, read without link-layer pairing. The one exception is the custom
+      firmware's optional PIN (command 0x70 on 0x1F1F): once set, the command
+      and OTA characteristics need a paired, encrypted link. What the stock firmware
       requires is a key, not a pairing: its MiBeacon payload is encrypted, and
       the bindkey comes from the Mi Home account the thermometer is registered
       to, or from a Telink Flasher activation that sets a new one. The
       recommended path here is the pvvx/ATC custom firmware, which
       broadcasts unencrypted and has no account, no key and no pairing of any
-      kind; the flash is reversible.
+      kind unless that PIN is set; the flash is reversible.
   variants:
     - model: "LYWSD03MMC (custom firmware ATC)"
       identification:
@@ -385,6 +393,30 @@ device:
     - model: "CGG1-M (Qingping)"
       identification:
         local_name_prefix: "CGG_"
+    - model: "CGDK2 (Qingping)"
+      identification:
+        local_name_prefix: "CGD_"
+      notes: "Custom firmware advertises as CGD_XXXXXX (ble_set_name in ble.c; reported)."
+    - model: "MJWSD05MMC (English hardware)"
+      identification:
+        local_name_prefix: "BTE_"
+      notes: "Custom firmware advertises as BTE_XXXXXX (reported)."
+    - model: "Tuya TH03"
+      identification:
+        local_name_prefix: "TH3_"
+      notes: "Custom firmware advertises as TH3_XXXXXX (reported)."
+    - model: "Tuya ZTH01"
+      identification:
+        local_name_prefix: "ZTH_"
+      notes: "Custom firmware advertises as ZTH_XXXXXX, same prefix as ZTH02 (reported)."
+    - model: "Tuya ZTH02"
+      identification:
+        local_name_prefix: "ZTH_"
+      notes: "Custom firmware advertises as ZTH_XXXXXX, same prefix as ZTH01 (reported)."
+    - model: "Tuya ZTH05"
+      identification:
+        local_name_prefix: "TH5_"
+      notes: "Custom firmware advertises as TH5_XXXXXX (reported)."
 
 payload_formats:
   ATC_3byte:
@@ -606,6 +638,21 @@ services:
       - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
         name: "Firmware Revision String"
         properties: ["read"]
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial Number String"
+        properties: ["read"]
+        notes: "Custom firmware, from pvvx/ATC_MiThermometer src/app_att.c (reported)."
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Revision String"
+        properties: ["read"]
+        notes: >
+          Custom firmware, from src/app_att.c (reported). In that source the
+          declaration ahead of the model string also carries 0x2A27, so UUID
+          discovery may list 0x2A27 twice.
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision String"
+        properties: ["read"]
+        notes: "Custom firmware, from src/app_att.c (reported)."
 
   - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
     name: "Battery Service"
@@ -625,6 +672,177 @@ services:
             type: "uint8"
             unit: "%"
             device_class: "battery"
+
+  - uuid: "00001f10-0000-1000-8000-00805f9b34fb"
+    name: "Custom Firmware Command Service"
+    notes: >
+      pvvx custom firmware only, a primary service of its own (not part of
+      0x181A). From src/app_att.c and src/cmd_parser.c of
+      pvvx/ATC_MiThermometer (v5.8-era source); reported, not exercised here.
+    characteristics:
+      - uuid: "00001f1f-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["read", "notify", "write_without_response"]
+        notes: >
+          Byte 0 of a write is the command, the rest its payload; subscribe
+          first, because replies arrive as notifications that start with the
+          same command byte. With a PIN set, this characteristic and the OTA
+          one require a paired, encrypted link. The upstream README's
+          command table is shifted around 0x26-0x29; src/cmd_parser.h has the
+          numbers the firmware uses. Only the commonly needed commands are
+          listed.
+        commands:
+          get_name:
+            description: "Read the device name."
+            command_id: 0x01
+            value: [0x01]
+            verification: "reported"
+          set_name:
+            description: "Set the device name; the device reboots when the client disconnects."
+            command_id: 0x01
+            template: [0x01, "{name}"]
+            parameters:
+              name:
+                type: "string"
+                min_length: 1
+                max_length: 18
+                description: "New name, no terminator. A first byte of 0x00 restores the default ATC_XXXXXX."
+            verification: "reported"
+          get_mac:
+            description: "Read the device address."
+            command_id: 0x10
+            value: [0x10]
+            verification: "reported"
+            notes: "Reply: 0x10, a length byte (8), the 6-byte MAC least-significant byte first, then 2 bytes used in the random address."
+          set_mac:
+            description: "Change the public Bluetooth address; the device reboots when the client disconnects."
+            command_id: 0x10
+            template: [0x10, 0x06, "{mac}"]
+            parameters:
+              mac:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                description: "New MAC, least-significant byte first (reversed from the displayed order)."
+            advanced: true
+            advanced_reason: "Changes the Bluetooth address, so every client that knows the sensor by its old one loses it, and encrypted beacons use the new address. Read the current MAC first; writing 10 00 generates a default address, which need not be the original."
+            verification: "reported"
+          get_bindkey:
+            description: "Read the beacon bindkey the custom firmware encrypts with."
+            command_id: 0x18
+            value: [0x18]
+            verification: "reported"
+            notes: "The reply carries the 16-byte key itself after the command byte, or 0x18 0xFF when none is stored. Treat it as a credential."
+          set_bindkey:
+            description: "Replace the custom firmware beacon bindkey."
+            command_id: 0x18
+            template: [0x18, "{bindkey}"]
+            parameters:
+              bindkey:
+                type: "bytes"
+                min_length: 16
+                max_length: 16
+                description: "New 16-byte AES-CCM key."
+            advanced: true
+            advanced_reason: "Replaces the key used for encrypted beacons, so clients still holding the old key stop decoding them. Read and save the current key first, and write it back to undo this."
+            verification: "reported"
+          get_comfort:
+            description: "Read the comfort parameters."
+            command_id: 0x20
+            value: [0x20]
+            verification: "reported"
+            notes: "Bytes after 0x20 overwrite the stored comfort structure from its start. Its layout is not recorded here, so no set command is given."
+          get_time:
+            description: "Read the device clock."
+            command_id: 0x23
+            value: [0x23]
+            verification: "reported"
+            notes: "Reply: 0x23, then the time as uint32 little-endian seconds; on this model a second uint32 follows, the time last set."
+          set_time:
+            description: "Set the device clock."
+            command_id: 0x23
+            template: [0x23, "{time}"]
+            parameters:
+              time:
+                type: "uint32"
+                endianness: "little"
+                unit: "s"
+                description: "UTC time in seconds since 1970-01-01."
+            verification: "reported"
+          start_measurements:
+            description: "Start measurement notifications for this connection."
+            command_id: 0x33
+            value: [0x33, 0x01]
+            verification: "reported"
+            notes: "Any nonzero second byte turns them on."
+          stop_measurements:
+            description: "Stop measurement notifications."
+            command_id: 0x33
+            value: [0x33, 0x00]
+            verification: "reported"
+          read_history:
+            description: "Read stored measurements, newest first, one notification per record."
+            command_id: 0x35
+            template: [0x35, "{count}", "{start}"]
+            parameters:
+              count:
+                type: "uint16"
+                endianness: "little"
+                description: "Index of the last record to send, counted from 1 = newest; with start 0 this is the number of records. 0 stops a transfer."
+              start:
+                type: "uint16"
+                endianness: "little"
+                default: 0
+                description: "Records to skip; the first one sent is start + 1. May be left off the wire, which means 0."
+            verification: "reported"
+            notes: "Each reply is 0x35, the record index (uint16 LE), then time (uint32 LE, UTC seconds), temperature (int16 LE, 0.01 degrees C), humidity (uint16 LE, 0.01 %) and battery (uint16 LE, mV). 35 00 00 ends the transfer."
+          clear_history:
+            description: "Erase the stored measurement history."
+            command_id: 0x36
+            value: [0x36, 0x12, 0x34]
+            advanced: true
+            advanced_reason: "Erases every stored measurement for good. Read the history first if it is wanted."
+            verification: "reported"
+            notes: "12 34 are guard bytes: a bare 0x36 does nothing."
+          get_config:
+            description: "Read the device configuration."
+            command_id: 0x55
+            value: [0x55]
+            verification: "reported"
+            notes: "Bytes after 0x55 overwrite the configuration from its start and are saved to flash. Its layout is not recorded here, so no set command is given."
+          reset_config:
+            description: "Return the device configuration to custom-firmware defaults."
+            command_id: 0x56
+            value: [0x56]
+            advanced: true
+            advanced_reason: "Overwrites the saved configuration, including the advertising format and interval. Read it with 0x55 and keep a copy first. Bindkey, PIN, comfort settings, name and history are not affected."
+            verification: "reported"
+          set_pin:
+            description: "Set or remove the connection PIN."
+            command_id: 0x70
+            template: [0x70, "{pin}"]
+            parameters:
+              pin:
+                type: "uint32"
+                endianness: "little"
+                min: 0
+                max: 999999
+                description: "PIN as a number; 0 removes it."
+            advanced: true
+            advanced_reason: "With a PIN set, this characteristic and firmware update need a paired link, so a forgotten PIN locks the owner out of both and pulling the battery does not clear it. Write the PIN down; send PIN 0 over a paired link to remove it."
+            verification: "reported"
+            notes: "Reply: 0x70 then 0x00 unchanged, 0x01 saved, 0x03 not saved. Turning a PIN on or off erases stored pairings and reboots the device on disconnect."
+          reboot_on_disconnect:
+            description: "Reboot the device when the client disconnects."
+            command_id: 0x72
+            value: [0x72]
+            verification: "reported"
+          disable_long_range:
+            description: "Turn LE Long Range advertising off."
+            command_id: 0xDD
+            value: [0xdd]
+            verification: "reported"
+            notes: "0xDD 0x01 turns it on instead; a client without Bluetooth 5 Coded PHY then cannot see the device until the battery is pulled, which turns it off again."
 
 features:
   - type: "firmware_update"
@@ -648,13 +866,25 @@ features:
           ships 1.0.0_0130 for the older B1.4-B2.0 boards and a separate
           2.1.1_0159 line for new B1.6 units, incompatible with older
           hardware. The flasher's manifest (firmware.json, release 5.9) also
-          carries a "signed" list naming a 2.1.1_0159c original image; what
-          that signature is and whether new-B1.6 stock firmware checks it
-          before accepting an image is not established (remaining_unknowns),
+          carries a "signed" list naming a 2.1.1_0159c original image. That
+          file has a 1356-byte Xiaomi Mijia FOTA signature block appended
+          after the image proper (model miaomiaoce.sensor_ht.t2, a Mijia
+          certificate chain and a signature, which was not verified here);
+          the B1.6-named 2.1.1_0159 image has none. Whether any stock
+          firmware checks it before accepting an image is not established
+          (remaining_unknowns),
           so `signing: unsigned` is asserted for the custom-firmware path,
           not for every stock bootloader. Images larger than 128 KB
           (Ext.OTA) are not supported. Pinned digests of the four public
-          images are in evidence.artifacts.
+          images are in evidence.artifacts. Upstream also carries a stock
+          1.0.0_0109 image, for B1.4 hardware only.
+
+          Image header, read from those four files: the ASCII magic "KNLT"
+          at offset 0x08 and the image size in bytes as uint32 little-endian
+          at offset 0x18. The size equals the file length except on
+          2.1.1_0159c, where it stops at 104404 of 105760 bytes, just before
+          the signature block. The first four bytes are 26 80 01 30 on the
+          custom 5.9 image and 26 80 00 00 on the stock ones.
       enter:
         how: "in_place"
         notes: >
@@ -670,6 +900,17 @@ features:
           transfer (about four minutes) leaves the old firmware running. Not
           checked on a unit here. Keep the battery above 40 % for a reliable
           flash.
+
+          Wired fallback (upstream README, not exercised here): the chip can
+          be reflashed over Telink's SWire bus with a 3.3 V USB-UART adapter
+          and the project's USBCOMFlashTx.html page. Connect adapter TX to
+          the SWS pad (PCB mark P14) and 3.3 V to +Vbat, and connect GND to
+          -Vbat during the page's "activation" step. The page gets no
+          feedback from the chip, so it cannot report a failed write.
+
+          A unit converted to Zigbee has a documented over-the-air way back
+          to BLE: the project's zigbee_ota images, offered as a Zigbee OTA
+          update (image type 0x020A for LYWSD03MMC; reported).
       verification: "reported"
       notes: >
         From the pvvx/ATC_MiThermometer project and its TelinkMiFlasher page;
@@ -722,7 +963,9 @@ remaining_unknowns:
   - "Whether the pvvx Telink Flasher can set a new bindkey on a stock 2.1.1_0159 / new-B1.6 unit without Mi Home registration first; issue #602 says that firmware's first OTA needs Mi Home registration and IDs, and the bindkey-only route was not tested."
   - "Whether a decoding client's bindkey has to be re-entered after the sensor is removed from and re-added to Mi Home following a flasher activation (Home Assistant's documentation implies the Mi Home re-add; the key consequence was not tested)."
   - "Which models the atc1441 alternative flasher can re-key; the Home Assistant documentation calls the set broader than the pvvx five but does not list it."
-  - "What the 'signed' list in the flasher's firmware.json (the 2.1.1_0159c original image) means — whose signature, and whether new-B1.6 stock firmware refuses an image without it."
+  - "Whether any stock firmware, new-B1.6 in particular, enforces the Mijia FOTA signature block appended to the 2.1.1_0159c original image (the flasher's 'signed' list) or refuses an image without one."
+  - "Which Bluetooth address type (public or random) the stock firmware advertises with; no capture records it."
+  - "The byte layouts of the device configuration (0x55) and comfort (0x20) structures on 0x1F1F."
   - "Whether release 5.9 changes any default (advertising format, interval) relative to the hardware-tested 5.8."
 
 evidence:
@@ -797,5 +1040,15 @@ evidence:
       url: "https://raw.githubusercontent.com/pvvx/ATC_MiThermometer/b02b5137c14461daa7db1615e4fd9739b7a20ddd/bin/Original/Original_OTA_Xiaomi_LYWSD03MMC_v2.1.1_0159c.bin"
       obtained_via: "Commit-pinned raw download, 2026-11-11; digest re-checked locally"
       description: >
-        The image in firmware.json's "signed" list. Its signature and how a
-        stock unit treats it were not examined. Not flashed.
+        The image in firmware.json's "signed" list. A Xiaomi Mijia FOTA
+        signature block (model miaomiaoce.sensor_ht.t2, Mijia certificate
+        chain) follows the 104404-byte image; the signature was not verified
+        and how a stock unit treats it is unknown. Not flashed.
+    - type: "firmware_image"
+      artifact: "1141-020a-01383001-Z03MMC.zigbee (pvvx ZigbeeTLc Zigbee firmware, LYWSD03MMC)"
+      sha256: "f2a4bb02afef8fd0d6395581fc21fd4970c37dbc45192dfe459b9aef48ce92d8"
+      obtained_via: "Public Zigbee OTA image, archived earlier; digest re-checked locally"
+      description: >
+        Zigbee conversion image, 134210 bytes; its header names
+        Xiaomi:LYWSD03MMC-z and image type 0x020A, which upstream assigns to
+        all LYWSD03MMC. Not flashed.

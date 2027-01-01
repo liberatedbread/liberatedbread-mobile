@@ -911,7 +911,11 @@ def test_every_wire_command_is_reported():
 def test_firmware_update_block_marks_its_unknowns():
     feature = next(f for f in SPEC["features"] if f["type"] == "firmware_update")
     dfu = feature["dfu"]
-    assert dfu["mechanisms"] == ["unknown"]
+    # "custom" is the Wi-Fi module flow read from the vendor app; "unknown" is
+    # main-controller, battery and inverter firmware.
+    assert dfu["mechanisms"] == ["custom", "unknown"]
+    assert dfu["image"]["source"] == "vendor_cloud"
+    assert dfu["verification"] == "reported"
     assert dfu["image"]["signing"] == "unknown"
     assert dfu["enter"]["how"] == "unknown"
     assert dfu["recovery"]["interrupted"] == "unknown"

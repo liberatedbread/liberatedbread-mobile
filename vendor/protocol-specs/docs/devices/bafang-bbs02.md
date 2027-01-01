@@ -83,7 +83,7 @@ payload bytes and a checksum, `0x11 0x51 0x04 0xB0 0x05`, where `0x05` is
 | Offset | Length | Description |
 |--------|--------|-------------|
 | 0 | 1 | Code |
-| 1 | 1 | Error parameter index, or the length if no error |
+| 1 | 1 | 0-based position of the first rejected parameter, or the data length if all were accepted |
 | 2 | 1 | Checksum — sum of code and data, mod 256 |
 
 !!! note "The two checksum rules differ"
@@ -150,7 +150,7 @@ and trailing checksum — the full frame is 27 bytes).
 | 2 | 10 | Assist 0–9 **current** limit | percent, one byte per level |
 | 12 | 10 | Assist 0–9 **speed** limit | percent, one byte per level |
 | 22 | 1 | Wheel diameter | code, `0x1F`–`0x3C` for 16″–30″; `0x37` = 700C |
-| 23 | 1 | Speedmeter model | bits 1–2: `00` external, `01` internal, `10` motor phase |
+| 23 | 1 | Speedmeter model | bits 7–6 (top two): `00` external, `01` internal, `10` motor phase; bits 5–0: speed-sensor signals per wheel rotation. Preserve the part you are not changing |
 
 !!! warning "The assist limits are two arrays, not interleaved pairs"
     Current limits for levels 0–9 occupy ten consecutive bytes, *then* speed limits for
@@ -169,7 +169,7 @@ and trailing checksum — the full frame is 27 bytes).
 | 3 | Start current | percent, `0x00`–`0x64` |
 | 4 | Slow-start mode | `0x01`–`0x08` |
 | 5 | Startup degree | pedal signal count before assist engages |
-| 6 | Work mode | `0x0A`–`0x50` (angular speed × 10) |
+| 6 | Work mode | `0x0A`–`0x50` (angular speed × 10), `0xFF` = undetermined, per `bafang-python` only; OpenBafangTool calls the purpose unknown. Write back the value you read |
 | 7 | Time of stop | value × 10 ms |
 | 8 | Current decay | `0x01`–`0x08` |
 | 9 | Stop decay | value × 10 ms |
@@ -186,19 +186,16 @@ and trailing checksum — the full frame is 27 bytes).
 | 4 | Speed limit | `0x0F`–`0x28` km/h, or `0xFF` = follow display |
 | 5 | Start current | percent |
 
-!!! warning "Verification: `reported`, with one known ambiguity"
-    Block sizes, field order and the encodings above are corroborated across three
-    independent implementations (OpenBafangTool and two `bafang-python` forks), so they are
+!!! warning "Verification: `reported`"
+    Block sizes, field order and the encodings above are corroborated across two
+    independent implementations (OpenBafangTool and `bafang-python`), so they are
     `reported` — well attested, but not `confirmed`, because nothing here has been read back
     from a physical unit by us.
 
-    **The write length byte is genuinely ambiguous.** Sources give `0x16 0x52 0x24` for the
-    basic-block write and `0x16 0x53 0x11` for the pedal block, yet the corresponding read
-    responses carry lengths `0x18` (24) and `0x0B` (11). `0x24` and `0x11` are exactly 24
-    and 11 written as if decimal were hex, which looks like a documentation slip
-    propagated between forks — but it could equally be a real protocol quirk where writes
-    use a different length convention. Capture a vendor-tool write before trusting either
-    value. Nothing else in this doc depends on it.
+    **The write length byte is the true data length**: `0x16 0x52 0x18` for the basic block,
+    `0x16 0x53 0x0B` for the pedal block and `0x16 0x54 0x06` for the throttle block. The
+    `bafang-python` README gives `0x24` and `0x11` for the first two, which are 24 and 11
+    written as if decimal were hex. Both projects' code sends the real length.
 
 ## Device spec
 
@@ -211,8 +208,8 @@ The assist-limit trap is encoded rather than merely described: `assist_current_l
 `assist_speed_limit` are two `array_len: 10` fields at offsets 2 and 12, which is
 structurally unable to be read as ten interleaved pairs.
 
-The write length byte is the one thing the spec deliberately does **not** assert — see the
-ambiguity note above. The write messages carry their `16 5x` code and stop there.
+The three block writes carry their length byte (`16 52 18`, `16 53 0B`, `16 54 06`) and the
+shape of the three-byte reply that says whether the block was accepted.
 
 ## Related mid-drives
 
@@ -235,7 +232,7 @@ replaces the stock firmware outright. Tracked as `tsdz2-tongsheng` in `targets.c
 - [OpenBafangTool — UART protocol docs (MIT)](https://github.com/andrey-pr/OpenBafangTool/blob/master/docs/Bafang%20UART%20protocol.md)
 - [OpenBafangTool — UART motor API (MIT)](https://github.com/andrey-pr/OpenBafangTool/blob/master/docs/Bafang%20UART%20motor%20API.md)
 - [philippsandhaus/bafang-python — protocol + block layouts](https://github.com/philippsandhaus/bafang-python)
-- [hliebscher/bafang-python — independent corroboration of the block layouts](https://github.com/hliebscher/bafang-python)
+- [hliebscher/bafang-python — second `bafang-python` repository, not compared against the first](https://github.com/hliebscher/bafang-python)
 - [Endless Sphere — Bafang communication protocol (UART)](https://endless-sphere.com/sphere/threads/bafang-communication-protocol-uart.74692/)
 - [bbs-fw — open-source BBS02/BBSHD firmware (danielnilsson9)](https://github.com/danielnilsson9/bbs-fw)
 - [Endless Sphere — protocol specs for Bafang BBS02 mid-drive](https://endless-sphere.com/sphere/threads/protocol-specs-for-bafang-bbs02-mid-drive.60591/)

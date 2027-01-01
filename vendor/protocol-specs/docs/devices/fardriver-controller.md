@@ -63,8 +63,7 @@ OpenGreenIoT exists to remove.
 
 | UUID | Name | Properties | Description |
 |------|------|------------|-------------|
-| `0000ffec-0000-1000-8000-00805f9b34fb` | Telemetry Notify | Notify | Free-running 16-byte status frames |
-| `0000ffe1-0000-1000-8000-00805f9b34fb` | Serial Data | Read, Write, Write Without Response, Notify | Bidirectional serial channel on HM-10-style modules |
+| `0000ffec-0000-1000-8000-00805f9b34fb` | Telemetry / Serial Data | Notify, Write, Write Without Response | 16-byte status frames out, command frames in |
 
 ### Discovery
 
@@ -73,13 +72,16 @@ OpenGreenIoT exists to remove.
 - **Selection**: manual. Pick the controller by address after confirming it with a scan.
 - **CCCD**: standard `0x2902` to enable notifications
 - **Pairing**: no bonding on HM-10-style bridges ("Just Works" or none)
-- **Keep-alive**: none required — the controller pushes telemetry unprompted once
-  notifications are enabled
+- **Starting telemetry**: many units push frames as soon as notifications are enabled;
+  others need a start command first. Either `status_start`
+  (`AA 13 EC 07 01 F1 A2 5D`) or the data-gather system command (`0x88 0x06` to `0xA0`)
+- **Keep-alive**: not settled — one open client repeats `status_start` every 2 s, others
+  send nothing after the start
 
 !!! warning "`0xFFE0` is not a Fardriver signature — do not match on it"
-    `0xFFE0` is the generic HM-10/HM-19 BLE-UART service. The MoTool Slacker spec already
-    uses it as its sole identification signal, and SP107E LED controllers advertise it as
-    well. A registry matcher keyed on that UUID would classify a single advertisement as
+    `0xFFE0` is the generic HM-10/HM-19 BLE-UART service. The MoTool Slacker uses
+    the same service (and is matched by name only for that reason), and SP107E LED
+    controllers advertise it as well. A registry matcher keyed on that UUID would classify a single advertisement as
     several different devices — and could then point Fardriver telemetry, or an
     **advanced write**, at unrelated hardware. Combined with this device's own
     per-unit UUID variation, it is not a safe auto-match signal.
@@ -90,17 +92,27 @@ OpenGreenIoT exists to remove.
 
 ### Status frame format
 
-The controller free-runs status frames as BLE notifications. Each is 16 bytes:
+Status frames arrive as 16-byte BLE notifications starting `0xAA`, in one of two formats
+depending on the controller's generation. The check bytes tell you which.
+
+**Older format**: byte 1 is a plain index, the 12 payload bytes hold big-endian words, and
+bytes 14–15 are the 16-bit sum of bytes 0–13, big-endian. There is no address table, so
+nothing below about reassembly, CRC16 or image offsets applies. The known fields are in the
+spec under `protocol_details.older_status_frame`.
+
+**Newer format**:
 
 | Offset | Length | Description |
 |--------|--------|-------------|
 | 0 | 1 | Magic — always `0xAA` |
-| 1 | 1 | 6-bit block ID + 2-bit flags |
+| 1 | 1 | 6-bit block ID (low bits) + 2-bit flags (top bits, normally 2) |
 | 2 | 12 | Payload (mirror of a controller memory block) |
-| 14 | 2 | CRC16 |
+| 14 | 2 | CRC16, little-endian |
 
 When the ID field is `< 0x37`, it indexes a 55-entry table of flash addresses spanning
-`0x00`–`0xFA`, and the payload is the mirror of that region. Frames rotate through
+`0x00`–`0xFA`, and the payload is the mirror of that region. The table is in the spec
+(`protocol_details.status_address_table`). Its entries are 16-bit word addresses, so the
+image byte offset is the address × 2. Frames rotate through
 nearly all addresses, with hot blocks repeated roughly every 3–4 frames.
 
 **Reassembly**: collect frames until the addressed blocks cover the range, and you
@@ -133,9 +145,9 @@ Offsets are into the reassembled 512-byte image.
 | Motor torque | `0x1CC`, `0x1CE` | int16 | `((unkE6² + unkE7²) << 9) / TorqueCoeff` |
 | Phase A current | `0x1E0` | 24-bit | `1.953125 × √value` |
 | Phase C current | `0x1E6` | 24-bit | `1.953125 × √value` |
-| MOSFET (controller) temperature | `0x1AC` | int16 | °C |
+| MOSFET (controller) temperature | `0x1B6` | int16 | °C |
 | Motor temperature | `0x1E8` | int16 | °C |
-| Battery SOC | `0x1EA` | int8 | percent |
+| Battery SOC | `0x1EB` | int8 | percent |
 
 ### Configuration registers
 
@@ -153,20 +165,20 @@ writing them is `advanced` — see the write path.
 
 ### Write path
 
-Parameter writes use a shorter variable-length frame (typically 8 bytes) with `flags = 1`:
+Parameter writes use a shorter variable-length frame (typically 8 bytes):
 
 | Offset | Length | Description |
 |--------|--------|-------------|
 | 0 | 1 | Magic — `0xAA` |
-| 1 | 1 | Computed length (flags = 1) |
-| 2 | 2 | Register address (hi, lo) |
+| 1 | 1 | `(flags << 6) \| (total length − 2)` — `0x46` or `0xC6` for 8 bytes; both are in use |
+| 2 | 2 | Register address: one byte, sent twice |
 | 4 | n | Payload, little-endian |
-| 4+n | 2 | CRC16 (same parameters as above, computed over the frame) |
+| 4+n | 2 | CRC16, little-endian (same parameters as above, computed over the frame) |
 
 System commands write `0x88 XX` to address `0xA0` — self-balance/calibration, data
 gather, and controller reset.
 
-Both write commands are declared in the spec with `advanced: true`:
+The two register-level commands are declared in the spec with `advanced: true`:
 
 | Command | Effect |
 |---------|--------|
@@ -178,8 +190,8 @@ Both write commands are declared in the spec with `advanced: true`:
     vehicle**, so here is what you are taking on:
 
     - **Confirm before trusting.** The frame *shape* is MEDIUM confidence (derived from
-      community RE). Exact per-parameter payload encodings and **CRC byte order are
-      unverified** — capture the vendor app writing a known value on your own unit first.
+      community RE), and the CRC is little-endian (checked against vendor-app write
+      frames). Exact per-parameter payload encodings are **unverified** — capture the vendor app writing a known value on your own unit first.
     - **Validate on a stand**, wheel off the ground, never while moving.
     - **Wrong values can overheat** the motor or controller; a mistimed self-balance or
       reset can leave the controller unable to drive until reconfigured.

@@ -41,7 +41,7 @@ service:
   characteristics:
     "87654321-1234-5678-1234-56789abcdef1": authenticated_session_command_write
     "87654321-1234-5678-1234-56789abcdef2": operational_encrypted_command_write
-    "87654321-1234-5678-1234-56789abcdef3": plaintext_wifi_notifications
+    "87654321-1234-5678-1234-56789abcdef3": plaintext_access_point_list_and_saved_profile_notifications
     "87654321-1234-5678-1234-56789abcdef4": per_phone_identity_write
     "87654321-1234-5678-1234-56789abcdef5": phone_ECDH_public_key_write
     "87654321-1234-5678-1234-56789abcdef6": robot_ECDH_public_key_read
@@ -72,7 +72,7 @@ cryptography:
     source: authenticated_cloud_session-keys
     encoding: 64_hex_chars_split_into_AES_key_and_IV
     storage: by_robot_UUID
-    reuse: offline_or_age_up_to_7_days_selects_existing_verification
+    reuse: existing_verification_unless_key_over_7_days_and_phone_online_and_account_session_valid
     offline_status: credible_post_registration_candidate_not_unlimited_or_enrollment_proof
 
 commands:

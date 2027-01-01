@@ -23,11 +23,35 @@ No provisioning, account, pairing key or application credential is needed.
 Advertised-name leads are `Battery Monitor`, `Li Battery Monitor` and `ZX-1689`;
 the active service is `0000fff0-0000-1000-8000-00805f9b34fb`.
 
-No genuine BM2 manual or factory-reset procedure was found. There is no
-passive-client state to reset; reconnect or resume scanning to recover a client.
+The owner's manual gives the Bluetooth name as `Battery Monitor` and describes no
+factory-reset procedure. There is no passive-client state to reset; reconnect or
+resume scanning to recover a client.
+
+The vendor apps are "BM2" on Android (`com.dc.battery.monitor2`) and "Battery
+Monitor BM2" on iOS (`com.daCheng.BatteryMonitor`). The iOS seller is Shenzhen
+Leagend Optoelectronics, the likely OEM; that does not prove every rebrand has
+the same hardware.
 
 The protocol uses a published shared AES key and zero IV. These are wire-format
 constants, **not owner credentials, secure pairing or sender authentication**.
+
+## Manual-stated ratings
+
+These come from an older reseller-hosted owner's manual. This project has not
+measured them, and they may not cover current hardware.
+
+| Item | Manual figure |
+|---|---|
+| Input voltage | 6–20 V; more may damage the unit |
+| Average current | 1 mA |
+| Operating temperature | −40 to 90 °C |
+| Voltage accuracy | ±0.03 V over 9–16 V |
+| Size | 55 × 35 × 16 mm |
+| Bluetooth | 4.0 |
+| Protection | Short circuit and reverse polarity, built in |
+
+The device stores up to 31 days of history. A firmware update clears all data in
+the device, so let the app finish syncing first.
 
 ## Active FFF4 telemetry
 
@@ -45,14 +69,22 @@ constants, **not owner credentials, secure pairing or sender authentication**.
 | 0 | Packet type `f5` |
 | 1–2 | Big-endian packed word: voltage = `(word >> 4) / 100` V; status = `word & 0x0f` |
 | 3 | Battery percentage, 0–100 |
-| 4 onward | No additional read-only telemetry established |
+| 4–5 | Unknown value; as big-endian uint16 it rose by 25 per notification in five public captures |
+| 6–15 | Unknown; zero in those captures |
+
+Do not reject a packet because bytes 4–15 are non-zero.
 
 Status values are 0 Critical, 1 Low, 2 Normal, 4 Charging and 8 Floating.
 Other values are unknown. The reference charging flag is status ≥ 4, but retain
 the raw status rather than treating that flag as a complete state model.
 
+The status names come from one public client. Five published notifications from
+one unit show raw status 1, labelled Low, at 100 % and 12.87–12.88 V, so the
+label for 1 is unresolved.
+
 Active validation accepts 5.0–20.0 V and 0–100 %. These are **client sanity
-bounds, not verified electrical ratings**. Missing FFF4 is incompatible; a
+bounds, not electrical ratings**; the 5.0 V floor is below the manual's 6 V
+minimum. Missing FFF4 is incompatible; a
 timeout is inconclusive. Always stop notifications and disconnect afterward,
 including on failure.
 
@@ -64,6 +96,15 @@ Ciphertext: cd 9d a1 bf c3 eb 13 1c 59 90 df 26 5d 06 4d c4
 ```
 
 It represents 12.88 V, 80 % and Normal.
+
+Captured vector, published by KrystianD/bm2-battery-monitor (MIT):
+
+```text
+Plaintext:  f5 50 81 64 00 fa 00 00 00 00 00 00 00 00 00 00
+Ciphertext: 36 27 d5 74 95 cb 94 5e 11 d3 92 c8 00 a2 8b fa
+```
+
+It represents 12.88 V, 100 % and raw status 1.
 
 ## Passive advertisements
 
@@ -115,3 +156,4 @@ formats and evidence limits.
 
 - [KrystianD/bm2-battery-monitor (MIT)](https://github.com/KrystianD/bm2-battery-monitor), pinned at `494a39c5edfbf5c76906469f0da545e42882b28c`
 - [andystewart999/ha_bm2monitor (MIT)](https://github.com/andystewart999/ha_bm2monitor), pinned at `cbd9630b2204c91c9ab3b555774fb431f749dbed`
+- [BM2 owner's manual (PDF, reseller-hosted scan)](https://www.atel-electronics.eu/doc/BM2_User_Manual.pdf)

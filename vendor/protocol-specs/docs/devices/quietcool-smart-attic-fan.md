@@ -8,8 +8,8 @@
 ## Overview
 
 This page covers the bounded local BLE profile for the QuietCool Smart Attic
-Fan Control hub, including IT-AF-SMT and reported AFG SMT packages. It supports
-protocol transcription for login/pairing, identity and state reads, timer and
+Fan Control hub, including IT-AF-SMT and the AFG SMT and AFR SMT packages. It
+supports protocol transcription for login/pairing, identity and state reads, timer and
 TH operation, complete threshold writes, and Idle stop. It does not document a
 cloud API or fan installation procedure.
 
@@ -20,6 +20,18 @@ coalesced JSON, per-connection login/dialect detection, request correlation,
 FanType gating, and attended write gates. The spec has no generic entities,
 executable command payloads, or `protocol_handler` declaration. Commands below
 are documentary operations for that handler, not generic one-tap GATT writes.
+
+| Model | Speeds | Firmware and dialect |
+|-------|--------|----------------------|
+| AFG SMT PRO-2.0 | Two | Reported V3.0, V1 dialect |
+| AFG SMT ES-3.0 | Three | Reported V4.1, V2 dialect |
+| AFG SMT PRO-3.0 | Two | Not known |
+| AFR SMT PRO-1.3 | Two | Not known |
+| AFR SMT PRO-2.0 | Two | Not known |
+| AFR SMT ES-2.0 (two generations in the app) | Three | Not known |
+
+The model name never decides the dialect or unlocks `MEDIUM`; the login reply
+and the live `FanType` do.
 
 ### Evidence boundaries
 
@@ -34,8 +46,9 @@ are documentary operations for that handler, not generic one-tap GATT writes.
   verification by this project.
 - **Vendor documents:** the model-specific IT-AF-SMT owner guide supplied
   pairing, indicator, timer, and humidity behavior. The IT-AF-SMT
-  specification sheet supplied the 20–140 °F setting range. Neither is a BLE
-  byte-level reference.
+  specification sheet supplied the 20–140 °F setting range and prints FCC
+  number 2APQIIT-AF-SMT. The AFG SMT and AFR SMT guides supplied the other model
+  names. None is a BLE byte-level reference.
 - **Synthetic vectors:** the independent tests use invented values only. No
   real UDID, PhoneID, node ID, session code, serial, or address appears here.
 
@@ -204,6 +217,8 @@ version numbers.
 | Fan info | `{"Api":"GetFanInfo"}` | `{"A":17}` |
 | Work state | `{"Api":"GetWorkState"}` | `{"A":1}` |
 | Parameters | `{"Api":"GetParameter"}` | `{"A":2}` |
+| Version | `{"Api":"GetVersion"}` | `{"A":3}` |
+| Remaining time | `{"Api":"GetRemainTime"}` | `{"A":8}` |
 
 `N` in fan info indicates V2; `Name` indicates V1. Work-state keys normalize as
 follows:
@@ -225,6 +240,23 @@ must never silently become `Idle`. Absent `Range` or `SensorState` yields
 `null`; explicit JSON `null` on either present field is invalid and rejects in
 both dialects, including V2 aliases `R` and `S`.
 
+The version and remaining-time replies have their own maps:
+
+| Operation | V1 key | V2 key | Meaning |
+|-----------|--------|--------|---------|
+| Version | `Version` | `V` | Firmware version string |
+| Version | `ProtectTemp` | `P` | Over-temperature cutoff; the public integration reads it as °F, unconfirmed |
+| Version | `Create_Mode` | `M` | Create mode string |
+| Version | `MCU_Version` | `H` | MCU version string |
+| Version | `HW_Version` | — | Hardware version string, from the public integration only |
+| Version | `Create_Date` | `D` | Create date string |
+| Remaining time | `RemainHour` | `H` | Hours |
+| Remaining time | `RemainMinute` | `M` | Minutes |
+| Remaining time | `RemainSecond` | `S` | Seconds |
+
+Remaining time is a live countdown only in `Timer` mode. In `TH` and `Idle` the
+controller is reported to return the last stored duration instead.
+
 ## Parameters, FanType, and Humidity
 
 Compact keys are operation-scoped. In particular, `H` is humidity sample in
@@ -242,6 +274,7 @@ Compact keys are operation-scoped. In particular, `H` is humidity sample in
 | `GetHour` | `J` | `H` in `A=7` | Timer hours |
 | `GetMinute` | `K` | `M` in `A=7` | Timer minutes |
 | `GetTime_Range` | `L` | `R` in `A=7` | Timer speed |
+| `GuideSetup` | `M` | — | Guide-setup state; read only, writes are excluded |
 
 Only exact `FanType: THREE` enables `MEDIUM`. `TWO`, a missing value,
 lowercase, garbage, or an unknown value offers only `LOW` and `HIGH`. Apply the
@@ -320,10 +353,26 @@ an unvalidated direct-speed operation for stop.
 
 The public [version catalog](https://myquietcool.com/update/firmware/test/QM.json)
 now supplies images for versions 2.1, 4.1, 4.3, 4.4 and 4.5; the two 4.4
-entries have identical bytes. The 4.5 image has SHA-256
+entries have identical bytes. 4.4 is the production entry, which the vendor app
+offers by default; 4.5 is the "qc" entry. The 4.5 image has SHA-256
 `edf3251c49db5cd6c89d8727ebce65bda66702b3f0b0d23bf19c5dbb1fa8b94a`.
 These are preserved public artifacts and hashes, not a model-compatibility,
-signing, installation or recovery claim.
+signing, installation or recovery claim. All are ESP-IDF application images for
+the ESP32 with an appended SHA-256 digest and no appended signature block. What
+a given board enforces is unknown.
+
+The fan downloads its own update over Wi-Fi. Static analysis of the vendor app
+and the owner guide give this order; this project has not run it:
+
+1. The app reads the fan's version and compares it with the catalog.
+2. It sends an Upgrade message carrying an image URL.
+3. After the fan replies, it sends the home Wi-Fi name and password over BLE.
+4. The fan joins Wi-Fi and downloads the image over HTTP, while the app polls
+   the update state about every 4 seconds.
+5. The guide says the hub reboots when the download succeeds.
+
+The only version comparison seen is in the app. Whether the fan checks the URL,
+refuses a downgrade, or verifies a signature is unknown.
 
 ## Explicit Exclusions
 

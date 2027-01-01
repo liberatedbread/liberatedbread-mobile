@@ -613,8 +613,11 @@ def test_webos_lists_never_block_the_tvs_clock(site):
 def test_an_ads_list_is_published_only_where_there_are_ads(site):
     """An empty one would read as though the device had some, all dealt with."""
     ads = {path for path in site if path.rsplit("/", 1)[-1].startswith("ads.")}
-    assert {path.rpartition("/")[0] for path in ads} == {"", "devices/lg-webos"}
-    assert len(ads) == 2 * len(gb.FORMATS)
+    assert {path.rpartition("/")[0] for path in ads} == {
+        "", "devices/hue-bridge", "devices/lg-webos",
+    }
+    assert len(ads) == 3 * len(gb.FORMATS)
+    assert "diagnostics.meethue.com" in site["devices/hue-bridge/ads.adguard.txt"]
     assert "||lgsmartad.com^" in site["devices/lg-webos/ads.adguard.txt"]
 
 

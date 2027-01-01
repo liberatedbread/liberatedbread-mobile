@@ -240,6 +240,7 @@ def test_declared_binary_layouts_are_contiguous_and_exact_sized():
         "MotionData": 105,
         "RawMotionData": 32,
         "BatteryStatus": 9,
+        "ButtonEvent": 8,
         "SpectrogramData": 392,
         "DeviceInfo": 35,
     }
@@ -286,6 +287,13 @@ def test_raw_battery_and_spectrogram_struct_decodes():
     assert native_candidate["total_bytes"] == 12
     assert native_candidate["trailing_padding_bytes"] == 3
     assert native_candidate["wire_size_verified"] is False
+
+    button_payload = octets(FORMATS["ButtonEvent"]["example"])
+    assert button_payload == struct.pack("<BB2xf", 0, 6, 29.75)
+    button_fields = {field["name"]: field for field in fields("ButtonEvent")}
+    assert decode_field(button_payload, button_fields["button_id"]) == 0
+    assert decode_field(button_payload, button_fields["action"]) == 6
+    assert decode_field(button_payload, button_fields["timestamp"]) == 29.75
 
     bins = [float(index - 48) for index in range(96)]
     spectrogram_payload = struct.pack("<96fQ", *bins, 789012)

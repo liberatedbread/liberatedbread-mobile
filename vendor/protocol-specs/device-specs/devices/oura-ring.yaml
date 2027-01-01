@@ -62,13 +62,13 @@ device:
 
     There is NO universal live-heart-rate, live-SpO2, RData/raw-waveform, complete
     sleep-summary or sleep-score surface in this spec. Realtime mode 0x06, feature
-    mode writes and RData start/configure/clear are deliberately absent. Normal
+    mode writes and RData start/configure/clear are deliberately absent as commands. Normal
     history synchronization must not start an RData flash sampling session.
   variants:
     - model: "Gen3 Heritage / Horizon"
-      notes: "Legacy decisecond history is the baseline. Extended millisecond history is used only when the unit establishes support; do not infer it from the model name."
+      notes: "Legacy decisecond history is the baseline. Extended millisecond history is used only when the unit establishes support; do not infer it from the model name. Hardware ID prefix BLB_ covers the whole Gen3 family; product-code byte 0 separates Heritage (1) from Horizon (6). Read both after connecting."
     - model: "Ring 4"
-      notes: "Same bounded GATT/authentication envelope. Newer Ring 5 evidence is used only where open_oura identifies a shared operation, never to add Ring 4 features."
+      notes: "Same bounded GATT/authentication envelope. Newer Ring 5 evidence is used only where open_oura identifies a shared operation, never to add Ring 4 features. Hardware ID prefix ORE_ or JAD_, read after connecting."
   identification:
     local_name_prefix: "Oura"
     service_uuids: ["98ed0001-a541-11e4-b6a0-0002a5d5c51b"]
@@ -221,7 +221,7 @@ device:
               expect: "The owner accepts the complete erasure described above."
             - action: "Send the advanced factory_reset command 1a 00 and handle an immediate disconnect as an expected possible outcome."
               actor: "client"
-              expect: "Do not wait for a success packet as the only completion signal; re-scan and verify post-reset state."
+              expect: "Do not wait for a success packet as the only completion signal; re-scan and verify post-reset state. If a reply does arrive it is tag 0x1b with status at frame offset 2 (0 = success). The vendor app sends 1a 01 01 instead and allows 360 s; any difference in effect is unknown."
             - action: "Reset the stored next-event cursor to zero and rebond/re-provision deliberately."
               actor: "client"
               expect: "No old key, bond or cursor is reused implicitly."
@@ -320,15 +320,15 @@ services:
             value: [0x0c, 0x00]
             verification: "reported"
           get_product_serial:
-            description: "Read the serial product-information slot; store it only as a local deduplication key and scrub it from public output."
+            description: "Read the serial product-information slot (16 bytes at offset 0x08; layout 18 03 <offset:u16 LE> <length:u8>); store it only as a local deduplication key and scrub it from public output."
             value: [0x18, 0x03, 0x08, 0x00, 0x10]
             verification: "reported"
           get_product_hardware:
-            description: "Read the hardware product-information slot."
+            description: "Read the hardware-ID product-information slot (16 bytes at offset 0x18; layout 18 03 <offset:u16 LE> <length:u8>). Its prefix identifies the model family."
             value: [0x18, 0x03, 0x18, 0x00, 0x10]
             verification: "reported"
           get_product_code:
-            description: "Read the product/design-code product-information slot."
+            description: "Read the product/design-code product-information slot (9 binary bytes at offset 0x28; layout 18 03 <offset:u16 LE> <length:u8>)."
             value: [0x18, 0x03, 0x28, 0x00, 0x09]
             verification: "reported"
           get_capabilities_page:
@@ -341,14 +341,34 @@ services:
                 max: 255
                 description: "Zero-based capabilities page index; continue through the reported page count."
             verification: "reported"
+          get_feature_status:
+            description: "Read one feature's mode, status, state and subscription without changing them; app-authenticated on keyed rings. Response layout is in protocol_details.metadata.feature_status_response."
+            template: [0x2f, 0x02, 0x20, "{feature}"]
+            parameters:
+              feature:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Feature ID as reported in the capabilities pages, e.g. 2 for daytime heart rate."
+            verification: "reported"
+          get_feature_latest:
+            description: "Read one feature's latest stored value without starting a measurement; app-authenticated on keyed rings. Response layout is in protocol_details.metadata.feature_latest_response."
+            template: [0x2f, 0x02, 0x24, "{feature}"]
+            parameters:
+              feature:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Feature ID as reported in the capabilities pages, e.g. 2 for daytime heart rate."
+            verification: "reported"
           enter_dfu:
-            description: "Enter firmware-update mode; distinct from the 1a 00 factory reset. Flags byte 00 keeps the ring's battery and sleep-analysis checks (results 1 and 2). Never send 0xff: it is the force value that bypasses both checks."
+            description: "Enter firmware-update mode; distinct from the 1a 00 factory reset. Flags byte 00 keeps the ring's battery and sleep-analysis checks (results 1 and 2). Never send 0xff: it is the force value that bypasses both checks. The vendor app's 'Soft reset' button sends that forced form with no image afterwards, so it is neither a factory reset nor a plain reboot; the separate dock-tap 'soft reset' is only a reboot. Expect the link to drop."
             value: [0x0e, 0x01, 0x00]
             advanced: true
             advanced_reason: "Switches the ring into firmware-update mode and may drop normal control. Update-mode exit and recovery are not established; use only with an owner-approved recovery path."
             verification: "reported"
           factory_reset:
-            description: "Erase key, bonds, profile and on-ring history from an already bonded and app-authenticated Ring 4 path; the link may drop without a response."
+            description: "Erase key, bonds, profile and on-ring history from an already bonded and app-authenticated Ring 4 path; the link may drop without a response. The vendor app encodes its factory reset as 1a 01 01 and waits up to 360 s for reply tag 0x1b with status at frame offset 2 (0 = success). Upstream exercised only 1a 00 and saw no reply; whether the two differ in effect is unknown."
             value: [0x1a, 0x00]
             advanced: true
             advanced_reason: "Destroys all on-ring history and credentials. Sync first and obtain explicit owner confirmation; recovery requires rebonding and installing a new key."
@@ -379,7 +399,7 @@ services:
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["unknown"]
+      mechanisms: ["vendor_ble", "custom"]
       enter:
         how: "command"
         command: "enter_dfu"
@@ -397,14 +417,39 @@ features:
           account-gated. These older images are preservation evidence, not
           recommended downgrades or a demonstrated restore path. Gen3/Ring 4
           CYACD2 has no container signature field, so bootloader-side
-          plaintext-signature enforcement remains unknown.
+          plaintext-signature enforcement remains unknown. Header fields of the
+          preserved application images: silicon ID E2082100, silicon revision 0x21,
+          checksum type 0 (SUM), application ID 1, product ID 0x01020306 for Gen3 and
+          0x01020308 for Ring 4.
       dfu_mode:
-        notes: "No update-mode name, address, advertised service or GATT layout is established."
+        service_uuids: ["00060000-f8ce-11e4-abf4-0002a5d5c51b"]
+        address_offset: 0
+        notes: >
+          Bootloader path only. After 0e entry the vendor app scans for this advertised
+          service at the ring's normal BLE address and uses characteristic
+          00060001-f8ce-11e4-abf4-0002a5d5c51b. The advertised name is unknown.
       recovery:
         interrupted: "unknown"
-        notes: "Interrupted-update behavior is not established."
+        notes: >
+          Interrupted-update behavior is not established. The preserved Gen3 (3.0.2) and
+          Ring 4 (2.7.0) images are older than the versions upstream reports (3.4.3 for
+          Gen3; 2.11.0 for Ring 4, and 2.12.3 on its own ring), so using one on an
+          updated ring is a downgrade. The in-protocol path can refuse a downgrade;
+          behavior on the bootloader path is unknown. No known command reads the
+          flash back, so there is no backup to restore.
       verification: "reported"
-      notes: "Mode entry and its result codes are declared, and the preserved image container/source is now recorded. The complete transfer command sequence, post-entry behavior and a safe updater remain outside this bounded profile."
+      notes: >
+        The vendor app has two update paths. (a) Bootloader path (`custom`): the 0e entry
+        command, then the Cypress/Infineon bootloader service described in dfu_mode.
+        (b) In-protocol path (`vendor_ble`): tag 2b on the normal control service, with
+        no 0e entry, used when capability ID 0 (background DFU) has a value of 4 or higher.
+        Its first payload byte is the operation: 1 reset the update state (2b 01 01 ->
+        2b 02 01 <status>, 0 = success), 2 start, 3 block transfer, 4 activate. Activate
+        statuses: 0 success, 1 incomplete image, 2 image validation failed, 3 downgrade
+        not allowed, 4 other error, 5 battery low, 6 sleep, 7 disabled, 8 raw-data
+        activity, 9 time sync. Do not confuse the outer tag 2b with the nonce request
+        2f 01 2b. The complete transfer sequence, post-entry behavior and a safe updater
+        remain outside this bounded profile.
 
 protocol_details:
   frame:
@@ -436,7 +481,7 @@ protocol_details:
       - {frame_hex: "0f0100", result: 0}
       - {frame_hex: "0f0101", result: 1}
       - {frame_hex: "0f0102", result: 2}
-    notes: "Result 0 means mode entry was accepted, not that firmware was installed. Reject missing, truncated or unknown results; image transfer and post-entry behavior are outside this bounded profile."
+    notes: "Result 0 means mode entry was accepted, not that firmware was installed. Reject missing, truncated or unknown results; image transfer and post-entry behavior are outside this bounded profile. The vendor app's 'Soft reset' button sends the forced form 0e 01 ff and transfers no image: it is neither a factory reset nor a plain reboot, and the app treats a disconnect as expected. The dock-tap 'soft reset' upstream describes is a different action that only reboots the ring."
   authentication:
     verification: "reported"
     algorithm: "AES-128-ECB, one block, PKCS7 padding; no IV and no CBC"
@@ -476,10 +521,21 @@ protocol_details:
         - {offset: 3, length: 3, name: "unknown", type: "bytes", min_length: 3, max_length: 3}
       test_vector: {frame_hex: "0d0639000000360f", percent: 57, charging_progress: 0, charging_recommended: 0}
     product_response:
+      request_layout: "18 03 <offset:u16 LE> <length:u8, bytes>"
+      response_layout: "19 <length + 1> <status:u8> <data>"
+      slots:
+        - {offset: 0x18, length: 16, request_hex: "1803180010", content: "Hardware ID, ASCII, e.g. BLB_03"}
+        - {offset: 0x28, length: 9, request_hex: "1803280009", content: "Product code, binary: design code at byte 0, size at byte 4, color code at byte 8"}
+        - {offset: 0x08, length: 16, request_hex: "1803080010", content: "Serial number, ASCII"}
+        - {offset: 0x14, length: 16, request_hex: "1803140010", content: "Hardware ID offset used by older models; on Gen3 the data starts four bytes before the current slot"}
+        - {offset: 0x34, length: 4, request_hex: "1803340004", content: "Product code offset used by older models"}
+        - {offset: 0x04, length: 16, request_hex: "1803040010", content: "Serial number offset used by older models; on Gen3 the data starts four bytes before the current slot"}
+      notes: "All six are reads of a product-information area. None of them registers for or subscribes to events, whatever the current protocol phase."
+      verification: "reported"
       tag: 25
       fields:
         - {offset: 0, length: 1, name: "status", type: "uint8", values: {0: "success"}}
-        - {offset: 1, length: "remaining", name: "data", type: "bytes", notes: "ASCII for the documented slots; trim trailing NUL and surrounding whitespace. Reject nonzero status."}
+        - {offset: 1, length: "remaining", name: "data", type: "bytes", notes: "Hardware ID and serial are ASCII: trim trailing NUL and surrounding whitespace. The product code is binary; do not trim it. Reject nonzero status."}
     capabilities_response:
       outer_tag: 47
       extended_tag: 2
@@ -491,6 +547,37 @@ protocol_details:
         is not established, use legacy deciseconds. An explicit unsupported extended
         status permits legacy fallback; a timeout, malformed reply or nonzero extended
         summary result does not silently convert into a successful legacy batch.
+        The explicit unsupported reply to 2f 0c 41 is 2f 02 00 41: extended tag 0x00,
+        then the rejected operation.
+    feature_status_response:
+      verification: "reported"
+      outer_tag: 47
+      extended_tag: 33
+      layout: "2f 06 21 <feature> <mode> <status> <state> <subscription>"
+      fields:
+        - {offset: 1, length: 1, name: "feature", type: "uint8"}
+        - {offset: 2, length: 1, name: "mode", type: "uint8", notes: "Upstream reports 0 = off, 1 = automatic, 3 = connected live."}
+        - {offset: 3, length: 1, name: "status", type: "uint8"}
+        - {offset: 4, length: 1, name: "state", type: "uint8"}
+        - {offset: 5, length: 1, name: "subscription", type: "uint8"}
+      test_vector: {request_hex: "2f022002", response_hex: "2f06210201000000", feature: 2, mode: 1, status: 0, state: 0, subscription: 0}
+      notes: "On a keyed ring without app authentication the reply is 2f 02 2f 01."
+    feature_latest_response:
+      verification: "reported"
+      outer_tag: 47
+      extended_tag: 37
+      layout: "2f <length> 25 <feature> <result> <status> <state> <counter:u16 LE> <data>"
+      fields:
+        - {offset: 1, length: 1, name: "feature", type: "uint8"}
+        - {offset: 2, length: 1, name: "result", type: "uint8", values: {0: "success", 1: "not supported", 2: "not available"}}
+        - {offset: 3, length: 1, name: "status", type: "uint8"}
+        - {offset: 4, length: 1, name: "state", type: "uint8"}
+        - {offset: 5, length: 2, name: "counter", type: "uint16", endianness: "little"}
+        - {offset: 7, length: "remaining", name: "data", type: "bytes", notes: "Feature-specific; keep it raw."}
+      notes: >
+        On a keyed ring without app authentication the reply is 2f 02 2f 01. A related
+        write, 1c 01 <flags>, selects which asynchronous notifications the ring pushes
+        and answers 1d 01 <status>; it is described here only and is not a command.
   history_sync:
     verification: "reported"
     scope: "NORMAL buffer only (buffer_id 0). Raw/RData buffer 1 and all RData lifecycle writes are excluded."
@@ -498,27 +585,37 @@ protocol_details:
       - "Complete BLE bond and subscribe to responses."
       - "Complete owner-key app authentication."
       - "Read all capabilities pages and select legacy versus extended history without assuming model-wide support."
-      - "When the unit establishes the app-style route, send registration.sequence in exact order before history requests; apply registration.fallback per unit instead of requiring every newer-ring category."
-      - "Synchronize the ring clock. Legacy request is 12 09 <unix:u64 LE> <signed timezone in 30-minute units:int8>; app-style counter request is 12 09 <token> <unix/256:u24 LE> 00 00 00 00 f6. Use only the shape supported by the unit."
+      - "Optionally send the connection_mode request 16 01 02 before history requests. It affects speed only; a refusal does not abort the sync."
+      - "Synchronize the ring clock with clock_sync. There is one request shape, and the seconds must be exact because they date the ring's history."
       - "Optionally request sleep postprocessing with 28 01 00, which is also the data-flush shape. Do not claim that this emits a complete sleep summary or score."
-    registration:
+    clock_sync:
       verification: "reported"
-      evidence: "Reported app-style event-stream/category setup. It is not a universal requirement that every Gen3 or Ring 4 accept this identical newer-ring sequence."
-      stream_meaning: "16 01 02 registers the application event stream before category registration."
-      category_frame:
-        layout: "18 03 <category:u8> <flags:u16 LE>"
-        category_meaning: "Opaque event-category selector in this registration context; no health/event-name semantics are inferred from the numeric IDs."
-        flags_meaning: "Category-specific enable/filter bitmask. Preserve the exact reported mask; individual flag-bit semantics are not established."
-        product_info_distinction: "Tag 0x18 and even complete request bytes can be identical to get_product_serial/get_product_hardware/get_product_code. In this ordered registration context payload[0] is a category and payload[1:3] is a little-endian mask; in metadata context the same bytes are product-info slot requests. Dispatch by operation context, never by tag 0x18 alone."
-      sequence:
-        - {order: 1, request_hex: "160102", operation: "Register application event stream"}
-        - {order: 2, request_hex: "1803140010", category: 0x14, flags: 0x1000, operation: "Register category 0x14 with mask 0x1000"}
-        - {order: 3, request_hex: "1803180010", category: 0x18, flags: 0x1000, operation: "Register category 0x18 with mask 0x1000"}
-        - {order: 4, request_hex: "1803280009", category: 0x28, flags: 0x0900, operation: "Register category 0x28 with mask 0x0900"}
-        - {order: 5, request_hex: "1803340004", category: 0x34, flags: 0x0400, operation: "Register category 0x34 with mask 0x0400"}
-        - {order: 6, request_hex: "1803040010", category: 0x04, flags: 0x1000, operation: "Register category 0x04 with mask 0x1000"}
-        - {order: 7, request_hex: "1803080010", category: 0x08, flags: 0x1000, operation: "Register category 0x08 with mask 0x1000"}
-      fallback: "Use the unit's own capabilities to select the app-style or legacy route. If this sequence or extended history is not established for the unit, use its established legacy decisecond registration/history path rather than inventing category substitutes or requiring newer-ring categories. An explicit unsupported extended-history status permits legacy fallback; timeout or malformed registration replies abort setup and are not a successful fallback."
+      template: "12 09 {unix_seconds:u64le} {timezone_half_hours:int8}"
+      fields:
+        - {offset: 0, length: 8, name: "unix_seconds", type: "uint64", endianness: "little", unit: "s", notes: "Exact UTC Unix seconds."}
+        - {offset: 8, length: 1, name: "timezone_half_hours", type: "int8", notes: "Signed UTC offset in 30-minute units: 2 is UTC+1, -6 (0xfa) is UTC-3."}
+      response_tag: 19
+      test_vectors:
+        - {unix_seconds: 1700000000, timezone_half_hours: 2, request_hex: "120900f153650000000002"}
+        - {unix_seconds: 1700000000, timezone_half_hours: -6, request_hex: "120900f1536500000000fa"}
+      notes: >
+        Correction: an earlier version of this spec listed a second, counter-style
+        shape (token, unix/256 as u24, four zero bytes, f6). It was this same frame
+        misread: the token is the low byte of the seconds and f6 is a timezone of
+        -10 half hours. Filling that byte with an arbitrary token sets the clock up
+        to 255 seconds off.
+    connection_mode:
+      verification: "reported"
+      required: false
+      request_hex: "160102"
+      response_tag: 23
+      notes: >
+        Connection-mode request that lasts for the current BLE connection. Upstream
+        reports that it makes the ring ask for a connection interval of about 15 ms
+        instead of about 30 ms, so history batches finish sooner. A refusal costs speed
+        only and does not abort the sync. Correction: an earlier version of this spec
+        followed it with six 18 03 "category registrations". Those are ordinary
+        product-information reads (see metadata.product_response) and subscribe to nothing.
     canonical_cursor:
       unit: "deciseconds"
       tick_seconds: 0.1
@@ -545,6 +642,11 @@ protocol_details:
           - {offset: 2, length: 4, name: "bytes_left", type: "uint32", endianness: "little", unit: "bytes"}
         successful_empty_hex: "1106000000000000"
     extended:
+      unsupported_reply:
+        response_hex: "2f020041"
+        layout: "2f 02 00 <rejected extended operation:u8>"
+        meaning: "The ring does not support extended history (operation 0x41). Fall back to the legacy request at the same cursor; this is an expected result, not a failed sync."
+        verification: "reported"
       capability_gate: "Use only when extended event sync is established for this unit; otherwise use legacy. The request and bundle timestamps are milliseconds, while the persisted normalized cursor remains deciseconds."
       request:
         description: "ExtGetEvent NORMAL buffer; start_ms = canonical_cursor_deciseconds * 100, bounded batch size (4096 recommended), uint16 little-endian."
@@ -614,17 +716,33 @@ protocol_details:
       - name: "Extended nonzero result is not an empty sync"
         summary_hex: "2f0a420000000000000000ff"
         expect_error: "nonzero extended result"
+      - name: "Explicit unsupported extended reply selects legacy history"
+        request_hex: "2f0c410000000000000000000010"
+        input_hex: "2f020041"
+        expect: "legacy fallback at the same cursor"
       - name: "Unterminated batch is not drained"
         input_hex: "43086400000074657374"
         expect_error: "missing summary"
       - name: "Truncated concatenated tail is malformed"
         input_hex: "0d0639000000360f290100ff"
         expect_error: "truncated frame"
+  reported_ring4_live_heart_rate:
+    verification: "reported"
+    status: "Research note, not a command. Upstream tested this sequence only against a mock transport. It is not established on Gen3, where the ring acknowledged the subscription write but still reported subscription 0."
+    start_requests_hex: ["160102", "1c01bf", "2f03220203", "2f03260202"]
+    repeat_requests_hex: ["2f03220203", "2f03260202"]
+    repeat_interval_seconds: 15
+    teardown_requests_hex: ["2f03220201", "2f03260200"]
+    frame:
+      prefix_hex: "2f0f2802"
+      interval_word: "u16 LE at raw frame offset 8: low 12 bits = inter-beat interval in ms; high 4 bits = validity (1 = valid, discard others)."
+      test_vector: {frame_hex: "2f0f280201020000dd1200000000420c7f", interval_ms: 733, validity: 1, bpm: 81}
+    notes: "Upstream takes the 15 s repeat from third-party Ring 4 notes that the mode reverts after about 20 s. bpm = floor(60000 / interval_ms). This is not a universal live-heart-rate claim."
   out_of_scope:
     - "Universal live heart rate or SpO2, realtime 0x06 starts, feature-mode writes and high-rate raw streams."
     - "RData configure/start/page-drain/stop/clear and persistent flash sampling sessions; ordinary sync sends no 0x03 RData operation."
     - "Complete sleep summaries/staging, Readiness/Sleep/Activity/Stress scores, workout classification and proprietary scoring models."
-    - "Firmware signing, transport and transfer commands; update-mode identity/layout, exit and interrupted-update recovery. The CYACD2 container/source and advanced DFU-entry request/results are recorded, but no updater is in scope."
+    - "Firmware signing, transport and complete transfer commands; update-mode advertised name, post-entry timeout, exit and interrupted-update recovery. The two update paths, bootloader service, CYACD2 container/source and advanced DFU-entry request/results are recorded, but no updater is in scope."
     - "Flight mode, manufacturing writes and user-profile writes."
     - "Ring 5-only layouts or assuming every decoder/capability exists on Gen3 or Ring 4."
 
@@ -638,7 +756,7 @@ local_access:
     atomic sync handler.
   covers:
     - "BLE discovery, bonding and per-connection owner-key authentication"
-    - "Battery, firmware, product-information and capability reads"
+    - "Battery, firmware, product-information, capability and feature-status reads"
     - "Raw legacy and capability-selected extended history with durable cursors"
     - "Advanced DFU mode-entry request and result parsing only; no image transfer"
   not_covered:
@@ -656,6 +774,9 @@ evidence:
     A separate official Android app static review established the forced 0xff
     DFU-entry caller and the exact result mapping at raw response-frame offset 2:
     0 accepts mode entry, 1 reports low battery and 2 reports sleep-analysis busy.
+    It also established the product-information reads, the two update paths and the
+    bootloader service, the 1a 01 01 factory-reset form, and the feature-status and
+    latest-value response offsets.
     These app-derived facts are reported, not hardware verification, and are not
     attributed to open_oura.
   documentation_review: >
@@ -687,7 +808,8 @@ remaining_unknowns:
   - "Complete event-body layouts and validation; no health meaning is inferred from opaque bodies."
   - "Whether every reset path on Gen3 preserves or restarts event time; clients reset the cursor regardless."
   - "Safe firmware-specific realtime streams, RData recovery, full sleep summaries and any optional measurement enablement."
-  - "Firmware signing/transport, transfer commands, update-mode identity/layout, normal exit and interrupted-update recovery; the CYACD2 container and app-bundled source are recorded."
+  - "Firmware signing/transport, complete transfer commands, update-mode advertised name, post-entry timeout, normal exit and interrupted-update recovery; the two update paths, bootloader service, CYACD2 container and app-bundled source are recorded."
+  - "Whether the vendor app's factory-reset form 1a 01 01 differs in effect from 1a 00."
   - "Current Realm export behavior on Gen3/Ring 4 phones and multi-host bonding limits."
 
 helpful_urls:

@@ -86,29 +86,34 @@ and re-pair. The old network does not need to be up.
 |-------|-------|
 | Discovery | UDP broadcast on 6666/6667 — framed datagrams carrying device id, product key, protocol version (3.1/3.3/3.4) |
 | Control | TCP 6668 |
-| Framing | `0x000055aa` header, seq(4), command(4), length(4), payload, integrity(4), `0x0000aa55` trailer |
-| Encryption | AES-128-ECB under the 16-char local key; 3.3 adds a `"3.3"`+padding version prefix and HMAC-SHA256 integrity; 3.4 prepends a session-key handshake (commands 0x03/0x04/0x05) |
+| Framing | `0x000055aa` header, seq(4), command(4), length(4), payload, integrity (CRC32, 4 bytes, on 3.1/3.3; HMAC-SHA256, 32 bytes, on 3.4), `0x0000aa55` trailer |
+| Encryption | AES-128-ECB under the 16-char local key; 3.3 adds a 15-byte version marker (`"3.3"` + 12 zero bytes) before the ciphertext, except on queries, heartbeats and refresh requests; 3.4 encrypts the marker with the payload and first runs a session-key handshake (commands 0x03/0x04/0x05) |
 | Data model | DPS map, JSON `{"dps": {"<dp>": <value>}}` |
 
-Key message commands: `0x07` CONTROL (set DPs), `0x08` STATUS (push), `0x09`
-HEART_BEAT, `0x0a` DP_QUERY (`0x10` on 3.3+), `0x12` UPDATEDPS, `0x13`
-CONTROL_NEW. Reference implementation: [tinytuya](https://github.com/jasonacox/tinytuya).
+Key message commands: `0x07` CONTROL (set DPs; `0x0d` CONTROL_NEW on 3.4+),
+`0x08` STATUS (push), `0x09` HEART_BEAT, `0x0a` DP_QUERY (`0x10` on 3.4+),
+`0x12` UPDATEDPS (client request to refresh DPs), `0x13` UDP_NEW (encrypted
+discovery broadcast). The 3.4 bodies differ too: the query is `{}` and a write is
+`{"protocol":5,"t":<int>,"data":{"dps":{...}}}`. Reference implementation: [tinytuya](https://github.com/jasonacox/tinytuya).
 
 ### rqbj datapoints
 
 | DP | Code | Type | Access | Meaning |
 |---:|------|------|--------|---------|
-| 1 | self-check result | enum | ro | `checking` / `check_success` / `check_failure` / `others` |
-| 2 | `gas_sensor_state` | enum | ro | **Gas alarm**: `alarm` / `normal` (MCU-latched; not clearable over Wi-Fi) |
+| 1 | `checking_result` | enum | ro | `checking` / `check_success` / `check_failure` / `others` |
+| 2 | `gas_sensor_status` | enum | ro | **Gas alarm**: `alarm` / `normal` (MCU-latched; not clearable over Wi-Fi). Legacy code `gas_sensor_state`: `1` alarm, `2` alarm reset |
 | 3 | `alarm_time` | value 0–180 s | rw | Alarm duration |
-| 5 | `gas_sensor_value` | value 0–1000 | ro | Gas level — RQ400A: 0–100 ≈ % of trip point; C2: ppm |
+| 5 | `gas_sensor_value` | value 0–1000 | ro | Gas level — DY-RQ400A: 0–100 ≈ % of trip point; RQ400A-Update: %LEL = raw / 10 (per tuya-local); C2: ppm |
 | 6 | `co_state` | enum | ro | CO alarm (combo units) |
-| 8 | alarm melody | enum 0–4 | rw | Buzzer melody |
-| 9 | self-check trigger | bool | rw | Trigger self-test (result → DP 1) |
-| 10 | preheat | bool | ro | Sensor warm-up in progress |
+| 8 | `alarm_ringtone` | enum `"1"`–`"5"` | rw | Buzzer melody (0–4 are the internal UART indices, not the LAN values) |
+| 9 | `self_checking` | bool | rw | Trigger self-test (result → DP 1) |
+| 10 | `preheat` | bool | ro | Sensor warm-up in progress |
 | 12 | `alarm_switch` | bool | rw | Audible buzzer on/off — **safety-relevant** |
 | 14 | `muffling` | bool | rw | Silence active alarm once (auto-resets) |
 | 20 | `co_value` | value ppm | ro | CO reading (combo units) |
+
+The codes on DPs 1, 2, 8, 9 and 10 are Tuya's standard codes for the category,
+matched to DP numbers by meaning; a product may use others.
 
 The exact DP set varies per productId — dump a new unit with a tinytuya scan
 before trusting the table.
@@ -118,7 +123,7 @@ before trusting the table.
 The Wi-Fi module and sensor MCU talk TuyaMCU serial (9600 8N1 on the RQ400A).
 This matters for the nuclear option: an ESPHome/OpenBeken build flashed onto
 the WB2S/CB2S over UART (RX1/TX1 pads, 3.3 V, via ltchiptool) keeps talking
-to the untouched sensor MCU — a complete 12-DP ESPHome config for the
+to the untouched sensor MCU — a complete 9-DP ESPHome config for the
 DY-RQ400A is published (see References).
 
 **Do not assume CloudCutter is available.** The dumped DY-RQ400A stock firmware
@@ -178,7 +183,7 @@ explicit attention after flashing:
   DP set (tinytuya scan answers all four).
 - 433MHz side: remotes only, or also valve actuators? Is pairing state
   visible in any DP?
-- CloudCutter feasibility of shipped firmware batches vs UART-only flashing.
+- CloudCutter feasibility of firmware batches other than the patched 3.1.17.
 - Does the MCU keep alarming with the Wi-Fi module removed?
 
 ## References

@@ -30,19 +30,35 @@ writes. No movement/sequence entity is a locator or unattended button.
 | FCC ID | `2BLAY-01`, user-manual document `7711148` |
 | Radio covered here | BLE |
 | Sensors named by the manual | 3D ToF, touch, obstacle and cliff sensors |
-| Battery / charging | 6000 mAh; USB-C; 15 W wireless charging |
+| Battery / charging | 6000 mAh; USB-C (9 V / 2 A); wireless output 15 W per the FCC manual but 10 W max per the retail manual (unresolved) |
 | Companion app | LOOI; protocol facts versioned to Android 2.10.0 / versionCode 59 |
 
 The [six-page FCC-hosted L-01 manual](https://fccid.io/2BLAY-01/User-Manual/Users-Manual-7711148.pdf)
 was retrieved and checked. It covers official activation, charging and safety,
-not the BLE byte protocol or a factory reset.
+not the BLE byte protocol or a factory reset. The 28-page retail manual
+(English and Chinese) was also checked and documents no factory reset either.
+
+The retail manual describes two separate indicators:
+
+| Indicator | Signal | Meaning |
+|-----------|--------|---------|
+| Front light bar | Green, flashing rapidly | Charging |
+| Front light bar | Red, flashing rapidly | Low power |
+| Front light bar | Yellow, flashing rapidly | Pairing |
+| Front light bar | White, flashing rapidly | Awake |
+| Front light bar | Cyan, steady | Working mode |
+| Near the charging port | Red | Charging |
+| Near the charging port | Green | Fully charged |
+| Near the charging port | Flashing red and green | Incompatible power adapter |
 
 ## Initial setup, pairing and rebinding
 
 | Property | Value |
 |----------|-------|
 | Local BLE provisioning | None; `ble_direct` (medium confidence) |
-| Full vendor activation | Official app/account, front-button tap, then phone attachment per the manual |
+| First use | Connect a 9 V / 2 A USB-C adapter (not included) to activate the robot, per the retail manual |
+| Full vendor activation | Official app/account, front-button tap, then phone attachment per the FCC manual |
+| Vendor-app pairing mode | Hold the front touchpad for 2 seconds until the front bar flashes yellow rapidly (retail manual; not tested here) |
 | BLE pairing required | No in the working community direct client; current firmware not retested |
 | Security mode / bonding | No pairing in that client / optional bonding behavior unknown |
 | Wi-Fi credentials or app-layer token | None for the documented local operations |
@@ -53,13 +69,22 @@ as an advertised-name hint. Manually confirm an L-01, then enumerate the full
 robot service before any write. Read versions and state first. No `FEDA`
 activation write is part of this setup.
 
+The official 2.10.0 app scans for the exact names `LOOI Robot` and
+`MEOW_MEOW_BOT`. For a robot it does not already know, it also waits for the
+pairing-mode hold, which it recognizes when byte 4 of the manufacturer-specific
+data (zero-based, after the 2-byte company ID) equals 1. The community client
+documents no such step, and whether the robot itself enforces it is unknown.
+
+If a new robot cannot be found, try connecting it to power first: it may not
+have been activated yet.
+
 Actual simultaneous-central and bonding limits are unknown. If a connection
 fails, close the other client, restart host Bluetooth if needed and wake the
 base again. Forget a host-created bond in OS settings if one exists; that is
 not a device factory reset.
 
-**Factory reset: unknown.** The L-01 manual documents no reset procedure or
-cleared-state list. Front-button activation, power cycling, disconnecting,
+**Factory reset: unknown.** Neither the FCC nor the retail manual documents a
+reset procedure or cleared-state list. Front-button activation, power cycling, disconnecting,
 movement neutral and sequence stop are not factory resets. Do not experiment
 with button combinations on a motorized base.
 
@@ -139,7 +164,8 @@ current-app center command.
 Movement and both head actuation forms are **attended operations**.
 The fixed movement stop `00 00` and head-speed stop `00 00` remain
 always-available recovery actions. Use a clear level surface away from edges,
-pets, liquids and fragile objects. Keep a hand near the base, start
+pets, liquids and fragile objects. The retail manual warns that the robot
+cannot recognize transparent or dark tables and may fall from them. Keep a hand near the base, start
 neutral/low, provide a visible deadman stop, and send movement neutral on
 shutdown or write/heartbeat failure. Do not hard-block the tracks.
 Cliff/contact telemetry is not proven collision avoidance, odometry or stall
@@ -193,7 +219,7 @@ triggered.
 | `08` | 2 | Battery percent in byte 1 |
 | `09` / `0a` | 2 | Left/right touch: `01` pressed, `00` released |
 | `0b` | 2 | External power: `01` present, `00` absent |
-| `0e` | 2+ | Remaining bytes passed through raw; no decoded scalar asserted |
+| `0e` | 2+ | App reads bytes 1–2 as uint16 little-endian distance, labelled mm, ignoring 0; physical meaning unconfirmed, keep raw bytes |
 | `12` | 3 | Byte 1 zero; byte 2: 0 click, 1 double-click, 2 long-click |
 
 ### Versioned type `02` and `0e` conflict
@@ -204,9 +230,11 @@ the same bytes as signed IMU-like axes `-1` and `-78`. Those interpretations
 must not be merged or published simultaneously. Unknown firmware yields raw
 bytes only; select a decoder only with matching app/firmware evidence.
 
-The current app passes type `0e` payload bytes through to a raw field. The
-community describes motion/attitude-like behavior, but neither source
-establishes a calibrated TOF, IMU, attitude, distance or odometry scalar here.
+The current app reads the first two type `0e` payload bytes as a uint16
+little-endian distance, labels it millimetres and ignores 0, so `0e 42 00` is
+66. The community instead describes motion-correlated values and a
+sentinel-like `ff ff`. The accuracy and physical meaning are unconfirmed, and
+no IMU, attitude or odometry scalar is established. Keep the raw bytes.
 Do not use these packets for safety stops or precise movement estimates.
 
 ## `FE00` action sequences

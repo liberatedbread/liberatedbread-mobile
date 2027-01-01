@@ -1,6 +1,6 @@
 # KingSmith WalkingPad
 
-> **Status**: Complete (two protocol generations documented; FTMS supplement channel partial). WiLink read path **hardware-verified 2026-08-14** (status/params/record queries against a live pad; belt-motion commands deliberately untested)
+> **Status**: Complete (three protocol generations documented; the `0x1234` text protocol is reported from open-source code, FTMS supplement channel partial). WiLink read path **hardware-verified 2026-08-14** (status/params/record queries against a live pad; belt-motion commands deliberately untested)
 > **Protocol**: BLE
 > **Manufacturer**: KingSmith Fitness (Beijing KingSmith Technology, Xiaomi ecosystem)
 > **Manufacturer Status**: Active — cloud-independent local control, not an abandonment rescue
@@ -16,12 +16,18 @@ update checks through KingSmith's cloud, while the control plane needs none of
 it. Several mature open implementations already drive the pads fully offline
 (ph4-walkingpad, QWalkingPad, walkingpad-controller + Home Assistant).
 
-Two protocol generations exist, detected by advertised name/service:
+Three protocol generations exist. The name is a hint; the services the pad
+exposes decide:
 
 | Generation | Models | BLE name prefixes | Transport |
 |-----------|--------|-------------------|-----------|
 | WiLink (legacy) | A1, A1 Pro, R1 Pro, R2, early C2 | `WalkingPad*`, `KS-R1*` | Private service `0xFE00` |
-| FTMS | MC21, X21, KS-HD-* (Z1D…), Zeal OEM | `KS-MC21-*`, `KS-SMC21C-*`, `ZP-ZEALR1-*`, `KS-HD-*`, `KS-AP-RF3`, `KS-AP-RP3`, `KS-AP-ZP3` | Standard Fitness Machine Service `0x1826` |
+| FTMS | MC21, KS-HD-* (Z1D…), Zeal OEM | `KS-MC21-*`, `KS-SMC21C-*`, `ZP-ZEALR1-*`, `KS-HD-*`, `KS-AP-RF3`, `KS-AP-RP3`, `KS-AP-ZP3` | Standard Fitness Machine Service `0x1826` |
+| Text protocol (reported) | X21, K12 Pro, G1, MX16, some R1/R2 | `KS-HDSC-X21C`, `KS-HDSY-X21C`, `KS-NACH-X21C`, `KS-NGCH-X21C`, `KS-X21`, `KS-ST-K12PRO`, `KS-R1AC`, `KS-HC-R1AA`, `KS-HC-R1AC`, `KS-NACH-MXG`, `KS-NGCH-G1C` | Service `0x1234` (or `0x00011234` / `0x00021234`) |
+
+Earlier versions of this page listed the X21 as FTMS without a source. The
+open-source qdomyos-zwift drives every X21C name over `0x1234`; no X21 capture
+exists, so check the services after connecting.
 
 Only one BLE central can be connected at a time; if the official app holds
 the connection, other clients cannot connect.
@@ -33,15 +39,15 @@ the connection, other clients cannot connect.
 | Models | WalkingPad A1/A1 Pro, R1/R1 Pro, R2, C2, X21, MC21, Z1; OEM (DYNAMAX, KINGSMITH, Zeal `ZP-ZEALR1`) |
 | Chipset | Telink BLE SoC (Telink OTA service `00010203-…-0a0b0c0d1912` present) |
 | Radio | BLE 4.x GATT |
-| FCC ID | Varies by model/SKU |
+| FCC ID | Varies by model/SKU: `2ARDB-WPS1F` is the C2, `2ARDB-TRR11B` the R1 series |
 
 ## Initial Setup
 
 | Property | Value |
 |----------|-------|
 | Setup required | No |
-| Method | `ble_direct` — match WiLink `0xFE00` or a documented FTMS name prefix, then connect and command; bare `0x1826` is not identity |
-| Setup AP / advertised name | WiLink `WalkingPad*` / `KS-R1*`; FTMS `KS-MC21-*`, `KS-SMC21C-*`, `ZP-ZEALR1-*`, `KS-HD-*`, `KS-AP-RF3`, `KS-AP-RP3`, `KS-AP-ZP3` and the X21 prefixes declared in the spec |
+| Method | `ble_direct` — match WiLink `0xFE00` or a documented name prefix, then connect and command; bare `0x1826` or `0x1234` is not identity |
+| Setup AP / advertised name | WiLink `WalkingPad*` / `KS-R1*`; FTMS `KS-MC21-*`, `KS-SMC21C-*`, `ZP-ZEALR1-*`, `KS-HD-*`, `KS-AP-RF3`, `KS-AP-RP3`, `KS-AP-ZP3`; text protocol: the X21 prefixes declared in the spec |
 | Passphrase protection | not_applicable (no pairing, no authentication) |
 | Confidence | high (multiple working open implementations) |
 
@@ -63,6 +69,7 @@ variants can be unbound from the Mi Home account.
 |------|------|-------------|
 | `0xFE00` | WiLink treadmill service | Legacy models; write `0xFE02`, notify `0xFE01` |
 | `0x1826` | Fitness Machine Service | Newer models; standard FTMS |
+| `0x1234` (also `0x00011234`, `0x00021234`) | Text protocol service | X21 / K12 Pro / G1 / MX16 class; write `0xFED7`, notify `0xFED8` (same `0001`/`0002` prefixes) |
 | `24e2521c-f63b-48ed-85be-c5330b00fdf7` | KingSmith supplement service | KS-HD-* models: properties, user profile, offline records, OTA (roles unmapped) |
 | `0x180A` | Device Information | Model/firmware strings |
 | `00010203-…-0a0b0c0d1912` | Telink OTA | Firmware update; bricking risk, uncaptured |
@@ -103,7 +110,7 @@ Preference keys: 1 goal (subtype 0 none / 1 distance / 2 calories / 3 time),
 5 auto-start on step-on, 6 sensitivity (1 high / 2 medium / 3 low), 7 display
 mask, 8 units (0 metric / 1 imperial), 9 child lock.
 
-### Status frame (notify on `0xFE01`, header `F8 A2`, 19 bytes)
+### Status frame (notify on `0xFE01`, header `F8 A2`, 20 bytes)
 
 | Offset | Length | Description |
 |--------|--------|-------------|
@@ -117,8 +124,9 @@ mask, 8 units (0 metric / 1 imperial), 9 child lock.
 | 14 | 1 | Last app-set speed (raw) |
 | 15 | 1 | Unknown |
 | 16 | 1 | Last remote button (0 none / 2 up / 3 stop / 4 down) |
-| 17 | 1 | Checksum |
-| 18 | 1 | Terminator `0xFD` |
+| 17 | 1 | Unknown |
+| 18 | 1 | Checksum |
+| 19 | 1 | Terminator `0xFD` |
 
 Worked example (ph4-walkingpad, real hardware):
 `f8 a2 01 0f 01 00 0f d1 00 00 ab 00 12 ae 3c 00 00 00 3a fd` = running,
@@ -128,7 +136,30 @@ A second response shape (header `F8 A7`) carries the last stored workout
 record: time at bytes 8–10, distance 11–13, steps 14–16. The belt keeps the
 record only briefly and loses it on power cut — fetch promptly after stopping.
 
-### FTMS generation (MC21 / X21 / KS-HD-*)
+### Text protocol on `0x1234` (X21 / K12 Pro / G1 / MX16)
+
+Reported from the open-source qdomyos-zwift driver; not tested by this project.
+
+1. Take an ASCII command, such as `props runState 0`.
+2. Base64-encode it, then replace each character through a 64-character table
+   (`=` stays as it is).
+3. Append `0D` and write it to `0xFED7` in pieces of at most 16 bytes.
+
+Replies on `0xFED8` are joined until `0D` and decoded the same way in reverse.
+They read `props <key> <value> ...`.
+
+| Command | Text |
+|---------|------|
+| Set speed (km/h) | `props CurrentSpeed 3.5` |
+| Manual mode | `props ControlMode 1` |
+| Start / stop belt | `props runState 1` / `props runState 0` |
+| Read properties | `servers getProp 1 2 7 12 23 24 31` |
+
+The base table is in both vendor apps, but some pads use a version with two
+characters exchanged, and which pad uses which is not known. The spec lists the
+tables, the start-up sequence, the reply keys and a worked example.
+
+### FTMS generation (MC21 / KS-HD-*)
 
 Standard Fitness Machine Service with KingSmith extensions:
 
@@ -137,21 +168,24 @@ Standard Fitness Machine Service with KingSmith extensions:
   = `07`, `STOP_OR_PAUSE` = `08 01|02`. `REQUEST_CONTROL` (`00`) is routinely
   rejected by the firmware; the official app ignores the rejection and
   proceeds — do the same.
-- **ODM pre-amble**: devices exposing vendor characteristic
+- **ODM pre-amble**: devices exposing characteristic
   `d18d2c10-c44c-11e8-a355-529269fb1459` require the fixed 8-byte frame
   `01 00 0d 00 06 0b 0f 0d` written before *each* Control Point command, or
   the pad answers `CONTROL_NOT_PERMITTED`. The response carries a device
   property table. The parent service UUID is **verified absent from both app
   binaries** (2026-08-08 string-table enumeration: `d18d2c10` is the only
   `*-c44c-11e8-*` UUID in either app) — the app binds it by GATT enumeration;
-  capture the parent service UUID from hardware.
+  capture the parent service UUID from hardware. The characteristic is not
+  private to KingSmith: it is reportedly Huawei's Fitness Extension Data, and
+  seven captures of Sole, Yesoul and YPOO machines show it inside `0x1826`,
+  the likely parent here too.
 - **Speed opcode discrepancy (resolved)**: the `0x03` set-speed claim comes
   from Ivan Morgillo's **Mobvoi** Home Walking Pad writeup — a different
   vendor, not KingSmith. In FTMS 1.0, `0x02` = Set Target Speed and `0x03` =
   Set Target Inclination. KS Fit v6.5.6 has separate `setSpeed`/
-  `setInclination` paths (string table), so on incline models (X21) it emits
+  `setInclination` paths (string table), so on FTMS incline models it emits
   `0x03` for *inclination* only. WalkingPad app v2.5.5 has no FTMS strings at
-  all (WiLink-only). KingSmith speed opcode is `0x02`, HCI-snoop-confirmed
+  all. KingSmith speed opcode is `0x02`, HCI-snoop-confirmed
   on MC-21.
 - **Treadmill Data `0x2ACD`**: standard flags-gated fields; KingSmith adds a
   step counter as flag bit 13.
@@ -170,8 +204,8 @@ Standard Fitness Machine Service with KingSmith extensions:
 
 ## Safety
 
-This is motorised exercise equipment with **no authentication** on either
-protocol: anyone in BLE range can start the belt or change its speed. Max-speed
+This is motorised exercise equipment with **no authentication** on any
+of these protocols: anyone in BLE range can start the belt or change its speed. Max-speed
 and calibration writes change the mapping between commands and real belt
 speed — flagged `advanced` in the spec. WiLink models have a child-lock
 preference (key 9).
@@ -199,7 +233,10 @@ km/h R/W/N, 0.5–6 on walking-pad.v1, 0–13/15 step 0.1 on treadmill.v1/v2),
 `status` (Run/Stop/Pause), distance (m), working time (s), step count and
 calorie counters, plus `start-work` / `pause` / `stop-working` actions. So
 the Wi-Fi variants are also drivable via python-miio or the Home Assistant
-Xiaomi MIOT integration (Xiaomi cloud/token required). MIOT firmware
+Xiaomi MIOT integration (Xiaomi cloud/token required). Which module a model
+carries varies by revision: the older WalkingPad app lists T1, K15 and A1 Pro
+as these MIOT models and R1, R1D and S1 as Aliyun dual-mode, while KS Fit lists
+T1, K15 and A1 Pro as plain BLE. MIOT firmware
 upgrades ride Xiaomi's SDK (the MIOT plugin's firmware-upgrade entry point).
 
 ## Model ↔ prefix ↔ factory max speed table
@@ -211,6 +248,7 @@ BLE scan prefixes and factory speed ceiling:
 | Product | BLE name prefixes | Max km/h |
 |---------|-------------------|----------|
 | A1 Pro | `KS-ST-A1P`, `WalkingPad` | 6 |
+| C1 | `WalkingPad` | 6 |
 | R1 Pro / R1S | `R1 Pro`, `RE`, `RH`, `KS-HCSY-BR1*`, `KS-SCST-BR1A`, `KS-R1S` | 10–12 (by variant) |
 | R2 | `KS-BLR1AA/AC`, `KS-HCR1AA/AC`, `KS-SC-BLR2C`, `KS-HC-BR2C` | 10–12 |
 | C2 (early) | `KS-S1`, `KS-BLC2`, `KS-BDC2` | 6 |
@@ -225,7 +263,7 @@ BLE scan prefixes and factory speed ceiling:
 The table's `deviceType` field separates walk-only pads (`1`, ceiling
 ≤ ~6.6 km/h) from run-capable treadmills (`0`, 8–18 km/h); a numeric `chip`
 field (2/3/5/6) has unconfirmed semantics and does not cleanly track the
-WiLink/FTMS split. KS Fit's FTMS-generation code also exposes vendor actions
+protocol split. KS Fit's FTMS-generation code also exposes vendor actions
 beyond the standard opcodes — `setMaxSpeed`, `setChildLock`, `setLightSwitch`,
 `setSoundSwitch`, `setAutoStop`, `setTarget`, `setUnit`, `setTimerZoneDiffer`,
 `syncHeartRate`, `activeDevice`, `setInclination` (`WilinkDeviceActionExt`
@@ -245,7 +283,7 @@ of KS Fit was published by mcdax (blutter) — see references. SHA-256 of both
 local APK copies re-verified against this table 2026-08-08 (exact match).
 Note: KS Fit 6.5.6 ships native code in a `config.armeabi_v7a` split only
 (32-bit `libapp.so`); the WalkingPad app ships arm64-v8a. The WalkingPad app
-is WiLink-generation only — no FTMS UUIDs in its string table.
+covers WiLink and the `0x1234` text protocol — no FTMS UUIDs in its string table.
 
 ## Tools Used
 
@@ -262,6 +300,7 @@ is WiLink-generation only — no FTMS UUIDs in its string table.
 - [ph4r05/ph4-walkingpad](https://github.com/ph4r05/ph4-walkingpad) — original WiLink RE + Python controller
 - [DorianRudolph/QWalkingPad](https://github.com/DorianRudolph/QWalkingPad) — independent GPL C++ implementation
 - [mcdax/walkingpad-controller](https://github.com/mcdax/walkingpad-controller) — active FTMS+WiLink Python library; [KS Fit RE log](https://github.com/mcdax/walkingpad-controller/blob/main/docs/ks-fit-reverse-engineering.md)
+- [cagnulein/qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift) — GPL C++ app; source of the `0x1234` text protocol
 - [darnfish/walkingpad](https://github.com/darnfish/walkingpad) — JavaScript client
 - [KingSmith official site](https://www.kingsmith.com/) — manufacturer status (active, 2026)
 

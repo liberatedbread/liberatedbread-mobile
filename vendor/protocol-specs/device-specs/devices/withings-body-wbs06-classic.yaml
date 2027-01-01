@@ -407,7 +407,7 @@ protocol_details:
       request: "TLV 309 = account_id:u32 BE | kl:str, then TLV 310 = advertise_key:str, each str with its one-byte length. Both values come from the owner's association record, where the second sits beside kl."
       reply: "Echo."
       effect: "Stores the association key the scale will demand in every later challenge."
-      evidence: "openwithings on Body+, in a setup-mode session, to give a scale back its kl after a battery change wiped it. A BLE protocol study captured the same command in the vendor app's Body Smart setup. Unreported on WBS06."
+      evidence: "openwithings on Body+, in a setup-mode session, to give a scale back its kl after a battery change wiped it. A BLE protocol study captured the same command in the vendor app's Body Smart setup. Unreported on WBS06. openwithings' probe tool also has a path that writes an owner-chosen 32-character ASCII string as both kl and the advertise key, with an arbitrary account_id, on a reset scale. Its header says it was assembled without a scale and not checked on hardware, and no success is recorded on any model, so only restoring the existing kl has a success report."
       advanced: true
       advanced_reason: "Replaces the key every reader must prove knowledge of. Write anything other than the account's own kl and the vendor app and every other reader stop authenticating until it is put back. Keep the account's kl and advertise key before sending; recovery is this same command with those values, from a setup-mode session."
     scale_session:

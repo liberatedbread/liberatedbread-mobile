@@ -28,7 +28,15 @@ device:
     6e400001-b5a3-f393-e0a9-e50e24dcca9e, RX/write 6e400002-..., TX/notify
     6e400003-... (the same NUS UUIDs as the M365 family, so generic NUS tooling
     works). The advertised BLE name is configurable; the same COMM payload runs
-    over UART too.
+    over wired UART and USB too; see protocol_details.wired_transport.
+
+    VESC Express is not the only bridge. NRF51822 and NRF52832/NRF52840 modules
+    running the project's own bridge firmware (vedderb/nrf51_vesc,
+    vedderb/nrf52_vesc) also carry COMM over BLE, either built into the
+    controller or wired to its UART port. The Nordic UART service is present
+    in the NRF52 firmware images bundled with VESC Tool 7.00; for the NRF51,
+    and for the write/notify roles on all of these modules, it is inferred
+    from VESC Tool using one UUID set. Reported, not tested on hardware.
 
     COMM PACKET FRAMING (comm/packet.c): start byte 0x02 (payload <=255, 1-byte
     length), 0x03 (<=65535, 2-byte length), 0x04 (>65535, 3-byte length); then
@@ -62,6 +70,12 @@ device:
       - url: "https://github.com/vedderb/vesc_express/blob/main/main/comm_ble.c"
         title: "vedderb/vesc_express — comm_ble.c"
         covers: "The BLE Nordic-UART service/characteristic UUIDs for the VESC Express bridge."
+      - url: "https://github.com/vedderb/nrf52_vesc"
+        title: "vedderb/nrf52_vesc"
+        covers: "BLE bridge firmware for NRF52832 and NRF52840 modules: wiring and the UART port setting."
+      - url: "https://github.com/vedderb/nrf51_vesc"
+        title: "vedderb/nrf51_vesc"
+        covers: "BLE bridge firmware for NRF51822 modules: wiring and the UART port setting."
     notes: >
       Fully open: firmware, protocol and BLE bridge are the project's own source.
       Upstream is authoritative; this file normalises the published protocol.
@@ -111,6 +125,9 @@ device:
       PIN are configurable in VESC Express. NUS is not identity. Manually select
       the exact controller before any GATT write, then confirm it read-only
       with COMM_FW_VERSION before configuration or motor-control writes.
+      An external NRF51/NRF52 BLE module wired to the VESC's UART port works
+      only if that port is enabled at 115200 baud. This step is for external
+      NRF modules, not for a built-in module or VESC Express.
     methods:
       - type: "ble_direct"
         verified: false
@@ -225,12 +242,47 @@ services:
         notes: "COMM packet replies (telemetry, fw version)."
 
 protocol_details:
+  wired_transport:
+    verification: "reported"
+    notes: >
+      The same COMM frames, with the same framing and CRC, run over the
+      controller's wired UART or USB connection as an 8N1 byte stream. The
+      baud rate below is the UART port's default and is configurable in the
+      app configuration; it is not a USB setting.
+    data_bits: 8
+    parity: "none"
+    stop_bits: 1
+    uart_default_baud: 115200
+  parser_requirements:
+    verification: "reported"
+    rules:
+      - "Keep bytes across reads: a frame can span several notifications or serial reads."
+      - "Check the length form, declared length, stop byte and CRC before accepting a frame or resynchronising."
+      - "Cap the declared length before allocating a buffer. The protocol's maximum packet size is not recorded here."
+      - "Reject a zero-length payload."
+      - "Send the shortest length form. On receive, reject a 2-byte length below 255; 255 itself is allowed in the 1-byte and 2-byte forms."
+      - "Check the echoed command id and mask before decoding selective telemetry."
+  firmware_version_reply:
+    verification: "reported"
+    notes: >
+      Payload of the COMM_FW_VERSION reply, in order; the request frame is
+      selective_telemetry.firmware_version_request. How the variable-length
+      hardware name ends is not recorded here, so the unique ID has no known
+      fixed offset. Newer firmware may append fields: parse the known prefix,
+      keep the extra bytes, and do not reject a longer reply.
+    fields:
+      - {name: "Command id", length: 1, value: 0}
+      - {name: "Major version", length: 1}
+      - {name: "Minor version", length: 1}
+      - {name: "Hardware name", length: "variable", notes: "Terminator not recorded."}
+      - {name: "Unique ID", length: 12, notes: "Identifies one controller; redact it in logs."}
+      - {name: "Capability and version fields", length: "variable", notes: "Depend on the firmware version."}
   selective_telemetry:
     notes: >
       Ask with command 50 and a big-endian 32-bit mask. The reply repeats the
       command and mask, then gives the chosen fields in bit order, lowest first.
       Values are big-endian whole numbers to divide by the scale, not IEEE floats.
-      Read the firmware version first: older firmware lacks this command.
+      Read the firmware version first: this command was added in firmware 3.42.
     fields:
       - {bit: 0, name: "FET temperature", type: "int16", divide_by: 10, unit: "C"}
       - {bit: 1, name: "Motor temperature", type: "int16", divide_by: 10, unit: "C"}
@@ -242,6 +294,11 @@ protocol_details:
       - {bit: 15, name: "Fault code", type: "uint8", divide_by: 1}
       - {bit: 17, name: "Controller ID", type: "uint8", divide_by: 1}
     input_voltage_request: "020532000001007b5c03"
+    input_voltage_reply_example:
+      notes: "Computed from the field table, not captured from a controller."
+      payload: "320000010000f0"
+      frame: "0207320000010000f0a0c503"
+      decoded: {name: "Input voltage", raw: 240, value: 24.0, unit: "V"}
     firmware_version_request: "020100000003"
 
 entities:
@@ -249,16 +306,22 @@ entities:
     name: "Input Voltage"
     device_class: "voltage"
     unit: "V"
-    notes: "From COMM_GET_VALUES."
+    notes: >
+      From COMM_GET_VALUES_SELECTIVE (command 50): bit 8, signed 16-bit big-endian, divide by 10.
+      See protocol_details.selective_telemetry.
   - platform: "sensor"
     name: "Motor Current"
     device_class: "current"
     unit: "A"
-    notes: "From COMM_GET_VALUES."
+    notes: >
+      From COMM_GET_VALUES_SELECTIVE (command 50): bit 2, signed 32-bit big-endian, divide by 100.
+      See protocol_details.selective_telemetry.
   - platform: "sensor"
     name: "ERPM"
     unit: "rpm"
-    notes: "Electrical RPM from COMM_GET_VALUES."
+    notes: >
+      Electrical RPM from COMM_GET_VALUES_SELECTIVE (command 50): bit 7, signed 32-bit big-endian, no scaling.
+      See protocol_details.selective_telemetry.
 
 helpful_urls:
   - title: "vedderb/bldc"

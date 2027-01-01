@@ -16,6 +16,9 @@ device:
     Vendor-confirmed white-label reskin of the LOY SPACE platform with BLE-only
     mode (no Wi-Fi): NYAN's own product page tells users to download the LOY
     space app for the same backpack.
+    Products: LED Backpack V1 and V2 (64x64), LED Leg Bag (16x16) and LED
+    Helmet Mount (resolution not known). Apps: com.nyan.gear and the shared
+    com.yskd.loywf.
     BLE device name starts with "YS" or "TL".
     Wire frame: [0xAA, 0x55, 0xFF, 0xFF, len (u16-LE), sno (u16-LE),
     flags (0xC1), subflag, ...payload, checksum (u16-LE)], with nothing in
@@ -24,15 +27,19 @@ device:
     mtpiercey's uploader sends them too, and the AUTOBABA backpack answers
     them. One client, icedac/open-loyspace, puts a u16-LE length in front and
     reports that its panel reacts; an earlier version of this spec took that
-    as the rule. No NYAN bag has been measured. Every frame ends
+    as the rule. This project has measured no NYAN bag, but a public
+    third-party project, stared/nyan-led-skills, reports a NYAN GEAR backpack
+    named YS<serial> that accepts and answers bare frames at 64x64. Every
+    frame ends
     with a 2-byte additive checksum (sum of the preceding frame bytes
     & 0xFFFF, little-endian); the device silently rejects bad checksums.
     Notifications carry the same bare frame.
     Commands are JSON objects app-side, serialized to binary TLV opcodes on the
     wire — the JSON text itself never crosses the link.
-    Image/program upload is GIF89a streamed in 960-byte chunks (a 24-bit BMP
-    encoder exists app-side as a conversion artifact, but BMP is not the wire
-    format).
+    Image/program upload is GIF89a in chunks: 196 bytes as reported on a NYAN
+    GEAR backpack, 960 in the vendor app (see protocol_details.gif_upload). A
+    24-bit BMP encoder exists app-side as a conversion artifact, but BMP is
+    not the wire format.
     Resolution: vendor documents 64x64 (backpack) and 16x16 (leg bag).
     Chunked at ~180 bytes per BLE write.
     Backend: store-cdn.popled.cn.
@@ -88,7 +95,7 @@ device:
           network credential exchange and no pairing PIN, so a replacement
           client only has to scan, connect and write.
         ble:
-          advertised_name: "YS"
+          advertised_name: "YS<serial> (or TL<serial>)"
           pairing_required: false
         steps:
           - action: "Power the device and scan for its advertisement."
@@ -124,7 +131,9 @@ device:
       issued_to_client: []
       notes: >
         Anything within radio range can connect and issue commands. Physical
-        proximity is the only access control.
+        proximity is the only access control unless the platform's optional
+        panel password is on (see set_password); what a panel then refuses is
+        not known.
   pairing:
     required: false
     confidence: "medium"
@@ -136,7 +145,8 @@ device:
 # framed binary-TLV transport (shared with the AUTOBABA LED Backpack). Declarative.
 protocol_handler: "popled_json"
 
-# Full-color image / animation upload (GIF89a on the wire, in 960-byte chunks).
+# Full-color image / animation upload (GIF89a on the wire, in chunks; see
+# protocol_details.gif_upload).
 # Vendor-documented resolutions: 64x64 (backpack), 16x16 (leg bag).
 features:
   - type: "image_upload"
@@ -152,14 +162,30 @@ remaining_unknowns:
     a NYAN unit has been captured. autobaba-led-backpack is the family
     fallback until one is.
   - >
-    How a NYAN bag itself answers. The frames here are reported from other
-    panels on the same platform; bare frames are the better-supported form, and
-    a u16-LE length in front is the thing to try if a bag stays silent.
+    How a NYAN bag answers most of these commands. This project has measured
+    none. A public third-party project reports a NYAN GEAR backpack accepting
+    and answering bare frames for GIF upload at 64x64, but kept no raw log; the
+    other commands are reported from the app and from other panels on the same
+    platform. A u16-LE length in front is the thing to try if a bag stays
+    silent.
+  - >
+    What a panel refuses while its password is on, and whether a forgotten
+    password can be cleared. The packets come from the app; nobody has recorded
+    the effect.
+  - >
+    The mirror command. The app can build the packet C1 02 3A 01 <value>, but
+    nothing in it was found sending one, and the meanings of the value are
+    unknown.
+  - "The resolution of the LED Helmet Mount."
 
 initialization:
   - characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
     subscribe: true
-    notes: "Open display acknowledgements before any BLE query or command."
+    notes: >
+      Open display acknowledgements before any BLE query or command, then wait
+      about 300 ms before the first write. Without the pause the first frame
+      can be lost with no answer (reported by icedac/open-loyspace for one
+      panel on macOS).
 services:
   - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
     name: "LOY SPACE BLE Service"
@@ -170,7 +196,9 @@ services:
         notes: >
           NotifyId in app-service.js. NOTIFY-only — writes go to FFF2
           (write-without-response); enable the CCCD before writing or frames
-          are not ACKed. Notifications carry the bare 0xAA55 frame.
+          are not ACKed. Notifications carry the bare 0xAA55 frame. The third-party
+          NYAN GEAR project saw acknowledgements start with either aa 55 ff ff
+          or aa 55 7e 7c, so do not match on bytes 2-3.
           Hardware-verified by
           samrodrigues/loy-space-protocol.
 
@@ -188,10 +216,14 @@ services:
           TLV opcodes — the app serializes JSON to TLV before send. A write
           starts with the AA55 frame itself, no length in front: power-on at
           sequence 3 is aa 55 ff ff 0a 00 03 00 c1 02 04 02 00 01 d4 03.
-          Reported, not measured on a NYAN bag; the notes above say which
-          client disagrees. Every frame ends with a
+          Reported, not measured by this project on a NYAN bag; the notes above
+          say which client disagrees. Every frame ends with a
           2-byte additive checksum of its preceding bytes (sum & 0xFFFF, LE);
-          the device silently rejects bad checksums.
+          the device silently rejects bad checksums. Pacing: one client
+          (icedac/open-loyspace) lost few single-frame draws at about 30 per
+          second without waiting for acknowledgements, and many more above
+          that. After a disconnect the panel may be missing from scans for 4-5
+          seconds (seen on macOS).
         commands:
           # The wire form of each command is the packet inside the AA55
           # frame: C1, then 02 to set or 03 to ask, then the TLVs.
@@ -229,7 +261,8 @@ services:
                 default: 15
                 description: "Level 1-15. The app sends 15 in place of 0; 0 itself was never tried."
           get_device_info:
-            description: 'Query device info. JSON: {"cmd":{"get":"dev_info"},"sno":N}'
+            description: 'Query device info, panel size, power and brightness together. JSON: {"cmd":{"get":"dev_info_all"},"sno":N}. The info-only query, {"get":"dev_info"}, is the packet C1 03 0A 00.'
+            verification: "reported"
             value: [0xC1, 0x03, 0x0A, 0x00, 0x1B, 0x00, 0x04, 0x00, 0x06, 0x00]
           get_power_state:
             description: 'Query power. The answer''s packet is 81 83 04 02 00 <state>, 1 on and 0 off, as measured on the AUTOBABA backpack.'
@@ -245,35 +278,179 @@ services:
             advanced: true
             advanced_reason: "Deletes every program stored on the panel. Nothing brings them back; upload them again from the original files."
           set_rotation:
-            description: 'Set screen rotation. JSON: {"cmd":{"rotate":N},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.rotate"
-              value_type: "int"
+            description: 'Set screen rotation; the panel does the turning. JSON: {"cmd":{"rotate":<degrees>},"sno":N}. The wire carries degrees / 90.'
+            verification: "reported"
+            template: [0xC1, 0x02, 0x2F, 0x01, "{quarter_turns}"]
+            parameters:
+              quarter_turns:
+                type: "uint8"
+                min: 0
+                max: 3
+                labels: ["0 degrees", "90 degrees", "180 degrees", "270 degrees"]
           play_program:
-            description: 'Play programs. JSON: {"cmd":{"pgm_play":{"model":0,"ids_pro":[1..60]}},"sno":N} — ids_pro is the full 60-slot program-id array; an "index" key is not corroborated.'
-            encoding: "json"
-            payload:
-              key: "cmd.pgm_play.ids_pro"
-              value_type: "object"
+            description: >
+              Play one stored program. JSON: {"cmd":{"pgm_play":{"model":1,
+              "index":<slot>,"ids_pro":[1..60]}},"sno":N}. The packet is 36, the
+              length 3E, model 1 (single program), the zero-based slot, then
+              the 60 slot numbers 00 to 3B. samrodrigues/loy-space-protocol
+              captured the app sending it.
+            verification: "reported"
+            template: [0xC1, 0x02, 0x36, 0x3E, 0x01, "{slot}",
+                       0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+                       0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13,
+                       0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D,
+                       0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+                       0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31,
+                       0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B]
+            parameters:
+              slot:
+                type: "uint8"
+                min: 0
+                max: 59
+                description: "Zero-based slot; program 1 is slot 0."
+          enter_canvas:
+            description: "Enter the live canvas that rt_draw paints on. This is game_command with id 16."
+            verification: "reported"
+            value: [0xC1, 0x02, 0x30, 0x01, 0x90]
+          exit_canvas:
+            description: "Leave the live canvas. The panel goes back to the program it was playing."
+            verification: "reported"
+            value: [0xC1, 0x02, 0x30, 0x01, 0x65]
           rt_draw:
-            description: 'Real-time pixel draw (shared LOY SPACE platform opcode, dispatch idx 32). JSON: {"cmd":{"rt_draw":{...}},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.rt_draw"
-              value_type: "object"
+            description: 'Fill a rectangle on the live canvas (shared LOY SPACE platform opcode, dispatch idx 32). JSON: {"cmd":{"rt_draw":{"type":1,"type_rect":0,...}},"sno":N}. Send enter_canvas first and exit_canvas when done.'
+            verification: "reported"
+            template: [0xC1, 0x02, 0x32, 0x0D, 0x01, "{red}", "{green}", "{blue}", 0x00, "{x0}", "{y0}", "{x1}", "{y1}"]
+            parameters:
+              red: { type: "uint8", min: 0, max: 255 }
+              green: { type: "uint8", min: 0, max: 255 }
+              blue: { type: "uint8", min: 0, max: 255 }
+              x0: { type: "uint16", endianness: "little", min: 0, max: 63, unit: "px", description: "Left column, inclusive. At most 15 on the 16x16 leg bag, as for the other three." }
+              y0: { type: "uint16", endianness: "little", min: 0, max: 63, unit: "px", description: "Top row, inclusive." }
+              x1: { type: "uint16", endianness: "little", min: 0, max: 63, unit: "px", description: "Right column, inclusive; not less than x0." }
+              y1: { type: "uint16", endianness: "little", min: 0, max: 63, unit: "px", description: "Bottom row, inclusive; not less than y0." }
+            notes: >
+              One pixel is x0 = x1 and y0 = y1; black over the whole panel
+              clears it. Colour 0,0,0 turns the LEDs off. A second form draws a
+              one-colour bitmap: C1 02 32 <length> 00 R G B x0 y0 x1 y1 <rows>,
+              coordinates u16-LE and inclusive as above. Rows run top to
+              bottom, one bit per pixel, leftmost pixel in the highest bit, and
+              each row starts a new byte. The length is
+              12 + height * ceil(width / 8), written as one byte below 128, as
+              81 <n> from 128 to 255, and as 82 <low> <high> from 256.
           set_password:
-            description: 'Set / send device password (shared LOY SPACE platform opcode, dispatch idx 42). The simple string form {"cmd":{"pwd":"..."},"sno":N} is not corroborated — the platform builds typed pwd payloads with an appended hash.'
-            encoding: "json"
-            payload:
-              key: "cmd.pwd"
-              value_type: "string"
+            description: 'Set the panel password (shared LOY SPACE platform opcode, dispatch idx 42). JSON: {"cmd":{"pwd":{"type":1,"val":"<password>"}},"sno":N}.'
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Stores a password on the panel. The app then asks for it when connecting, and no way to clear a forgotten one is known. Write the password down first; password_off turns it off, but whether a locked panel accepts that is not known."
+            template: [0xC1, 0x02, 0x37, 0x07, 0x01, "{password}"]
+            parameters:
+              password:
+                type: "string"
+                min_length: 6
+                max_length: 6
+                description: "Six ASCII characters, the length the app's own screen takes."
+            notes: >
+              The packet is C1 02 37 <length> <type> [value], length being 1
+              plus the length of the value. Type 0 verifies, 1 sets, 2 turns the
+              password off and 3 turns it on; 2 and 3 carry no value. The value
+              goes as plain character codes. An earlier version of this spec
+              said a hash is appended; there is none. An acknowledgement with
+              status 14 (0x0E) makes the app ask for the password.
+          verify_password:
+            description: 'Send the panel password, for a panel that answers with status 14. JSON: {"cmd":{"pwd":{"type":0,"val":"<password>"}},"sno":N}.'
+            verification: "reported"
+            template: [0xC1, 0x02, 0x37, 0x07, 0x00, "{password}"]
+            parameters:
+              password:
+                type: "string"
+                min_length: 6
+                max_length: 6
+                description: "The six ASCII characters set with set_password."
+          password_off:
+            description: 'Turn the panel password off. JSON: {"cmd":{"pwd":{"type":2}},"sno":N}.'
+            verification: "reported"
+            value: [0xC1, 0x02, 0x37, 0x01, 0x02]
+          password_on:
+            description: 'Turn the panel password on. JSON: {"cmd":{"pwd":{"type":3}},"sno":N}.'
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Turns on whatever password the panel already holds, which may be one you do not know. No way to clear a forgotten one is known. Use set_password to choose one first."
+            value: [0xC1, 0x02, 0x37, 0x01, 0x03]
+          get_password_state:
+            description: 'Ask whether the password is on. JSON: {"cmd":{"get":"pwd","type":2},"sno":N}. The answer carries a type; 3 means on.'
+            verification: "reported"
+            value: [0xC1, 0x03, 0x37, 0x01, 0x02]
           game_command:
-            description: 'Game-mode command (shared LOY SPACE platform opcode, dispatch idx 31). JSON: {"cmd":{"game":{...}},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.game"
-              value_type: "object"
+            description: 'Game-mode command (shared LOY SPACE platform opcode, dispatch idx 31). JSON: {"cmd":{"game":{"opt":"start"}},"sno":N} or {"cmd":{"game":{"id":16}},"sno":N}.'
+            verification: "reported"
+            template: [0xC1, 0x02, 0x30, 0x01, "{code}"]
+            parameters:
+              code:
+                type: "uint8"
+                allowed: [0x25, 0x26, 0x27, 0x28, 0x64, 0x65, 0x70, 0x73, 0x90]
+                labels: ["left", "up", "right", "down", "done", "exit", "pause", "start", "live canvas"]
+                description: "Named actions have fixed codes. A game chosen by number is sent as the number plus 0x80; 16 (0x90) is the live canvas, and which other numbers exist is not known."
+          set_time:
+            description: >
+              Set the panel's clock, in local time. JSON:
+              {"cmd":{"timing":1},"sno":N}. The vendor app sends it on every
+              connect, after get_device_info; the clock goes back to 2000-01-01
+              when the panel loses power.
+            verification: "reported"
+            template: [0xC1, 0x02, 0x05, 0x09, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", "{millisecond}"]
+            parameters:
+              year: { type: "uint16", endianness: "little", min: 0, max: 99, description: "Years since 2000." }
+              month: { type: "uint8", min: 1, max: 12 }
+              day: { type: "uint8", min: 1, max: 31 }
+              hour: { type: "uint8", min: 0, max: 23 }
+              minute: { type: "uint8", min: 0, max: 59 }
+              second: { type: "uint8", min: 0, max: 59 }
+              millisecond: { type: "uint16", endianness: "little", min: 0, max: 999, default: 0 }
+
+protocol_details:
+  # Whole frames at sequence 3, computed from the framing above; not captures.
+  example_frames:
+    set_rotation_90: "aa 55 ff ff 09 00 03 00 c1 02 2f 01 01 fd 03"
+    enter_canvas: "aa 55 ff ff 09 00 03 00 c1 02 30 01 90 8d 04"
+    exit_canvas: "aa 55 ff ff 09 00 03 00 c1 02 30 01 65 62 04"
+    rt_draw_red_10_10_to_20_20: "aa 55 ff ff 15 00 03 00 c1 02 32 0d 01 ff 00 00 00 0a 00 0a 00 14 00 14 00 53 05"
+  gif_upload:
+    verification: "reported"
+    notes: >
+      Two chunk sizes are on record and the chunk states its own, so both can
+      hold. The 196-byte form is the one a third party (stared/nyan-led-skills)
+      reports on a NYAN GEAR backpack, with a 64x64 GIF; the AUTOBABA backpack
+      takes the same bytes, and the raw_gif_upload block of
+      autobaba-led-backpack carries a whole worked chunk. The 960-byte form is what
+      the vendor app sends, captured on another panel by
+      samrodrigues/loy-space-protocol. All packets below go inside the usual
+      AA55 frame.
+    chunk_count: "u16 little-endian; must be the real number of chunks"
+    chunk_index: "u16 little-endian, from 0"
+    acknowledgement:
+      packet: "81 82 <status>, under the sequence number of the frame it answers"
+      wait: "Wait for status 00 after each frame before sending the next."
+      status: { 0x00: "ok", 0x03: "bad format", 0x09: "wrong chunk count" }
+    reported_on_nyan_backpack:
+      chunk_bytes: 196
+      frame_bytes: 243
+      ready: "c1 02 08 02 00 00"
+      chunk: "c1 02 09 01 01 0c 01 00 0d 01 00 0e 01 00 14 03 01 09 0a 11 04 00 01 00 0a 12 07 <count> <index> c4 00 00 13 81 c4 <196 bytes of GIF>"
+      finalize: "c1 02 36 03 01 00 00"
+      sequence: "Send ready, every chunk in order, then finalize. Fill the last chunk to 196 bytes with zeros."
+      sequence_numbers: "That client uses 9 for ready, the chunk index for each chunk and 15 for finalize."
+      gatt_write: "That client sends each 243-byte frame as one write."
+      slot: "Read against the other packets here, ready deletes slot 0 and finalize plays it, so expect this to replace program 1."
+    vendor_app_form:
+      chunk_bytes: 960
+      init: "c1 02 09 01 01 0c 01 <slot> 0d 01 00 0e 01 00 14 03 01 0d 03 11 04 00 01 00 0a"
+      chunk: "c1 02 09 01 01 0c 01 <slot> 0d 01 00 0e 01 00 12 07 <count> <index> c0 03 00 13 82 <data length, u16 little-endian> <data>"
+      finalize: "c1 02 35 19 01 20 00 00 00 <20-byte asset id>"
+      notes: >
+        The last chunk is short, not padded. The panel does not check the asset
+        id; zeros work. The bytes 01 0d 03 in init may differ between panels.
+        Finalize does not switch to the new program; send play_program after
+        it.
 
 entities:
   - platform: "light"

@@ -128,14 +128,14 @@ fi
 log "Extracting highlights for known target strings"
 {
   echo "=== Known device name / prefix hints ==="
-  echo "SP107e"
+  echo "SP107E"
   echo "LBXDRMSKIN_LED_"
   echo "PAX"
   echo "LOY"
   echo "NYAN"
   echo ""
   echo "=== Matches in scan outputs ==="
-  grep -RInE "SP107e|LBXDRMSKIN_LED_|PAX|LOY|NYAN" "$OUT" || true
+  grep -RInE "SP107[Ee]|LBXDRMSKIN_LED_|PAX|LOY|NYAN" "$OUT" || true
 } > "$OUT/highlights.txt" 2>&1
 
 log "Done."

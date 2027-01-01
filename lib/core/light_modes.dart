@@ -117,7 +117,6 @@ const _rules = <String, _Rule>{
   'set_mic_on_off': (group: LightModeGroup.music, label: 'Microphone'),
   'set_mic_sensitivity': (group: LightModeGroup.music, label: 'Sensitivity'),
   'set_audio_gain': (group: LightModeGroup.music, label: 'Sensitivity'),
-  'set_mode_music': (group: LightModeGroup.music, label: 'Follow music'),
   'stop_rhythm': (group: LightModeGroup.music, label: 'Stop following music'),
   'set_rhythm_mode_2': (group: LightModeGroup.music, label: 'Rhythm'),
   'set_white': (group: LightModeGroup.white, label: 'White'),

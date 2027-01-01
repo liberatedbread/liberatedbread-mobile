@@ -26,19 +26,19 @@ physical remote. Vendor is active and launching new models (CyberPad,
   2026-02-06; urevo.com app page).
 - RESOLVED 2026-08-10 (refined 2026-08-12): frame grammar and command set
   recovered from the APK's Dart AOT snapshot — see urevo-walking-pad.yaml.
-  The app routes pads to one of THREE protocol classes per model:
-  standard FTMS (service 0x1826); an "FT" proprietary class (service
-  0xFFF0, write 0xFFF2 / notify 0xFFF1, Frame-A frames with command
-  class 0x44); and UREVO's own "UR" class (matched by name prefix
-  URTM*/SYWP*, Frame-A frames with command class 0x53 — start/stop/
-  pause/resume/set-speed/config queries recovered — plus a Frame B
-  5A A5 frame family, body not yet mapped). IMPORTANT: 0xFFF0 belongs to
-  the FT class only. The UR class has NO GATT service/characteristic UUID
-  constants anywhere in the binary (verified 2026-08-12 by full
-  string-table enumeration of the compiled Dart library); the app binds its endpoints by
-  GATT enumeration and/or per-model cloud config, so the UR UUIDs must be
-  captured from hardware (HCI snoop) — do not guess them. No pairing/auth
-  on any control path.
+  The app routes pads to one of two treadmill protocols: standard FTMS
+  (service 0x1826) and UREVO's own "UR" protocol. The advertised name is
+  checked first, so URTM*/SYWP* always selects UR: service 0xFFF0, write
+  0xFFF2, notify 0xFFF1, Frame-A frames with command class 0x53
+  (prepare/stop/pause/resume/set-speed/config queries recovered). Every UR
+  model except URTM018 also has an OTA channel, service 0xFEE0 (write
+  0xFEE2, notify 0xFEE1), which carries the Frame-B (5A A5) version query.
+- CORRECTED 2026-12-30: an earlier version of this note said the UR class has
+  no UUID constants and that 0xFFF0 belonged to a third, "FT" treadmill class
+  with command class 0x44. The UR endpoints are constants in the app, and
+  class 0x44 is UREVO's exercise-bike protocol, so do not send it to a
+  treadmill. None of this is confirmed on hardware. No pairing/auth on any
+  control path.
 
 ## APK details
 - **Package**: `com.urevo.app` ("UREVO")
@@ -52,18 +52,18 @@ physical remote. Vendor is active and launching new models (CyberPad,
   parser + capstone (workspace/static/urevo-walking-pad/analysis/).
 
 ## Open questions (updated 2026-08-10)
-- BLE name prefix: `URTM*`/`SYWP*` match keys code-confirmed (URTM022 =
-  SpaceWalk Lite); exact matcher semantics need one scan.
-- UR-class GATT endpoints: unknown — no UUID constants in the binary
-  (0xFFF0 is the FT class's service, not the UR class's). Needs a
-  hardware capture (HCI snoop) of a URTM*/SYWP* pad; do not guess.
-- FTMS vs custom: BOTH, per model (UR vs FTMS treadmill class families,
-  same numeric model codes). Resolved.
+- BLE name prefix: `URTM*`/`SYWP*` match keys code-confirmed as prefixes
+  (URTM022 = SP1 Lite per its manual).
+- UR-class GATT endpoints: 0xFFF0 / 0xFFF2 / 0xFFF1 from the app's constants;
+  still to be confirmed by a hardware capture. Whether pads advertise 0xFFF0
+  is unknown.
+- FTMS vs custom: both exist. URTM*/SYWP* names always use UR; 0x1826
+  selects FTMS only for other names, which are unknown.
 - Pairing token / handshake: none on the control path. Resolved.
 - Stats sync: app-side + cloud; local control never touches the cloud.
 - Remaining for one HCI snoop: speed scale factor (whole km/h vs 0.1 km/h),
-  constant command payloads, u16 endianness in status frames, OTA char
-  0xFEE2 role.
+  prepare-command mode values and distance unit, u16 endianness in status
+  frames.
 
 ## Sources
 - Play Store search result: UREVO app 2.7★, UREVO WELLNESS US CO., LTD (2026-08-04)

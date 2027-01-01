@@ -5,6 +5,10 @@
 # Source: Jeremy Jay (pbnjay), lockitron.go, a public gist of 22 August 2016: a
 # Go program for macOS that locks and unlocks a Bolt. Its author worked it out
 # from Bluetooth captures of his own lock.
+# Second source: static analysis of Chamberlain's myQ app for Android, 5.312.0,
+# which still contains a Bolt client. It has the same four characteristics,
+# message envelope, checksum, HMAC and AES steps, and adds the state decoding,
+# the start of the handshake, the refresh message and the encrypted service.
 # Nothing here was run by this project, so every fact is `reported`.
 # The test frames are ours, with an invented key (tests/test_dead_product_specs.py).
 # Background on the product: research-notes/lockitron-bolt.md.
@@ -29,8 +33,14 @@ device:
     The lock itself never asks a server. A client proves that it knows the user's
     access key, then sends an encrypted lock or unlock command. Only the key came
     from the Lockitron account, so this helps owners who still have it: in the old
-    app's data, a backup or a Bluetooth capture. No way to give a lock a new key
-    without the old service is known.
+    app's data, a backup or a Bluetooth capture. The myQ account's device data also
+    has an access-key field for a lock, so an owner whose Bolt is still listed in
+    myQ may be able to save the key from there. Whether myQ still lists Bolts, or
+    fills that field, is not verified.
+
+    The myQ app has a flow for adding a Bolt, over a second, encrypted service. Its
+    server supplies the encrypted requests, so the flow does not work offline. No
+    way to give a lock a new key without a server is known.
 
     The keypad and the Wi-Fi bridge are not covered.
 
@@ -42,7 +52,11 @@ device:
   identification:
     service_uuids:
       - "a1a51a18-7b77-47d2-91db-34a48dcd3de9"
-    notes: "The program picks the lock by its Bluetooth identifier. Whether the lock advertises a name or this service is not recorded."
+    notes: >
+      The myQ app finds a new lock by this advertised service. It finds a lock it
+      already knows by a Bluetooth name equal to the lock's id from the account, in
+      lower case. No fixed name prefix is known. The 2016 program picks the lock by
+      its Bluetooth identifier instead.
 
   discovery:
     methods:
@@ -50,8 +64,12 @@ device:
         ble:
           service_uuids:
             - "a1a51a18-7b77-47d2-91db-34a48dcd3de9"
-        verification: "hypothesis"
-        notes: "Known only from a connected lock. If nothing matches, connect to unnamed devices near the door and look for this service."
+        verification: "reported"
+        notes: >
+          The myQ app's scan for a new lock filters on this service. Its scan for a
+          known lock filters on the name instead (see identification), so a lock may
+          not advertise the service at all times. If nothing matches, connect to
+          devices near the door and look for this service.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -70,7 +88,7 @@ device:
           write_characteristic: "562e4701-c08e-4547-a7b0-908823260df3"
           pairing_required: false
         steps:
-          - action: "Find the access key: 16, 24 or 32 characters of text."
+          - action: "Find the access key, a line of text. Keep its capitals as they are."
             actor: "user"
           - action: "Connect and prove the key (top-level initialization)."
             actor: "client"
@@ -80,7 +98,7 @@ device:
     factory_reset:
       applicable: "unknown"
       confidence: "low"
-      effect: "Unknown. Do not reset a lock whose key you still have: no way to give it a new one is known."
+      effect: "Unknown. Do not reset a lock whose key you still have: no way to give it a new one without a server is known."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -90,7 +108,7 @@ device:
       stored_on_device:
         - "Access keys"
       issued_to_client:
-        - "The user's access key, from the old Lockitron account"
+        - "The user's access key, from the old Lockitron account. The myQ account's device data has a field for it too; whether that is still filled for a Bolt is not verified."
 
   pairing:
     required: true
@@ -99,26 +117,37 @@ device:
     bonding: "none"
     pin:
       source: "vendor_app"
-      notes: "The access key. The service that issued it is gone."
+      notes: "The access key. The Lockitron service that issued it is gone. The myQ account's device data has an access-key field for a lock; whether myQ still fills it for a Bolt is not verified."
     enter_pairing_mode:
       required: false
     unpair:
       supported: "unknown"
 
 initialization:
+  - characteristic: "c2bea3d2-ae33-4e9f-abee-e05377f8623f"
+    subscribe: true
+    delay_ms: 200
+    notes: "The myQ app starts with this and ignores what arrives. The 2016 program does without it."
   - characteristic: "26397326-157c-4364-acad-e7441b43e3fc"
     read: true
-    notes: "A number that is new for each connection. Any length: all of it goes into the proof."
+    delay_ms: 500
+    notes: "A number that is new for each connection. Any length: all of it goes into the proof. The myQ app waits 500 ms before the next step; neither that nor the 2 s of the 2016 program is shown to be needed."
   - characteristic: "562e4701-c08e-4547-a7b0-908823260df3"
     description: >
       Write 50, two random bytes (the request number), 14 (hex, the length 20),
-      then HMAC-SHA1 with the access key over the number just read, then the
-      checksum. Without response.
+      then HMAC-SHA1 with the access key (in lower case) over the number just
+      read, then the checksum. Without response.
     delay_ms: 2000
   - characteristic: "1a53e107-58f7-47e5-a919-acc9e05a908b"
     read: true
     delay_ms: 2000
-    notes: "The program prints this as the answer. What a wrong key looks like is not recorded."
+    notes: "The answer. First byte 51 (hex) means that the key was accepted. What a wrong key looks like is not confirmed. The myQ app reads it as soon as the write is done."
+  - characteristic: "26397326-157c-4364-acad-e7441b43e3fc"
+    subscribe: true
+    notes: "Only after the answer 51. From here on this characteristic holds the lock's state."
+  - characteristic: "26397326-157c-4364-acad-e7441b43e3fc"
+    read: true
+    notes: "The state of the lock at the start of the session."
 
 protocol_handler: "lockitron_bolt"
 
@@ -147,7 +176,7 @@ services:
                 type: "bytes"
                 min_length: 2
                 max_length: 2
-                description: "The same two bytes as in the first message."
+                description: "The 2016 program repeats the two bytes of the first message. The myQ app draws two new random bytes for every message. Neither has been checked on a lock."
               encrypted:
                 type: "bytes"
                 min_length: 16
@@ -177,18 +206,112 @@ services:
                 min_length: 2
                 max_length: 2
             verification: "reported"
+          refresh:
+            description: >
+              A message with no data. The myQ app sends it once the session is ready,
+              and again after 55 s without other activity.
+            notes: "Whether the lock needs it to keep the link open is unknown. With request number c0de the message is 60c0de009c47."
+            template: [0x60, "{request_id}", 0x00, "{checksum}"]
+            parameters:
+              request_id:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+                description: "Two new random bytes."
+              checksum:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+                description: "Over everything before it, high byte first."
+            verification: "reported"
       - uuid: "26397326-157c-4364-acad-e7441b43e3fc"
         name: "CRYP"
-        properties: ["read"]
-        notes: "The number for this connection."
+        properties: ["read", "notify"]
+        notes: >
+          Before the key is proved, its value is the number for the proof. Afterwards
+          it is the state of the lock, read or notified, in at least two bytes.
+          `format` describes only the state.
+        format:
+          - offset: 0
+            length: 1
+            name: "state_byte_0"
+            type: "uint8"
+            notes: "Meaning unknown."
+          - offset: 1
+            length: 1
+            name: "lock_state"
+            type: "uint8"
+            mask: 3
+            values:
+              1: "locked"
+            notes: "The low two bits. The myQ app shows any other value as unlocked; what 0, 2 and 3 each mean is unknown."
       - uuid: "1a53e107-58f7-47e5-a919-acc9e05a908b"
         name: "CLCK"
         properties: ["read"]
-        notes: "Read after the first message. Contents not decoded."
+        notes: >
+          Read after the first message. The answer has the same envelope as the
+          messages: type, two-byte request number, length, data, checksum. All three
+          known answers have length 0, so they are 6 bytes long.
+        format:
+          - offset: 0
+            length: 1
+            name: "answer"
+            type: "uint8"
+            values:
+              0x51: "key accepted"
+              0x05: "ACK"
+              0x06: "NO_ACK"
+            notes: "Only 51 (hex) lets the myQ app go on. It does nothing on 05 or 06. That 06 answers a wrong key is not confirmed."
+          - offset: 1
+            length: 2
+            name: "request_id"
+            type: "bytes"
+            role: "framing"
+          - offset: 3
+            length: 1
+            name: "data_length"
+            type: "uint8"
+            role: "framing"
+          - offset: 4
+            length: 2
+            name: "checksum"
+            type: "uint16"
+            endianness: "big"
+            role: "framing"
       - uuid: "c2bea3d2-ae33-4e9f-abee-e05377f8623f"
         name: "STAT"
+        properties: ["notify"]
+        notes: "Not the lock's state, as this spec once guessed. The myQ app turns on its notifications to start the handshake and ignores their content, which is unknown."
+  - uuid: "0d08ecec-99f7-48c5-ab62-ee2ec52d48b8"
+    name: "Encrypted requests"
+    notes: >
+      The myQ app uses this service to add a lock and to set keypad PINs, the side the
+      bolt locks to and the auto-lock timer. It reads the write nonce, passes it to
+      its server, and gets back the read nonce and the encrypted request to write. The
+      values are raw bytes, not hex text. Their contents are not decoded, and the
+      requests cannot be made without the server. The app allows 20 s for each.
+    characteristics:
+      - uuid: "0d08daef-99f7-48c5-ab62-ee2ec52d48b8"
+        name: "Write nonce"
+        properties: ["read", "notify"]
+        notes: "Read at the start of each request."
+      - uuid: "0d08deaf-99f7-48c5-ab62-ee2ec52d48b8"
+        name: "Read nonce"
+        properties: ["write"]
+        notes: "Written before the request."
+      - uuid: "0d08daed-99f7-48c5-ab62-ee2ec52d48b8"
+        name: "Request"
+        properties: ["write"]
+      - uuid: "0d08dead-99f7-48c5-ab62-ee2ec52d48b8"
+        name: "Response"
+        properties: ["read", "notify"]
+        notes: "The notification only says that a response is ready. Read the characteristic to get it."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision String"
         properties: ["read"]
-        notes: "Probably the lock's state. The program finds it but never reads it, and its properties are assumed."
 
 local_access:
   status: "native"
@@ -197,13 +320,31 @@ local_access:
   not_covered: ["getting a new key", "the keypad", "the Wi-Fi bridge"]
 
 protocol_details:
-  access_key: "The text of the key as ASCII bytes, for both HMAC and AES. AES needs 16, 24 or 32 of them."
+  access_key: >
+    HMAC uses the text of the key in lower case, as ASCII bytes. For AES the myQ app
+    uses the text unchanged, cut or padded with zero bytes to 16 bytes, so it is always
+    AES-128. This spec earlier gave the AES key as the whole text, 16, 24 or 32
+    characters, from the 2016 program. The two may differ for a key longer than 16
+    characters, and no lock has settled which is right.
   checksum: "CRC-16/ARC (polynomial 0xA001 reflected, start 0, check value 0xBB3D), sent high byte first"
-  first_message: "50 || request id (2) || 14 || HMAC-SHA1(access key, connection number) (20) || checksum (2)"
+  first_message: "50 || request id (2) || 14 || HMAC-SHA1(access key in lower case, connection number) (20) || checksum (2)"
   state_command:
     inner: "14 random bytes, byte 5 replaced by 0 to unlock or 1 to lock, then their checksum (2)"
-    encryption: "AES-CBC with the access key and an all-zero IV, no padding"
+    encryption: "AES-128-CBC with the first 16 bytes of the access key (capitals kept, zero-padded if shorter) and an all-zero IV, no padding"
     outer: "1c || request id (2) || 10 || 16 encrypted bytes || checksum (2)"
+    request_id: "The 2016 program repeats the first message's two bytes; the myQ app draws two new random bytes per message. Neither has been checked on a lock."
+  message_types:
+    notes: "Every type that the myQ app knows, by first byte (hex), with the length of its data in bytes."
+    "50": {data_length: 20, meaning: "first message, proof of the key"}
+    "51": {data_length: 0, meaning: "answer: key accepted"}
+    "52": {data_length: 16, meaning: "unknown"}
+    "53": {data_length: 0, meaning: "unknown"}
+    "54": {data_length: 0, meaning: "unknown"}
+    "55": {data_length: 16, meaning: "unknown"}
+    "60": {data_length: 0, meaning: "refresh"}
+    "1c": {data_length: 16, meaning: "lock or unlock"}
+    "05": {data_length: 0, meaning: "ACK"}
+    "06": {data_length: 0, meaning: "NO_ACK"}
   test_vectors:
     origin: "Computed here from an invented key; not captured from a lock."
     access_key: "0123456789abcdef"
@@ -213,23 +354,46 @@ protocol_details:
     random_bytes: "e0e1e2e3e4e5e6e7e8e9eaebeced"
     unlock: "1cc0de10444ad9c68fdc2ef2997a28cc7ca419ca0dbb"
     lock: "1cc0de106e26c14a5b98cc40865c3dcbc4f3bc4ff9da"
+    long_mixed_case_key:
+      notes: "The same connection number, request id and random bytes, with a key that shows the myQ app's lower-casing for HMAC and its cut to 16 bytes for AES."
+      access_key: "0123456789ABCDEFfedcba9876543210"
+      first_message: "50c0de147ced728b9f64547ef01efd0b5019c1bb500ec123ef45"
+      unlock: "1cc0de1079d6b643efab1ff46325dc33a5e5384f04b2"
+      lock: "1cc0de108c14f531fe0bf41600c9e075bb99e537186f"
 
 evidence:
-  code_review: "Every value comes from the 2016 program. Its author reports that it works from a Mac, and less reliably from a Wink Hub."
-  open_questions: "What is in CLCK and STAT, and how the lock answers a wrong key."
+  code_review: >
+    The 2016 program and the myQ app agree on the four characteristics, the message
+    envelope, the checksum, the HMAC proof and the AES step. The program's author
+    reports that it works from a Mac, and less reliably from a Wink Hub. The state
+    decoding, the answer types, the refresh message, the scan filters and the
+    encrypted service come from the app alone. Nothing was run on a lock.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "lockitron.go, gist by pbnjay, 22 August 2016"
+      url: "https://gist.github.com/pbnjay/a2c6100f87d0e4c8fb0a629f67e2c856"
+    - type: "static_analysis"
+      artifact: "myQ for Android, package com.chamberlain.android.liftmaster.myq, version 5.312.0.1031552"
+      description: "A second, independent Bolt client from the company that bought the maker."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2AGC2-TRON201, user manual exhibit (Lockitron Bolt, model TRON201)"
+      description: "Gives no factory-reset procedure. The serial number is under the battery cover."
+  open_questions: "Byte 0 of the state, how the lock answers a wrong key, and how it treats a key longer than 16 characters."
 
 remaining_unknowns:
-  - "How to put a key into a lock now that the service is gone. A capture of the old app adding a lock would show it."
-  - "Whether the myQ app still holds keys for a Bolt."
-  - "Whether the lock advertises its service or a name."
-  - "What CLCK and STAT hold. Read both before and after locking by hand."
+  - "How to put a key into a lock without a server. The myQ app's flow for adding a lock depends on its server; a capture of it would show what reaches the lock."
+  - "Whether myQ still lists Bolts and serves their access keys."
+  - "Byte 0 of the state, and what values 0, 2 and 3 of the low two bits of byte 1 mean. Read it before and after locking by hand."
+  - "How the lock answers a wrong key."
+  - "Which AES key the lock expects when the access key is longer than 16 characters."
+  - "Whether the lock checks for repeated request numbers or replayed messages."
   - "Which write sizes the lock accepts."
 
 helpful_urls:
   - title: "lockitron.go"
     url: "https://gist.github.com/pbnjay/a2c6100f87d0e4c8fb0a629f67e2c856"
     kind: "implementation"
-    description: "The Go program this spec is built from."
+    description: "The Go program this spec was first built from."
   - title: "Lockitron on Wikipedia"
     url: "https://en.wikipedia.org/wiki/Lockitron"
     kind: "other"

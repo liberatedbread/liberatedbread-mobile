@@ -1,7 +1,7 @@
 # OBDLink MX+
 
 > **Status**: In Progress (static analysis complete; hardware capture pending)
-> **Protocol**: Dual-mode Bluetooth — Classic v3.0 SPP/iAP2 (primary) + BLE GATT serial pipe
+> **Protocol**: Bluetooth Classic v3.0 SPP/iAP2 (a BLE side is unverified)
 > **Manufacturer**: OBD Solutions LLC (ScanTool.net)
 > **Manufacturer Status**: Active
 
@@ -9,14 +9,15 @@
 
 The OBDLink MX+ is the top of the OBDLink wireless line: an STN-chipset adapter
 (STN2255 originally, STN2256 on current production per FRPM rev F) that speaks
-the extended ST command set and is one of only three wireless adapters (MX, MX+,
-EX) that reach **Ford MS-CAN** and **GM SW-CAN** in addition to every legislated
-OBD-II protocol. MFi certification (iAP2) makes it the only wireless adapter in
+the extended ST command set. It is the only adapter in the vendor's current
+line-up that reaches both **Ford MS-CAN** and **GM SW-CAN** in addition to every
+legislated OBD-II protocol (the obsolete MX models had both; the EX is USB, with
+MS-CAN only). MFi certification (iAP2) makes it the only wireless adapter in
 the family that works with iOS against those manufacturer buses.
 
-Unlike the BLE-only OBDLink CX, the MX+ leads with **Bluetooth Classic v3.0**
-(SPP + iAP2) and also exposes a BLE GATT pipe — the vendor app treats it as
-dual-mode and can demand Classic for some operations. See
+Unlike the BLE-only OBDLink CX, the MX+ speaks **Bluetooth Classic v3.0**
+(SPP + iAP2), and every vendor document found lists it as Classic only. Whether
+it also has a BLE side is unverified. See
 [OBD-II Bluetooth Adapters](obd2-bluetooth-adapter.md) for the generic
 ELM327/STN link layer this page builds on.
 
@@ -31,9 +32,9 @@ has been confirmed against hardware yet. The hardware-session checklist is in
 |----------|-------|
 | Model | MX201 |
 | Chipset | STN2255 (original, out of production) / STN2256 (current, reported) |
-| Radio | Bluetooth Classic v3.0 (SPP, iAP2) + BLE; "secure 128-bit data encryption" (vendor claim) |
+| Radio | Bluetooth Classic v3.0 (SPP, iAP2); BLE unverified; "secure 128-bit data encryption" (vendor claim) |
 | Vehicle side | All legislated OBD-II protocols + Ford MS-CAN (J1962 pins 3/11) + GM SW-CAN (pin 1) |
-| Power | 8–18 V from OBD pin 16; BatterySaver sleep < 2 mA (vendor claim) |
+| Power | 8–18 V from OBD pin 16; BatterySaver sleep < 2 mA (vendor claim), by default after 10 minutes of UART inactivity |
 | Button | "Connect" button — physical-access gate for pairing; 15 s hold = factory reset |
 
 ## Initial Setup
@@ -49,12 +50,15 @@ has been confirmed against hardware yet. The hardware-session checklist is in
 Pairing: press the Connect button — the blue LED blinks rapidly for a ~2 minute
 window — then pair from the host OS Bluetooth settings. On Android the OS-level
 bond is mandatory before the vendor app will connect (confirmed by an app error
-string). The adapter's pairing mode is configurable between **Auto** and
-**Manual** (a pairing-mode setting in the app). The app's setup wizard has
-a dedicated press-the-pair-button page with an instructional animation.
+string). The adapter's pairing mode is either **Auto** (`STBTPM 0`, the factory
+default: it also enters pairing mode each time it powers up) or **Manual**
+(`STBTPM 1`: the button is needed); a change takes effect after a power cycle.
+The app's setup wizard has a dedicated press-the-pair-button page with an
+instructional animation.
 
 **Factory reset**: hold the button ~15 s until the green POWER LED flashes
-rapidly (vendor support article 43000714324). Clears adapter config and bonds;
+rapidly; it turns solid when the reset is complete (vendor support article
+43000714324). Clears adapter config and bonds;
 touches nothing on the vehicle.
 
 ## Protocol Summary
@@ -67,53 +71,56 @@ touches nothing on the vehicle.
 | `0000fff1-…` | Notify (adapter → host) | the app's default receive characteristic |
 | `0000fff2-…` | Write (host → adapter) | the app's default transmit characteristic |
 
-Same family-A pipe as the OBDLink CX. The app enables notifications via the
+This is the app's generic BLE default, used for the OBDLink CX and Carbyte.
+Nothing shows that the MX+ exposes it. The app enables notifications via the
 standard CCCD (`0x2902`) with a Notify/Indicate fallback. Not yet observed
-on-air — the capture plan includes a GATT discovery dump to confirm the MX+ BLE
-side matches.
+on-air — the capture plan includes a GATT discovery dump to settle whether the
+MX+ has a BLE side.
 
 ### Bluetooth Classic
 
 SPP (UUID `00001101-0000-1000-8000-00805f9b34fb`, string in the app) advertised
-as `OBDLink MX+`. Primary link per the vendor spec sheet; iOS uses it via MFi
-iAP2. The app raises a dedicated needs-Classic error when an
-operation needs Classic, so a BLE-only client should expect some functions
-(possibly including firmware update) to be Classic-only until proven otherwise.
+as `OBDLink MX+`, sometimes with a suffix of the last 5 serial digits. This is
+the only radio link the vendor documents; iOS uses it via MFi iAP2. The app
+refuses to connect to a dual-mode adapter over BLE and tells the user to choose
+Bluetooth instead, so treat Classic as the link to use.
 
-The spec records this side in its `bluetooth_classic` block (`dual_mode: true`,
-`ble_role: secondary_control`; SPP as the secure control profile, iAP2 listed
-but not documented) and finds it with a `bt_classic_inquiry` discovery method
-(name prefix `OBDLink MX+`, SPP service class, discoverable only inside the
-Connect-button window). The stream is the same ASCII AT/ST command set as the
-BLE pipe, lines ending in CR (`0d`), a reply ending at the `>` prompt. The
-Classic bond lives in `bluetooth_classic.pairing` (required, inside a ~120 s
-window opened by the Connect button); `device.pairing` describes only the BLE
-pipe, whose pairing needs are still unknown. `host_compatibility` gives
+The spec is `protocol: bluetooth_classic`, with `dual_mode` and `ble_role` both
+`unknown` (SPP as the secure control profile, iAP2 listed but not documented),
+and finds the adapter with a `bt_classic_inquiry` discovery method (name prefix
+`OBDLink MX+`, SPP service class, discoverable only in pairing mode). The stream
+is the ASCII AT/ST command set, lines ending in CR (`0d`), a reply ending at the
+`>` prompt. The Classic bond lives in `device.pairing` (required, inside a
+~120 s window opened by the Connect button). `host_compatibility` gives
 CoreBluetooth two verdicts: the Classic link is `incompatible` on iOS (no
 RFCOMM; workaround `vendor_mfi`, since iAP2 is reachable only through the
-vendor's own MFi app), and the BLE link is `degraded`, the path a third-party
-iOS client takes, minus whatever the app reserves for Classic.
+vendor's own MFi app), and the BLE link is `unknown`, because nobody has tried
+a third-party GATT client.
 
 ### STN command surface visible in the app
 
 Beyond the ELM327 baseline, the app uses `STI` (STN ID/firmware — the clone
-discriminator), `STIM`, `STMFR`, `STPBR`, `STSLCS`, the `STSL*` sleep/wake
-trigger family (`STSLVL*`, `STSLVG*`, `STSLU*`, `STSLX*`), and `STNFWv` in the
-firmware path. Full reference: OBDLink FRPM rev F.
+discriminator), `STDI` (hardware ID such as `OBDLink MX+ r3.2.1` — the direct
+model check), `STDIX`, `STSN`, `STIM`, `STMFR`, `STPBR`, `STSLCS`, the `STSL*`
+sleep/wake trigger family (`STSLVL*`, `STSLVG*`, `STSLU*`, `STSLX*`), and command
+batching (`STBC`, off by default). Full reference: OBDLink FRPM rev F.
 
 ### Firmware update
 
 In-app, over the existing serial link — **no separate BLE OTA/DFU service**.
 Flow recovered from the app's firmware-update code:
 
-1. App downloads a manifest and "v5" firmware file (parsed by a header
-   reader and a file validator) from `api.obdlink.com/devices` —
+1. App downloads a manifest and "v5" firmware file (it starts with the signature
+   `STNFWv`; parsed by a header reader and a file validator) from
+   `api.obdlink.com/devices` —
    per-device-code manifests, Stable/Beta branches, optional private code.
 2. The app's firmware loader connects to the adapter bootloader, checks
    bootloader version bounds and the device ID (the app's list covers two
    MX hardware revisions, the LX, the CX and others).
 3. Upload is a start-upload command followed by chunked send-chunk
-   commands; a dedicated validation image type verifies the flash afterwards.
+   commands (the start-upload reply gives the maximum chunk size; chunks are a
+   multiple of 16 bytes); a dedicated validation image type verifies the flash
+   afterwards.
 4. Recovery path exists: a firmware-recovery utility that asks the user to
    power-cycle the device, pick it from a list and retry.
 

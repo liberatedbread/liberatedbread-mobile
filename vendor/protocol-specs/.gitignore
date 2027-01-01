@@ -33,3 +33,6 @@ re-scratch/
 # scripts/router_setup.py's saved choices: your own devices' addresses
 router-setup/
 .gate-venv/
+
+# Local research-vs-spec verification reports (may cite vendor internals)
+verifications/

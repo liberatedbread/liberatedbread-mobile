@@ -4,7 +4,9 @@
 #
 # Sources: Ubiquiti device discovery (UDP 10001, verified live), UniFi Protect
 # local API RE (hjdhjd/unifi-protect, uilibs/uiprotect) for the RTSP token, and
-# live hardware (RTSP server on the NVR confirmed answering).
+# live hardware (RTSP server on the NVR confirmed answering). The official local
+# API facts come from Ubiquiti's published UniFi Protect API document, version
+# 7.3.70, and have not been exercised here.
 
 device:
   name: "Ubiquiti UniFi Protect Camera"
@@ -50,21 +52,28 @@ device:
     discovery:
       # UDMPRO, not UDM: the base Dream Machine does not host Protect, and a
       # family-wide prefix would send the user to a console with no cameras.
-      platform_prefixes: ["UNVR", "UDMPRO", "UCKP"]
+      platform_prefixes: ["UNVR", "UDMPRO", "UDM-PRO", "UCKP", "UCK-G2-PLUS"]
     notes: >
       A Protect camera is adopted to, configured in, and streamed from a
       UniFi Protect host -- the UNVR, a Dream Machine console (UDM-Pro/SE)
       or a Cloud Key Gen2 Plus -- which the same UDP-10001 sweep finds as a
       separate device: ubiquiti-unifi-device.yaml's platform table names it
-      by the prefix of its 0x0c platform string. The UDMPRO spelling (which
-      also covers the SE and Pro Max) comes from community tools and has not
-      been read back here, and the Dream Router, which can host Protect on
-      its microSD card, is left out until its spelling is known. The camera still answers
+      by the prefix of its platform string (TLV 0x0c in a v1 reply, 0x15 in
+      v2). The UDMPRO spelling (which also covers the SE and Pro Max) and the
+      hyphenated UDM-PRO and UCK-G2-PLUS are discovery strings in the vendor
+      app's model database (static analysis, reported) and have not been read
+      back here. The Dream Router, which can host Protect on its microSD
+      card, is listed there as UDR; it is left out because that prefix would
+      also catch UDRULT, the app's code for the Cloud Gateway Ultra, which
+      the app does not list as a Protect host. The camera still answers
       the discovery probe itself (platform "UVC ..."), so it is found on its
       own; everything after that -- RTSP enable, the stream token, the
       stream -- goes through the host. Which host holds which camera is not
       in the probe reply; a consumer reads it from the host's Protect
-      bootstrap (see camera.stream_discovery) or asks the user.
+      bootstrap or from GET /v1/cameras on the host's official local API,
+      whose entries carry each camera's id and mac (the document's examples
+      are 12 hex digits with no separators), or asks the user. See
+      camera.stream_discovery for both routes.
   notes: >
     UniFi Protect cameras (UVC G3/G4/G5/G6 family, AI series, and the G4/G5
     Doorbell) are adopted to a UniFi Protect NVR (a UNVR, UDM-Pro, or Cloud Key
@@ -75,7 +84,9 @@ device:
 
     FEED (see the `camera` block):
     - RTSP must be ENABLED per-camera, per-quality (High/Medium/Low) in the
-      UniFi Protect UI. Until then no stream token exists.
+      UniFi Protect UI. Until then no stream token exists. Ubiquiti's
+      official local API can also create and remove RTSPS streams (reported,
+      not exercised here; see camera.stream_discovery).
     - Once enabled, the stream lives on the NVR at
       rtsp://<nvr-ip>:7447/<streamId>  (plaintext) or
       rtsps://<nvr-ip>:7441/<streamId>?enableSrtp  (TLS+SRTP). The <streamId>
@@ -89,6 +100,16 @@ device:
       x-csrf-token header), GET https://<nvr-ip>/proxy/protect/api/bootstrap,
       and read cameras[].channels[] for isRtspEnabled + rtspAlias. Or just let
       the user paste the URL the Protect UI shows when they enable RTSP.
+
+    SNAPSHOT (reported, from Ubiquiti's published UniFi Protect API document,
+    version 7.3.70; not exercised here): GET /v1/cameras/{id}/snapshot under
+    https://<nvr-ip>/proxy/protect/integration returns one image/jpeg. Two
+    optional query parameters: channel is "main" or "package" (package only
+    where hasPackageCamera is true), and highQuality is "true" or "false"
+    ("true" forces 1080p or higher). A 503 means the camera is offline or
+    unreachable. The document does not say what credential the API needs.
+    It also covers PTZ presets and patrols, talkback, camera settings and
+    device/event websockets, all out of scope here.
 
     The NVR is discovered as a separate device (platform "UNVR"/"UDM"/"UCKP"
     via the same UDP-10001 sweep); a consumer pairs a camera to its NVR to
@@ -230,9 +251,13 @@ device:
       clears: "The RTSP stream for one quality; or, by removing the camera in Protect, its adoption."
       notes: >
         To cut off a feed consumer, turn RTSP off for that quality in the
-        Protect UI and the stream stops being served. Anyone holding the URL
-        has the feed until then, because the token is the whole credential.
-        Whether turning it back on issues a new rtspAlias has not been
+        Protect UI and the stream stops being served. The host's official
+        local API also has a DELETE that removes RTSPS streams by quality
+        (reported, not exercised here; see camera.stream_discovery). Anyone
+        holding the URL has the feed until then, because the token is the
+        whole credential.
+        Whether turning it back on, or deleting and re-creating the stream
+        through the API, issues a new rtspAlias has not been
         established here, so do not count on that to revoke a leaked URL.
         Deleting the local UniFi OS account stops new token fetches but does
         nothing to a URL already copied. Removing the camera from Protect
@@ -281,7 +306,10 @@ camera:
   enable_notes: >
     RTSP is disabled by default. In UniFi Protect: camera -> Settings ->
     Advanced -> RTSP, toggle on the quality (High/Medium/Low) you want. Each
-    quality is an independent stream with its own token.
+    quality is an independent stream with its own token. The host's official
+    local API can also create and remove RTSPS streams (reported, not
+    exercised here; see stream_discovery), and it names a fourth quality,
+    "package", available only on cameras whose hasPackageCamera is true.
   feed_host_source: "nvr"
   streams:
     - name: "High (RTSP)"
@@ -314,6 +342,23 @@ camera:
       channel where isRtspEnabled is true and read its rtspAlias. channel id
       0/1/2 = High/Medium/Low. Alternatively the user pastes the URL the
       Protect UI shows on enable.
+
+      The host also has an official local API, based at
+      https://<nvr-ip>/proxy/protect/integration. What follows is reported,
+      from Ubiquiti's published UniFi Protect API document, version 7.3.70
+      (the version read, not a known minimum), and has not been exercised
+      here. That document does not describe the credential the API needs, so
+      a client cannot be built from this paragraph alone. GET /v1/cameras
+      lists cameras with id, mac, name, type, state and hasPackageCamera. On
+      /v1/cameras/{id}/rtsps-stream, GET returns a JSON object of existing
+      URLs keyed high/medium/low/package, null where there is none; POST
+      with JSON {"qualities": ["high", "medium"]} (at least one) creates
+      streams and returns their URLs in the same shape; DELETE with the
+      required qualities query parameter removes them and answers 204. The
+      URLs are rtsps://<nvr-ip>:7441/<token>?enableSrtp only: whether that
+      token is the rtspAlias, or also works over rtsp on 7447, is untested,
+      as is whether GET lists streams enabled in the Protect UI. No bootstrap
+      channel id is documented for the package quality.
 
 helpful_urls:
   - url: "https://github.com/hjdhjd/unifi-protect"

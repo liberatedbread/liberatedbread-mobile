@@ -6,8 +6,9 @@
 
 ## Overview
 
-The spec covers Motif II A.N.C., Major IV, Monitor III A.N.C., Willen,
-Stanmore and Woburn families:
+The spec covers Motif II A.N.C., Major IV, Major V, Monitor III A.N.C.,
+Willen, Willen II, Emberton II, Middleton, Stanmore III, and the Stanmore and
+Woburn families:
 `device-specs/devices/marshall-bluetooth.yaml`. It separates ordinary Classic
 audio pairing from the encrypted LE control link, maps modern and legacy
 characteristic UUIDs, and records model-specific reset and firmware-update
@@ -46,14 +47,18 @@ host before pairing again.
 |---|---|---|
 | Motif II A.N.C. | Both earbuds in the open case; hold the case button for 10 seconds | Case LED turns purple |
 | Monitor III A.N.C. | With headphones on, hold M-button and ANC together for 5 seconds | LED turns purple |
-| Willen | With speaker on, hold the Bluetooth button for 7 seconds | Indicators turn off and the speaker restarts |
+| Major V | Hold the control knob and M-button together for 10 seconds (the knob alone only restarts them) | LED turns purple |
+| Willen, Emberton II, Middleton | With speaker on, hold the Bluetooth button for 7 seconds | Indicators turn off and the speaker restarts |
+| Willen II | With speaker on, hold the Bluetooth button for 7 seconds | Bluetooth indicator quickly turns red and the speaker restarts |
+| Stanmore III | Hold the media control for more than 10 seconds | None documented; the speaker resets |
 
 These procedures come from the manuals and were not run by this project. Do
 not apply them to a different model merely because it shares the control
 protocol.
 
 A new client can pair using the normal LE route. The manuals document up to
-eight remembered Classic hosts on some products; LE bond capacity and
+eight remembered Classic hosts on Motif II A.N.C., Monitor III A.N.C. and
+Willen II, and up to ten on Major V; LE bond capacity and
 eviction behaviour are unknown.
 
 ## Protocol summary
@@ -63,7 +68,8 @@ model-specific functions. UUID schemes and payload support vary, so model
 detection and a modern-to-legacy fallback are mandatory. Firmware update uses
 different mechanisms across the family; the spec identifies Qualcomm GAIA
 and other update paths only to the depth established by evidence and does not
-offer a generic flashing recipe.
+offer a generic flashing recipe. The sources disagree about which update path
+Monitor III A.N.C. and Willen use; the spec records both readings.
 
 ## References
 
