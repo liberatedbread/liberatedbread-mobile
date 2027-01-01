@@ -193,6 +193,10 @@ pub fn address(payload: &[u8], ask: &Ask, answer: &[u8]) -> Result<Option<Vec<u8
     Ok(Some(message.into_bytes()))
 }
 
+/// The most words a setting's key is read as having; the spec's have three.
+/// Without a limit, a long run of `;` costs its length squared in memory.
+const MAX_KEY_WORDS: usize = 8;
+
 /// Every setting in a burst of replies, keyed by its words.
 ///
 /// How many of a message's tokens are the key and how many the value depends
@@ -207,7 +211,7 @@ pub fn decode_reply(payload: &[u8]) -> PlainReply {
             reply.error_message.get_or_insert(words[1..].join(" "));
             continue;
         }
-        for split in 1..words.len() {
+        for split in 1..words.len().min(MAX_KEY_WORDS + 1) {
             let (key, value) = words.split_at(split);
             reply.fields.insert(key.join(";"), value.join(";"));
         }
@@ -346,6 +350,9 @@ commands:
         assert_eq!(reply.fields["FAN;SPD;ACTUAL"], "3");
         assert_eq!(reply.error_message.as_deref(), Some("PARSE"));
         assert!(!reply.fields.keys().any(|k| k.starts_with("LIGHT")));
+
+        let long = [&b"(Den;"[..], &[b';'; 60_000], b")"].concat();
+        assert!(decode_reply(&long).fields.len() <= MAX_KEY_WORDS);
 
         for noise in [&b""[..], b"()", b"(Den)", b"\xff\xfe)", b"(((;"] {
             assert!(!decode_reply(noise).is_reply, "{noise:?}");
