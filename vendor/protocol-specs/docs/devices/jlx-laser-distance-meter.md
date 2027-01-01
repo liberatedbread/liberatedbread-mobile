@@ -16,7 +16,11 @@ plus sibling-branded apps (Starrett STR3, Ronix, MeasureMate,
 MeasureCam/TargetCam variants), so the protocol below covers a family of
 rebadged meters. Four sibling APKs (iM2, Measure Mate, RonixMeasureBox,
 RonixTargetCam) were acquired and confirmed at the binary level to carry the
-same `f151`/`f154` UUIDs and frame literals.
+same `f151`/`f154` UUIDs and frame literals. Two later apps published under
+Precaster's own package names, `com.precaster.measuremate` 1.1 (native) and
+`com.precaster.measurematev3` 1.1.0 (Flutter), carry the same UUIDs, command
+bytes and frame literals by static analysis; neither has been recorded against
+a meter.
 
 The protocol was recovered from Measure-Up, then verified against a live
 LDM330 and a vendor-app capture: advertised identity, `f150`/`f151`/`f154`,
@@ -42,7 +46,7 @@ below.
 |----------|-------|
 | Setup required | No |
 | Method | `ble_direct` |
-| Advertised name | `Laser Distance Meter` with service `0000f150-0000-1000-8000-00805f9b34fb`; the vendor app itself scans unfiltered |
+| Advertised name | `Laser Distance Meter` with service `0000f150-0000-1000-8000-00805f9b34fb`; Measure-Up scans unfiltered, while the Precaster-published MeasureMate apps filter on the name alone (native) or on the name or `f150` (Flutter) |
 | Passphrase protection | not_applicable |
 | Confidence | high for LDM330 (live + capture); low for LDM130 |
 

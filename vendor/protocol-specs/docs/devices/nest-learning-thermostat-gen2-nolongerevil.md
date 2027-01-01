@@ -32,7 +32,8 @@ The bounded surface is:
 
 **Direction matters.** The thermostat is the HTTP **client**. It calls the host;
 these are not routes to probe on the thermostat. NLE's device API normally listens
-on the **server's** TCP port 8000. Keep plain HTTP on a trusted owner-controlled
+on the **server's** TCP port 8000; the NLE Home Assistant add-on publishes it on
+host port 9543 by default. Keep plain HTTP on a trusted owner-controlled
 LAN and do not forward it to the Internet.
 
 The evidence is a pinned community protocol reference, NLE's public self-hosted

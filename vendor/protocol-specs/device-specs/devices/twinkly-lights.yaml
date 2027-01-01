@@ -6,6 +6,7 @@
 #   - scrool/xled (MIT) — the reference client.
 #   - xled-docs (https://xled-docs.readthedocs.io) — the unofficial, endpoint-
 #     by-endpoint REST/UDP protocol documentation.
+#   - Static analysis of Twinkly for Android 3.34.1 (facts only).
 
 device:
   name: "Twinkly Smart Lights (string / curtain / matrix)"
@@ -31,12 +32,15 @@ device:
     AUTH: POST /xled/v1/login with a random 32-byte base64 challenge returns a
     base64 authentication_token (8 bytes), a challenge-response and an expiry
     (typ. 14400s). The client must then POST /xled/v1/verify. The token goes in
-    the X-Auth-Token header; a new login invalidates the previous token. The
+    the X-Auth-Token header; a new login invalidates the previous token.
     To verify the returned challenge-response, repeat the six-byte device MAC
     to 16 bytes, XOR it with the 16-byte constant "evenmoresecret!!", use that
     key to RC4-encrypt the raw challenge, and compare the SHA1 hex digest of
     the ciphertext with the returned challenge-response. The MAC-derived key
     is obfuscation based on public identity, not client access control.
+    This is the legacy flow. The vendor's app also has an encrypted mode, not
+    documented here, which it uses when the gestalt reply carries
+    compatibility_mode "disabled"; see pairing.notes.
 
     UNAUTHENTICATED reads: GET /xled/v1/gestalt (device details), /status,
     /fw/version.
@@ -45,12 +49,28 @@ device:
     movie/playlist/rt), /led/color, /led/effects + /effects/current,
     /led/out/brightness (0-100), /led/out/saturation. Movies:
     POST /led/movie/full, /led/movies/current, /movies, /playlist. Layout:
-    GET/POST /led/layout/full. All JSON replies carry an app code (1000 = ok);
-    HTTP 401 on auth failure.
+    GET/POST /led/layout/full. xled-docs also documents /led/config,
+    /led/driver_params, /led/rt/frame (one raw frame with no header),
+    /device_name, /timer, /summary, /movies/new, /playlist/current and
+    /music/drivers. The vendor's app also names /xled/v2/artnet/config and
+    /xled/v2/osc; only their existence is known. All JSON replies carry an app
+    code (1000 = ok); HTTP 401 on auth failure.
 
     REALTIME: UDP 7777, three header versions — v1 (Gen I) 0x01 + 8-byte token +
     LED count; v2 (Gen II fw <= 2.4.6) 0x02 + token; v3 (fw >= 2.4.14) 0x03 +
     token + fragment number (frames fragmented up to 900 bytes).
+
+    FIRMWARE: the vendor's Android app 3.34.1 offers 2.3.0 to 2.3.8 for its
+    eight two-stage product families, 2.11.0 for most single-stage families
+    (others get 2.8.15, 2.8.18 or 2.9.5), 3.4.4 for three families and 2.1.2
+    for the music product. xled-docs lists versions only up to 2.8.3, so
+    realtime and Wi-Fi setup behaviour on later versions is not established.
+
+    HARDWARE: nine Generation II guides (String, Curtain, Cluster, Dots,
+    Festoon, Icicle, Spritzer, TW3RD140SPP and TW3RS200SPP) print FCC ID
+    2AC7Z-ESP32WROOM32E, Espressif's ESP32-WROOM-32E module. The USB-C strings
+    guide rev.24.01 prints 2AC7Z-ESPS3WROOM2 instead; its chip is not
+    established, and neither is the Generation I chip.
 
   openness:
     status: "undocumented"
@@ -66,12 +86,16 @@ device:
         covers: "The challenge-response derivation, UDP 5555 discovery and the UDP 7777 realtime header versions."
     notes: >
       The API is private but was reverse-engineered by the xled project;
-      xled-docs is a complete unofficial specification. Newest firmware
-      generations may differ — feature-detect.
+      xled-docs is the unofficial specification of the legacy flow. The
+      vendor's app also has an encrypted mode that neither xled-docs nor this
+      spec describes; read compatibility_mode in the gestalt reply to tell
+      which one a device expects (pairing.notes). Newest firmware generations
+      may differ — feature-detect.
 
   identification:
     default_port: 80
     ssid_prefix: "Twinkly_"
+    lan_protocols: ["twinkly-discover"]
     # Home Assistant's twinkly integration knows it by this DHCP name
     # (homeassistant/components/twinkly/manifest.json).
     dhcp_hostnames:
@@ -80,24 +104,28 @@ device:
 
   discovery:
     methods:
-      - type: "mdns"
-        mdns:
-          # Twinkly uses a UDP 5555 broadcast discovery, not mDNS. Placeholder.
-          service_type: "_http._tcp.local."
-          port: 80
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 5555
+          broadcast_address: "255.255.255.255"
+          # 0x01, then ASCII "discover".
+          probe_hex: "01646973636f766572"
+          response_format: "binary"
           identity_mapping:
             stable_keys:
-              - source: "http:/xled/v1/gestalt#mac"
-                key: "mac"
+              - source: "binary:device_id"
+                key: "device_id"
             display:
-              source: "http:/xled/v1/gestalt#device_name"
+              source: "binary:device_id"
         notes: >
-          Real discovery: UDP-broadcast to port 5555 a 1-byte 0x01 + ASCII
-          "discover"; the reply carries the IP (reversed byte order), "OK" and
-          the device id ("Twinkly_" + 6 uppercase hex from the MAC). Confirm
-          with GET /xled/v1/gestalt.
+          The reply is laid out in protocol_details.discovery_reply: the IP
+          (reversed byte order), "OK" and the device id ("Twinkly_" + 6
+          uppercase hex from the MAC). Confirm with GET /xled/v1/gestalt,
+          whose mac field is the full address and whose device_name is the
+          name the owner set. From xled-docs; the vendor's app 3.34.1 holds
+          the same probe and port.
     identity:
-      stable_keys: ["mac"]
+      stable_keys: ["device_id"]
       display: "device_name"
     static_ip_required: false
 
@@ -220,8 +248,9 @@ device:
         schedule selection across 2.4.23–2.4.29 remain unresolved. See
         protocol_details.wifi_provisioning for complete authenticated bodies.
         Both schedules repeat and XOR the public device MAC, so this is
-        obfuscation rather than access control. Control requires a per-session
-        token obtainable by any client that can reach port 80. The optional
+        obfuscation rather than access control. In the legacy flow, control
+        requires a per-session token obtainable by any client that can reach
+        port 80. The optional
         challenge-response check authenticates the device, not the client.
 
   pairing:
@@ -254,14 +283,25 @@ device:
       /xled/v1/verify with the challenge-response the device returned; the
       8-byte token that comes back goes in X-Auth-Token and expires after
       about four hours (authentication_token_expires_in, typically 14400).
-      Any client that can reach port 80 can do this, so the token proves
-      nothing about who the client is — the optional MAC-keyed check of the
+      On a device using this legacy flow, any client that can reach port 80
+      can do this, so the token proves nothing about who the client is — the optional MAC-keyed check of the
       challenge-response lets the client authenticate the device, not the
       other way round. No cloud and no account take part, so the flow keeps
       working if Twinkly's servers go away. /xled/v1/logout exists but
       xled-docs report it as ineffective; a token simply expires or is
       displaced. Endpoints are in http_endpoints ("Login (get token)",
       "Verify token").
+
+      The vendor's app also has an encrypted mode, seen by static analysis
+      only. It runs a separate handshake with the device over the LAN, under
+      /xled/v2/security/, with signed identities and a Diffie-Hellman key
+      exchange. The unauthenticated gestalt reply can carry
+      compatibility_mode: "enabled", or no such field, means the login and
+      verify flow above; "disabled" means the app uses the encrypted mode.
+      The app describes compatibility mode as being for third-party
+      integrations. The handshake format is not documented here. Which
+      products or firmware use it, and whether /xled/v1/login still works
+      when compatibility mode is disabled, are not established.
 
 http_endpoints:
   - method: "GET"
@@ -319,6 +359,13 @@ http_endpoints:
       content_type: "application/json"
 
 protocol_details:
+  discovery_reply:
+    verification: "reported"
+    layout:
+      - {field: "ip_reversed", offset: 0, length: 4, description: "The device's IPv4 address, last octet first."}
+      - {field: "status", offset: 4, length: 2, description: "ASCII OK, 4f 4b on the wire. xled-docs prints these as 0x79 0x75, which are the decimal values."}
+      - {field: "device_id", offset: 6, description: "ASCII, up to the terminator. Starts with Twinkly_."}
+      - {field: "terminator", length: 1, description: "One zero byte that ends the datagram."}
   realtime:
     verification: "reported"
     udp_port: 7777
@@ -408,6 +455,18 @@ protocol_details:
       xled-docs labels type 1d as the Wi-Fi mode and 08 as unknown. The
       protocol and the vendor's app have it the other way: 08 is the mode, and 1d is
       the security of a network the device hosts itself.
+  firmware_update:
+    verification: "reported"
+    status: "Documented only. Never run by this project, no firmware image is held, and no recovery path from a failed update is known."
+    authentication: "X-Auth-Token from /xled/v1/login + /verify on every request."
+    steps:
+      - "POST the stage 0 image as the raw body to /xled/v1/fw/0/update. The reply carries sha1sum, the SHA-1 of what the device received."
+      - "Two-stage (Generation I) devices only: POST the stage 1 image to /xled/v1/fw/1/update. The reply carries its sha1sum."
+      - "POST the checksums as JSON to /xled/v1/fw/update."
+    checksum_body_two_stage: '{"checksum":{"stage0_sha1sum":"<hex>","stage1_sha1sum":"<hex>"}}'
+    checksum_body_single_stage: '{"checksum":{"stage0_sha1sum":"<hex>"}}'
+    source_conflict: "Content-Type of the image uploads: xled-docs gives application/octet-stream, the vendor's app sends application/json."
+    integrity: "SHA-1 shows only that the upload arrived intact, not who made the image. No signature check was found in the vendor's app; whether the device checks one is unknown."
 
 commands:
   login:

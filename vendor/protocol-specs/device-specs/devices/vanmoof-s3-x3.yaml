@@ -50,8 +50,8 @@ device:
     connection before reading or writing; a name-only match is insufficient.
 
     A client needs the bicycle owner's exported 16-byte encryption key and
-    one-byte user key ID. These are per-owner/per-bicycle secrets, not shared
-    constants. With those already exported, normal BLE operation is local and
+    one-byte user key ID. For provisioned bicycles these are per-owner/
+    per-bicycle secrets, not shared constants. With those already exported, normal BLE operation is local and
     needs no cloud session. Initial key export may require the owner's vendor
     account; this pass did not test whether that service currently issues keys.
 
@@ -88,6 +88,9 @@ device:
           Source: VanMoofKit's service-filtered scan at the pinned commit. Do
           not use an advertised MAC-like name suffix as an identity fixture or
           publish it. No real advertisement or GATT dump was available here.
+          Scan by service UUID rather than by a MAC address taken from the
+          vendor account: the vanmoof-key-export documentation says the stored
+          address can differ from the one the bicycle advertises.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -128,9 +131,22 @@ device:
           provider: "VanMoof account service"
           account_required: true
           local_alternative: "The primary ble_direct method: an already exported owner key and user key ID work entirely locally; the cloud is only an optional initial export route."
-          notes: "Availability was not tested in this pass. Use only the bicycle owner's own account and an owner-controlled exporter."
+          notes: >
+            Reported route, from app static analysis and the vanmoof-key-export
+            source; no login was performed. HTTPS base
+            https://api.vanmoof-api.com/v8: POST /authenticate with HTTP Basic
+            account credentials returns a JSON `token`; GET
+            /getCustomerData?includeBikeDetails with that value as a Bearer
+            token returns the bicycles in `data.bikeDetails`, each with a `key`
+            object holding `encryptionKey` and `userKeyId`. Both requests also
+            carry a fixed application key in an Api-Key header; its value is
+            not reproduced here. Use only the bicycle owner's own account and
+            an owner-controlled exporter.
         steps:
-          - action: "Use an owner-controlled export flow to obtain only this bicycle's encryption key and user key ID; do not publish account tokens, bicycle MAC addresses, frame numbers or keys."
+          - action: "Sign in to the owner's own account at https://api.vanmoof-api.com/v8/authenticate, then request https://api.vanmoof-api.com/v8/getCustomerData?includeBikeDetails and select this bicycle's key object."
+            actor: "client"
+            expect: "The key object contains encryptionKey and userKeyId; stop if either is absent."
+          - action: "Store only this bicycle's encryptionKey and userKeyId from that export; do not publish account tokens, bicycle MAC addresses, frame numbers or keys."
             actor: "user"
             expect: "A 16-byte key and an integer user key ID from 0 through 255 are held in the owner's secret store."
           - action: "Continue with the offline ble_direct route; no cloud connection is needed for subsequent authenticated BLE sessions."
@@ -143,6 +159,11 @@ device:
         Basis: the pinned public clients were reviewed for the bounded local
         protocol, not for a safe factory-reset procedure. The S3/X3 manual
         linked below is an owner guide, not evidence for a BLE reset command.
+        Its eight-second hold of the button under the top tube is a power
+        cycle/restart, after which the bicycle is used as normal; it is not a
+        credential reset. The vendor's separate flow for generating new
+        ownership credentials removes the bicycle from the owner's account and
+        requires the account password. Neither was exercised here.
         Do not substitute a procedure from another VanMoof generation.
     rejoin:
       in_place_supported: true
@@ -157,12 +178,12 @@ device:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device: ["Per-bicycle encryption material and user key associations (exact storage not inspected)"]
       issued_to_client: ["16-byte AES-128 owner encryption key", "one-byte user key ID (0-255)"]
-      notes: "These credentials authorize a physical bicycle. Never embed, log or publish them. Test vectors use an invented sequential key only."
+      notes: "These credentials authorize a physical bicycle. Never embed, log or publish them. Test vectors use an invented sequential key only. The three-digit personal unlock code entered with the handlebar button is a separate credential, set through the vendor app, and the reviewed exporter's summary does not include it."
   pairing:
     required: true
     confidence: "medium"
     security_mode: "app_layer"
-    bonding: "none"
+    bonding: "unknown"
     exclusivity:
       single_connection: "unknown"
       recovery: "Close the vendor app or other BLE client and reconnect; authentication is repeated for every new session. OS-level BLE bonding is not required by the reviewed clients."
@@ -177,7 +198,10 @@ device:
       `required` refers to application-layer owner authentication, not an OS
       Bluetooth bond. The pinned clients do not require BLE pairing before the
       challenge read. Physical pairing/bonding behavior on current firmware is
-      unverified.
+      unverified. A third-party reconstruction of S3/X3 BLE firmware has a
+      ten-entry bond store and a bond-save callback, so bonds can be stored,
+      but no reviewed evidence shows that one is required. Keep an existing
+      phone bond rather than clearing it.
 
 initialization:
   - description: "Dedicated handler only: enumerate the legacy endpoints, read exactly two fresh challenge bytes, authenticate with the owner's key and user key ID, then require a valid authenticated motor-battery read before marking the session authenticated."
@@ -204,7 +228,7 @@ services:
       - uuid: "6acc5502-e631-4069-944d-b8ca7598ad50"
         name: "Owner key index / authentication write"
         properties: ["write"]
-        notes: "Write with response: AES-128-ECB(challenge || 00*14) followed by clear 00 00 00 <user_key_id>, total 20 bytes. Delivery is not authentication; a subsequent authenticated read is mandatory."
+        notes: "Write with response: AES-128-ECB(challenge || 00*14) followed by clear 00 00 00 <user_key_id>, total 20 bytes. The clear suffix is a big-endian uint32 key ID that selects a stored user-key record. In two retained S3/X3 BLE firmware images the bicycle then decrypts the block with that key and compares its first two bytes with the current challenge; a mismatch queues a disconnect, which can follow a successful write response. Delivery is therefore not authentication; a subsequent authenticated read is mandatory."
         verification: "reported"
 
   - uuid: "6acc5520-e631-4069-944d-b8ca7598ad50"
@@ -346,7 +370,22 @@ protocol_details:
   legacy_sx3_crypto:
     algorithm: "AES-128-ECB"
     key: "Exactly 16 bytes supplied by the owner as 32 hexadecimal characters; no IV and no key derivation."
-    padding: "Zero bytes to the next 16-byte boundary. Add no full block when already aligned and never use PKCS#7."
+    padding: >
+      Zero-fill to exactly one 16-byte block; never use PKCS#7. An ordinary
+      write in this spec is 2 challenge bytes, up to 14 command-data bytes and
+      zero fill; add no extra block when all 14 are used. Two retained S3/X3
+      BLE firmware images (1.4.01 and 2.4.01) accept only 16-byte writes on the
+      lock-state and bell-tone characteristics, and also require the lock-state
+      fill to be zero. Multi-block padding is not established.
+    challenge_length_variant: >
+      Reported from app static analysis: the current vendor app also has a
+      CBC-mode variant, chosen when the challenge read returns exactly 16
+      bytes, with IVs taken from the challenge (writes) and its bitwise
+      complement (reads). Its chaining is non-standard and unverified, so no
+      codec is given. Treat a 16-byte challenge as an unsupported variant and
+      stop without writes; reject any other length except 2 as malformed. Both
+      retained BLE firmware images return two bytes. Which bicycles or firmware
+      use the variant is unknown.
     strictness:
       challenge_bytes: 2
       user_key_id_bytes: 1
@@ -356,13 +395,14 @@ protocol_details:
       - "Read a fresh challenge and require len(challenge) == 2."
       - "plaintext = challenge || 00 * 14 (exactly 16 bytes)."
       - "ciphertext = AES-128-ECB-encrypt(owner_key, plaintext), exactly 16 bytes."
-      - "payload = ciphertext || 00 00 00 <user_key_id>, exactly 20 bytes; only the final four bytes are clear."
+      - "payload = ciphertext || 00 00 00 <user_key_id>, exactly 20 bytes; only the final four bytes are clear. They are a big-endian uint32 key ID selecting the stored user-key record."
+      - "Firmware decrypts the block with the selected key and compares its first two bytes with the current challenge. A mismatch queues a disconnect that can arrive after a successful write response, so treat a disconnect here as failed authentication."
       - "Write with response to 6acc5502-e631-4069-944d-b8ca7598ad50, then require a valid authenticated motor-battery read before reporting authentication or enabling controls."
     ordinary_write_steps:
       - "Authenticate first and obtain explicit attended owner confirmation for lock/unlock/bell tone."
       - "Read a NEW two-byte challenge for this write; never reuse the authentication challenge or another command's challenge."
-      - "plaintext = challenge || command_data || zero bytes to the next 16-byte boundary; the two challenge bytes count toward block length."
-      - "Encrypt all plaintext blocks with AES-128-ECB and write the ciphertext with response to the command characteristic. Do not append the authentication suffix."
+      - "plaintext = challenge || command_data || zero bytes, exactly 16 bytes in total; the two challenge bytes count toward the block, leaving at most 14 bytes for command_data."
+      - "Encrypt that single block with AES-128-ECB and write the 16-byte ciphertext with response to the command characteristic. Do not append the authentication suffix."
       - "Read the same characteristic, decrypt and require the intended lock state or bell tone, except that unlock uses the transitional readback state machine below. A write response without valid readback is an unconfirmed operation, not success and not an instruction to retry automatically."
     unlock_readback:
       command_data: "02 (VanMoofKit awaitingUnlock)"
@@ -496,9 +536,17 @@ evidence:
     The retained 25-page S3/X3 FCC user-manual exhibit passed PDF inspection
     in the source research. It identifies the covered models and ordinary owner
     operation; it is not evidence for encryption bytes or a reset command.
+  firmware_review: >
+    A community-redistributed S3/X3 update package contains mainware 1.09.03,
+    BLE applications 1.4.01 and 2.4.01, and BLE bootloader 1.0.1. Offline
+    inspection of both BLE applications found every legacy service and
+    characteristic used here, a two-byte challenge, and the write-length and
+    authentication checks described above. The package is not tied to a
+    bicycle and its signatures were not verified; it does not show what any
+    current bicycle runs.
   open_questions:
     - "A scrubbed GATT dump tying this exact legacy service set to S3/X3 firmware, plus authentication success/failure and readback captures."
-    - "Whether the owner key-export service remains available to each account; older and newer exporter hosts must not be conflated."
+    - "Whether https://api.vanmoof-api.com/v8 still issues keys to each account: authenticated issuance remains untested. The older my.vanmoof.com host did not resolve from the research environment on 2026-11-11."
     - "Current firmware compatibility and whether any units expose both legacy 6acc55 and newer 8e7f1a5x surfaces."
   artifacts:
     - type: "source_review"
@@ -508,7 +556,11 @@ evidence:
     - type: "source_review"
       artifact: "SvenTiigi/VanMoofKit d258b2575115f11ccfcfbcb8ecf6dd3c740c30fc"
       url: "https://github.com/SvenTiigi/VanMoofKit/tree/d258b2575115f11ccfcfbcb8ecf6dd3c740c30fc"
-      description: "Pinned public Swift client and owner-key exporter; reviewed as source, not built on Linux and not hardware-tested here."
+      description: "Pinned public Swift client and owner-key exporter; reviewed as source, not built on Linux and not hardware-tested here. Its exporter defaults to the older my.vanmoof.com host, which did not resolve on 2026-11-11."
+    - type: "source_review"
+      artifact: "computerd36/vanmoof-key-export ca3785057f12804fd97d3aa2d5950a7b2e08d0f2"
+      url: "https://github.com/computerd36/vanmoof-key-export/tree/ca3785057f12804fd97d3aa2d5950a7b2e08d0f2"
+      description: "S3/X3 owner-key exporter for the api.vanmoof-api.com route; source review only, no login run. It prints keys to the terminal and, on a connection failure, retries the older my.vanmoof.com host with the account credentials."
     - type: "vendor_documentation"
       artifact: "VanMoof S3 & X3 user manual, FCC exhibit 5127900, 25 pages"
       url: "https://fccid.co/api/files/s1/2awdq_vm_es3_sec_a_usersmanual_5127900_86012cac9b.pdf"
@@ -516,7 +568,8 @@ evidence:
 
 remaining_unknowns:
   - "Physical unlock encoding and timing: VanMoofKit writes 02 and pymoof's generic setter accepts 00, but no capture resolves the conflict or establishes how long 02 can remain transitional."
-  - "Exact current S3/X3 firmware range carrying the legacy service set; no live bicycle or current GATT dump was available."
+  - "Exact S3/X3 firmware range carrying the legacy service set, and what current bicycles run. BLE applications 1.4.01 and 2.4.01 from a community-redistributed package both define it with a two-byte challenge, but no live bicycle or current GATT dump was available."
+  - "Which bicycles or firmware return a 16-byte challenge and use the vendor app's CBC-mode variant, and how its chaining behaves on hardware; unsupported here."
   - "Authentication acceptance indication beyond a subsequent authenticated read; delivery of the key-index write is not sufficient."
   - "OS-level BLE bonding requirements, notification behavior and connection exclusivity on current firmware."
   - "Owner key-export availability and the lifecycle/revocation of an exported user key ID."
@@ -535,4 +588,4 @@ helpful_urls:
   - title: "VanMoofKit (pinned)"
     url: "https://github.com/SvenTiigi/VanMoofKit/tree/d258b2575115f11ccfcfbcb8ecf6dd3c740c30fc"
     kind: "implementation"
-    description: "Public Swift client and owner-key exporter; independent cross-check for field widths, enums and post-write reads."
+    description: "Public Swift client and owner-key exporter; independent cross-check for field widths, enums and post-write reads. Its exporter defaults to the older my.vanmoof.com host, which did not resolve on 2026-11-11."

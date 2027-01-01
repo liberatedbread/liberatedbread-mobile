@@ -6,7 +6,8 @@
 # speakers, the Wireless Audio 360 / Radiant360 R1, R1 Lite, R3, R5, R6 and
 # R7, the WAM270 "Link Mate", and the multiroom-capable soundbars that the
 # same "Wireless Audio - Multiroom" app drove. Samsung stopped making them
-# around 2017 and the app has not been developed since, but every unit
+# around 2017. The app is still listed (both stores were updated in January
+# 2026), though that does not guarantee support for every model. Every unit
 # serves an unauthenticated HTTP control API on TCP 55001 that needs no
 # account, so the hardware is controllable from the LAN alone.
 #
@@ -30,7 +31,11 @@
 #     (Google Sites), for port and SSDP observations and the 2019 report
 #     that the official app began encrypting its requests.
 #   - Samsung's own community forum and SamMobile (July 2023), for the
-#     boot-loop incident recorded under `cloud` and for the reset procedure.
+#     boot-loop incident recorded under `cloud` and for a secondary report of
+#     the reset procedure.
+#   - Samsung's user manuals for the M7 (WAM750/751), the R5/R3/R1
+#     (WAM5500/3500/1500) and the WAM250 hub, for buttons, ports, network
+#     setup, standby and factory reset.
 #   Only wire-visible command names and argument names are used, never
 #   anything of the vendor app's internal structure. All addresses, MACs and
 #   names below are placeholders.
@@ -65,14 +70,27 @@ device:
       role: "primary"
       platform: "android"
       notes: >
-        The vendor app for setup, grouping and streaming. It has not been
-        developed in years. Owners report it breaking on newer Android
-        releases. Since a 2019 update it is reported to encrypt its own
+        The vendor app for setup, grouping and streaming. It is still on
+        Google Play, and the listing was last updated on 2026-01-05. That
+        does not guarantee support for every model. Owners report it
+        breaking on newer Android releases. Since a 2019 update it is reported to encrypt its own
         requests (see protocol_details.uic_api.encryption). The plain
         requests in this spec are still accepted.
     - name: "Wireless Audio : Multiroom (iOS)"
+      package: "com.samsung.MultiRoom25"
       role: "primary"
       platform: "ios"
+      notes: >
+        Still on the App Store. Version 4167 was released on 2026-01-07.
+        Support for every model is not guaranteed.
+    - name: "Samsung Multiroom (earlier Android app)"
+      package: "com.samsung.roomspeaker"
+      role: "historical"
+      platform: "android"
+      notes: >
+        No longer on Google Play; a mirror lists version 3.2.19. It is a
+        separate package from com.samsung.roomspeaker3, so do not mix their
+        version numbers. Which models it drove is not established.
     - name: "Home Assistant samsungwam custom integration (pywam)"
       role: "alternative"
       platform: "other"
@@ -113,6 +131,15 @@ device:
     `<pwron>on</pwron>` wakes a sleeping unit as part of that command, which
     is how both clients send every setter. `GetPowerStatus` reads the state
     on at least one soundbar.
+
+    The physical controls, per Samsung's manuals: on the R5, R3 and R1, hold
+    the touch area for 5 seconds for standby or 10 seconds for power off, and
+    touch it to turn the speaker back on. Power off also turns off Wi-Fi and
+    Bluetooth, so a powered-off unit should not be reachable on port 55001
+    until someone touches it (an inference, not tested). On the M7, hold Mute
+    for more than 5 seconds for sleep mode. The M7 also sleeps by itself after
+    25 minutes without playback or a button press, or on AUX after 8 hours
+    without a button press, even if music is playing.
   openness:
     status: "undocumented"
     reverse_engineered: true
@@ -207,15 +234,17 @@ device:
     required: true
     confidence: "low"
     notes: >
-      Wi-Fi onboarding was always done through the vendor app, which put the
-      speaker into a setup mode and handed it the network credentials. That
-      exchange is not documented by any source here. Once a unit is on the
-      network it keeps its credentials across power cycles, and the 55001
-      API needs no further setup. Units with an Ethernet port (the WAM270
-      Link Mate and some soundbars) can be wired instead. The earliest Shape
-      speakers could also join a Samsung hub (WAM250) over WPS. That route
-      uses the hub's own network, not the home router, and is listed as
-      historical.
+      Samsung documents Wi-Fi onboarding only through the vendor app, which
+      has the user put the speaker into a setup mode and then hands it the
+      network credentials. That exchange is not documented by any source
+      here. The M7 can also take the credentials from the home router over
+      WPS. Once a unit is on the network it keeps its credentials across
+      power cycles, and the 55001 API needs no further setup. Units with an
+      Ethernet port (the M7, the WAM270 Link Mate and some soundbars) can be
+      wired instead. The R5, R3 and R1 have no Ethernet port. Speakers can
+      also pair with a Samsung hub (WAM250), which is itself wired to the
+      router. That route uses the SPK ADD buttons, not WPS, and is listed as
+      historical because the hub belongs to the discontinued line.
     methods:
       - type: "wired"
         name: "Ethernet (units with a LAN port)"
@@ -223,8 +252,9 @@ device:
         verified: false
         description: >
           Plug in Ethernet and take a DHCP lease. pywam's GetApInfo
-          documentation shows `connectiontype: ethernet` as a real state, so
-          wired units exist; which models have the port is not listed here.
+          documentation shows `connectiontype: ethernet` as a real state.
+          Samsung's manuals show an ETHERNET port on the M7 and none on the
+          R5, R3 or R1. For other models see remaining_unknowns.
         steps:
           - action: "Connect the unit's Ethernet port to the LAN and power it on."
             actor: "user"
@@ -240,55 +270,116 @@ device:
         verified: false
         description: >
           Hold the speaker's Wi-Fi setup button (on the R-series, the SPK
-          ADD / Wi-Fi SETUP button on the underside, for more than five
-          seconds) until it announces that it is ready, then run the
+          ADD / Wi-Fi SETUP button on the underside; on the M7, the WPS/Wi-Fi
+          SETUP button on the back; for more than five seconds) until it
+          signals that it is ready, then run the
           Wireless Audio - Multiroom app's add-speaker flow. The app's
           credential handover to the speaker is not documented, so a
           third-party client cannot replace it yet. `device_ui` records the
-          part that is known, the button. The mechanism behind the app's
-          handover (SoftAP, Wi-Fi Direct or otherwise) is not established.
+          part that is known, the button. In this mode the M7 hosts its own
+          access point, which the M7 manual has the phone join; the `softap`
+          block describes it. What the app then sends over that link is not
+          documented, and whether other models work the same way is not
+          established.
+        softap:
+          ssid_prefix: "[Samsung] M7"
+          open_network: false
+          passphrase_source: "Fixed default, 1234567890 (the M7 manual calls it the default security PIN)"
         steps:
-          - action: "Hold the speaker's SPK ADD / Wi-Fi SETUP button for more than 5 seconds."
+          - action: "Hold the speaker's Wi-Fi setup button (SPK ADD / Wi-Fi SETUP on the R-series, WPS/Wi-Fi SETUP on the M7) for more than 5 seconds."
             actor: "user"
-            expect: "The speaker announces it is ready to connect and its indicator rotates or blinks."
+            expect: "R-series: the speaker announces it is ready to connect and its indicator rotates or blinks. M7: a fast three-note beep, and the indicator stops blinking and turns solid blue."
           - action: "Run the Wireless Audio - Multiroom app's add-speaker flow and give it the home Wi-Fi."
             actor: "user"
             expect: "The speaker joins the LAN and answers GetMainInfo on port 55001."
       - type: "wps"
-        name: "WPS to a Samsung WAM250 hub"
+        name: "WPS to the home router (M7)"
+        role: "alternative"
+        verified: false
+        description: >
+          From Samsung's M7 (WAM750/WAM751) manual. The app screen it
+          describes offers M5 and M7 together, so the M5 is implied. No
+          source here covers the M3, and no source says the R-series supports
+          WPS to a router. The manual opens the vendor app first. Whether the
+          button works without the app is untested. Some routers do not
+          support WPS.
+        steps:
+          - action: "Plug the speaker in and wait for its pairing LED to blink."
+            actor: "user"
+          - action: "Open the Wireless Audio - Multiroom app, say there is no hub, pick M5/M7, then pick WPS."
+            actor: "user"
+          - action: "Press the WPS button on the router."
+            actor: "user"
+          - action: "Press the speaker's WPS/Wi-Fi SETUP button for 1 second. The speaker waits 2 minutes for the router. A hold of more than 5 seconds starts Wi-Fi Setup mode instead."
+            actor: "user"
+            expect: "The speaker makes a sound and its pairing LED stops flashing."
+            timeout_seconds: 120
+      - type: "hub_pairing"
+        name: "Pair with a Samsung WAM250 hub (SPK ADD)"
         role: "historical"
         verified: false
         description: >
-          A hobbyist source says the first Shape speakers joined the WAM250
-          hub's own network with standard WPS. Recorded so nobody mistakes it
-          for a WPS route to the home router. No source says the R-series
-          supports WPS to a router.
+          The hub is wired to the router by Ethernet and the speaker joins the
+          hub. Samsung's M7 and R5/R3/R1 manuals both describe pairing with
+          SPK ADD. An earlier version of this spec, following a hobbyist
+          source, called this WPS; the hub has no WPS button.
         steps:
-          - action: "Press WPS on the hub, then on the speaker."
+          - action: "Connect the hub's ETHERNET SWITCH port to the router with a LAN cable and power the hub on."
             actor: "user"
+          - action: "Press SPK ADD on the back of the hub for 1 second. A 10-second hold selects repeater mode instead."
+            actor: "user"
+            expect: "The hub's pairing indicator blinks."
+          - action: "Press SPK ADD on the speaker for 1 second."
+            actor: "user"
+            expect: "On the M7, the pairing indicator stops flashing and turns solid blue."
     factory_reset:
       applicable: true
-      confidence: "low"
+      confidence: "medium"
       effect: >
         Clears the network settings and returns the speaker to Wi-Fi setup.
         Samsung Korea's support page says it also erases saved streaming
         account logins, song lists and channel favourites.
       procedures:
-        - name: "Volume +/- hold at power-up (R-series)"
+        - name: "Volume - and + hold (R5, R3, R1)"
           verified: false
-          basis: >
-            SamMobile's July 2023 report of Samsung's own guidance during the
-            boot-loop incident, and Samsung's Radiant360 quick setup guide as
-            summarised by search results (hold both volume buttons on the top
-            for about five seconds). Neither was read in full here, and this
-            project has not run the procedure. The Shape M-series and
-            soundbar procedures are not established.
+          applies_to: ["R5 (WAM5500)", "R3 (WAM3500)", "R1 (WAM1500/WAM1501)"]
+          hold_seconds: 5
+          basis: "Samsung's R5/R3/R1 user manual (WAM5500/WAM3500/WAM1500/WAM1501). Not run by this project."
+          description: >
+            The manual has no power-cycle step. SamMobile's July 2023 report
+            of Samsung's guidance during the boot-loop incident gives a
+            variant to try if the plain hold does not take: unplug the
+            speaker, plug it back in, then immediately hold both volume
+            buttons for about 6 seconds. That report was read only at second
+            hand.
           steps:
-            - action: "Unplug the speaker from mains power, then plug it back in."
+            - action: "Press and hold the volume - and volume + buttons on the speaker itself (not a remote) together for 5 seconds."
               actor: "user"
-            - action: "Immediately press and hold the volume up and volume down buttons on the speaker itself (not a remote) for about 6 seconds."
+        - name: "Internet Radio Preset and Mute hold (M7)"
+          verified: false
+          applies_to: ["M7 (WAM750/WAM751)"]
+          basis: "Samsung's M7 (WAM750/WAM751) user manual. Not run by this project."
+          description: "The manual says only that stored information is lost."
+          steps:
+            - action: "Press and hold the Internet Radio Preset and Mute buttons on the top panel together for more than 5 seconds."
               actor: "user"
-              expect: "The speaker starts its reset cycle and comes back in Wi-Fi setup mode."
+              expect: "The touch button blinks twice."
+            - action: "Press and hold the Internet Radio Preset button for more than 5 seconds to reboot the speaker."
+              actor: "user"
+        - name: "Reset hole (WAM250 hub)"
+          verified: false
+          applies_to: ["WAM250 hub"]
+          hold_seconds: 5
+          basis: "Samsung's WAM250 hub manual and the hub section of its M7 manual. Not run by this project."
+          description: "Resets the hub, not the speakers."
+          steps:
+            - action: "Press the button in the hub's RESET hole with a pen tip for 5 seconds."
+              actor: "user"
+              expect: "All of the hub's LEDs begin to flash."
+            - action: "Unplug the hub and plug it back in."
+              actor: "user"
+            - action: "Unplug the speakers and plug them back in so they reconnect to the hub."
+              actor: "user"
     rejoin:
       in_place_supported: false
       requires_factory_reset: false
@@ -296,8 +387,11 @@ device:
         No API call that changes the Wi-Fi network is documented. To move a
         speaker to a new network, put it into Wi-Fi setup with the setup
         button (a factory reset is not needed) and run the vendor app's
-        add-speaker flow again. That makes the dying app a dependency for
-        changing networks, and it is the biggest gap in this spec.
+        add-speaker flow again. The app is still listed (Android listing
+        updated 2026-01-05, iOS version 4167 released 2026-01-07), but support
+        for every model is not guaranteed, and depending on it to change
+        networks is the biggest gap in this spec. The M7's WPS method may
+        avoid the app; that is untested.
     credentials:
       wifi_passphrase_protection: "unknown"
       stored_on_device:
@@ -661,6 +755,16 @@ commands:
     transport: "http"
     method: "GET"
     path: "/UIC?cmd=%3Cname%3EGetPlayStatus%3C/name%3E"
+    returns:
+      - name: "function"
+        type: "string"
+        description: "Current input, e.g. wifi."
+      - name: "submode"
+        type: "string"
+        description: "With function wifi: cp (a streaming service) or dlna."
+      - name: "playstatus"
+        type: "string"
+        description: "Optional: play, pause or stop. A published reply with submode cp omits it. A missing value means unknown, not stopped."
     verification: "reported"
 
   # -- Grouping ---------------------------------------------------------------
@@ -919,6 +1023,16 @@ protocol_details:
         member_mac: "00:00:5e:00:53:51"
       xml: '<pwron>on</pwron><name>SetMultispkGroup</name><p type="cdata" name="name" val="empty"><![CDATA[Kitchen]]></p><p type="dec" name="index" val="1"/><p type="str" name="type" val="main"/><p type="dec" name="spknum" val="2"/><p type="str" name="audiosourcemacaddr" val="00:00:5e:00:53:50"/><p type="cdata" name="audiosourcename" val="empty"><![CDATA[Kitchen]]></p><p type="str" name="audiosourcetype" val="speaker"/><p type="str" name="subspkip" val="192.168.1.51"/><p type="str" name="subspkmacaddr" val="00:00:5e:00:53:51"/>'
     verification: "reported"
+  wam250_hub:
+    spk_add_button:
+      hold_1_s: "Pairing mode (add a speaker)."
+      hold_10_s: "Repeater mode, for a second hub that extends the first. Only one hub can be a repeater."
+    service_port: "For firmware updates only."
+    firmware: >
+      The vendor's Android app package carries a 7,667,712-byte image
+      labelled as hub firmware 2.2.12. That it applies to the WAM250 rests on
+      the label alone.
+    verification: "reported"
   model_names:
     note: >
       Corrects the research note: pywam's table (cross-checked against the R1
@@ -957,19 +1071,20 @@ local_access:
     - "Playing a URL, TuneIn presets, EQ"
     - "State push over a held port-55001 connection"
   not_covered:
-    - "Wi-Fi onboarding and changing networks (vendor app only)"
+    - "Wi-Fi onboarding and changing networks (vendor app; the M7 also has WPS)"
     - "Power off (no command known)"
     - "Firmware updates"
 
 remaining_unknowns:
-  - "How the vendor app hands Wi-Fi credentials to a speaker in setup mode. Without it, moving a speaker to a new network still needs the app."
+  - "How the vendor app hands Wi-Fi credentials to a speaker in setup mode. Without it, moving a speaker to a new network still needs the app, unless WPS turns out to work alone."
+  - "Whether the M7's WPS button joins the home router without the vendor app being open, and whether the M3 has WPS."
   - "A power-off or standby command, and the meaning of PowerStatus powerStatus values. Whether GetPowerStatus exists on the speakers or only on soundbars."
   - "Whether any firmware rejects plain (unencrypted) requests now that the app sends AES-128. Which models and firmware the 2019 encryption report covers."
   - "The reply method for SetTrickMode, and whether next/previous work for streaming services."
   - "Whether port 56001 (pywam, HW-Q90R) is plain HTTP or TLS, and which other soundbars use it."
   - "Which soundbars still answer port 55001 after their SmartThings-era firmware updates."
-  - "Factory reset procedures for the Shape M-series, WAM270 and soundbars. The R-series one is from secondary reports."
-  - "Which models have an Ethernet port."
+  - "Factory reset procedures for the M3, M5, R1 Lite, R6, R7, WAM270 and soundbars. The R5/R3/R1, M7 and WAM250 ones are from Samsung's manuals and have not been run."
+  - "Whether the M3, M5, R1 Lite, R6, R7 and individual soundbars have an Ethernet port."
   - "The SSDP descriptor's exact manufacturer and friendlyName strings for a speaker (the HA integration matches friendlyName 'Samsung Wireless Audio' as one alternative)."
   - "Whether SpkInGroup (act=select) is required before SetMultispkGroup on any model."
   - "The meaning of the speaker's 8001/api/v2 document beyond its device id."
@@ -984,7 +1099,9 @@ evidence:
     GetPowerStatus and GetGroupName. The community research site
     (sites.google.com/view/samsungwirelessaudiomultiroom) for ports 7676,
     8001 and 9197, SSDP types, the 2019 encryption report and the 2019
-    grouping test.
+    grouping test. Samsung's user manuals for the WAM750/WAM751 (M7), the
+    WAM5500/WAM3500/WAM1500 (R5/R3/R1) and the WAM250 hub, for the ports,
+    buttons, network setup, standby and factory reset.
   public_implementation: >
     Strixx76/pywam 0.2.x (src/pywam/client.py, lib/api_call.py,
     lib/http.py, lib/api_response.py, events.py, device.py) and

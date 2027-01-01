@@ -50,7 +50,7 @@ rather than assuming.
 | Item | Value |
 |------|-------|
 | Path | `POST /v3/api/oauth2/token` (on the account host) |
-| Scheme | OAuth2 → bearer token |
+| Scheme | OAuth2 password grant (form POST, password sent as its MD5 hash) → access token, sent on data calls in an HTTP header named `token`, not `Authorization: Bearer` |
 | Credentials | The owner's own NIU app account |
 | Scope | Most data calls also need the scooter's serial number (`sn`) |
 
@@ -63,6 +63,10 @@ rather than assuming.
 | `/v3/motor_data/battery_info` | Battery detail (dual-battery models report per-pack) |
 | `/motoinfo/overallTally` | Lifetime totals |
 | `/v5/track/list/v2` | Ride/track history |
+| `/v5/ble/bleinfo` | The scooter's BLE connection credentials |
+
+The spec lists the rest, including the firmware-update and remote-command endpoints, which
+act on the scooter and should never be called as probes.
 
 Note the mixed versioning: telemetry and listing moved to `v5` while battery detail is
 still `v3`. Both are live — this is the API's actual shape, not a transcription slip.
@@ -86,8 +90,9 @@ The app talks to the scooter directly over BLE when in range. NIU publishes noth
 it, but the spec now records the service and characteristic UUIDs, the frame layout and
 the pairing story from static analysis of the vendor app (not hardware-tested): before the
 link answers, the client runs a two-frame challenge handshake under a per-vehicle AES key,
-and that key is fetched from NIU's cloud (`/v5/smart_key/ble_info`). So BLE is a real
-control channel, but not yet a cloud-free one.
+and that key is fetched from NIU's cloud (`/v5/ble/bleinfo`). So BLE is a real
+control channel, but not yet a cloud-free one. (`/v5/smart_key/ble_info`, named here
+previously, describes paired BLE key fobs and does not return that key.)
 
 Prior work exists on adjacent scooters — Ninebot/Segway's BLE protocol has been reverse
 engineered independently — but nothing transfers without a capture. This is the highest

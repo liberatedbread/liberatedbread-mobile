@@ -68,7 +68,15 @@ device:
     builds were also examined: all four carry the same f151/f154 UUIDs and
     the same Ztest01/Zbleoff frame literals, so they speak the protocol
     below, and the MeasureMate and Ronix builds sit on an older package root
-    with byte-identical protocol constants. No cloud service or OTA/firmware-
+    with byte-identical protocol constants. Two more apps, published under
+    Precaster's own package names rather than Winho's, were examined later by
+    static analysis: com.precaster.measuremate 1.1 (native Android) and
+    com.precaster.measurematev3 1.1.0 (Flutter). Both are called MeasureMate
+    but are separate from the com.winho MeasureMate build above. Both carry
+    the same f151/f154 UUIDs, the same init, Link and measure bytes, and the
+    same Ztest01/Ztest02/Zbleoff literals. That makes six sibling builds
+    examined beside Measure-Up; neither of these two has been recorded
+    against a meter. No cloud service or OTA/firmware-
     update mechanism exists in any build — the protocol is fully local.
 
     Originally desk research: recovered by static analysis of the vendor's
@@ -80,8 +88,11 @@ device:
 
     PROTOCOL SHAPE: a BLE GATT serial-style exchange over two vendor
     characteristics, 0000f151 (write) and 0000f154 (notify), discovered by
-    scanning ALL services after connect — the vendor app never pins a service
-    UUID. HARDWARE: the containing service is 0000f150 after all (the file's
+    scanning ALL services after connect — Measure-Up never pins a service
+    UUID. The two Precaster-published MeasureMate apps do look for f151/f154
+    inside service f150 (static analysis), though the native one also still
+    ships the older all-services search. Matching the characteristics by UUID
+    works either way. HARDWARE: the containing service is 0000f150 after all (the file's
     old numbering guess, confirmed by capture and live enumeration at handles
     0x0050..0x0055), and the meter even advertises it. Payloads are printable
     ASCII frames:
@@ -194,7 +205,10 @@ device:
     model "BT A8105", hardware "A810501", firmware "0001", software "1000",
     serial "00001" — so the radio module is a Precaster platform under the
     Winho app branding (the radio itself is AMICCOM: Bluetooth company id
-    0x00C0 in its version reply, and the 18:7A:93 address prefix), the DI identifies the BLE module rather than the
+    0x00C0 in its version reply, and the 18:7A:93 address prefix; the model
+    string "BT A8105" also matches the part number of AMICCOM's A8105, a
+    2.4 GHz SoC whose datasheet lists BLE peripheral support, though no chip
+    marking has been read), the DI identifies the BLE module rather than the
     meter model, and the serial is not unique-looking. Battery read 100%.
     f151's properties are write AND write-without-response; the working
     clients use write-without-response.
@@ -215,11 +229,16 @@ device:
     the Ztest02 literal, and 0xBB held a live session, so it reads as an
     unfinished draft rather than a sign of a firmware variant.
 
-    IDENTIFICATION: the vendor app scans with NO name or service-UUID filter
-    and shows every BLE peripheral for the user to pick. HARDWARE: the meter
+    IDENTIFICATION: Measure-Up scans with NO name or service-UUID filter
+    and shows every BLE peripheral for the user to pick. The two
+    Precaster-published MeasureMate apps do filter (static analysis): the
+    native one (1.1) on the name "Laser Distance Meter" alone, ignoring case,
+    and the Flutter one (1.1.0) on that name OR service f150. HARDWARE: the meter
     itself advertises plenty — local name "Laser Distance Meter" and the
     16-bit service UUID 0xf150, on a public address — so a replacement client
-    can filter where the vendor app does not.
+    can filter where Measure-Up does not. No examined app requires both the
+    name and the service; requiring both is this spec's choice, from the
+    measured advertisement.
 
   identification:
     local_name_prefix: "Laser Distance Meter"
@@ -232,7 +251,9 @@ device:
       service UUID 0xf150 in the same advertisement (the scan response
       repeats only the name), public address, no manufacturer data. The name is generic Winho-OEM wording, so expect the
       rebadged siblings to advertise it too — treat a match as "a Winho LDM",
-      not "a Johnson LDM330". Post-connect, confirm by the 0000f151/0000f154
+      not "a Johnson LDM330". The two Precaster-published MeasureMate apps
+      look for this same name, which supports that expectation but does not
+      prove it. Post-connect, confirm by the 0000f151/0000f154
       characteristic pair; the "Ztest01" handshake corroborates but is not
       guaranteed to arrive (one live session skipped it).
 
@@ -248,9 +269,11 @@ device:
           require_name_and_service: true
         notes: >
           HARDWARE 2026-08-19: name and advertised service UUID measured live
-          and in the vendor-app capture (the vendor app itself scans
-          unfiltered — these filters are ours). The advertisement
-          carries both, so require both. The name is the OEM platform's generic
+          and in the vendor-app capture. Measure-Up scans unfiltered; two
+          Precaster-published MeasureMate apps do filter, the native one (1.1)
+          on the name alone and the Flutter one (1.1.0) on the name or service
+          f150. Requiring both is this spec's choice, not vendor behaviour:
+          the measured advertisement carries both, so require both. The name is the OEM platform's generic
           string, so rebadged siblings (Starrett, Ronix, ...) likely match
           identically.
     identity:
@@ -283,7 +306,7 @@ device:
         steps:
           - action: "Press and hold the meter's Bluetooth button to enable BLE (per vendor quick-start guide)."
             actor: user
-          - action: "Scan filtering on local name 'Laser Distance Meter' or advertised service 0000f150 (the vendor app scans unfiltered and makes the user pick; the filter is measured, not vendor behaviour)."
+          - action: "Scan filtering on local name 'Laser Distance Meter' or advertised service 0000f150 (Measure-Up scans unfiltered and makes the user pick; two Precaster-published MeasureMate apps filter, the native one on the name alone, the Flutter one on the name or f150). Requiring both is this spec's choice, from the measured advertisement."
             actor: client
           - action: "Connect, discover services, locate characteristics 0000f151 (write) and 0000f154 (notify) across all services."
             actor: client
@@ -417,9 +440,10 @@ services:
       HARDWARE 2026-08-19: confirmed on an LDM330, live and in the vendor-app
       capture — primary service 0xf150 at handles 0x0050..0x0055 (f154 value
       handle 0x0052 with CCCD 0x0053, f151 value handle 0x0055), and the same
-      UUID is advertised. The vendor app still discovers all services and
+      UUID is advertised. Measure-Up still discovers all services and
       matches the two characteristics by UUID, which remains the robust
-      approach across the OEM's siblings. A second, undocumented vendor
+      approach across the OEM's siblings. The two Precaster-published
+      MeasureMate apps look for them inside this service (static analysis). A second, undocumented vendor
       service 0000fff3 (0000fff4 notify + 0000fff5 write/write-without-
       response, handles 0x0060..0x0065) mirrors this one's shape; the vendor
       app never touched it and its purpose is unknown.
@@ -525,6 +549,11 @@ services:
       only and no responses, so it establishes no role or dialect for this
       channel. Do not send the f150 init/measure frames or another product's
       protocol here. The vendor app did not use this service in the capture.
+      Static analysis of the two Precaster-published MeasureMate apps gives no
+      role either: the native one names fff3 but never uses it, and the
+      Flutter one names fff5 as a second write characteristic but looks for it
+      only inside f150, where the LDM330 does not have it, and ignores the
+      result. Neither writes or subscribes here.
     characteristics:
       - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
         name: "Secondary notifications (role unknown)"

@@ -29,6 +29,24 @@ Doorbell), and the UNVR's RTSP server confirmed live — ports 7447 (RTSP) and
 | `streamId` | opaque per-quality token (`rtspAlias`) — it IS the secret, no user/pass on the URL |
 | Get token | paste the Protect-shown URL, or `GET /proxy/protect/api/bootstrap` after a local NVR login → `cameras[].channels[].rtspAlias` where `isRtspEnabled` |
 
+### Official local API (reported, not exercised here)
+
+Ubiquiti's published UniFi Protect API document, version 7.3.70, describes a
+local API at `https://<nvr-ip>/proxy/protect/integration`. It does not say what
+credential the API needs.
+
+| Request | What it does |
+|---------|--------------|
+| `GET /v1/cameras` | Lists cameras with `id`, `mac`, `name`, `type`, `state` and `hasPackageCamera` |
+| `GET /v1/cameras/{id}/rtsps-stream` | Existing RTSPS URLs per quality, `null` where there is none |
+| `POST /v1/cameras/{id}/rtsps-stream` | Creates streams from `{"qualities": ["high", "medium"]}` and returns their URLs |
+| `DELETE /v1/cameras/{id}/rtsps-stream` | Removes the streams named in the required `qualities` query parameter (204) |
+| `GET /v1/cameras/{id}/snapshot` | One JPEG; optional `channel` (`main`/`package`) and `highQuality` (`true`/`false`); 503 if the camera is offline |
+
+Qualities are `high`, `medium`, `low` and, only on cameras whose
+`hasPackageCamera` is true, `package`. The URLs are RTSPS on 7441 only; whether
+their tokens also work on 7447 is untested.
+
 Camera control (PTZ, settings) is out of scope — this is feed + identity only.
 **Admin**: `https://<nvr-ip>/`.
 

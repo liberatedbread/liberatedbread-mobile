@@ -3,8 +3,8 @@
 The header rule (0xa0 signature, command id, 16-bit tag, attribute, size in
 16-bit words) is transcribed here with the standard library only; PyYAML only
 reads the spec. Nothing contacts hardware, and no repository client is
-imported. The tag byte order is unknown, so both orders are built and the spec
-must list both rather than pick one.
+imported. The tag is big-endian, and a reply has its own header with no
+signature byte; both come from static analysis, not a capture.
 """
 
 from pathlib import Path
@@ -33,7 +33,7 @@ def hx(value: str) -> bytes:
     return bytes.fromhex(value)
 
 
-def frame(command_id: int, tag: int, payload: bytes, byteorder: str, attribute: int = 0) -> bytes:
+def frame(command_id: int, tag: int, payload: bytes, attribute: int = 0) -> bytes:
     if len(payload) % 2:
         raise ValueError("payload is counted in 16-bit words")
     words = len(payload) // 2
@@ -41,7 +41,7 @@ def frame(command_id: int, tag: int, payload: bytes, byteorder: str, attribute: 
         raise ValueError("size byte overflow")
     return (
         bytes([SIGNATURE, command_id])
-        + (tag & 0xFFFF).to_bytes(2, byteorder)
+        + (tag & 0xFFFF).to_bytes(2, "big")
         + bytes([attribute, words])
         + payload
     )
@@ -53,30 +53,32 @@ def frame_length(header: bytes) -> int:
     return header[5] * 2 + HEADER_BYTES
 
 
-def test_first_tag_is_0xfeed(control):
+def test_first_tag_is_0xfeee(control):
+    """The counter starts at -275 (0xfeed) but is incremented before it is used."""
     vectors = control["test_vectors"]
-    assert vectors["first_tag_signed"] == -275
+    assert vectors["tag_counter_initial_signed"] == -275
+    assert vectors["first_tag_signed"] == vectors["tag_counter_initial_signed"] + 1
     assert (vectors["first_tag_signed"] & 0xFFFF) == int(vectors["first_tag_unsigned_hex"], 16)
-    assert vectors["first_tag_unsigned_hex"] == "feed"
+    assert vectors["first_tag_unsigned_hex"] == "feee"
 
 
-@pytest.mark.parametrize("order,key", [("big", "frame_hex_if_tag_big_endian"), ("little", "frame_hex_if_tag_little_endian")])
-def test_read_version_frames_in_both_tag_orders(control, order, key):
+def test_read_version_frame(control):
     vector = control["test_vectors"]["read_version_empty_payload"]
     read_version = next(c["id"] for c in control["command_ids"] if c["role"] == "read_version")
-    built = frame(read_version, -275, b"", order)
-    assert built == hx(vector[key])
+    built = frame(read_version, control["test_vectors"]["first_tag_signed"], b"")
+    assert built == hx(vector["frame_hex"]) == hx("a0 01 fe ee 00 00")
+    assert [key for key in vector if key.startswith("frame_hex")] == ["frame_hex"]
     assert len(built) == vector["total_bytes"] == frame_length(built)
 
 
 def test_size_counts_words_not_bytes(control):
     vector = control["test_vectors"]["two_word_payload"]
     payload = hx(vector["payload_hex"])
-    built = frame(vector["command_id"], 0, payload, "big")
+    built = frame(vector["command_id"], 0, payload)
     assert built[5] == vector["size_words"] == len(payload) // 2
     assert frame_length(built) == vector["total_bytes"] == len(built)
     with pytest.raises(ValueError):
-        frame(vector["command_id"], 0, payload + b"\x00", "big")
+        frame(vector["command_id"], 0, payload + b"\x00")
 
 
 def test_max_frame_bytes_matches_size_byte(spec, control):
@@ -110,10 +112,25 @@ def test_persistent_key_write_is_flagged_advanced(control):
     assert "reflash" in write["notes"]
 
 
-def test_no_unknown_tag_order_is_asserted(spec, control):
-    header = {f["field"]: f for f in control["request_header"]}
-    assert "not established" in header["tag"]["notes"]
-    assert "not established" in spec["bluetooth_classic"]["serial"]["framing"]["notes"]
+def test_tag_is_big_endian_in_both_headers(control):
+    request = {f["field"]: f for f in control["request_header"]}
+    reply = {f["field"]: f for f in control["reply"]["fields"]}
+    for tag, offset in ((request["tag"], 2), (reply["tag"], 0)):
+        assert (tag["offset"], tag["size"], tag["endianness"]) == (offset, 2, "big")
+
+
+def test_reply_header_has_no_signature(spec, control):
+    """A client that waits for 0xa0 in a reply would reject every real unit."""
+    offsets = {f["field"]: f["offset"] for f in control["reply"]["fields"]}
+    assert offsets == {
+        "tag": 0,
+        "command_id": 2,
+        "result_code": 3,
+        "attribute": 4,
+        "size_words": 5,
+        "payload": HEADER_BYTES,
+    }
+    assert "rx_start_bytes" not in spec["bluetooth_classic"]["serial"]["framing"]
 
 
 def test_identify_only_until_a_capture_exists(spec):

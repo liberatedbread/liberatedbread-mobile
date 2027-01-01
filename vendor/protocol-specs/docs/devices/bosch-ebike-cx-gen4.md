@@ -9,7 +9,7 @@
 
 Bosch is the most closed mainstream e-bike system, and the one that most often stops a
 repair café dead. Diagnostics, error-code detail, component pairing and firmware updates
-run through Bosch's dealer tooling and the **eBike Flow** app; an independent workshop
+run through Bosch's dealer tooling and the **eBike Connect** app; an independent workshop
 without dealer access can frequently see *that* a bike has faulted but not *why*, and
 cannot re-pair a replaced component. That is precisely the dependency this project exists
 to document.

@@ -9,7 +9,7 @@
 
 Bluetooth bulbs, light strips and a candle that use Revogi's Delite app: LTB012 and
 LTB211 bulbs, LTB210 and LTB010 strips, and the LTB006 candle. Some were sold under
-the Satechi name. They need no account, hub or pairing.
+the Satechi name. They need no account or hub, and the Android app starts no pairing itself.
 
 ## Initial Setup
 
@@ -28,7 +28,9 @@ If a light goes off whenever you disconnect, the app's proximity setting is prob
 
 ## Pairing
 
-None. Anyone in range can control the light.
+The Android app starts none, and it uses no key or password, so expect anyone in range
+to be able to control the light. Revogi's iOS help mentions a system pairing request, so
+some lights or phones may ask for one; that was not tested.
 
 ## Protocol Summary
 

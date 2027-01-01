@@ -15,15 +15,17 @@ duration. The phone app read these values over Bluetooth and synced them to
 the vendor cloud.
 
 Smart & Blue went into receivership in July 2025, and the court converted
-that to judicial liquidation on 2026-06-02. The app and cloud now have no
-maintainer. The head itself never needed either: every reading in this spec
+that to judicial liquidation on 2026-06-02. A separate app, Hydrao Eco, was
+still being released on 2026-05-26, shortly before that order; its future
+support is unknown. The head itself never needed an app or the cloud: every reading in this spec
 comes from an unbonded GATT read.
 
-The byte layouts come from three community projects that worked against real
+The measurement layouts come from three community projects that worked against real
 hardware: the `adizanni/hydrao` Home Assistant integration (tested on an
 Aloe), the `kamaradclimber/hydrao-dump` capture dissector, and a Jeedom BLEA
-module plus gatttool reads posted to the Jeedom forum. The GATT table and
-role names come from static analysis of the vendor app 1.7.3.
+module plus gatttool reads posted to the Jeedom forum. The GATT table, role
+names, and the history, control and firmware-update layouts come from static
+analysis of the vendor app 1.7.3 and have not been tried on hardware.
 `tests/test_hydrao_smart_shower_spec.py` checks an independent decoder
 against the spec's vectors.
 
@@ -37,7 +39,7 @@ against the spec's vectors.
 | Category / hierarchy | `sensor` + `["measurement", "other"]` |
 | Firmware strings seen | `20180413`, `20181118`, `20200403`, `20210427` (Aloe/Yucca) |
 | Hardware version seen | 8 (Aloe) |
-| Companion app | HYDRAO (`com.smartandblue.hydrao`). It is not needed |
+| Companion app | HYDRAO (`com.smartandblue.hydrao`); later, Hydrao Eco (`com.hydrao.offlineB2c`). Neither is needed |
 
 ## Initial Setup
 
@@ -55,8 +57,9 @@ connection drops. That is the normal end of a session, not an error. Keep the
 last values you read, because they cannot be read once the head is off.
 
 **Factory reset**: Unknown. The head has no buttons. The app's attribute
-table has two reset-related write characteristics (`ca1f`, `ca25`), but their
-payloads and effects are unknown, so leave them alone.
+table has two reset-related write characteristics. It writes `ca1f` only to
+restart the head for a firmware update, and never writes `ca25`. Whether
+either clears anything is unknown, so leave them alone.
 
 **Rebinding**: There is no bond or network binding. A new client connects the
 next time water runs, and the old phone is not needed.
@@ -93,10 +96,16 @@ devices advertise, the spec does not list it as an identification UUID; the
 | `00002a26-0000-1000-8000-00805f9b34fb` | Firmware revision | ASCII date code, e.g. `20181118` |
 | `0000ca24-0000-1000-8000-00805f9b34fb` | Hardware version | `u16` |
 | `0000ca28-0000-1000-8000-00805f9b34fb` | Device ID | 12 bytes; three byte-reversed 4-byte groups, hex, hyphen-joined |
-| `0000ca21`/`ca22`/`ca23` | History index / request / record | Unknown |
-| `0000ca27`, `0000ca30` | Turbine voltage, calibration | Unknown. Do not write calibration |
-| `0000ca1e`, `ca1f`, `ca20`, `ca25` | OTA request, reset ×2, end shower | Payloads unknown |
-| `8a97f7c0-8506-11e3-baa7-0800200c9a66` | OTA service (CSR uEnergy family) | Update path only; the head advertises as `OTAServiceMgr` while updating |
+| `0000ca21-0000-1000-8000-00805f9b34fb` | History index range | `u16` oldest index, `u16` newest index |
+| `0000ca22-0000-1000-8000-00805f9b34fb` | History request (W) | `u16` index of the shower to fetch |
+| `0000ca23-0000-1000-8000-00805f9b34fb` | History record | `u16` index, `u16` volume L; more bytes may follow |
+| `0000ca27-0000-1000-8000-00805f9b34fb` | Turbine voltage | Unknown |
+| `0000ca30-0000-1000-8000-00805f9b34fb` | Calibration | `u16`, unit unknown. Do not write it |
+| `0000ca20-0000-1000-8000-00805f9b34fb` | End shower (W) | One byte `01` |
+| `0000ca1e-0000-1000-8000-00805f9b34fb` | OTA request | One byte `00`, followed by `00` to `ca1f` |
+| `0000ca1f-0000-1000-8000-00805f9b34fb` | Restart after the OTA request (W) | One byte `00` |
+| `0000ca25-0000-1000-8000-00805f9b34fb` | Reset (W) | Payload unknown |
+| `8a97f7c0-8506-11e3-baa7-0800200c9a66` | OTA service | Update path only, not a CSR mechanism as this page once said; the head advertises as `OTAServiceMgr` while updating |
 
 **The rolling total is not a lifetime meter.** It sums the last N showers,
 where N is a setting made in the app, so it can go down. Do not feed it to
@@ -112,10 +121,10 @@ raw / 2.
 
 **Handles.** Some community tools address attributes by ATT handle rather
 than by UUID: `0x0012` volumes, `0x0020` thresholds, `0x001a` temperature,
-`0x000e` firmware, `0x0032` hardware, `0x0010` device ID, `0x001e` flow. Only
-the volumes handle is tied to its UUID by two sources. The other pairings
-rest on the app's role names and value shapes and are marked as hypotheses
-in the YAML.
+`0x000e` firmware, `0x0032` hardware, `0x0010` device ID, `0x001e` flow. The
+thresholds, hardware and device ID handles are paired with their UUIDs
+because the app uses the same layouts by UUID. The temperature pairing is
+still a hypothesis, and the flow handle has no known UUID.
 
 ### Commands
 
@@ -134,14 +143,23 @@ decodes as 8 L green, 16 L blue, 24 L magenta and 32 L red. To change the
 first threshold to 10 L, write
 `0a 00 ff 00 10 00 00 ff 18 ff 00 ff 20 ff 00 00`.
 
-The byte layout comes from a community client that wrote it. That the layout
-belongs to `ca1d` (the client used handle `0x0020`) is inferred, so the
-command is graded `hypothesis`.
+A community client wrote this layout at handle `0x0020`, and the vendor app
+writes the same layout to `ca1d` by UUID. The command keeps its cautious
+`hypothesis` grade because this project has not replayed it.
+
+## Firmware update
+
+Four firmware images (Intel HEX, Arm Cortex-M, linked at `0x08003000`) ship
+inside the vendor app 1.7.3: `20160126`, `20160920`, `20170201` and
+`20180413`. The app only ever sends the first. Which models each one fits is
+not established, and the later versions seen on Aloe units are not included.
+The YAML describes the block protocol as read from the app. Nobody has
+replayed it, and closing the tap cuts power in the middle of an update.
 
 ## Not covered
 
-- **History download** (`ca21`–`ca23`). The record format is unknown, and no
-  public client implements it.
+- **History download** (`ca21`–`ca23`). The layouts above come from the app
+  alone. No public client implements it, so the spec declares no command.
 - **Water flow.** The dissector decodes a `u16` / 100 L/min at handle
   `0x001e`. Its UUID is not established, so the spec declares no entity for
   it.

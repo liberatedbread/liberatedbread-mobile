@@ -31,20 +31,24 @@ device:
     fe ef c0 a2 c0 01 00 c1 sets unit g (0xC0 + 0x01 + 0x00 = 0xC1).
 
     Commands (client to scale): 0xC0 set unit (1-byte enum), 0xC1 tare
-    (payload 00), 0xC2 sync food/nutrition (36 bytes: 12 u16BE values scaled
-    x10 — kcal, kcal-from-fat, fat, sat-fat, trans-fat, cholesterol, sodium,
-    potassium, carbs, fiber, sugars, protein), 0xC3 query region, 0xC4 set
-    backlight/auto-off timeout (1 byte seconds; app offers 30/45/60/120,
+    (payload 00; 01 clears the tare), 0xC2 sync food/nutrition (36 bytes: 12
+    unsigned 24-bit big-endian values, each scaled x10 — kcal,
+    kcal-from-fat, fat, sat-fat, trans-fat, cholesterol, sodium, potassium,
+    carbs, fiber, sugars, protein), 0xC3 query region (empty payload, so the
+    frame is fe ef c0 a2 c3 00 c3 — computed from the framing rule, not
+    captured), 0xC4 set display backlight timeout (1 byte seconds; app offers 30/45/60/120,
     default 120), 0xE5 set weight mode (APK constant in ESN00Command; no
     frame builder found — app-defined, unexercised). Reports (scale to
     client): 0xD0 weight (payload: sign u8 — 1 = negative, weight u16BE
-    scaled x10: 0.1 g in gram mode, scaling for other display units
-    unverified per hertzg's capture notes, unit u8, stable u8 — streamed
-    continuously),
+    whose scale depends on the unit byte: 0.1 g or 0.1 ml for units 0, 2 and
+    4; 0.01 oz or 0.01 fl'oz for units 1, 3, 5 and 6, with lb:oz carrying
+    total ounces; unit u8, stable u8 — streamed continuously),
     0xD1 unit state, 0xD2 battery (value / 10 V; app flags low at 2.4 V or
-    less), 0xD3 tare state, 0xD4 region (1 = US; gates fl'oz unit
-    availability), 0xD5 auto-off state, 0xE0 overflow ("Err", max 5000 g per
-    the manual), 0xE2 low voltage, 0xE4 item-on-scale. Unit enum: 0=g,
+    less), 0xD3 tare state (00 = tare active), 0xD4 region (payload 1 =
+    US; the app hides both fl'oz units on US scales and offers them on all
+    others), 0xD5 auto-off state, 0xE0 overflow ("Err", max 5000 g per the
+    manual; payload 00 = overflow active, 01 = cleared), 0xE2 low voltage,
+    0xE4 item-on-scale. Unit enum: 0=g,
     1=lb:oz, 2=ml(water), 3=fl'oz(water), 4=ml(milk), 5=fl'oz(milk), 6=oz.
 
     A working MIT-licensed parser/serializer is published as the npm package
@@ -92,7 +96,7 @@ device:
             actor: client
           - action: "Subscribe to report characteristic 0x2C12 on service 0x1910."
             actor: client
-            expect: "Weight reports (type 0xD0: sign u8 — 1 = negative, weight u16BE scaled x10, unit u8, stable u8) stream as the load changes."
+            expect: "Weight reports (type 0xD0: sign u8 — 1 = negative, weight u16BE, unit u8, stable u8) stream as the load changes. The weight scale depends on the unit byte: 0.1 g or ml, 0.01 oz or fl'oz."
     factory_reset:
       applicable: true
       confidence: low
@@ -163,7 +167,7 @@ services:
         properties: ["read"]
       - uuid: "00002c11-0000-1000-8000-00805f9b34fb"
         name: "Command Write"
-        notes: "Command writes: 0xC0 set unit, 0xC1 tare, 0xC2 sync nutrition (36 B), 0xC3 query region, 0xC4 backlight/auto-off timeout, 0xE5 set weight mode (APK constant, no builder found)."
+        notes: "Command writes: 0xC0 set unit, 0xC1 tare, 0xC2 sync nutrition (36 B: 12 x uint24 BE), 0xC3 query region, 0xC4 display backlight timeout, 0xE5 set weight mode (APK constant, no builder found)."
         properties: ["write", "write_without_response"]
       - uuid: "00002c12-0000-1000-8000-00805f9b34fb"
         name: "Scale Report"
@@ -183,16 +187,68 @@ protocol_details:
         type: 0xd0
         fields:
           - {name: "negative", offset: 0, length: 1, type: "uint8", notes: "1 = negative, 0 = nonnegative."}
-          - {name: "weight_raw", offset: 1, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "g", notes: "0.1 g units in gram mode; other display-unit scaling is unresolved."}
+          - {name: "weight_raw", offset: 1, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "g", notes: "The scale and unit declared here apply to gram mode (unit 0). For every other unit byte use scale_by_unit."}
           - {name: "unit", offset: 3, length: 1, type: "uint8"}
           - {name: "stable", offset: 4, length: 1, type: "uint8"}
+        scale_by_unit:
+          "0": {display_unit: "g", scale: 0.1, unit: "g"}
+          "1": {display_unit: "lb:oz", scale: 0.01, unit: "oz", notes: "Raw is total ounces, not pounds plus ounces; the client splits it (16 oz = 1 lb)."}
+          "2": {display_unit: "ml (water)", scale: 0.1, unit: "ml"}
+          "3": {display_unit: "fl'oz (water)", scale: 0.01, unit: "fl oz"}
+          "4": {display_unit: "ml (milk)", scale: 0.1, unit: "ml"}
+          "5": {display_unit: "fl'oz (milk)", scale: 0.01, unit: "fl oz"}
+          "6": {display_unit: "oz", scale: 0.01, unit: "oz"}
+        scale_basis: >
+          Static analysis of the VeSync app's weight formatter, which agrees
+          with hertzg/metekcity's recorded measurement samples.
+        example_payloads:
+          - {payload_hex: "00 11 94 00 01", meaning: "450 g, stable"}
+          - {payload_hex: "00 0e e2 01 01", meaning: "38.1 oz total = 2 lb 6.1 oz, stable"}
+      tare_state:
+        type: 0xd3
+        semantics: "1-byte payload: 00 = tare active, 01 = tare not active."
+        active_frame_hex: "fe ef c0 a2 d3 01 00 d4"
+        inactive_frame_hex: "fe ef c0 a2 d3 01 01 d5"
+      auto_off_state:
+        type: 0xd5
+        semantics: >
+          2-byte payload: the first byte is unknown (0x01 in the one published
+          sample), the second is the timeout in seconds. Reading the pair as
+          one uint16 gives 376 for that sample instead of 120.
+        example_frame_hex: "fe ef c0 a2 d5 02 01 78 50"
+        example_seconds: 120
+      overflow:
+        type: 0xe0
+        semantics: >
+          1-byte payload: 00 = overflow active, 01 = overflow cleared. This
+          type is a fault only when the payload is 00; a client that alarms on
+          the type alone reads the "cleared" report as a new fault.
+        active_frame_hex: "fe ef c0 a2 e0 01 00 e1"
+        cleared_frame_hex: "fe ef c0 a2 e0 01 01 e2"
       item_state:
         type: 0xe4
         semantics: "Normal ITEM_STATE report, not a fault. Hardware-captured payload 00 means item present/on scale; payload 01 means item absent/off scale."
         present_frame_hex: "fe ef c0 a2 e4 01 00 e5"
         absent_frame_hex: "fe ef c0 a2 e4 01 01 e6"
       non_weight_fault_types: [0xe0, 0xe2]
-      battery_note: "Type 0xd2 is a separate battery report; its payload width is not declared here."
+      battery_note: "Type 0xd2 is a separate battery report. The vendor app reads one unsigned byte at payload offset 0, 0.1 V per count, and flags low battery at 2.4 V or less. Static analysis only; the total payload length has not been observed."
+    commands:
+      tare:
+        type: 0xc1
+        semantics: >
+          1-byte payload: 00 = tare, 01 = clear tare. The clear form comes from
+          hertzg/metekcity alone; the vendor app only ever sends 00.
+        tare_frame_hex: "fe ef c0 a2 c1 01 00 c2"
+        clear_frame_hex: "fe ef c0 a2 c1 01 01 c3"
+      set_timeout:
+        type: 0xc4
+        semantics: >
+          1-byte payload, seconds. The vendor app treats this as the display
+          backlight timeout, and the manual lists that (30-120 seconds,
+          adjustable in the app) separately from the scale's own 120-second
+          auto-off, so do not present it as setting when the scale powers down.
+        example_frame_hex: "fe ef c0 a2 c4 01 78 3d"
+        example_seconds: 120
     set_unit_gram_vector:
       frame_hex: "fe ef c0 a2 c0 01 00 c1"
       payload_length: 1
@@ -211,7 +267,7 @@ helpful_urls:
     description: >-
       Home Assistant (HACS) BLE integration for Etekcity fitness scales (ESF-551; ESF24 in beta) —
       same vendor family, decoding their advertisements locally over an active-connect path. It does
-      not decode the ESN00 kitchen-scale broadcast format this spec documents.
+      not decode the ESN00 kitchen-scale GATT notification protocol this spec documents.
   - title: "Hacking a BLE kitchen scale"
     url: "https://dev.to/hertzg/hacking-ble-kitchen-scale-55io"
     description: "hertzg's write-up of that reverse engineering."

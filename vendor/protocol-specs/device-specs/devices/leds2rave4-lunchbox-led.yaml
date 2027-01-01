@@ -119,7 +119,10 @@ device:
     service_uuids:
       - "0000ff20-0000-1000-8000-00805f9b34fb"
     notes: >
-      The SP107E and SP110E are known by name only. 0xFFE0 is the serial service
+      The SP107E and SP110E are known by name only. UniLED also associates
+      manufacturer IDs 0 and 21301 (0x5335) with the SP107E, but that is low
+      confidence, no payload is recorded here, and ID 0 is far too common.
+      Never match on either. 0xFFE0 is the serial service
       of countless unrelated modules, and a bare "SP1" would claim the SP105E,
       which speaks another protocol (sp105e-magic-led).
   discovery:
@@ -213,7 +216,7 @@ device:
   variants:
     - model: "SP107E"
       identification:
-        local_name_prefix: "SP107e"
+        local_name_prefix: "SP107E"
         service_uuids:
           - "0000ffe0-0000-1000-8000-00805f9b34fb"
     - model: "SP110E"
@@ -225,6 +228,10 @@ device:
         local_name_prefixes: ["LBXDRMSKIN_LED_", "SpotLED_"]
         service_uuids:
           - "0000ff20-0000-1000-8000-00805f9b34fb"
+      notes: >
+        The vendor's setup guide gives 64x16 for the Dream LED Skin 2.0, which
+        advertises as LBXDRMSKIN_LED_. The SpotLED_ unit tested here was 96x16.
+        Do not infer the size from the name: query DisplayInfo.
 
 services:
   # SP107E / SP110E — 4-byte fixed command frame
@@ -236,7 +243,9 @@ services:
         properties: ["write", "notify"]
         notes: >
           Fixed 4-byte command frame [d0, d1, d2, cmd_byte]; no length prefix,
-          no checksum. Notifications (e.g. check_device's 15-byte reply) arrive
+          no checksum. Rename is the one exception: the name follows the four
+          bytes (protocol_details.spled_controllers.rename_frame).
+          Notifications (e.g. check_device's 15-byte reply) arrive
           on this same characteristic. Confidence: core opcodes HIGH, others MEDIUM.
           SP110E hardware uses this same service/characteristic with its own
           4-byte opcode set (mbullington sp110e.md gist: "My device's service id
@@ -250,15 +259,19 @@ services:
           sp107e_check_device:
             description: "SP107E: probe/handshake (cmd 0x01). The 15-byte reply starts with a key byte worked out from d0-d2; see protocol_details.spled_controllers."
             value: [0x00, 0x00, 0x00, 0x01]
+            verification: "reported"
           sp107e_power_on:
             description: "SP107E: Turn on (cmd 0xAA)"
             value: [0x00, 0x00, 0x00, 0xAA]
+            verification: "reported"
           sp107e_power_off:
             description: "SP107E: Turn off (cmd 0xBB)"
             value: [0x00, 0x00, 0x00, 0xBB]
+            verification: "reported"
           sp107e_set_color:
             description: "SP107E: Set static RGB colour (cmd 0x0C — NOT 0x04; 0x04 is SET_RGB_SEQ colour order and would reprogram the chip's RGB sequence)"
             template: ["{red}", "{green}", "{blue}", 0x0C]
+            verification: "reported"
             parameters:
               red:
                 type: "uint8"
@@ -273,24 +286,27 @@ services:
                 min: 0
                 max: 255
           sp107e_set_brightness:
-            description: "SP107E: Set brightness (secondary source, verify)"
+            description: "SP107E: Set brightness (from the vendor app, not tested on hardware)"
             template: ["{level}", 0x00, 0x00, 0x0A]
+            verification: "reported"
             parameters:
               level:
                 type: "uint8"
                 min: 0
                 max: 255
           sp107e_set_effect:
-            description: "SP107E: Set effect 0x01-0xB4 dynamic, 0xB5 static (secondary source, verify)"
+            description: "SP107E: Set effect. 1-180 dynamic, 181 static, 190-207 strip music, 220-249 matrix music. The music bases 190 and 220 are from the vendor app, the ends of those ranges from UniLED; not tested on hardware."
             template: ["{mode}", 0x00, 0x00, 0x08]
+            verification: "reported"
             parameters:
               mode:
                 type: "uint8"
                 min: 0
                 max: 249
           sp107e_status_query:
-            description: "SP107E: Query status, returns 26 bytes in 2 packets (secondary source, verify)"
+            description: "SP107E: Query status, returns 26 bytes in 2 packets (from the vendor app, not tested on hardware)"
             value: [0x00, 0x00, 0x00, 0x02]
+            verification: "reported"
           sp107e_set_speed:
             description: "SP107E: Set effect speed, 1-186"
             template: ["{speed}", 0x00, 0x00, 0x09]
@@ -305,14 +321,17 @@ services:
             value: [0x01, 0xB7, 0xE3, 0xD5]
             verification: "reported"
           sp110e_power_on:
-            description: "SP110E: Turn on (secondary source, verify)"
+            description: "SP110E: Turn on (from the vendor app, not tested on hardware)"
             value: [0x00, 0x00, 0x00, 0xAA]
+            verification: "reported"
           sp110e_power_off:
-            description: "SP110E: Turn off (secondary source, verify)"
+            description: "SP110E: Turn off (from the vendor app, not tested on hardware)"
             value: [0x00, 0x00, 0x00, 0xAB]
+            verification: "reported"
           sp110e_set_color:
-            description: "SP110E: Set static RGB colour (secondary source, verify)"
+            description: "SP110E: Set static RGB colour (from the vendor app, not tested on hardware)"
             template: ["{red}", "{green}", "{blue}", 0x1E]
+            verification: "reported"
             parameters:
               red:
                 type: "uint8"
@@ -327,32 +346,36 @@ services:
                 min: 0
                 max: 255
           sp110e_set_brightness:
-            description: "SP110E: Set brightness 0x00-0xFF (secondary source, verify)"
+            description: "SP110E: Set brightness 0x00-0xFF (from the vendor app, not tested on hardware)"
             template: ["{level}", 0x00, 0x00, 0x2A]
+            verification: "reported"
             parameters:
               level:
                 type: "uint8"
                 min: 0
                 max: 255
           sp110e_set_effect:
-            description: "SP110E: Set effect 0x01-0x78 dynamic, 0x79 static (secondary source, verify)"
+            description: "SP110E: Set effect 0x01-0x78 dynamic, 0x79 static (from the vendor app, not tested on hardware)"
             template: ["{mode}", 0x00, 0x00, 0x2C]
+            verification: "reported"
             parameters:
               mode:
                 type: "uint8"
                 min: 0
                 max: 121
           sp110e_set_speed:
-            description: "SP110E: Set animation speed 0x00-0xFF (secondary source, verify)"
+            description: "SP110E: Set animation speed 0x00-0xFF (from the vendor app, not tested on hardware)"
             template: ["{speed}", 0x00, 0x00, 0x03]
+            verification: "reported"
             parameters:
               speed:
                 type: "uint8"
                 min: 0
                 max: 255
           sp110e_status_query:
-            description: "SP110E: Query device status, returns 12 bytes (secondary source, verify)"
+            description: "SP110E: Query device status, returns 12 bytes (from the vendor app, not tested on hardware)"
             value: [0x00, 0x00, 0x00, 0x10]
+            verification: "reported"
 
   # SPOTLED matrix panel — framed transport (len + cmdID + serial + content + 1-byte sum)
   - uuid: "0000ff20-0000-1000-8000-00805f9b34fb"
@@ -503,13 +526,14 @@ entities:
   - platform: "light"
     name: "LED Strip"
     variants: ["SP107E"]
-    features: ["brightness", "color"]
+    features: ["brightness", "color", "effect"]
     state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
     commands:
       turn_on: "sp107e_power_on"
       turn_off: "sp107e_power_off"
       set_color: "sp107e_set_color"
       set_brightness: "sp107e_set_brightness"
+      set_effect: "sp107e_set_effect"
   - platform: "light"
     name: "LED Strip"
     variants: ["SP110E"]
@@ -524,7 +548,7 @@ entities:
     notes: >
       SP110E dialect of the same 0xFFE1 channel — the two variants share the
       characteristic but not the opcode set, hence the per-variant entities.
-      All sp110e_* opcodes are secondary-source; verify on hardware.
+      All sp110e_* opcodes are from the vendor app and not tested on hardware.
 
 protocol_details:
   spled_controllers:
@@ -586,10 +610,29 @@ protocol_details:
         packet_hex: "05795064170101e00a141e28"
         expected: { power: 5, mode: 121, speed: 80, brightness: 100, ic_model: 23, rgb_order: 1, led_count: 480, white_brightness: 40 }
     setup_opcodes:
-      notes: "These change how the controller drives the LEDs. A wrong value scrambles the picture until it is set back, so they are listed here and not as commands."
-      sp107e: { rgb_order: 0x04 }
+      notes: "These change how the controller drives the LEDs. A wrong value scrambles the picture, and the vendor guide for the Dream LED Skin v1 (GRB colour order, WS2811 chipset) warns that other colour-order or chipset settings may damage the LEDs. It says to disconnect the matrix from the controller before changing them. So they are listed here and not as commands."
+      sp107e:
+        rgb_order: 0x04
+        ic_model: 0x05
+        segments_pixels: 0x06
+        segments_pixels_payload: "[segments, pixels_per_segment, any]. The app allows at most 64 segments, 150 pixels per segment and 960 pixels in total."
       sp110e: { rgb_order: 0x3C, ic_model: 0x1C, led_count: 0x2D }
-    other_sp110e_opcodes: { white_brightness: 0x69, auto_cycle: 0x06 }
+    other_sp107e_opcodes:
+      rename: { opcode: 0x03, payload: "Variable length; see rename_frame" }
+      white_brightness: { opcode: 0x0B, payload: "[level 0-255, any, any]" }
+      auto_dynamic: { opcode: 0x0D, payload: "[1 on / 0 off, any, any]" }
+      strip_music_color: { opcode: 0x0E, payload: "[red, green, blue]" }
+      auto_strip: { opcode: 0x0F, payload: "[1 on / 0 off, any, any]" }
+      matrix_column_color: { opcode: 0x10, payload: "[red, green, blue]" }
+      matrix_dot_color: { opcode: 0x11, payload: "[red, green, blue]" }
+      auto_matrix: { opcode: 0x12, payload: "[1 on / 0 off, any, any]" }
+      music_gain: { opcode: 0x13, payload: "[gain, any, any]. The app sends 0-255; UniLED stops at 165." }
+    other_sp110e_opcodes: { white_brightness: 0x69, auto_cycle: 0x06, rename: 0xBB }
+    rename_frame:
+      layout: "[name_length, 0x00, 0x00, opcode, name bytes...]"
+      sp107e: { opcode: 0x03 }
+      sp110e: { opcode: 0xBB, max_name_length: 10 }
+      notes: "The 10-character limit is the vendor app's. 0xBB is rename on the SP110E but power-off on the SP107E, so never mix the two command sets: the SP107E power-off frame reaches an SP110E as a rename with a zero-length name, and what that does is unknown."
 
 remaining_unknowns:
   - "SP107E and SP110E commands remain source-derived; no live capture verifies their characteristic properties, check replies or status layouts."

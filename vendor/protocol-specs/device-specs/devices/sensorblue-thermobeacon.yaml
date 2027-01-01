@@ -48,7 +48,18 @@ device:
     deliberately absent. The passive 0000fff0 advertisement filter is not evidence
     that this spec can download history or change settings. Integration is
     identify_only until a real handler implements manual selection, compound
-    verification and measurement decoding.
+    verification and measurement decoding. For disambiguation only (static
+    analysis of Sensor Blue 3.8.3, not checked on hardware), the vendor app's
+    connected service is 0000ffe0-0000-1000-8000-00805f9b34fb, with notifications
+    on 0000fff3-0000-1000-8000-00805f9b34fb and writes to
+    0000fff5-0000-1000-8000-00805f9b34fb. It is not the advertised fff0 UUID and
+    is not a matcher here.
+
+    Manufacturer claims from the WS07 user guide, for WS07 only and not measured
+    here: one CR2477 cell lasting about 365 days; range -20 to 65 C and 0-100 %RH;
+    accuracy +/-0.5 C and +/-5 %RH; 50 m wireless range; no on-device alarm; one
+    history record stored on the device every 10 minutes. Do not extend these to
+    WS03, WS08 or any numeric key.
   identification:
     notes: >
       No automatic matcher is declared: fff0 is shared by unrelated products and
@@ -93,7 +104,7 @@ device:
         No reset procedure is established. Passive monitoring holds no bond,
         network membership or client credential on the sensor; settings/history
         reset behavior is outside this spec.
-      description: "No verified manual or capture establishing reset was found; do not experiment with connected writes."
+      description: "The WS07 user guide describes a battery change but no reset procedure, and no capture establishes one; do not experiment with connected writes."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -114,7 +125,15 @@ device:
     bonding: "none"
     enter_pairing_mode:
       required: false
-    notes: "No pairing, bonding or app-layer credential is needed for the passive measurement stream."
+    notes: >
+      No pairing, bonding or app-layer credential is needed for the passive
+      measurement stream, and no button press either. The vendor app's "pairing"
+      is only its add-device step. Per the WS07 user guide, the user presses the
+      button on the sensor once while the app is adding a device; models without
+      a button are instead picked by device name in the app (local name
+      ThermoBeacon; the guide prints it as "Thermobecon"). After a WS07 battery
+      change the guide has the user open the app and press the key on the circuit
+      board, and the LED flashes. None of this was tried on hardware.
 
 services:
   - uuid: "00001800-0000-1000-8000-00805f9b34fb"
@@ -135,7 +154,7 @@ payload_formats:
     fields:
       - { index: 0, name: "device_type", description: "Low byte of the numeric key; one of 0x10/11/14/15/18/1b/30, with no WS retail mapping" }
       - { index: 1, name: "device_type_high", description: "High byte of the numeric key; zero in all accepted public fixtures" }
-      - { index: 3, name: "button_pressed", type: "uint8", mask: 0x80, description: "High bit at byte 3; the library exposes it as an occupancy-style event, not proof of room occupancy" }
+      - { index: 3, name: "button_pressed", type: "uint8", mask: 0x80, description: "High bit at byte 3; the library exposes it as an occupancy-style event, not proof of room occupancy. Static analysis of Sensor Blue 3.8.3: for all seven listed keys the vendor app's add-device screen takes the whole byte == 0x80 as its press-the-button-once signal. No press was observed on hardware" }
       - { index: 10, name: "battery_mv", type: "uint16", endianness: "little", unit: "mV", device_class: "voltage", description: "Unsigned measured millivolts at bytes 10-11" }
       - { index: 12, name: "temperature", type: "int16", endianness: "little", scale: 0.0625, unit: "C", device_class: "temperature", description: "Signed 1/16 C at bytes 12-13; reject the whole record above 100 C" }
       - { index: 14, name: "humidity", type: "uint16", endianness: "little", scale: 0.0625, unit: "%", device_class: "humidity", description: "Unsigned 1/16 percent at bytes 14-15; reject the whole record above 100 percent" }
@@ -228,31 +247,39 @@ entities:
   - platform: "binary_sensor"
     name: "Button Event"
     device_class: "occupancy"
-    notes: "Raw high bit of byte 3 using the public library's occupancy-style mapping; physical occupancy semantics are unverified."
+    notes: "Raw high bit of byte 3 using the public library's occupancy-style mapping; physical occupancy semantics are unverified. The vendor app's add-device screen treats byte 3 == 0x80 as the signal that the sensor's button was pressed once (static analysis; no press observed on hardware)."
 
 evidence:
   documentation_review: >
     Reviewed Bluetooth-Devices/thermobeacon-ble at
     0379cb71c2df8dc8764267e96dbaf4e58d8d4d67 and its sanitized parser fixtures
-    on 2026-11-10. Its 14 tests passed. Static vendor-app review established only
-    the ecosystem/linkage; no connected command bytes are reproduced here.
+    on 2026-11-10. Its 14 tests passed. Static vendor-app review established
+    the ecosystem/linkage, the add-device button test and the connected UUIDs;
+    no connected command bytes are reproduced here.
   artifacts:
     - type: "public_implementation"
       artifact: "Bluetooth-Devices/thermobeacon-ble @ 0379cb71c2df8dc8764267e96dbaf4e58d8d4d67"
       description: "Passive fff0/numeric-key filter, 20-byte measurement layout, 22-byte identification boundary and battery estimate."
     - type: "static_analysis"
       artifact: "Sensor Blue 3.8.3 (versionCode 383)"
-      description: "Corroborated the Sensor Blue/ThermoBeacon ecosystem and the separate connected surface; no history/settings behavior claimed."
+      description: "Corroborated the Sensor Blue/ThermoBeacon ecosystem and the separate connected surface; no history/settings behavior claimed. Also established the add-device button test on record byte 3 and the connected service and characteristic UUIDs."
+    - type: "vendor_documentation"
+      artifact: "SensorBlue WS07 Keychain Hygrometer User Guide (2 pages, English/German)"
+      obtained_via: "Retailer media host, fetched 2026-12-25"
+      url: "https://m.media-amazon.com/images/I/B1zYN3ilERL.pdf"
+      description: "WS07 specification table, add-device button step and battery change. Contains no reset procedure and no numeric-ID mapping."
   open_questions: >
-    Retail SKU mapping, 22-byte semantics, physical button meaning, battery-estimate
-    boundaries and all connected history/settings behavior remain unresolved.
+    Retail SKU mapping, 22-byte semantics, hardware confirmation of the button flag
+    and how long it persists after a press, battery-estimate boundaries and all
+    connected history/settings behavior remain unresolved.
 
 remaining_unknowns:
   - "One-to-one mapping from numeric IDs 0x10/11/14/15/18/1b/30 to WS03/WS07/WS08 is unproven."
   - "The 22-byte advertisement corroborates a manually selected candidate, but its extra bytes and measurement semantics are not established."
-  - "Button-event semantics and the battery-percentage estimate need comparison with on-device indicators."
+  - "No hardware test confirms that one button press sets byte 3 to 0x80, or shows how long the flag persists."
+  - "The battery-percentage estimate needs comparison with on-device indicators."
   - "Connected history/settings framing is excluded pending fresh read-only model-specific captures."
-  - "No standalone official WS03/WS07/WS08 manual was verified."
+  - "No standalone official WS03 or WS08 manual was verified; a SensorBlue WS07 user guide was reviewed."
 
 helpful_urls:
   - title: "Bluetooth-Devices/thermobeacon-ble"

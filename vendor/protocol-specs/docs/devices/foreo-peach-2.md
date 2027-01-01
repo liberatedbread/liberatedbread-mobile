@@ -154,7 +154,7 @@ CoreBluetooth UUID must not substitute it.
 | `0a d0 06` | Pro removal mode | Replay: accepted with no subscription, persisted |
 | `0b d0` | Read mode; 01 Basic, ≥6 Pro | Basic captured; Pro (06) replayed |
 | `0a c0 0a` | Automatic fan | Accepted on new-dialect unit |
-| `0a c4 <7 bytes>` | New cooling profile, one per level | Levels 0, 1 and 5 seen on hardware |
+| `0a c4 <7 bytes>` | New cooling profile, one per level | All six F.REV.I–K levels captured |
 | `0b c4 00 07` | Read seven-byte cooling profile | Captured; 18-byte response |
 | `0a c0 <value>` | Old single-byte cooling write | Static analysis |
 | `0b c0` | Old cooling read | Static analysis |
@@ -215,7 +215,9 @@ the app: the firmware accepted a direct Pro write with no account.
   other read-back formats (0B01, 0BD0, 0BC4 0007, 0BB2/0BB4/0BB5/0BD1) were pinned by the
   2026-11-14 replay.
 - OTA entry, image transfer, update-mode identity and recovery; 0A08 is not a verified
-  trigger.
+  trigger. The app does ship an update catalogue (for example F.REV.K to F.REV.L on
+  H.REV.C) with image links and checksums; its entries are in the spec's
+  `protocol_details.firmware_catalogue`. Nothing was downloaded or flashed.
 - Single-central exclusivity and whether any model exposes a remote-fire command.
 
 ## References

@@ -7,7 +7,7 @@
 #   - homy-newfs8/libsesame3bt-core — an independent local implementation.
 
 device:
-  name: "SESAME Smart Locks (SESAME 3/4/5/5 PRO, Bot 2, bike 2)"
+  name: "SESAME Smart Locks (SESAME 5/5 PRO, Bot 2, bike 2)"
   manufacturer: "CANDY HOUSE"
   manufacturer_status: "active"
   testing:
@@ -27,27 +27,49 @@ device:
     only for remote access.
 
     ADVERTISEMENT: service 0xFD81; a 31-byte packet with manufacturer data under
-    company id 0x055A (1370) carrying a product model code (0 = Sesame 3, 4 =
-    Sesame 4, 5 = Sesame 5, 17 = Sesame Bot 2), a status byte and the 16-byte
-    device UUID, plus the complete-16-bit-service-UUID field (03 03 81 FD).
+    company id 0x055A (1370) carrying a product model code (5 = Sesame 5, 6 =
+    Sesame Bike 2, 7 = Sesame 5 Pro, 16 = Sesame 5 US, 17 = Sesame Bot 2), a
+    status byte and the 16-byte device UUID, plus the
+    complete-16-bit-service-UUID field (03 03 81 FD).
+
+    NOT COVERED: codes 0 (Sesame 3) and 4 (Sesame 4) are SesameOS2 devices. They
+    advertise a model code the same way but use a different registration, key
+    derivation and session counter, so nothing below about sessions applies to
+    them.
+
+    NEWER MODELS (reported, from static analysis of the vendor app; untested):
+    20 = Sesame 6, 21 = Sesame 6 Pro, 32 = Sesame 6 Pro SlidingDoor, all handled
+    by the app exactly like Sesame 5; 33 = Sesame Bike 3 (like Bike 2) and 35 =
+    Sesame Bot 3 (like Bot 2). Code 20 is in conflict: the vendor document lists
+    it as "Bluetooth Optical Relay".
 
     GATT: write (commands) 16860002-a5ae-9856-b6d3-dbb4c676993e; notify
     (responses/publishes) 16860003-a5ae-9856-b6d3-dbb4c676993e. Transport is
     20-byte segments; the first header byte bit0 is a start flag and the upper
-    bits are the type: 0x01 plaintext-start, 0x02 plaintext-end, 0x03
-    plaintext-single, 0x04 ciphertext-end, 0x05 ciphertext-single. Message op
-    types: 0x07 Response, 0x08 Publish.
+    bits are the type: 0x00 middle segment, 0x01 first segment of a
+    multi-segment message (plaintext or ciphertext; only the final segment says
+    which), 0x02 plaintext-end, 0x03 plaintext-single, 0x04 ciphertext-end, 0x05
+    ciphertext-single. Message op types: 0x07 Response, 0x08 Publish.
 
     ITEM/COMMAND CODES: 1 Registration, 2 Login, 4 History, 5 Version, 8
-    Time-update, 14 Initialization, 80 Mech-settings, 81 Mech-status, 82 Lock,
-    83 Unlock, 104 Reset.
+    Time-update, 11 Autolock (u16 LE seconds), 14 Initialization, 17 Angle
+    calibration (no payload), 18 History-delete, 80 Mech-settings, 81
+    Mech-status, 82 Lock, 83 Unlock, 90 Door-open and 91 Door-closed (sent by a
+    paired Open Sensor to the lock, no payload), 92 delay before auto-lock once
+    the Open Sensor reports the door closed (u16 LE seconds), 104 Reset.
 
     CRYPTO: key agreement is SECP256R1 ECDH between app and device at
     Registration; the first 16 bytes of the shared secret become the symmetric
     device_secret. A 16-byte session token = AES-CMAC(device_secret, random_code)
     where random_code is a 4-byte value the device publishes at init. Payloads
-    are AES-CCM with a 13-byte IV = counter(8) + nonce(1) + random_code(4) and a
-    4-byte auth tag. Login enforces a ±3 s time-sync before encrypted traffic.
+    are AES-CCM with a 13-byte IV = counter(8, little-endian) + 0x00(1) +
+    random_code(4), a 4-byte auth tag and the single byte 0x00 as additional
+    authenticated data. The counter starts at 0 on each connection, goes up by
+    one per operation, and is kept separately for each direction. The lock's
+    login response carries its clock; if that differs from the client's by more
+    than about 3 s, the client sends an encrypted Time-update (item 8, u32 LE Unix
+    seconds). The clock is not a login gate: only a wrong token is documented to
+    fail a login.
 
   openness:
     status: "open_by_design"
@@ -71,8 +93,8 @@ device:
       Keep a person at the door (or the bike) with a key or another
       independent way in. Log in with the device secret, send one operation
       and wait for its response and the mech-status publish before reporting
-      a new state. A failed login, a time-sync rejection, a timeout or a
-      dropped link is not permission to resend: reconnect, read the
+      a new state. A failed login, a timeout or a dropped link is not
+      permission to resend: reconnect, read the
       mech-status and let the person decide. The device secret opens the
       lock on its own, so store it like a house key and never log it.
 
@@ -83,9 +105,14 @@ device:
       company_id: 1370
       company_id_hex: "0x055A"
       description: >
-        CANDY HOUSE. Manufacturer data carries a model code (bytes 8-9: 0 Sesame
-        3, 4 Sesame 4, 5 Sesame 5, 17 Sesame Bot 2), a status byte and the 16-byte
-        device UUID. The advertisement also carries the 0xFD81 service UUID.
+        CANDY HOUSE. Manufacturer data carries a model code (bytes 8-9: 5 Sesame
+        5, 6 Sesame Bike 2, 7 Sesame 5 Pro, 16 Sesame 5 US, 17 Sesame Bot 2), a
+        status byte and the 16-byte device UUID. Codes 0 (Sesame 3) and 4 (Sesame
+        4) are SesameOS2 devices whose session protocol this spec does not
+        describe. Reported from the vendor app only, untested: 20 Sesame 6 (the
+        vendor document lists 20 as "Bluetooth Optical Relay"), 21 Sesame 6 Pro,
+        32 Sesame 6 Pro SlidingDoor, 33 Sesame Bike 3, 35 Sesame Bot 3. The
+        advertisement also carries the 0xFD81 service UUID.
 
   discovery:
     methods:
@@ -110,8 +137,9 @@ device:
     notes: >
       Registration is an in-app ECDH pairing that mints the per-device
       device_secret (for SESAME 5-class hardware the secret can also come from
-      the printed QR). After that, local control needs only the device_secret and
-      a ±3 s time sync. Confidence medium, not high: the flow is from CANDY
+      the printed QR). After that, local control needs only the device_secret;
+      the client corrects the lock's clock after login if it is more than about
+      3 s out. Confidence medium, not high: the flow is from CANDY
       HOUSE's SesameOS3 documentation and this project has not replayed it
       (device.testing is untested). libsesame3bt-core is a working open
       implementation of the Login and Lock/Unlock legs, but it takes the
@@ -122,8 +150,9 @@ device:
         verified: false
         description: >
           Register (ECDH) to obtain the device_secret, then Login (establish the
-          AES-CMAC session token, sync time within ±3 s) and send Lock (82) /
-          Unlock (83) as AES-CCM ciphertext segments on the write characteristic.
+          AES-CMAC session token, then correct the lock's clock if it is more than
+          about 3 s out) and send Lock (82) / Unlock (83) as AES-CCM
+          ciphertext segments on the write characteristic.
           The Registration/ECDH step is a genuine pairing/provisioning flow, not
           plain connect-and-go.
         ble:
@@ -131,7 +160,7 @@ device:
         steps:
           - action: "Register: perform SECP256R1 ECDH with the lock to derive the device_secret (or load it from the printed QR on SESAME 5)."
             actor: "user"
-          - action: "Login: derive the session token AES-CMAC(device_secret, random_code); sync the clock within ±3 s."
+          - action: "Login: derive the session token AES-CMAC(device_secret, random_code) and send its first 4 bytes (item 2). If the timestamp in the response is more than about 3 s from the client clock, send an encrypted Time-update (item 8)."
             actor: "client"
           - action: "Send Lock (82) / Unlock (83) as AES-CCM segments to 16860002; read responses on 16860003."
             actor: "client"
@@ -161,8 +190,10 @@ device:
       issued_to_client:
         - "device_secret (first 16 bytes of the ECDH shared secret)"
       notes: >
-        Per-device ECDH secret + AES-CCM with a timestamp check resists trivial
-        replay. No Wi-Fi on the lock (a separate Wi-Fi module / hub provides
+        Per-device ECDH secret + AES-CCM, keyed per connection from the lock's
+        random code and counted per message, resists trivial replay. The login
+        timestamp only corrects the lock's clock; it is not a replay check. No
+        Wi-Fi on the lock (a separate Wi-Fi module / hub provides
         remote access). No public advisory surfaced.
 
   pairing:
@@ -231,7 +262,9 @@ services:
         name: "Command write"
         properties: ["write_without_response"]
         notes: >
-          Segmented commands (0x01/0x02/0x03 plaintext, 0x04/0x05 ciphertext).
+          Segmented commands: 0x03 single plaintext, 0x05 single ciphertext;
+          longer messages start with 0x01 (either kind), continue with 0x00 and
+          end with 0x02 (plaintext) or 0x04 (ciphertext).
           The official protocol specifies BLE write without response. Item 82
           Lock, 83 Unlock, 4 History, 104 Reset. Do not write the application
           request bytes directly: they must first pass through the security
@@ -244,7 +277,14 @@ services:
           published here. Its seven-byte payload is battery u16, target s16,
           position s16 and flags. Target 0x8000 (-32768) means unavailable,
           not an angle; battery voltage is raw*2 mV. In the flag byte, bit 1
-          is lock range, bit 2 unlock range and bit 5 low battery.
+          is lock range, bit 2 unlock range, bit 3 motor timeout (the move took
+          too long and the motor stopped), bit 4 stopped (angle not changing),
+          bit 5 low battery and bit 6 clockwise motor direction. Multi-byte
+          fields are little-endian. The seven-byte form is documented for the
+          SESAME 5 family; the vendor app also accepts a three-byte status from
+          Bike 2 / Bot 2 class devices, so check the length first. Mechanical
+          settings (item 80) are also published here; see
+          protocol_details.application_layer.publishes.
 
 protocol_details:
   consumer_limitations:
@@ -259,7 +299,59 @@ protocol_details:
       bindings.
 
   application_layer:
+    envelope: >
+      Offsets under `response_payload` and `publishes` count from the start of
+      the payload, after the message header. A response is [0x07][item
+      code][result][payload]; a publish is [0x08][item code][payload]. Result 0
+      is success, 5 not found, 9 invalid action. Multi-byte integers are
+      little-endian unless a field says otherwise. All of it is reported from
+      the vendor document or, where said, static analysis of the vendor app; none has been replayed.
     requests:
+      register:
+        item_code: 1
+        segment_type: "plaintext"
+        verification: reported
+        application_frame_template: "01 {client_public_key} {timestamp}"
+        fields:
+          - {offset: 0, length: 1, name: "item_code", value: 1}
+          - {offset: 1, length: 64, name: "client_public_key", encoding: "raw SECP256R1 point X||Y, without the 0x04 prefix"}
+          - {offset: 65, length: 4, name: "timestamp", type: "uint32", endian: "little", unit: "s", description: "Unix time"}
+        response_payload:
+          applies_to: "SESAME 5 family"
+          fields:
+            - {offset: 0, length: 7, name: "mech_status"}
+            - {offset: 7, length: 6, name: "mech_settings"}
+            - {offset: 13, length: 64, name: "lock_public_key", encoding: "raw SECP256R1 point X||Y"}
+        notes: >
+          The vendor app tries the layout above first for Bike 2 / Bot 2 class
+          devices too, then falls back to a 3-byte status followed by the lock
+          public key at offsets 3-66 (app-derived). The vendor's iOS sample reads
+          the key at 0-63, against its own table and its Android and ESP32
+          samples, which agree on 13-76. The ESP32 sample leaves the timestamp
+          out, so whether the lock requires it is unknown.
+      login:
+        item_code: 2
+        segment_type: "plaintext"
+        verification: reported
+        application_frame_template: "02 {token_prefix}"
+        fields:
+          - {offset: 0, length: 1, name: "item_code", value: 2}
+          - {offset: 1, length: 4, name: "token_prefix", description: "Bytes 0-3 of the 16-byte session token, in order"}
+        response_payload:
+          fields:
+            - {offset: 0, length: 4, name: "lock_timestamp", type: "uint32", endian: "little", unit: "s", description: "The lock's clock, Unix time"}
+        notes: >
+          The lock compares only these four bytes. On a mismatch it disconnects.
+          On success, send time_update if lock_timestamp is more than about 3 s
+          from the client's clock.
+      time_update:
+        item_code: 8
+        segment_type: "ciphertext"
+        verification: reported
+        application_frame_template: "08 {timestamp}"
+        fields:
+          - {offset: 0, length: 1, name: "item_code", value: 8}
+          - {offset: 1, length: 4, name: "timestamp", type: "uint32", endian: "little", unit: "s", description: "Unix time"}
       lock:
         item_code: 82
         application_frame_hex: "52 00"
@@ -288,18 +380,88 @@ protocol_details:
         notes: >
           Non-destructive peek at the oldest history record. Deletion is a
           separate operation using the returned four-byte record ID; do not
-          infer or emit a delete request from this peek.
+          infer or emit a delete request from this peek. Result 5 means there is
+          no history record.
+        response_payload:
+          verification: reported
+          fields:
+            - {offset: 0, length: 4, name: "record_id", type: "uint32", endian: "little"}
+            - {offset: 4, length: 1, name: "record_type", type: "uint8"}
+            - {offset: 5, length: 4, name: "timestamp", type: "uint32", endian: "little", unit: "s", description: "Unix time"}
+            - {offset: 9, length: 7, name: "mech_status"}
+            - {offset: 16, length: 2, name: "tag_type", type: "uint16", confidence: "medium"}
+            - {offset: 18, name: "tag_value", description: "Rest of the payload; a credential or a UUID, depending on tag_type", confidence: "medium"}
+          tag_types:
+            0x0000: "NFC card"
+            0x0001: "Fingerprint"
+            0x0002: "Password"
+            0x0003: "Face"
+            0x0004: "Palm vein"
+            0x0005: "Touch Pro UUID"
+            0x0006: "Touch UUID"
+            0x0007: "Open Sensor UUID"
+            0x0008: "Face Pro UUID"
+            0x0009: "Face UUID"
+            0x000A: "Remote UUID"
+            0x000B: "Remote nano UUID"
+            0x000C: "Business user UUID"
+            0x000D: "Web API user UUID"
+            0x000E: "Android user over BLE, UUID"
+            0x000F: "iOS user over BLE, UUID"
+            0x0010: "Android user over Wi-Fi, UUID"
+            0x0011: "iOS user over Wi-Fi, UUID"
+          notes: >
+            The tag layout is medium confidence: the vendor document's table
+            gives a tag type then a value, while its C structure describes a
+            length and data instead. The byte order of tag_type is not
+            stated; little-endian would match every other field.
+            Old lock firmware used a different tag format.
+      delete_history_record:
+        item_code: 18
+        segment_type: "ciphertext"
+        verification: reported
+        application_frame_template: "12 {record_id}"
+        advanced: true
+        advanced_reason: >
+          Permanently erases that history record from the lock. There is no way
+          to get it back, so save the record from read_history_peek first.
+        fields:
+          - {offset: 0, length: 1, name: "item_code", value: 18}
+          - {offset: 1, length: 4, name: "record_id", description: "The four record_id bytes exactly as read_history_peek returned them"}
+        notes: >
+          Documentation only. The vendor document describes the operation without
+          giving its number; item code 18 comes from static analysis of the
+          vendor app.
+    publishes:
+      mech_settings:
+        item_code: 80
+        verification: reported
+        fields:
+          - {offset: 0, length: 2, name: "lock_position", type: "int16", endian: "little", description: "Locked angle, raw; the vendor document gives no scale"}
+          - {offset: 2, length: 2, name: "unlock_position", type: "int16", endian: "little", description: "Unlocked angle, raw; the vendor document gives no scale"}
+          - {offset: 4, length: 2, name: "autolock_delay", type: "uint16", endian: "little", unit: "s"}
+        notes: >
+          This is the published payload, not the request. The vendor app and
+          samples write item 80 with only the lock and unlock positions (4 bytes)
+          and set the auto-lock delay with item 11.
 
   security_and_segment_layers:
     session: >
       Register and log in first. The session token is the 16-byte
       AES-CMAC(device_secret, random_code). AES-CCM uses that token as its key
       and a 13-byte IV = counter(8) + nouse(1) + random_code(4), with a
-      four-byte authentication tag. Login enforces the documented time check.
+      four-byte authentication tag. The additional authenticated data is the
+      single byte 0x00, in both directions. The counter is little-endian, starts
+      at 0 on each connection (reset when the lock publishes its random code) and
+      goes up by one per encrypt or decrypt operation; keep one counter for
+      sending and another for receiving. The nouse byte is 0x00. The login
+      response carries the lock's clock; if it differs from the client's by more
+      than about 3 s, the client sends an encrypted Time-update (item 8). That is
+      a clock correction, not a condition of login.
     on_wire: >
       Encrypt the entire application request, append its four-byte CCM tag,
       then split ciphertext+tag into at most 20-byte GATT writes. A single
-      encrypted segment starts with 0x05; a continuation starts with 0x01,
+      encrypted segment starts with 0x05; the first of several segments starts with 0x01,
       middle segments with 0x00, and the final segment with 0x04. The segment
       header is outside the ciphertext. The application bytes 52 00, 53 00 and
       04 01 are therefore never complete on-wire requests.

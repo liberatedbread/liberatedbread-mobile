@@ -11,7 +11,7 @@ device:
   name: "UNI-T Bluetooth Environmental Meters (UT333BT, UT353BT, UT363BT, UT383BT)"
   manufacturer: "UNI-T"
   manufacturer_status: "active"
-  aliases: ["UT333BT", "UT353BT", "UT363BT", "UT383BT", "UT325F", "UT372D"]
+  aliases: ["UT333BT", "UT353BT", "UT363BT", "UT383BT", "UT325F", "UT372D", "UT381A"]
   testing:
     status: untested
     notes: "Written from the vendor's app. Not tried on a meter by this project."
@@ -26,9 +26,9 @@ device:
     " 23.5", with a code for what it is and another for the unit. A meter that
     measures two things sends them in turn.
 
-    Two larger UNI-T meters use the same service with other layouts: the
-    UT372D tachometer and the UT325F thermometer. Their readings are in
-    payload_formats, without controls.
+    Three larger UNI-T meters use the same characteristics with other layouts:
+    the UT372D tachometer, the UT325F thermometer and the UT381A light meter.
+    Their readings are in payload_formats, without controls.
 
   openness:
     status: "undocumented"
@@ -36,7 +36,7 @@ device:
     notes: "UNI-T publishes the iENV app but no protocol."
 
   identification:
-    local_name_prefixes: ["UT333BT", "UT353BT", "UT363BT", "UT383BT", "UT325F", "UT372D"]
+    local_name_prefixes: ["UT333BT", "UT353BT", "UT363BT", "UT383BT", "UT325F", "UT372D", "UT381A"]
     notes: "The app looks for these names. The service, ff12, is used by unrelated products, so it is not a matcher."
 
   discovery:
@@ -77,6 +77,12 @@ device:
             match: "prefix"
             value: "UT372D"
         verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "UT381A"
+        verification: "reported"
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -95,7 +101,7 @@ device:
         ble:
           pairing_required: false
         steps:
-          - action: "Switch the meter's Bluetooth on. On the UT325F and UT372D, hold MAX until the Bluetooth symbol flashes."
+          - action: "Switch the meter's Bluetooth on. On the UT325F and UT372D, hold MAX until the Bluetooth symbol flashes. On the UT381A, hold MAX/MIN while it shows live readings; holding it again switches Bluetooth off."
             actor: "user"
           - action: "Connect and subscribe to ff02."
             actor: "client"
@@ -103,7 +109,7 @@ device:
     factory_reset:
       applicable: "unknown"
       confidence: "low"
-      effect: "No reset was found."
+      effect: "No reset was found, except on the UT381A: its manual describes a factory reset in the settings menu."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -130,6 +136,7 @@ device:
     - {model: "UT383BT", notes: "Light."}
     - {model: "UT325F", notes: "Four-channel contact thermometer. Its own layout."}
     - {model: "UT372D", notes: "Tachometer. Its own layout."}
+    - {model: "UT381A", notes: "Light. Its own layout."}
 
 services:
   - uuid: "0000ff12-0000-1000-8000-00805f9b34fb"
@@ -138,8 +145,8 @@ services:
       - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
         name: "Readings"
         properties: ["notify"]
-        notes: "The fields are for the four BT models. See payload_formats for the UT325F and UT372D."
-        format_match: {offset: 2, value: 0x10, notes: "Length of a 19-byte reading. The UT325F and UT372D have other values here."}
+        notes: "The fields are for the four BT models. See payload_formats for the UT325F, UT372D and UT381A."
+        format_match: {offset: 2, value: 0x10, notes: "Length of a 19-byte reading. The UT325F and UT372D have other values here, and the UT381A probably has 0x0c."}
         format:
           - {offset: 4, length: 1, name: "quantity", type: "uint8", values: {0x30: "Temperature", 0x31: "Wet-bulb temperature", 0x32: "Dew point", 0x33: "Wind chill", 0x34: "Humidity", 0x37: "Wind speed", 0x3a: "Light", 0x3b: "Sound level"}}
           - {offset: 5, length: 6, name: "reading", type: "string", notes: "The number as text, padded with spaces or zeros."}
@@ -148,7 +155,7 @@ services:
       - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
         name: "Commands"
         properties: ["write"]
-        notes: "aa bb 04 30, one code, then the sum of all five bytes, high byte first."
+        notes: "aa bb 04 30, one code, then the sum of all five bytes, high byte first. These commands are for the four BT models. The UT381A has its own: see UT381AReading in payload_formats for the start command the app sends it."
         commands:
           hold:
             description: "Freeze or release the reading."
@@ -227,6 +234,20 @@ payload_formats:
     parse_rules:
       - "Ignore a temperature whose channel is not good."
       - "It can arrive in more than one notification. Bytes 2-3 are the number of bytes after them, high byte first."
+  UT381AReading:
+    description: "UT381A light meter. 15 bytes, probably starting aa bb 0c 01. The app does not check the first three bytes, so they are worked out from the frames it sends."
+    fields:
+      - {index: 3, length: 1, name: "type", description: "1 is a reading. Other values are replies to commands."}
+      - {index: 4, length: 1, name: "mode", description: "4 also has a place in the app's list. Its meaning is not known.", values: {0: "live", 1: "maximum", 2: "minimum", 3: "average"}}
+      - {index: 5, length: 1, name: "flags", description: "Bits 0-2: battery level, 0 to 5. Bit 7: not decoded."}
+      - {index: 6, length: 4, name: "reading", unit: "lux", description: "Float, high byte first. The app treats it as lux and converts it to show foot-candles."}
+      - {index: 10, length: 3, name: "extra_time", description: "Not decoded."}
+      - {index: 13, length: 2, name: "check", description: "Probably the sum of all bytes before it, high byte first, as in the other layouts. The app does not check it."}
+    parse_rules:
+      - "Ignore a frame whose type is not 1."
+      - "The app drops the sign of a negative reading."
+      - "The app expects the whole reading in one notification and ignores fewer than 15 bytes."
+      - "After connecting, the app writes a start command to ff01, aa bb 03 39 01 a1. It is not known whether the meter sends readings without it."
 
 entities:
   - platform: "sensor"
@@ -344,6 +365,8 @@ remaining_unknowns:
   - "How to switch Bluetooth on at the four BT models; the text of their manuals does not say."
   - "What a meter sends when it is over range."
   - "Which unit the UT325F sends its temperatures in."
+  - "What bit 7 of the UT381A's flags means."
+  - "Whether the UT381A sends readings without the start command."
 
 evidence:
   artifacts:

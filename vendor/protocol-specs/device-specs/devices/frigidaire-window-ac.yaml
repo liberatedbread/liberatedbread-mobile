@@ -10,7 +10,7 @@
 device:
   name: "Frigidaire WiFi Window Air Conditioner"
   manufacturer: "Frigidaire (Electrolux)"
-  manufacturer_status: "unsupported"
+  manufacturer_status: "active"
   testing:
     status: untested
   protocol: "wifi"
@@ -22,7 +22,9 @@ device:
     via Electrolux OCP servers. The ionizer (Clean Air) feature is
     model-specific, not Gallery-wide: the official GHWQ083WC1 spec sheet
     states "Clean Air Ionizer: No", while older Gallery Cool Connect models
-    (e.g. FGRC104WA1) do have one.
+    (e.g. FGRC104WA1) do have one. Older connected window units may have been
+    dropped: a user review of app 4.0 (July 2025) reports the app refusing an
+    FFRC0833RI with a message that the model does not work with it.
 
     DISCOVERY/AUTHENTICATION: this is WiFi cloud control, not a steady-state
     local LAN protocol. APK static analysis of Frigidaire
@@ -72,12 +74,15 @@ device:
               on the OCP cloud; NA accounts use the regional base
               https://api.us.ocp.electrolux.one. The official Electrolux
               Developer API exposes the same enumeration at
-              https://api.developer.electrolux.one/api/v1/appliances.
+              https://api.developer.electrolux.one/api/v1/appliances. The
+              display name differs between the two: the OCP list nests it as
+              applianceData.applianceName (mapped below), while the developer
+              API returns applianceName at the top level of each item.
             response_mapping:
               stable_keys:
                 - source: "json://applianceId"
               display:
-                source: "json://name"
+                source: "json://applianceData.applianceName"
     identity:
       stable_keys: ["appliance_id"]
       display: "name"
@@ -165,8 +170,10 @@ device:
       single_connection: false
       single_bond: false
       recovery: >
-        Nothing to clear on the appliance: any number of clients can sign in
-        to the same account. A unit that does not show up in the appliance
+        Nothing to clear on the appliance: several clients can sign in to the
+        same account, up to a server-side cap on active sessions. Past the cap
+        the cloud answers with error cas_3403; do not retry the sign-in, which
+        only adds sessions. Wait, and reuse a stored token. A unit that does not show up in the appliance
         list is usually bound to a different account. Remove it there, or
         follow setup.factory_reset and onboard it again.
     unpair:
@@ -194,7 +201,9 @@ device:
       account, every client loses control at once. Frigidaire switching off
       its 1.0 Smart App and making owners re-onboard to the 2.0 app is the
       precedent. Confidence is medium because two working open clients
-      authenticate this way; this project has not replayed either.
+      authenticate this way; this project has not replayed either. The OCP
+      sign-in chain, session cap and rate limits are under
+      protocol_details.cloud_sign_in.
 
 http_endpoints:
   - method: "GET"
@@ -246,8 +255,13 @@ commands:
   # the encoding and its confidence.
   #
   # Confidence is uniformly `reported`: the attribute names and value
-  # vocabularies come from the app's bundled capability profiles and its
-  # attribute-name enum, not from a traffic capture.
+  # vocabularies come from capability profiles bundled in the app, its
+  # attribute-name enum and the open bm1549 client, not from a traffic
+  # capture. Those bundled profiles are for Electrolux split ACs sold in other
+  # regions (Latin America, Asia-Pacific); none covers a Frigidaire window or
+  # portable unit, so values that rest on them alone are not verified for this
+  # family. Earlier revisions of this spec mislabelled them as window-AC and
+  # portable-AC profiles.
   set_temperature:
     description: "Set the target temperature in Celsius."
     transport: "http"
@@ -265,7 +279,41 @@ commands:
         min: 16
         max: 30
         unit: "C"
-        description: "16-30 C in steps of 1, per the bundled capability profile."
+        description: "16-30 C in steps of 1, per capability profiles bundled in the app for split ACs sold in other regions; not verified for this family. The open bm1549 client allows 16-32 C. Send set_temperature_unit with CELSIUS first."
+    verification: "reported"
+  set_temperature_unit:
+    description: "Choose the unit the setpoint is expressed in. The open bm1549 client sends this before every setpoint write."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      temperatureRepresentation: "{temperature_unit}"
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+      temperature_unit:
+        type: "string"
+        enum: ["FAHRENHEIT", "CELSIUS"]
+        description: "FAHRENHEIT before writing targetTemperatureF, CELSIUS before writing targetTemperatureC."
+    verification: "reported"
+  set_temperature_f:
+    description: "Set the target temperature in Fahrenheit. Send set_temperature_unit with FAHRENHEIT first."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      targetTemperatureF: "{temperature_f}"
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+      temperature_f:
+        type: "uint8"
+        min: 60
+        max: 90
+        unit: "F"
+        description: "60-90 F in steps of 1, the range the open bm1549 client uses."
     verification: "reported"
   set_fan_mode:
     description: "Set fan speed."
@@ -281,7 +329,7 @@ commands:
       fan_mode:
         type: "string"
         enum: ["AUTO", "HIGH", "MIDDLE", "LOW", "TURBO"]
-        description: "The profile spells the middle step MIDDLE, not Medium. TURBO drops out of the allowed set while energySavingMode is ON."
+        description: "The middle step is spelled MIDDLE, not Medium. AUTO, HIGH, MIDDLE and LOW are what the open bm1549 client uses on these units; TURBO comes only from split-AC profiles bundled in the app and is not verified for this family."
     verification: "reported"
   set_hvac_mode:
     description: "Set the operating mode."
@@ -296,8 +344,8 @@ commands:
         source: "credential:appliance_id"
       hvac_mode:
         type: "string"
-        enum: ["AUTO", "COOL", "FANONLY", "HEAT"]
-        description: "Eco is NOT a mode value — it is the separate energySavingMode attribute."
+        enum: ["AUTO", "COOL", "FANONLY", "HEAT", "ECO"]
+        description: "ECO is a mode value, shown in the app as Eco cool (an earlier revision of this spec said otherwise). The open bm1549 client reports that these ACs silently ignore AUTO and sends ECO instead. HEAT comes from split-AC profiles bundled in the app and is not verified for this family; expect it only on heat-pump units."
     verification: "reported"
   turn_on:
     description: "Power the unit on."
@@ -310,7 +358,7 @@ commands:
       applianceId:
         type: "string"
         source: "credential:appliance_id"
-    notes: "executeCommand is write-only; power state reads back from `mode`, not from this attribute."
+    notes: "executeCommand is write-only. Read power from applianceState when the appliance reports it (OFF means off); otherwise from `mode`, where OFF means off."
     verification: "reported"
   turn_off:
     description: "Power the unit off."
@@ -335,7 +383,7 @@ commands:
       applianceId:
         type: "string"
         source: "credential:appliance_id"
-    notes: "The app's window-AC capability profile omits sleepMode, so availability on window units is unverified."
+    notes: "The open bm1549 client writes sleepMode on these ACs; no capture confirms it on a window unit."
     verification: "reported"
   sleep_mode_off:
     description: "Disable sleep mode."
@@ -360,7 +408,7 @@ commands:
       applianceId:
         type: "string"
         source: "credential:appliance_id"
-    notes: "displayLight is an enum, not a boolean."
+    notes: "Value conflict, unresolved: DISPLAY_LIGHT_0/DISPLAY_LIGHT_100 come from a split-AC profile bundled in the app, while the open bm1549 client writes displayLight ON/OFF. Check which spelling the appliance reports before writing."
     verification: "reported"
   display_off:
     description: "Turn the panel display off."
@@ -375,7 +423,7 @@ commands:
         source: "credential:appliance_id"
     verification: "reported"
   energy_saving_on:
-    description: "Enable energy-saving (eco) mode."
+    description: "Enable the separate energy-saving attribute."
     transport: "http"
     method: "PUT"
     path: "/appliance/api/v2/appliances/{applianceId}/command"
@@ -385,10 +433,10 @@ commands:
       applianceId:
         type: "string"
         source: "credential:appliance_id"
-    notes: "Turning this on removes TURBO from the allowed fanSpeedSetting values, per the profile's triggers."
+    notes: "energySavingMode is seen only in a split-AC profile bundled in the app, so it is unproven on this family; the app's Eco cool is mode ECO (set_hvac_mode). In that profile, turning it on removes TURBO from the allowed fanSpeedSetting values."
     verification: "reported"
   energy_saving_off:
-    description: "Disable energy-saving (eco) mode."
+    description: "Disable the separate energy-saving attribute."
     transport: "http"
     method: "PUT"
     path: "/appliance/api/v2/appliances/{applianceId}/command"
@@ -410,7 +458,7 @@ commands:
       applianceId:
         type: "string"
         source: "credential:appliance_id"
-    notes: "The window-AC capability profile marks cleanAirMode access 'read', so write support is unverified — lower confidence than the rest of this block."
+    notes: "Split-AC profiles bundled in the app for other regions disagree on whether cleanAirMode can be written, and none covers this family. The open bm1549 client offers an opt-in switch that writes ON/OFF without tying it to a model. Lower confidence than the rest of this block."
     verification: "hypothesis"
   clean_air_off:
     description: "Disable the ionizer."
@@ -424,6 +472,92 @@ commands:
         type: "string"
         source: "credential:appliance_id"
     verification: "hypothesis"
+  set_on_timer:
+    description: "Set the on timer (delayed start), in seconds from now; 0 clears it."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      startTime: "{seconds}"
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+      seconds:
+        type: "uint32"
+        min: 0
+        max: 86400
+        unit: "s"
+        description: "JSON integer, 0-86400 s in steps of 1800 s (30 minutes); 0 clears the timer. The appliance is reported to snap to roughly 30-minute increments, with 1800 s the shortest timer."
+    verification: "reported"
+  set_off_timer:
+    description: "Set the off timer, in seconds from now; 0 clears it."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      stopTime: "{seconds}"
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+      seconds:
+        type: "uint32"
+        min: 0
+        max: 86400
+        unit: "s"
+        description: "JSON integer, 0-86400 s in steps of 1800 s (30 minutes); 0 clears the timer. The appliance is reported to snap to roughly 30-minute increments, with 1800 s the shortest timer."
+    verification: "reported"
+  vertical_swing_on:
+    description: "Start the motorized louver swinging vertically."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      verticalSwing: "ON"
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+    notes: "Offer this only when the appliance reports a verticalSwing attribute; units without a motorized louver (e.g. FHWW144TF1) omit it."
+    verification: "reported"
+  vertical_swing_off:
+    description: "Stop the vertical swing."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      verticalSwing: "OFF"
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+    verification: "reported"
+  child_lock_on:
+    description: "Lock the control panel."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      uiLockMode: true
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+    notes: "uiLockMode is a JSON boolean, not an ON/OFF string."
+    verification: "reported"
+  child_lock_off:
+    description: "Unlock the control panel."
+    transport: "http"
+    method: "PUT"
+    path: "/appliance/api/v2/appliances/{applianceId}/command"
+    arguments:
+      uiLockMode: false
+    parameters:
+      applianceId:
+        type: "string"
+        source: "credential:appliance_id"
+    verification: "reported"
 
 entities:
   - platform: "climate"
@@ -433,17 +567,20 @@ entities:
     max_temp: 30
     temp_step: 1
     notes: >
-      OCP wire names below come from the app's bundled window-AC
-      capability profile and its attribute-name enum; medium
-      confidence, app-derived, not verified against hardware.
-      targetTemperatureC is readwrite, 16-30 C in steps of 1 (the app's
-      attribute enum also maps a targetTemperatureF attribute; the bundled
-      profiles declare only the C spelling). hvac_mode values are
-      AUTO/COOL/FANONLY/HEAT; eco is not a mode value but the separate
-      energySavingMode attribute. fan_mode values are
-      AUTO/HIGH/MIDDLE/LOW/TURBO (the profile's spelling is "MIDDLE", not
-      Medium). Power is the write-only executeCommand attribute with
-      values ON/OFF.
+      Medium confidence, app- and client-derived, not verified against
+      hardware. Wire names come from the app's attribute-name enum and the
+      open bm1549 client. The 16-30 C range, HEAT and TURBO come from
+      capability profiles bundled in the app for Electrolux split ACs sold in
+      other regions; not verified for this family. targetTemperatureC is
+      readwrite in steps of 1; the client allows 16-32 C. In Fahrenheit the
+      attribute is targetTemperatureF (60-90 F). Either way the client writes
+      temperatureRepresentation (FAHRENHEIT or CELSIUS) first, then the
+      setpoint, as two calls; the same attribute says which pair of
+      temperature readings to use. hvac_mode includes ECO, which the app shows
+      as Eco cool; the client reports that these ACs ignore AUTO.
+      fan_mode
+      spells the middle speed "MIDDLE", not Medium. Power is the write-only
+      executeCommand attribute with values ON/OFF.
       Every `commands` value in this and the other entities below names an
       entry in the top-level `commands:` block, each of which is one OCP
       attribute write to the "Appliance Command" endpoint (PUT
@@ -464,8 +601,8 @@ entities:
   - platform: "sensor"
     name: "Room Temperature"
     device_class: "temperature"
-    unit: "F"
-    notes: "ambientTemperatureC is the wire name in the app's attribute enum, but the bundled window-AC capability profile declares no ambient-temperature attribute; low confidence until a traffic capture confirms it."
+    unit: "C"
+    notes: "ambientTemperatureC is the wire name in the app's attribute enum, and the open bm1549 client reads it on these units, or ambientTemperatureF when temperatureRepresentation is FAHRENHEIT. The value under this name is in Celsius. No traffic capture confirms it yet."
     state_topic: "appliance/{device_id}/state"
     state_mapping:
       value: "ambientTemperatureC"
@@ -473,14 +610,14 @@ entities:
   - platform: "binary_sensor"
     name: "Filter Alert"
     device_class: "problem"
-    notes: "filterState is a read-only enum (GOOD/CLEAN/CHANGE/BUY); any value other than GOOD is a problem state. cleanFilterAlertReset is a write-only attribute that clears the alert."
+    notes: "filterState is a read-only enum (GOOD/CLEAN/CHANGE/BUY); any value other than GOOD is a problem state. A write-only cleanFilterAlertReset attribute appears in split-AC profiles bundled in the app for other regions, with no allowed values listed; it is not verified for this family, and what to send is unknown."
     state_topic: "appliance/{device_id}/state"
     state_mapping:
       value: "filterState"
 
   - platform: "switch"
     name: "Sleep Mode"
-    notes: "sleepMode attribute (readwrite, OFF/ON) per the app's attribute enum and its bundled portable-AC capability profiles; the window-AC profile omits it, so availability on window units is unverified. Medium confidence."
+    notes: "sleepMode attribute (readwrite, OFF/ON) per the app's attribute enum; the open bm1549 client writes it on these ACs, but no capture confirms it on a window unit. Medium confidence."
     state_topic: "appliance/{device_id}/state"
     state_mapping:
       value: "sleepMode"
@@ -490,7 +627,7 @@ entities:
 
   - platform: "switch"
     name: "Display"
-    notes: "displayLight is an enum (DISPLAY_LIGHT_0/DISPLAY_LIGHT_100), not a boolean; the window-AC capability profile declares it readwrite."
+    notes: "The displayLight values are unresolved. DISPLAY_LIGHT_0/DISPLAY_LIGHT_100 come from a split-AC profile bundled in the app for another region; the open bm1549 client writes ON/OFF instead. Neither is verified for this family."
     state_topic: "appliance/{device_id}/state"
     state_mapping:
       value: "displayLight"
@@ -499,8 +636,8 @@ entities:
       turn_off: "display_off"
 
   - platform: "switch"
-    name: "Energy Saving (Eco)"
-    notes: "energySavingMode attribute (readwrite, OFF/ON) — eco is this separate attribute, not a value of mode. Per the window-AC capability profile's triggers, turning it ON removes TURBO from the allowed fanSpeedSetting values."
+    name: "Energy Saving"
+    notes: "energySavingMode attribute (OFF/ON), separate from mode ECO. It is seen only in a split-AC profile bundled in the app, so it is unproven on this family; the app's Eco cool is mode ECO (set_hvac_mode)."
     state_topic: "appliance/{device_id}/state"
     state_mapping:
       value: "energySavingMode"
@@ -510,13 +647,68 @@ entities:
 
   - platform: "switch"
     name: "Clean Air (Ionizer)"
-    notes: "cleanAirMode attribute (OFF/ON). The window-AC capability profile marks it access 'read', so write support is unverified and the commands below are low confidence."
+    notes: "cleanAirMode attribute (OFF/ON). Split-AC profiles bundled in the app for other regions disagree on whether cleanAirMode can be written, and none covers this family. The open bm1549 client offers an opt-in switch that writes ON/OFF without tying it to a model, so the commands below are low confidence."
     state_topic: "appliance/{device_id}/state"
     state_mapping:
       value: "cleanAirMode"
     commands:
       turn_on: "clean_air_on"
       turn_off: "clean_air_off"
+
+  - platform: "number"
+    name: "On Timer"
+    device_class: "duration"
+    unit: "s"
+    min: 0
+    max: 86400
+    step: 1800
+    notes: "startTime attribute, seconds; 0 means no timer. The open bm1549 client treats the value as live only while applianceState is OFF or DELAYED_START."
+    state_topic: "appliance/{device_id}/state"
+    state_mapping:
+      value: "startTime"
+    commands:
+      set_value: "set_on_timer"
+
+  - platform: "number"
+    name: "Off Timer"
+    device_class: "duration"
+    unit: "s"
+    min: 0
+    max: 86400
+    step: 1800
+    notes: "stopTime attribute, seconds; 0 means no timer. The open bm1549 client treats the value as live only while applianceState is RUNNING."
+    state_topic: "appliance/{device_id}/state"
+    state_mapping:
+      value: "stopTime"
+    commands:
+      set_value: "set_off_timer"
+
+  - platform: "switch"
+    name: "Vertical Swing"
+    notes: "verticalSwing attribute (ON/OFF). Show it only when the appliance reports the attribute; units without a motorized louver (e.g. FHWW144TF1) omit it."
+    state_topic: "appliance/{device_id}/state"
+    state_mapping:
+      value: "verticalSwing"
+    commands:
+      turn_on: "vertical_swing_on"
+      turn_off: "vertical_swing_off"
+
+  - platform: "switch"
+    name: "Child Lock"
+    notes: "uiLockMode attribute, written as a JSON boolean. It may read back as a boolean or as the string true/false."
+    state_topic: "appliance/{device_id}/state"
+    state_mapping:
+      value: "uiLockMode"
+    commands:
+      turn_on: "child_lock_on"
+      turn_off: "child_lock_off"
+
+  - platform: "sensor"
+    name: "Appliance State"
+    notes: "applianceState: OFF, RUNNING or DELAYED_START. The best power reading where it exists, but some portables (FHPW series) omit it; fall back to `mode` there."
+    state_topic: "appliance/{device_id}/state"
+    state_mapping:
+      value: "applianceState"
 
 helpful_urls:
   - title: "bm1549/home-assistant-frigidaire (HACS)"
@@ -542,6 +734,29 @@ protocol_details:
       posting the appliance to the OCP cloud, AllJoyn onboarding, and a
       local password step.
   cloud_provider: "Electrolux OCP / Frigidaire app"
+  cloud_sign_in:
+    verification: "reported"
+    basis: "The open bm1549/frigidaire client library; the vendor app carries the same token-exchange grant. Not replayed by this project."
+    required_header: "x-api-key, the app-wide key, on every OCP request alongside Authorization: Bearer <access-token>. Neither the key nor the client secret is reproduced here."
+    steps:
+      - "POST https://api.ocp.electrolux.one/one-account-authorization/api/v1/token with JSON grantType client_credentials, clientId, clientSecret and an empty scope. accessToken in the reply is a client-level token, used only for the next step."
+      - "GET https://api.ocp.electrolux.one/one-account-user/api/v1/identity-providers?brand=frigidaire&countryCode=<country> with that token. The first item gives domain, apiKey and httpRegionalBaseUrl, the base for every later OCP call."
+      - "POST form-encoded to https://socialize.<domain>/socialize.getIDs (Gigya) with the apiKey from step 2. Returns gmid and ucid."
+      - "POST form-encoded to https://accounts.<domain>/accounts.login with apiKey, gmid, ucid, loginID and password. Returns sessionInfo.sessionToken and sessionInfo.sessionSecret."
+      - "POST form-encoded to https://accounts.<domain>/accounts.getJWT with oauth_token set to sessionToken, plus nonce, timestamp and sig: the Gigya HMAC-SHA1 request signature, keyed with sessionSecret (base64-decoded first). Returns id_token."
+      - "POST <httpRegionalBaseUrl>/one-account-authorization/api/v1/token with JSON grantType urn:ietf:params:oauth:grant-type:token-exchange, clientId, idToken set to id_token and an empty scope. accessToken in the reply is the session token for appliance calls."
+    session_cap: >
+      The cloud caps active sessions per account and answers error cas_3403
+      once it is reached. Tokens are long-lived, so store the token and the
+      regional base and reuse them across restarts. Retry a transient failure
+      on the existing session before signing in again, and never retry or
+      sign in again on cas_3403.
+    rate_limits: >
+      On HTTP 429 or 423, wait for the Retry-After seconds, or back off
+      exponentially if it is absent. The bm1549 client also spaces its writes
+      1.25 s apart. On the official developer API, the vendor SDK holds itself
+      to 10 requests per second; a third-party README reports the quota as 10
+      requests per second, 5,000 requests per day and one SSE event stream.
   cloud_endpoints_observed:
     - "https://api.ocp-dev.electrolux.one"
     - "https://api.ocp-staging.electrolux.one"

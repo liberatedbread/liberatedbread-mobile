@@ -346,29 +346,37 @@ def test_ikamand_setup_form_example():
 def test_lockitron_bolt_messages():
     assert reflected_crc16(b"123456789", 0xA001, 0) == 0xBB3D
     spec = load_spec("lockitron-bolt")
-    v = spec["protocol_details"]["test_vectors"]
-    key, request_id = v["access_key"].encode("ascii"), bytes.fromhex(v["request_id"])
+    base = spec["protocol_details"]["test_vectors"]
+    request_id = bytes.fromhex(base["request_id"])
+    lock = commands(spec, "562e4701-c08e-4547-a7b0-908823260df3")
 
     def checksum(data: bytes) -> bytes:
         return reflected_crc16(data, 0xA001, 0).to_bytes(2, "big")
 
-    proof = hmac.new(key, bytes.fromhex(v["connection_number"]), hashlib.sha1).digest()
-    first = b"\x50" + request_id + bytes([len(proof)]) + proof
-    assert (first + checksum(first)).hex() == v["first_message"]
+    for v in (base, base["long_mixed_case_key"]):
+        key = v["access_key"].encode("ascii")
+        number = bytes.fromhex(base["connection_number"])
+        proof = hmac.new(key.lower(), number, hashlib.sha1).digest()
+        first = b"\x50" + request_id + bytes([len(proof)]) + proof
+        assert (first + checksum(first)).hex() == v["first_message"]
 
-    lock = commands(spec, "562e4701-c08e-4547-a7b0-908823260df3")
-    for name, state in (("unlock", 0), ("lock", 1)):
-        inner = bytearray(bytes.fromhex(v["random_bytes"]))
-        inner[5] = state
-        plain = bytes(inner) + checksum(bytes(inner))
-        cipher = Cipher(algorithms.AES(key), modes.CBC(bytes(16))).encryptor()
-        encrypted = cipher.update(plain) + cipher.finalize()
-        head = b"\x1c" + request_id + b"\x10" + encrypted
-        message = render(
-            lock[name], request_id=request_id, encrypted=encrypted, checksum=checksum(head)
-        )
-        assert message.hex() == v[name]
+        for name, state in (("unlock", 0), ("lock", 1)):
+            inner = bytearray(bytes.fromhex(base["random_bytes"]))
+            inner[5] = state
+            plain = bytes(inner) + checksum(bytes(inner))
+            aes = algorithms.AES(key[:16].ljust(16, b"\0"))
+            cipher = Cipher(aes, modes.CBC(bytes(16))).encryptor()
+            encrypted = cipher.update(plain) + cipher.finalize()
+            head = b"\x1c" + request_id + b"\x10" + encrypted
+            message = render(
+                lock[name], request_id=request_id, encrypted=encrypted, checksum=checksum(head)
+            )
+            assert message.hex() == v[name]
     assert lock["unlock"]["advanced"] is True
+
+    head = b"\x60" + request_id + b"\x00"
+    refresh = render(lock["refresh"], request_id=request_id, checksum=checksum(head))
+    assert refresh.hex() == "60c0de009c47"
 
 
 # --- Martian Notifier -------------------------------------------------------

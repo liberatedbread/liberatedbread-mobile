@@ -36,7 +36,12 @@ button to wake the wand, connect, enable notifications on the button and
 quaternion characteristics, write `01` to the quaternion-reset characteristic
 once, and write `01` to the keep-alive characteristic periodically — the wand
 drops the link after inactivity without any notification. The blue LED flashes
-while the wand looks for a connection and goes steady once connected.
+while the wand looks for a connection and goes steady once connected. Kano's
+help centre says an unconnected wand goes to sleep after 3 minutes; press the
+button or refit the batteries to wake it.
+
+The vendor's Android app (1.3.11) asks for a Kano account login when the phone
+is online and declares a maximum of Android 9; the wand itself needs no account.
 
 **Factory reset**: none documented. The wand stores no bond, credential or
 owner; whether magnetometer calibration survives a battery change is unknown.
@@ -71,13 +76,13 @@ All custom UUIDs share the base `64a7xxxx-f691-4b93-a6f4-0968f5b648f8`.
 | `64a70013-f691-4b93-a6f4-0968f5b648f8` | Software version | Read; UTF-8 string |
 | `64a70001-f691-4b93-a6f4-0968f5b648f8` | Hardware build | Read; one byte |
 | `64a70012-f691-4b93-a6f4-0968f5b648f8` | IO service | |
-| `64a70007-f691-4b93-a6f4-0968f5b648f8` | Battery status | Read/notify; one byte, scale unknown |
+| `64a70007-f691-4b93-a6f4-0968f5b648f8` | Battery status | Read/notify; one byte, `00` high / `01` low per the vendor app (not hardware-checked) |
 | `64a7000d-f691-4b93-a6f4-0968f5b648f8` | User button | Read/notify; `01` pressed, `00` released |
 | `64a70008-f691-4b93-a6f4-0968f5b648f8` | Vibration motor | Write one byte, pattern 1–7 |
 | `64a70009-f691-4b93-a6f4-0968f5b648f8` | LED | Write `[on, rgb565 hi, rgb565 lo]` |
 | `64a7000f-f691-4b93-a6f4-0968f5b648f8` | Keep-alive | Write `01` to stay awake |
 | `64a70011-f691-4b93-a6f4-0968f5b648f8` | Sensor service | |
-| `64a70002-f691-4b93-a6f4-0968f5b648f8` | Quaternions | Notify; 4 × int16 LE, w x y z, ÷1000 |
+| `64a70002-f691-4b93-a6f4-0968f5b648f8` | Quaternions | Notify; 4 × int16 LE, declared w x y z (order unsettled), ÷1000 |
 | `64a70004-f691-4b93-a6f4-0968f5b648f8` | Quaternion reset | Write `01` to zero the pose |
 | `64a70021-f691-4b93-a6f4-0968f5b648f8` | Magnetometer calibration | Write `01`; notifies `02` done / `03` failed |
 | `64a70014-f691-4b93-a6f4-0968f5b648f8` | Temperature | Read/notify; int16 LE, unit unknown |
@@ -92,16 +97,22 @@ spec's vectors to it.
 
 **Orientation** arrives as eight bytes — four signed 16-bit little-endian
 integers in the order w, x, y, z, each the quaternion component × 1000 — in the
-frame set by the last reset write. The hobby clients disagree with each other
-on byte order and axis signs; the vendor SDK's reading is the one declared, and
-confirming it on a wand is the top open item.
+frame set by the last reset write. That order is the vendor SDK's; the vendor's
+own Android app uses the same four words as x, y, z, w, and its pointer maths
+would put a just-reset wand off screen if w came first. The hobby clients
+disagree on byte order and axis signs too. To settle it, hold the wand still, write the reset
+and see which word is near full scale: that word is w.
 
 **Firmware update** is Nordic Secure DFU. The vendor SDK writes the stack's
 set-name opcode (`02 <len> DFU-XX-XX`, the last two address bytes) and then
 `01` to the buttonless characteristic, waits for the disconnect, and
 reconnects to the bootloader by that name. Entering the bootloader is `advanced` in
-the spec; whether the bootloader enforces signed images, and where images came
-from, is not established.
+the spec; whether the bootloader enforces signed images is not established. The
+Kano app looked for images on a vendor update server that returned 404 on
+2026-09-27, and no image has been recovered.
+
+**Identity on paper**: FCC ID 2ACVK-1007, product "WK (Kano Coding Kit)", model
+1007 (serial models 1007B to 1007F, same circuit and RF module), Bluetooth 4.2 LE.
 
 See `device-specs/devices/kano-coding-wand.yaml` for the full machine-readable
 spec.

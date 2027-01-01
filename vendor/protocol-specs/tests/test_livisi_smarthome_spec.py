@@ -401,7 +401,13 @@ def test_password_recovery_is_physical_and_distinct_from_factory_reset(spec):
     assert recovery["shc2"]["old_tokens_invalidated"] is True
     assert "Not established" in recovery["shc2"]["button_hold_timing"]
     assert "hold_seconds" not in yaml.safe_dump(recovery)
-    assert spec["device"]["setup"]["factory_reset"]["applicable"] == "unknown"
+    reset = spec["device"]["setup"]["factory_reset"]
+    assert reset["applicable"] is True
+    assert {m for p in reset["procedures"] for m in p["applies_to"]} == {
+        "SHC 1 (Classic)",
+        "SHC 2",
+    }
+    assert all(p["verified"] is False and p["basis"] for p in reset["procedures"])
 
 
 def test_jwt_examples_do_not_imply_hs256_or_resolve_shc2(spec):

@@ -6,6 +6,12 @@
 #   - noctarius/lightify-binary-protocol — the reverse-engineered binary
 #     protocol reference.
 #   - tfriedel/python-lightify (Apache-2.0) — an independent implementation.
+#   - Static analysis of the vendor's Android app, version 4.1.0 (Wi-Fi setup,
+#     Zigbee join window, reset, extended command set). Never run on hardware.
+#   - Marchal, S., "IoT devices captures" (IoT Sentinel dataset), Aalto
+#     University, 2017, DOI 10.24342/285a9b06-de31-4d8b-88e9-5bdba46cc161 —
+#     twenty setup captures of one real gateway (mDNS, DHCP and DNS facts).
+#   - OSRAM LIGHTIFY Home onboarding guide, English, version 2.0.
 
 device:
   name: "OSRAM Lightify Gateway (+ paired Zigbee bulbs/plugs)"
@@ -16,7 +22,11 @@ device:
     notes: >
       Not driven against hardware by this project. The binary framing, command
       ids and port 4000 are from noctarius/lightify-binary-protocol, corroborated
-      on the port by python-lightify.
+      on the port by python-lightify. The Wi-Fi setup, join-window, reset and
+      extended commands come from static analysis of the vendor app (4.1.0);
+      no source here shows that the final gateway firmware still honours them.
+      The mDNS, DHCP and DNS facts were emitted by one real gateway in a third
+      party's 2017 captures.
   protocol: "wifi"
   category: "light"
   category_hierarchy: ["light", "led"]
@@ -30,16 +40,24 @@ device:
     control continues if the app is > 2.1.0 and the gateway Wi-Fi firmware is
     > 1.8.3.0. This is exactly the rescue case: the reverse-engineered local TCP
     protocol is the only fully-functional path left, and the bulbs behind it are
-    plain Zigbee that any coordinator can also adopt.
+    plain Zigbee that any coordinator can also adopt. The vendor app (4.1.0)
+    also carries local TCP commands for groups, scenes and schedules, so a
+    local path for editing them exists in the protocol; whether the final
+    firmware honours it is untested, and it does not disprove those reports.
 
     TRANSPORT: a persistent TCP connection to gateway port 4000, binary, no
     authentication, no multiplexing (one outstanding request per connection).
-    All multi-byte values little-endian; strings UTF-8.
+    Multi-byte values are little-endian apart from the request id (below);
+    strings UTF-8.
 
-    FRAMING: bytes 0-1 packet length (excluding these two); byte 2 flag (0x00
-    unicast-to-device / 0x01 device-response / 0x02 broadcast-to-zone / 0x03
-    zone-response); byte 3 command id; bytes 4-7 a monotonically increasing
-    request id. Responses insert a status byte at offset 8. Addressing: 8 bytes
+    FRAMING: bytes 0-1 packet length (excluding these two); byte 2 flag (on
+    the light-control commands 0x00 unicast-to-device / 0x02 broadcast-to-zone;
+    0x01 device-response / 0x03 zone-response); byte 3 command id; bytes 4-7 an
+    opaque request id. The id need not increase: the vendor app picks a random
+    one per command and writes it big-endian. Other requests carry a fixed flag
+    per command that does not follow the unicast/zone reading (0x6F is sent
+    with 0x02; 0x7A, 0x7C and 0xE2 with 0x01). Flag bit 0x80, ORed in, is a
+    fast mode in which the app does not wait for a reply. Responses insert a status byte at offset 8. Addressing: 8 bytes
     — a device is its uint64 MAC; a zone is the zone id in bytes 0-1, rest zero.
 
     COMMANDS:
@@ -47,7 +65,14 @@ device:
       0x31 set brightness        0x32 set power on/off     0x33 set colour temp (2000-6500 K)
       0x36 set RGBW colour       0x52 activate scene       0x68 get device info
       0x6F get gateway firmware version
-    Each works per-device or per-zone via the flag + addressing scheme.
+    The light controls (0x31, 0x32, 0x33, 0x36) work per-device or per-zone via
+    the flag + addressing scheme. The vendor app sends many more, including
+    0x18 (open the Zigbee join window) and 0xE3 (Wi-Fi setup); see
+    protocol_details.lightify_binary_protocol.vendor_app_commands.
+
+    CLOUD: in 2017 setup captures of one gateway, the only names it looked up
+    were srmp01lb01/02/03.ch.pub.arrayent.com (the Arrayent IoT platform), which
+    it then contacted on UDP port 80.
 
   openness:
     status: "undocumented"
@@ -58,23 +83,40 @@ device:
       The gateway protocol is not published by OSRAM; noctarius reverse-
       engineered the binary format and python-lightify implements it. Post-
       shutdown provisioning behaviour is uncertain — sources disagree on whether
-      new devices can still be added after the cloud closed.
+      new devices can still be added after the cloud closed. The vendor app
+      does hold local commands for both Wi-Fi setup (0xE3) and opening the
+      Zigbee join window (0x18), untested against the final firmware.
 
   identification:
     default_port: 4000
+    advertised_port_unreliable: true
     mdns_service_type: "_http._tcp.local."
+    ssid_prefix: "Lightify-"
+    dhcp_hostnames: ["lightify-*"]
+    mac_prefixes:
+      - prefix: "84:18:26"
+        confidence: "medium"
+        notes: >
+          Registered to Osram GmbH and seen on the one gateway in the 2017
+          captures; it names the maker, not this product.
     notes: >
-      Default DHCP/mDNS hostname is "Lightify-" followed by eight hex
-      characters (the gateway serial), so a hostname of that shape
-      corroborates the _http._tcp match; users can rename it, so it is a hint,
-      not an identity key.
+      The mDNS name is "Lightify-" followed by eight hex characters, which are
+      the digits of the gateway serial (the vendor app turns the name into the
+      serial by replacing "Lightify-" with "OSR"). On the one unit captured
+      they are "01" plus the last three MAC octets. The DHCP hostname is
+      different: "Lightify-" plus only those last three MAC octets (six hex
+      characters). A name of either shape corroborates the _http._tcp match;
+      users can rename it, so it is a hint, not an identity key. The mDNS
+      record announces port 80, but the vendor app ignores that and uses
+      TCP 4000.
 
   discovery:
     methods:
       - type: "mdns"
         mdns:
           service_type: "_http._tcp.local."
-          port: 4000
+          port: 80
+          txt_record_keys: ["txtvers", "epoch"]
           identity_mapping:
             stable_keys:
               - source: "hostname"
@@ -83,8 +125,11 @@ device:
               source: "hostname"
         notes: >
           The gateway advertises an mDNS/Bonjour _http._tcp service with a
-          hostname like "Lightify-XXXXXXXX"; control is on TCP 4000. Confirm by
-          opening 4000 and issuing 0x6F (get firmware).
+          hostname like "Lightify-XXXXXXXX". The announced port is 80, not the
+          control port: control is on TCP 4000. The TXT record holds txtvers=2
+          and an epoch counter that changes between setup runs, so never match
+          on epoch's value; the "Lightify-" name prefix is the discriminator.
+          Confirm by opening 4000 and issuing 0x6F (get firmware).
     identity:
       stable_keys: ["hostname"]
       display: "hostname"
@@ -97,22 +142,66 @@ device:
       Original onboarding used the Lightify app + cloud. After the 2021-08-31
       shutdown, adding new devices reportedly no longer works while already-
       paired local control survives; the gateway must carry final firmware
-      (Wi-Fi firmware > 1.8.3.0). Provisioning wire steps are not documented
-      here.
+      (Wi-Fi firmware > 1.8.3.0). The vendor app's own Wi-Fi provisioning step
+      is local, over the gateway's setup access point, and so is its first
+      attempt at opening the Zigbee join window (0x18); both are recorded here
+      from static analysis and neither has been tried on the final firmware.
+      The gateway is 2.4 GHz only, and the vendor asks for a router channel
+      from 1 to 10 (11, 12 and 13 are not supported).
     methods:
+      - type: "none"
+        name: "Local Wi-Fi setup over the gateway's own access point"
+        role: "primary"
+        verified: false
+        description: >
+          The gateway raises its own password-protected Wi-Fi network and takes
+          the home network's name and passphrase over the same binary protocol
+          on TCP 4000, with no cloud call in that step. Typed `none` because the
+          setup channel is a raw TCP socket and the schema has no SoftAP type
+          for that; the setup AP itself is declared below. The message layouts
+          are in protocol_details.lightify_binary_protocol.wifi_provisioning.
+          From static analysis of the vendor app and the vendor's onboarding
+          guide; not run on hardware.
+        softap:
+          ssid_prefix: "Lightify-"
+          ssid_examples: ["Lightify-XXXXXX"]
+          open_network: false
+          passphrase_source: "Printed, with the SSID, on the back of the gateway."
+          gateway_ip: "192.168.10.1"
+          port: 4000
+        steps:
+          - action: "Set the router to 2.4 GHz on a fixed channel from 1 to 10."
+            actor: "user"
+          - action: "Note the SSID and password printed on the back of the gateway, then join that Wi-Fi network."
+            actor: "user"
+            expect: "After a router change, the network appears after about 60 seconds."
+          - action: "Open TCP 192.168.10.1:4000 and send command 0xE3, flag 0x00, payload 0x03 to list the networks the gateway can see."
+            actor: "client"
+          - action: "Choose the home network and enter its passphrase."
+            actor: "user"
+          - action: "Send command 0xE3, flag 0x00, with the 125-byte set payload, using the security type from the scan record."
+            actor: "client"
+            expect: "A reply with status 0 at offset 8."
+          - action: "Return to the home network, find the gateway by its Lightify- name and connect to TCP 4000."
+            actor: "client"
       - type: "cloud_account"
+        name: "Original Lightify app and cloud account (cloud closed 2021-08-31)"
+        role: "historical"
         verified: false
         description: >
           Initial gateway onboarding and device pairing historically ran through
           the Lightify app and cloud. Post-shutdown, local control of already-
-          paired devices works over TCP 4000; new-device pairing may require the
-          (now-dead) cloud.
+          paired devices works over TCP 4000. For new-device pairing the app tries a
+          local command (0x18) first and the (now-dead) cloud only if that
+          fails; the local command is untested here.
         cloud:
           local_alternative: >
             Yes for control of already-paired devices — the TCP 4000 binary
             protocol drives them with no cloud. Adding NEW devices after the
-            cloud shutdown is uncertain; the durable rescue is to re-pair the
-            (plain Zigbee) bulbs to any Zigbee coordinator instead.
+            cloud shutdown is plausible but untested: command 0x18 opens the
+            Zigbee join window locally (device.pairing). The durable rescue is
+            to re-pair the (plain Zigbee) bulbs to any Zigbee coordinator
+            instead.
         steps:
           - action: "Ensure the gateway carries final firmware (Wi-Fi firmware > 1.8.3.0)."
             actor: "user"
@@ -126,9 +215,11 @@ device:
         Whether it also clears the Zigbee network and the bulbs joined to it is
         not stated by the vendor material recovered here.
       description: >
-        Read the warning before doing this. The Lightify cloud is gone, and
-        onboarding was an app-and-cloud flow — so a gateway that is currently
-        working on your network may not be recoverable once it has been reset.
+        Read the warning before doing this. The Lightify cloud is gone. The
+        Wi-Fi step of onboarding is local (see the setup methods), but whether
+        the app completes onboarding without the cloud is untested — so a
+        gateway that is currently working on your network may not be
+        recoverable once it has been reset.
         This procedure is recorded so that someone who has already reset one,
         or who has nothing to lose, knows what the button does; it is not a
         troubleshooting step to reach for first.
@@ -149,22 +240,51 @@ device:
             - action: "Unplug the gateway and plug it back in."
               actor: "user"
               expect: "The gateway returns to onboarding. With the vendor cloud gone, onboarding may no longer complete."
+        - name: "Software reset over TCP 4000 (command 0x7C)"
+          verified: false
+          basis: >
+            Static analysis of the vendor app (4.1.0), whose system reset tries
+            this local command before the cloud. Never run on hardware here.
+          power_state: "on"
+          description: >
+            The same warning applies as for the button. The vendor's user guide
+            says the app's system reset loses the lights and gateway data, but
+            that describes the app's whole flow; what this command alone does to
+            the Zigbee network is not stated.
+          steps:
+            - action: "Send command 0x7C, flag 0x01, with an 18-byte payload: 00 01, the 12 ASCII bytes FACTORYRESET, then four zero bytes."
+              actor: "client"
+              expect: "The gateway resets and reboots."
     rejoin:
       in_place_supported: false
-      requires_factory_reset: true
+      requires_factory_reset: false
       notes: >
-        No documented local Wi-Fi re-provisioning path; with the cloud down,
-        moving the gateway to a new network is risky. Re-pairing the bulbs to a
-        standalone Zigbee coordinator is the more durable option.
+        The vendor's onboarding guide covers a replaced router without
+        mentioning a reset: with the old network gone, the gateway's own Wi-Fi
+        appears after about 60 seconds; join it with the SSID and password on
+        the back of the gateway, then use the app's gateway Wi-Fi configuration
+        menu. That step is the local 0xE3 exchange in the setup methods, so
+        another client could send it. Untested since the cloud closed. An
+        earlier version of this spec said a factory reset was required; do not
+        reset a working gateway just to change its network.
+      steps:
+        - action: "Note the SSID and password on the back of the gateway."
+          actor: "user"
+        - action: "With the old network gone, wait about 60 seconds for the gateway's Lightify- network and join it."
+          actor: "user"
+        - action: "Send the new network's details with command 0xE3 to 192.168.10.1:4000, as in the local Wi-Fi setup method."
+          actor: "client"
     credentials:
-      wifi_passphrase_protection: "unknown"
+      wifi_passphrase_protection: "plaintext"
       stored_on_device:
         - "Wi-Fi credentials"
         - "Zigbee network (paired bulbs/plugs, zones, scenes)"
       issued_to_client: []
       notes: >
-        Local TCP 4000 control is unauthenticated on the LAN. Onboarding was
-        cloud-mediated and is not documented here.
+        Local TCP 4000 control is unauthenticated on the LAN. During setup the
+        home Wi-Fi passphrase crosses the setup access point with no encryption
+        in the protocol itself (reported, from static analysis of the vendor
+        app); the only cover is that access point's own Wi-Fi password.
 
   pairing:
     required: false
@@ -188,10 +308,13 @@ device:
       nothing is stored about the client (noctarius/lightify-binary-protocol,
       python-lightify). The gateway's own pairing is the other direction —
       it is the Zigbee coordinator, and bulbs, plugs and strips are joined to
-      its network. That join was driven from the Lightify app through the
-      cloud; no local command for it (permit-join, search, remove) appears in
-      the reverse-engineered command set, so with the cloud gone a gateway
-      can be expected to control only what it already holds. The durable
+      its network. The vendor app opens that join window with a local
+      command first and falls back to the cloud only if it fails: 0x18, flag
+      0x00, one payload byte, 240 (0xF0) to open and 0 to close. The unit is
+      not stated; seconds is likely. Adding a new bulb locally is therefore
+      plausible, but nobody has shown it working on the final firmware. An
+      earlier version of this spec said no local command existed. No local
+      search or remove-from-network command was found. The durable
       route for a new or reset bulb is to join it to another Zigbee
       coordinator (setup method's local_alternative), which treats it as an
       ordinary Zigbee join after the bulb's own reset procedure. Removing a
@@ -206,11 +329,17 @@ device:
 protocol_details:
   lightify_binary_protocol:
     transport: "TCP, port 4000, persistent, no auth, one request in flight"
-    endianness: "little-endian; strings UTF-8"
+    endianness: "little-endian, except the request id, which the vendor app writes and reads big-endian; strings UTF-8"
     framing: >
-      [len u16][flag u8][command u8][request_id u32][payload]. flag: 0x00 unicast
-      device / 0x01 device response / 0x02 zone broadcast / 0x03 zone response.
-      Responses add a status byte at offset 8.
+      [len u16][flag u8][command u8][request_id 4 bytes][payload]. len excludes
+      its own two bytes. flag on the light-control commands (0x31, 0x32, 0x33,
+      0x36, 0xD5): 0x00 unicast device / 0x02 zone broadcast; on their replies
+      0x01 device response / 0x03 zone response. Other requests carry a fixed
+      flag per command that does not follow that reading: 0x6F, 0x79 and 0xF2
+      use 0x02; 0x29, 0x71, 0x76, 0x7A, 0x7C, 0x7E, 0xE2, 0xF4 and 0xF5 use
+      0x01. Bit 0x80 ORed into the flag is fast mode: the vendor app does not
+      wait for a reply. request_id is opaque; the app uses a random value, so it
+      need not increase. Responses add a status byte at offset 8 (0 = success).
     addressing: "device = uint64 MAC (8 bytes); zone = zone id in bytes 0-1, rest zero."
     commands:
       "0x13": "list paired devices"
@@ -223,6 +352,92 @@ protocol_details:
       "0x52": "activate scene"
       "0x68": "get device info"
       "0x6F": "get gateway firmware version"
+    vendor_app_commands:
+      verification: "reported"
+      notes: >
+        Further commands the vendor app (4.1.0) can send over the same socket,
+        from static analysis. None has been tried on hardware by this project,
+        and no source shows the final gateway firmware still honours them.
+      commands:
+        "0x18": "open or close the Zigbee join window (flag 0x00; one byte: 240 opens, 0 closes; unit not stated, probably seconds)"
+        "0x20": "add node to zone"
+        "0x21": "remove node from zone"
+        "0x26": "get zone status"
+        "0x27": "set zone name"
+        "0x28": "rename device"
+        "0x29": "key-value store access"
+        "0x2F": "remove zone"
+        "0x38": "set node physical default"
+        "0x39": "set device state"
+        "0x55": "add scene"
+        "0x56": "remove scene"
+        "0x57": "save scene"
+        "0x58": "rename scene"
+        "0x71": "gateway location"
+        "0x76": "schedules"
+        "0x79": "gateway timezone"
+        "0x7A": "gateway time"
+        "0x7B": "daylight saving time"
+        "0x7C": "factory reset and reboot (destructive; flag 0x01; payload in setup.factory_reset)"
+        "0x7E": "sunrise/sunset times"
+        "0xD5": "colour wheel"
+        "0xD8": "apply a colour or custom dynamic curve"
+        "0xD9": "apply any other preset dynamic curve"
+        "0xDA": "stop dynamic curve"
+        "0xDB": "fade on"
+        "0xDC": "fade off"
+        "0xDD": "remove all groups and scenes (destructive)"
+        "0xE2": "reboot gateway (flag 0x01; payload 00 01)"
+        "0xE3": "Wi-Fi scan, read and set (see wifi_provisioning)"
+        "0xE7": "START a firmware update from a supplied URL or device name. This is a write, not a status read: never probe it. Status is 0xF2"
+        "0xF2": "get firmware update status"
+        "0xF3": "device action"
+        "0xF4": "get gateway memory map"
+        "0xF5": "get Zigbee parameters"
+    wifi_provisioning:
+      verification: "reported"
+      command: "0xE3"
+      flag: "0x00"
+      notes: >
+        Sent to 192.168.10.1:4000 while joined to the gateway's own access
+        point (setup.methods). The first payload byte selects the operation.
+        From static analysis of the vendor app; not run on hardware.
+      operations:
+        "0x00": "get the stored Wi-Fi configuration (one-byte payload)"
+        "0x01": "set the Wi-Fi configuration (125-byte payload, set_payload)"
+        "0x03": "scan for networks (one-byte payload)"
+      set_payload:
+        length: 125
+        fields:
+          - {offset: 0, length: 1, name: "operation", value: "0x01"}
+          - {offset: 1, length: 33, name: "ssid", encoding: "UTF-8, NUL-padded"}
+          - {offset: 34, length: 65, name: "passphrase", encoding: "UTF-8, NUL-padded, not encrypted"}
+          - {offset: 99, length: 4, name: "channel", value: "always zero from the vendor app, so the byte order is not established"}
+          - {offset: 103, length: 1, name: "security_type", encoding: "see security_types"}
+          - {offset: 104, length: 1, name: "constant", value: "0x01"}
+          - {offset: 105, length: 20, name: "padding", value: "zero"}
+      scan_reply:
+        notes: "Offsets count from the start of the frame. Fixed-size records follow the count."
+        status_offset: 8
+        count_offset: 9
+        records_offset: 10
+        record_length: 52
+        record_fields:
+          - {offset: 0, length: 33, name: "ssid", encoding: "UTF-8, NUL-terminated"}
+          - {offset: 33, length: 6, name: "bssid"}
+          - {offset: 39, length: 1, name: "security_type", encoding: "see security_types"}
+          - {offset: 40, length: 4, name: "channel", encoding: "little-endian"}
+          - {offset: 44, length: 4, name: "signal_strength", encoding: "little-endian, unit not stated"}
+          - {offset: 48, length: 4, name: "rssi", encoding: "little-endian, unit not stated"}
+      security_types:
+        "0": "none"
+        "1": "WEP open"
+        "2": "WEP shared"
+        "3": "WPA"
+        "4": "WPA2"
+        "5": "WPA/WPA2 mixed"
+        "6": "EAP-TLS"
+        "7": "wildcard"
 
 http_endpoints:
   - method: "GET"

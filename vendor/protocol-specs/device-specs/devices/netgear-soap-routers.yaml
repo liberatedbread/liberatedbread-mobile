@@ -47,7 +47,10 @@ device:
       notes: "Remember the certificate on first use. Do not fall back to plain HTTP if HTTPS fails, because the password would be sent in clear."
     notes: >
       Read http://<router>/currentsetting.htm, which needs no login. Lines such as
-      Model=R7000 identify a NETGEAR router. A web page in reply means it is not one.
+      Model=R7000 identify a NETGEAR router. A reply with an HTML doctype means it
+      is not one. Do not reject every reply with a tag in it: the RBR750 on
+      firmware 7.2.8.5 wraps the lines in a <p> element. Skip the tag lines and
+      read the Key=Value lines.
       routerlogin.net reaches the router from its own network.
 
   discovery:
@@ -122,7 +125,10 @@ soap_common:
     </SOAP-ENV:Envelope>
   notes: >
     SessionID is the same fixed text for every client, not a secret. Escape XML
-    characters in every argument.
+    characters in every argument. This envelope is pynetgear's. The vendor app
+    2.54.2 sends a slightly different one: the element is SessionId, its value is
+    the 19-character A7D88AE69687E58D9A0, and the XML declaration is inside a
+    comment. It also sends User-Agent NHORA/<app version> and Connection: close.
 
 commands:
   login_v2:
@@ -134,6 +140,14 @@ commands:
     parameters: &login
       username: {type: "string", source: "credential:username", description: "Normally admin."}
       password: {type: "string", source: "credential:password", description: "Router admin password. Never log it."}
+    notes: >
+      Some models need login_v1 whatever LoginMethod says. See
+      protocol_details.login_v1_models. If one login is refused, try the other
+      once, then stop, because too many tries lock the login (ResponseCode 423).
+      Keep whatever cookie name the router sets. It is jwt_local in the RBR20
+      firmware 2.7.3.22 and 2.7.6.6. The web server programs of the RBR750
+      7.2.8.5 and RAX50 1.0.17.142 do not contain that name. All four images
+      report LoginMethod 2.0.
     verification: "reported"
   login_v1:
     description: "Log in when LoginMethod is missing or below 2. The router then remembers the client's address; there is no cookie."
@@ -142,7 +156,19 @@ commands:
     action: "Authenticate"
     arguments: {NewUsername: "{username}", NewPassword: "{password}"}
     parameters: *login
-    notes: "The recorded request puts Authenticate in the body without a namespace prefix."
+    notes: >
+      The recorded request puts Authenticate in the body without a namespace
+      prefix. Some models need this login even when LoginMethod is 2.x. See
+      protocol_details.login_v1_models. If it is refused, try login_v2 once,
+      then stop, because too many tries lock the login (ResponseCode 423).
+    verification: "reported"
+  logout:
+    description: "End the session that login_v2 opened. Not for login_v1."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "SOAPLogout"
+    arguments: {}
+    notes: "Known only from the vendor app and from the name in four firmware images. pynetgear does not use it."
     verification: "reported"
   get_info:
     description: "Model, firmware and serial number."
@@ -172,10 +198,10 @@ commands:
     action: "GetAttachDevice2"
     arguments: {}
     returns:
-      - {name: "NewAttachDevice", description: "Device elements with IP, Name, MAC, ConnectionType, SSID, Linkspeed, SignalStrength, AllowOrBlock, DeviceType and DeviceModel."}
+      - {name: "NewAttachDevice", description: "Device elements with IP, Name, MAC, ConnectionType, SSID, Linkspeed, SignalStrength, AllowOrBlock, DeviceType and DeviceModel. The vendor app also reads NameUserSet, Schedule, DeviceTypeV2, DeviceTypeUserSet, DeviceBrand, Upload, Download, QosPriority and ConnAPMAC. Any of them can be missing."}
     verification: "reported"
   get_traffic_meter:
-    description: "Data used today, yesterday, this week, this month and last month. The traffic meter must be on."
+    description: "Data used today, yesterday, this week, this month and last month. The traffic meter must be on: see set_traffic_meter_enabled."
     transport: "soap"
     service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
     action: "GetTrafficMeterStatistics"
@@ -184,6 +210,38 @@ commands:
       - {name: "NewTodayUpload", type: "number", unit: "MB", description: "Also NewTodayDownload, and the same for Yesterday."}
       - {name: "NewWeekUpload", type: "string", unit: "MB", description: "total/average, such as 6.19/0.88. Also Download, and the same for Month and LastMonth."}
       - {name: "NewTodayConnectionTime", type: "string", description: "Hours and minutes, HH:MM."}
+    verification: "reported"
+  get_traffic_meter_enabled:
+    description: "Whether the traffic meter is on."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "GetTrafficMeterEnabled"
+    arguments: {}
+    returns:
+      - {name: "NewTrafficMeterEnable", description: "1 on, 0 off."}
+    verification: "reported"
+  set_traffic_meter_enabled:
+    description: "Switch the traffic meter."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "EnableTrafficMeter"
+    arguments: {NewTrafficMeterEnable: "{enabled}"}
+    parameters:
+      enabled: {type: "string", enum: ["0", "1"], description: "1 on, 0 off."}
+    notes: "pynetgear sends this between configuration_started and configuration_finished. The vendor app sends it alone."
+    verification: "reported"
+  get_traffic_meter_options:
+    description: "The traffic meter's monthly limit and the time its count starts again."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "GetTrafficMeterOptions"
+    arguments: {}
+    returns:
+      - {name: "NewControlOption", type: "string", description: "What the limit counts. The vendor app uses No Limit, Download only and Both directions."}
+      - {name: "NewMonthlyLimit", type: "number", unit: "MB", description: "Monthly limit."}
+      - {name: "RestartHour", description: "Hour the count starts again."}
+      - {name: "RestartMinute", description: "Minute the count starts again."}
+      - {name: "RestartDay", type: "string", description: "Day of the month the count starts again. The vendor app offers 1 to 28 and last."}
     verification: "reported"
   get_block_status:
     description: "Whether access control is on."
@@ -206,8 +264,20 @@ commands:
     action: "ConfigurationFinished"
     arguments: {NewStatus: "ChangesApplied"}
     verification: "reported"
+  set_block_enable:
+    description: "Switch access control. It must be on for a block to work."
+    advanced: true
+    advanced_reason: "Applies to the whole router. Switching it on can cut off devices blocked earlier, and switching it off stops blocks from working. Send the other value to undo it."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "SetBlockDeviceEnable"
+    arguments: {NewBlockDeviceEnable: "{enabled}"}
+    parameters:
+      enabled: {type: "string", enum: ["0", "1"], description: "1 on, 0 off."}
+    notes: "The vendor app sometimes switches access control off again by itself. If a block stops working, read get_block_status."
+    verification: "reported"
   set_device_access:
-    description: "Allow or block one device. Access control must be on for a block to work."
+    description: "Allow or block one device. Send set_block_enable with 1 first, because access control must be on for a block to work."
     advanced: true
     advanced_reason: "Blocking the wrong device, including the one you are using, cuts it off."
     transport: "soap"
@@ -217,6 +287,7 @@ commands:
     parameters:
       access: {type: "string", enum: ["Allow", "Block"]}
       mac: {type: "string", description: "MAC address as the router lists it."}
+    notes: "The vendor app sends configuration_started, set_block_enable with 1, set_device_access, then configuration_finished, both to block and to allow."
     verification: "reported"
   get_guest_wifi:
     description: "Whether the 2.4 GHz guest network is on."
@@ -253,7 +324,7 @@ payload_formats:
     fields:
       - {name: "Model", description: "Router model."}
       - {name: "Firmware", description: "Firmware version."}
-      - {name: "LoginMethod", description: "Below 2 or missing: login_v1. 2.x: login_v2. 3: needs a token this spec does not cover."}
+      - {name: "LoginMethod", description: "Below 2 or missing: login_v1. 2.x: login_v2, except on protocol_details.login_v1_models. 3: see protocol_details.login_method_3."}
       - {name: "SOAP_HTTPs_Port", description: "When present and not 0, use HTTPS on this port."}
     example: |
       Firmware=V1.0.11.100
@@ -272,6 +343,7 @@ payload_formats:
       - {index: 5, name: "link_rate", description: "Mbit/s. Empty for wired devices."}
       - {index: 6, name: "signal", description: "Percent."}
       - {index: 7, name: "access", description: "Allow or Block. Missing on some models."}
+      - {index: 8, name: "device_type", description: "Device-type code. Its meaning depends on the model. Missing on some models."}
     parse_rules:
       - "The count can be wrong. Use the entries that are there."
       - "0 or an empty value means no devices."
@@ -281,7 +353,8 @@ payload_formats:
     description: "Result of a call, inside the SOAP body. HTTP status is 200 even when the call failed."
     values:
       "000": "Done. 0 is the same."
-      "001": "Busy or not finished"
+      "001": "Busy or not finished. For a firmware update: accepted"
+      "002": "Depends on the call. For an Orbi satellite search or firmware check: still in progress"
       "401": "Log in again"
       "402": "Missing or bad argument"
       "404": "Not supported by this model"
@@ -295,14 +368,58 @@ protocol_details:
   verification: "reported"
   ports:
     preferred: "SOAP_HTTPs_Port from currentsetting.htm, over HTTPS."
-    otherwise: "Try 5000, then 80, over HTTP. pynetgear also knows 5555 and 443 over HTTPS."
+    otherwise: "Try 80, then 5000, over HTTP. pynetgear also knows 5555 and 443 over HTTPS."
+    by_model: >
+      The vendor app's table has port 80 for 188 of 247 models, including every
+      Orbi, and 5000 for 53, including R7000, R8000 and RAX80.
+    https_443_models: ["RAX41v2", "RAX42v2", "RAX43v2", "RAX49", "RAX50v2", "RAX54v2"]
+  login_v1_models:
+    notes: >
+      From the vendor app's model table. These models use login_v1 even when
+      LoginMethod is 2.x: always, or when the firmware is older than the version
+      given. Compare versions number by number, without the leading V.
+    always: ["AC2100", "AC2400", "AC2600", "R6700v2", "R6800", "R6900P", "R6900v2", "R7000P", "R7200", "R7350", "R7400", "R7450"]
+    below_firmware:
+      R6260: "1.1.0.78"
+      R6350: "1.1.0.78"
+      R6850: "1.1.0.78"
+      R6900: "1.0.2.16"
+      R7000: "1.0.9.58"
+      R7800: "1.0.2.78"
+      R7900: "1.0.4.62"
+      R7900P: "1.4.1.64"
+      R8000: "1.0.4.62"
+      R8000P: "1.4.1.64"
+      R8300: "1.0.2.136"
+      R8500: "1.0.2.136"
+      R8900: "1.0.5.24"
+      R9000: "1.0.5.24"
+  login_method_3:
+    verification: "reported"
+    notes: >
+      Untested. The vendor app does not try SOAPLogin on these routers. It gets a
+      token through NETGEAR's cloud and sends it as the cookie jwt_local. If that
+      fails, for example without internet, it makes two DeviceConfig:1 calls on
+      the local network with the owner's password recovery answers, then keeps
+      the cookies from the reply. None of the four firmware images examined
+      reports LoginMethod 3, and none contains the second call.
+    local_calls:
+      - {action: "GetSecurityQuestions", arguments: ["SerialNumber"], returns: "The numbers of the two questions."}
+      - {action: "SOAPSecurityQAVerifyAns", arguments: ["Answer1", "Answer2"]}
+  hidden_by_vendor_app:
+    notes: >
+      Models on which the vendor app hides a feature. That does not prove the
+      router lacks the call. The app also hides blocking when the router is in
+      access-point mode.
+    blocking: ["R6250", "RBS40V", "RBW30", "MR6400", "MR6550"]
+    traffic_meter: ["R6020", "R6080", "R6120", "R6250", "R6250v2", "RBW30", "MR6400", "MR6550"]
   change_sequence: ["configuration_started", "the change", "configuration_finished"]
   other_guest_calls: ["Get5GGuestAccessEnabled", "Set5GGuestAccessEnabled", "GetGuestAccessEnabled2", "SetGuestAccessEnabled2"]
 
 cloud:
   required: false
   vendor_service: "NETGEAR account, used by the app for remote access"
-  failure_mode: "Local calls keep working on routers with LoginMethod below 3."
+  failure_mode: "Local calls keep working on routers with LoginMethod below 3. With LoginMethod 3 the vendor app's normal login needs the cloud."
 
 local_access:
   status: "native"
@@ -319,7 +436,23 @@ evidence:
     - type: "static_analysis"
       artifact: "com.netgear.netgearup 2.54.2.5699"
       sha256: "2710e54d144f7c463bba20d8a4624d11b342d958b18337c21e164b3883452215"
-      description: "currentsetting.htm fields, login choice, ports and response codes."
+      description: "currentsetting.htm fields, login choice, ports, response codes and the table of models."
+    - type: "firmware_image"
+      artifact: "RBR750-V7.2.8.5.chk"
+      sha256: "76fd627b17811391c2591f9572bc6ee35cc0521cb07f1079f696952efa9e6cf0"
+      description: "currentsetting.htm template and call names."
+    - type: "firmware_image"
+      artifact: "RAX50-V1.0.17.142_2.0.100.chk"
+      sha256: "7c20a5da0c003a8f260b1858f8158947bcb6df01da4effe0dce3110cdfc5483f"
+      description: "currentsetting.htm template and call names."
+    - type: "firmware_image"
+      artifact: "RBR20-V2.7.3.22.zip"
+      sha256: "3dedf0b05dccffb06eb56ce576236d97c2119736b3c421c8dbfbb3e2370d859e"
+      description: "LoginMethod, cookie name and call names."
+    - type: "firmware_image"
+      artifact: "RBR20-V2.7.6.6.zip"
+      sha256: "652fbf9012d4747075a3954a6d685c91b8f8490f86acc04c21504afab87e4a73"
+      description: "LoginMethod, cookie name and call names."
 
 helpful_urls:
   - title: "pynetgear"
@@ -341,6 +474,6 @@ helpful_urls:
     description: "Orbi RBR50, RBR40 and RBR20 routers and their satellites."
 
 remaining_unknowns:
-  - "How to log in locally to routers that report LoginMethod 3."
+  - "Whether SOAPLogin works on routers that report LoginMethod 3."
   - "Whether any router checks the fixed SessionID."
-  - "Which models support each call."
+  - "Which models support each call. protocol_details.hidden_by_vendor_app only lists what the vendor app hides."

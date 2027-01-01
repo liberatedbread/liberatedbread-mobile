@@ -7,7 +7,8 @@
 #     7d675bd308fae4f9f7111e9c1424b53f07788ba1: services, session and
 #     messages.
 #   - Duwaynef/MLM2PRO-BT-APP at 37312b17781cfd7325521c7f2ba97d271accf930:
-#     an independent client for the same service.
+#     another client for the same service. The first client's licence notes
+#     say it derives partly from this one, so the two are not independent.
 
 device:
   name: "Rapsodo MLM2PRO"
@@ -23,8 +24,8 @@ device:
   notes: >
     A golf launch monitor. Battery, versions, signal strength and warnings can
     be read without logging in. Shot data needs an encrypted session and a
-    token from Rapsodo's own web service, which needs a Rapsodo account with
-    third-party access.
+    token from Rapsodo's own web service, which needs a Rapsodo subscription
+    that includes third-party access. The plan's name and price were not found.
 
     The clients carry keys that belong to Rapsodo. They are left out here on
     purpose, so this file alone is not enough to get shot data. Ask Rapsodo
@@ -56,7 +57,7 @@ device:
   setup:
     required: false
     confidence: "medium"
-    notes: "Pair it with the computer first. For shots, also turn on third-party access in the Rapsodo app."
+    notes: "Pair it with the computer first. For shots, you also need a Rapsodo subscription that includes third-party access, turned on in the Rapsodo app."
     methods:
       - type: "ble_direct"
         name: "Connect"
@@ -166,7 +167,12 @@ payload_formats:
       - {index: 0, length: 6, name: "status", description: "See 62030e19."}
     example: "01 0b 04 01 13 4c 00"
   Shot:
-    description: "One shot, after decryption. Low byte first."
+    description: >
+      One shot, after decryption. Low byte first. Back spin, side spin and
+      smash factor are not sent; the clients work them out: back spin (rpm) =
+      total_spin x cos(spin_axis), side spin (rpm) = total_spin x
+      sin(spin_axis), smash factor = ball_speed / club_speed. Which way a
+      negative spin axis curves is not stated.
     fields:
       - {index: 0, length: 2, name: "club_speed", unit: "m/s", scale: 0.1, description: "Signed."}
       - {index: 2, length: 2, name: "ball_speed", unit: "m/s", scale: 0.1, description: "Signed."}
@@ -209,6 +215,9 @@ protocol_details:
       arm: "01 0d 00 01 00 00 00"
       disarm: "01 0d 00 00 00 00 00"
       disconnect: "00 00 00 00 00 00 00"
+      alternate_arm: "01 18 00 01 00 00 00"
+      alternate_disarm: "01 18 00 00 00 00 00"
+      alternate_notes: "Reported, not tried. One client's protocol notes (MLM2PRO-BT-APP) list these as well. How they differ from 01 0d is unknown, and that client sends 01 0d, so use 01 0d."
   alerts:
     "1/0": "Encryption failed"
     "1/1": "Network change failed"
@@ -250,7 +259,7 @@ evidence:
     - type: "public_implementation"
       artifact: "Duwaynef/MLM2PRO-BT-APP at 37312b17781cfd7325521c7f2ba97d271accf930"
       url: "https://github.com/Duwaynef/MLM2PRO-BT-APP"
-      description: "The same session and messages, written separately."
+      description: "The same session and messages. The first client derives partly from this one, so the two are not independent sources."
 
 helpful_urls:
   - title: "mlm2pro-gspro-connector"

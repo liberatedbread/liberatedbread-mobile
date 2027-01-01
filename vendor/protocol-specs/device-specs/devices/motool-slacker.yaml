@@ -27,12 +27,19 @@ device:
   notes: >
     Motorcycle digital suspension sag measurement tool (V4/V5).
     Vendor is active: live Shopify store at getslacker.com, V5 user guide dated
-    2025-07-26, and both apps updated April 2026. The company is now "Slacker
+    2025-07-26, and both apps updated April 2026; the Service Assistant build
+    analysed here, 7.1.0, is later still. The company is now "Slacker
     LLC" (getslacker.com); the legacy motool.com domain is dead, though the app
     seller remains "Motool LLC".
-    Uses the canonical HM-10/HM-19-style BLE UART module profile
-    (CC2541/CC2640 based): service 0xFFE0 with a single serial pass-through
-    characteristic 0xFFE1. APP-CONFIRMED, not hardware-tested: the app
+    The 2016 Slacker V2 is not covered: its instruction sheet shows a remote
+    display wired through a 1/8" stereo connector and mentions no app or
+    Bluetooth.
+    Uses the canonical HM-10/HM-19-style BLE UART module profile: service
+    0xFFE0 with a single serial pass-through characteristic 0xFFE1. The chipset
+    is not identified. Many unrelated modules copy this profile, the chip
+    marking on the V4's Bluetooth module is not legible in the FCC internal
+    photos, and the V4 test report gives Bluetooth V5.0 (an earlier version of
+    this spec named CC2541/CC2640 without evidence). APP-CONFIRMED, not hardware-tested: the app
     hardcodes both UUIDs as string resources (keys char_uuid_slacker_main /
     char_uuid_slacker_notify), the same 16-bit UUIDs appear in the Dart AOT
     snapshot, and FFE0 is the only service UUID referenced anywhere
@@ -100,7 +107,7 @@ device:
         verification: "reported"
     identity:
       stable_keys: ["address"]
-      display: "service_uuid"
+      display: "local_name"
     static_ip_required: false
 
   setup:
@@ -162,6 +169,15 @@ device:
     bonding: "none"
     enter_pairing_mode:
       required: false
+    notes: >
+      The "PA" pairing mode in the V4 and V5 user guides is not phone pairing,
+      and the guides say the phone needs none. It links the optional wireless
+      remote: with both units off, hold Power and Backlight on the main unit
+      until it shows "PA" and release, then do the same on the remote; both then
+      show "0". On the V4, the FCC test reports list a second, non-Bluetooth
+      2.4 GHz radio in both the main unit and the remote (GFSK, 2401-2463 MHz,
+      63 channels, 1 MHz spacing), which is presumably that link. The remote
+      link is out of scope for this spec.
 services:
   - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
     name: "MoTool Slacker UART Service"
@@ -200,7 +216,7 @@ helpful_urls:
     url: "https://getslacker.com/products/slacker"
     kind: "vendor_support"
     description: >
-      Vendor page; the full PDF user guide and video guides are distributed through Motool's own service app rather than as a public download.
+      Vendor product page. The V4 and V5 user guides are public PDFs; their addresses are listed under evidence.
 
 remaining_unknowns:
   - >
@@ -212,3 +228,45 @@ remaining_unknowns:
     the value range (up to 920 mm on V5, 199 mm on V4) and that the device
     reports in mm or percent of travel. An HCI snoop of one app session
     would settle the layout.
+  - >
+    Whether V4 and V5 send the same reply layout. The app handles V5 readings
+    on a separate path from the generic one, so the layouts may differ; do not
+    assume a capture from one generation covers the other.
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "co.motool.serviceassistant 7.1.0 (versionCode 710), XAPK, armeabi-v7a"
+      sha256: "a896bd0221d6ae12cc8da1f00aaab3817c70099ecdee6e647b09ca6cf8757b86"
+      description: >
+        The Service Assistant build every app-derived fact here comes from: the
+        FFE0/FFE1 UUIDs, the command labels and the separate V5 reading path.
+        Command and reply bytes were not recoverable from it.
+    - type: "vendor_documentation"
+      artifact: "Slacker V4 User Guide, 2022-12-21"
+      url: "https://cdn.shopify.com/s/files/1/1866/4961/files/Slacker_V4_User_Guide_12-21-2022.pdf?v=1686585817"
+      sha256: "def96e20830d6689c2ff4da1c408defd14ffe624df49c46d89a4ea5516923e04"
+      obtained_via: "vendor's public file host, 2026-07-31"
+      description: "Wireless remote pairing, and that the phone needs no pairing."
+    - type: "vendor_documentation"
+      artifact: "Slacker V5 User Guide, 2025-07-26"
+      url: "https://cdn.shopify.com/s/files/1/1866/4961/files/Slacker_V5_User_Guide_07-26-2025.pdf?v=1754326652"
+      sha256: "5104d114e2967c8cb7bc8afbd726caa16111e6e16d59bcc3122cb19bda84efaa"
+      obtained_via: "vendor's public file host, 2026-07-31"
+      description: "Button functions, mm and percent modes, travel sync, and the same remote pairing."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2A8Z3-3080103, Guangzhou Goldsun Electronic Co.,LTD, granted 2022-11-08 (DTS, 2402-2480 MHz, 1.00 mW conducted)"
+      url: "https://fccid.co/fcc/2A8Z3-3080103"
+      description: >
+        The Slacker V4 main unit; the manual exhibit names the V4 and the Motool
+        app. The test report lists Bluetooth V5.0, LE 1 Mbps on 40 channels,
+        plus a separate 2.4 GHz GFSK radio on its own antenna (2401-2463 MHz, 63
+        channels, 1 MHz spacing). Goldsun is listed as both applicant and
+        manufacturer. No filing for the V5 was found on fccid.co.
+    - type: "fcc_filing"
+      artifact: "FCC ID 2A8Z3-3080104, Guangzhou Goldsun Electronic Co.,LTD, granted 2022-11-08 (DXX, 2401-2463 MHz)"
+      url: "https://fccid.co/fcc/2A8Z3-3080104"
+      description: >
+        The optional wireless remote. The test report lists only a 2.4 GHz GFSK
+        radio (63 channels, 1 MHz spacing) and no Bluetooth. Goldsun is listed
+        as both applicant and manufacturer.

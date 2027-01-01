@@ -23,7 +23,8 @@ device:
   category_hierarchy: ["light", "led"]
   notes: >
     Bluetooth bulbs, light strips and a battery candle that share the Delite
-    app and one frame format. Control is direct: no account, hub or pairing.
+    app and one frame format. Control is direct: no account or hub, and the
+    Android app starts no pairing itself.
 
     THE CHECK BYTE is one more than the sum of the bytes from the third byte
     on, and the light ignores a frame that gets it wrong. The spec format has
@@ -103,7 +104,7 @@ device:
       wifi_passphrase_protection: not_applicable
       stored_on_device: ["Light name", "Schedules"]
       issued_to_client: []
-      notes: "Nothing protects the light: anyone in range can control it."
+      notes: "The app uses no key or password, so expect anyone in range to be able to control the light."
 
   pairing:
     required: false
@@ -112,13 +113,30 @@ device:
     bonding: "unknown"
     enter_pairing_mode:
       required: false
-    notes: "On firmware 3.17 to 3.20 the app sends two extra frames that appear to switch pairing off. They are not listed as commands."
+    notes: "The Android app never starts pairing. On firmware 3.17, 3.18 and 3.19 it sends two extra frames that appear to switch pairing off; they are in protocol_details.pairing_off_frames, not listed as commands. Revogi's iOS help mentions a system pairing request, so some lights or phones may ask for one."
 
   variants:
     - {model: "Colour bulb (LTB012, LTB211)", notes: "DELIGHT, SATECHILED-0, BLEBULB, BLEBULB-10."}
     - {model: "White bulb with adjustable colour temperature", notes: "DELIGHT-1, BLEBULB-1, BLEBULB-11."}
     - {model: "Candle (LTB006)", notes: "DELIGHT-2, BLEBULB-2. Runs on four AA cells."}
     - {model: "Light strip (LTB210, LTB010)", notes: "LEDBELF, BLEBULB-3."}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        notes: "The app checks only an additive checksum. No signature check was seen in the app; what the light checks is unknown."
+      enter:
+        how: "unknown"
+        notes: "The app writes a start frame to fff3 and the light answers on fff4. Whether the light restarts into a separate update mode is not known."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "From static analysis of the app only; no update was run and no image was obtained. The sequence is in protocol_details.firmware_update. Its frames are not commands, because a failed update may leave the light unusable."
 
 services:
   - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
@@ -128,7 +146,7 @@ services:
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "Version"
         properties: ["read"]
-        notes: "13 bytes or more. The app also sends firmware updates here; that is left out."
+        notes: "13 bytes or more. The app also writes firmware images here, without response; see protocol_details.firmware_update."
         format:
           - {offset: 11, length: 1, name: "firmware_major", type: "uint8"}
           - {offset: 12, length: 1, name: "firmware_minor", type: "uint8", notes: "Two digits: 3 and 17 is version 3.17."}
@@ -214,10 +232,12 @@ services:
           remember_state_on:
             description: "Come back with the last colour after a power cut."
             value: [0x0F, 0x07, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x08, 0xFF, 0xFF]
+            notes: "The frame also carries proximity 0, so it may switch the proximity setting off (not tested)."
             verification: "reported"
           remember_state_off:
             description: "Do not keep the last colour after a power cut."
             value: [0x0F, 0x07, 0x05, 0x00, 0x00, 0x01, 0x01, 0x01, 0x09, 0xFF, 0xFF]
+            notes: "The frame also carries proximity 0, so it may switch the proximity setting off (not tested)."
             verification: "reported"
           restore_defaults:
             description: "Factory reset."
@@ -241,7 +261,16 @@ services:
           - {offset: 6, length: 1, name: "blue", type: "uint8"}
           - {offset: 7, length: 1, name: "brightness", type: "uint8", notes: "0-200; 255 means the light is off."}
           - {offset: 8, length: 1, name: "colour_temperature", type: "uint8", notes: "0-200."}
-          - {offset: 9, length: 1, name: "white_mode", type: "uint8", values: {0: "colour", 1: "colour_temperature"}}
+          - {offset: 9, length: 1, name: "white_mode", type: "uint8", values: {0: "colour", 1: "colour_temperature", 2: "colour_cycle", 3: "strobe", 4: "candle", 5: "sunlight"}, notes: "From 2 up it is the number of the running effect, as in byte 4 of the effect commands."}
+          - {offset: 12, length: 1, name: "proximity", type: "uint8", values: {0: "off", 1: "on"}, notes: "See protocol_details.proximity_setting."}
+          - {offset: 14, length: 1, name: "last_colour_after_power_cut", type: "uint8", values: {0: "kept", 1: "not_kept"}, notes: "Inverted: 0 means the light keeps its last colour."}
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+        notes: "The app reads the light's name here, as UTF-8. Renaming is a separate frame on fff3; see protocol_details.rename_frame."
 
 payload_formats:
   TimerReply:
@@ -291,11 +320,49 @@ protocol_details:
     verification: "reported"
     layout: "0f 17 02 00, 20 bytes of name padded with zeros, check, ff ff"
     notes: "At most 18 bytes of UTF-8. The app sends the first 20 bytes, waits 50 ms, then sends the other 7."
-  proximity_setting: >
-    The app has a setting that turns the light off when the phone goes out of
-    range and on when it returns. If a light goes off whenever a client
-    disconnects, that setting is probably on.
-  not_decoded: "Schedules (commands 13 and 14), random mode (17 and 18), the sunlight effect's location bytes, and firmware update."
+  proximity_setting:
+    verification: "reported"
+    notes: >
+      The app has a setting that turns the light off when the phone goes out of
+      range and on when it returns. If a light goes off whenever a client
+      disconnects, that setting is probably on. The state reply reports it at
+      offset 12.
+    layout: "0f 07 05 00 proximity b5 last_colour b7 check ff ff"
+    proximity: "1 is on, 0 is off."
+    last_colour: "0 keeps the last colour after a power cut, 1 does not."
+    b5_b7: "Meaning unknown. The app's proximity screen sends b5 = 1 and b7 = 0; its last-colour screen sends b5 = 1 and b7 = 1."
+    proximity_on: "0f 07 05 00 01 01 00 00 08 ff ff"
+    proximity_off: "0f 07 05 00 00 01 00 00 07 ff ff"
+  pairing_off_frames:
+    verification: "reported"
+    frames:
+      - "0f 07 05 00 00 00 00 00 06 ff ff"
+      - "0f 06 0f 00 00 00 00 10 ff ff"
+    notes: >
+      Sent to fff3 in this order, 50 ms apart, on firmware 3.17, 3.18 and 3.19
+      only. They appear to switch pairing off; what they do was not tested.
+      The first is the settings frame above with every value 0, so it may also
+      switch proximity off.
+  firmware_update:
+    verification: "reported"
+    notes: >
+      Static analysis of the app only, never run. No metadata or image for a
+      real light was obtained. A failed update may leave the light unusable.
+    metadata: >
+      GET http://upgrade.revogi.com/?SN=<fff1 value>, where the value is every
+      byte read from fff1 as lowercase hex, not the serial number from reply
+      11. The answer is a JSON list; its first entry has version, checksum and
+      download_url. The app fetches the image from download_url with an HTTP
+      POST.
+    checksum: "The sum of the image's character values as the app decodes the download. The app stops if it differs from the metadata checksum. No signature check was seen."
+    sequence:
+      - "Write the start frame 0f 06 ff 00 00 00 00 00 ff ff to fff3."
+      - "Replies have ff as their third byte and the phase at offset 4. On phase 0, write 0f 06 ff 00 01 00 00 01 ff ff to fff3."
+      - "On phase 1, write the image to fff1 in 20-byte chunks, without response. The last chunk may be shorter."
+      - "Wait 100 ms after the last chunk, then write the stop frame 0f 06 ff 00 02 hi lo check ff ff to fff3."
+      - "Phase 2 is success, phase 3 is failure."
+    stop_frame: "hi and lo are the metadata checksum plus one, 16 bits, high byte first. For checksum 0x1234 the frame is 0f 06 ff 00 02 12 35 49 ff ff."
+  not_decoded: "Schedules (commands 13 and 14), random mode (17 and 18), and the sunlight effect's location bytes."
 
 entities:
   - platform: "light"
@@ -374,6 +441,8 @@ remaining_unknowns:
   - "Which end of the temperature range is warm."
   - "What restore_defaults clears."
   - "Whether white-only bulbs and the candle accept the colour presets."
+  - "Whether some firmware, or an iPhone, asks for system pairing, and what security the characteristics require."
+  - "Whether remember_state_on and remember_state_off also switch the proximity setting off."
 
 evidence:
   artifacts:

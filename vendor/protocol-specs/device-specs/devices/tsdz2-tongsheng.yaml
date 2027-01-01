@@ -30,7 +30,15 @@ device:
     Open-source firmware (OSF) is widely installed and changes both the feature
     set and, on 850C/860C/SW102 displays, the link itself. A capture that
     disagrees with this spec most likely means OSF is installed -- establish
-    which firmware is running before concluding the spec is wrong.
+    which firmware is running before concluding the spec is wrong. How to
+    recognise an OSF link: as implemented by the wireless bridge firmware
+    v0.8.0, it runs at 19200 baud instead of 9600 and keeps the stock start
+    bytes (0x43 from the motor, 0x59 to it), but byte 1 is a length L, byte 2 a
+    message type, and the 8-bit sum is replaced by a CRC-16/MODBUS (init 0xFFFF,
+    reflected polynomial 0xA001) over the first L bytes, sent low byte first at
+    offset L, so a packet is L + 2 bytes on the wire. Read from the bridge
+    firmware, not captured; the 850C/860C/SW102 display variants were not
+    checked.
 
     VERIFICATION: `reported` throughout -- documented by community work
     (hurzhurz/tsdz2) and corroborated by independent OSF forks, but nothing here
@@ -45,12 +53,29 @@ device:
     OpenSource-EBike-firmware/TSDZ2_wireless is a ~25 EUR nRF52840 DIY board on
     the display connector bridging the motor to BLE/ANT+ LEV displays and
     Garmin/Wahoo head units -- the community answer to the "needs a bridge"
-    note above. Project docs have moved to opensourceebike.github.io; the old
-    opensourceebikefirmware.bitbucket.io links are dead.
+    note above. Its BLE protocol is under protocol_details.wireless_bridge; it
+    belongs to the add-on board, so the no-radio and no-pairing answers below
+    still describe the motor itself. Project docs have moved to
+    opensourceebike.github.io; the old opensourceebikefirmware.bitbucket.io
+    links are dead.
 
-    FIRMWARE ARTIFACTS: OSF v1.1.2 hex plus full stock STM8 flash/EEPROM/option
-    dumps (hurzhurz) are archived in the research store -- the stock dumps are
-    effectively the only public stock-firmware image.
+    FIRMWARE ARTIFACTS: the research store holds five distinct community dumps
+    of the stock STM8 program memory (36V/250W 16 KB, 350W, 36V, 48V, and
+    48V/500W with throttle), 14 OSF releases from v0.6 to v1.1.2, one
+    independent alternative firmware, and five Nordic DFU packages (three for
+    the wireless bridge, two for its handheld remote). The 36V and 48V images of
+    one published pair differ by a single byte (offset 0x1BB4: 0x42 against
+    0x58). Read-out protection was off on the unit hurzhurz dumped, so a stock
+    backup was possible there.
+
+    FLASHING: STM8 controllers are programmed over SWIM on the speed-sensor
+    plug (black SWIM, brown 5V, orange ground, purple optional reset) with an
+    ST-Link V2 and the BATTERY DISCONNECTED. Read program memory, EEPROM and
+    option bytes several times, check that the reads match, and keep a copy
+    before writing anything: that backup is the way back to stock. The
+    Y-splitter shipped with some motors does not carry the black and purple
+    wires. None of this applies to the XMC1300 "V2" controllers. Reported by
+    hurzhurz/tsdz2 (programming.md, pinout.md).
 
   discovery:
     none: >
@@ -182,7 +207,7 @@ bus:
           length: 1
           name: "torque_sensor_tara"
           type: "uint8"
-          notes: "Zero/reference value; pair with torque_sensor_value to derive applied torque. Scaling to real units is not documented."
+          notes: "Zero/reference value; pair with torque_sensor_value to derive applied torque. Upstream estimates the reading rises by about 2.7 units per kg of load on a pedal with a 17 cm crank, which works out at roughly 0.6 Nm per unit (9.81 N x 0.17 m / 2.7). Approximate: the exact factor is untested."
           verification: "reported"
         - offset: 4
           length: 1
@@ -292,3 +317,182 @@ entities:
   - platform: "sensor"
     name: "Error Code"
     state_field: "motor_status.error_code"
+
+protocol_details:
+  wireless_bridge:
+    applies_to: >
+      The DIY nRF52840 TSDZ2_wireless board on the display connector, talking to
+      a motor running OSF. Not present on a stock TSDZ2, which has no radio.
+    verification: "reported"
+    basis: >
+      Static reading of the companion Android app v0.4.0 and of the bridge
+      firmware images v0.3.0, v0.7.0 and v0.8.0. The byte layouts agree between
+      app and firmware v0.8.0; scales, field names and error-code names come
+      from the app. Nothing here was captured from hardware.
+    identification:
+      device_name: "TSDZ2_wireless"
+      notes: >
+        Connect and look for service dac21400-cfdd-462f-bfaf-7f6e4ccbb45f. Do not
+        filter a scan on it: the v0.8.0 firmware appears to advertise only a
+        shortened name (its advert has room for about four characters) and a
+        different service UUID, 97f71400-4dd2-0b9a-5c40-084968e9adf9. That is
+        inferred from the firmware and unconfirmed until someone scans one. The
+        companion app scans unfiltered and has the user pick. A device named
+        TSDZ2_remote is the separate handheld remote, not the bridge.
+    pairing:
+      security_mode: "just_works"
+      bonding: "optional"
+      notes: >
+        No PIN. The characteristics are open to read, write and notify without
+        encryption and the firmware does not start pairing on connect. The
+        companion app nevertheless refuses to use a bridge it has not bonded
+        with; that is the app's rule, not the bridge's.
+    service: "dac21400-cfdd-462f-bfaf-7f6e4ccbb45f"
+    characteristics:
+      - uuid: "dac21401-cfdd-462f-bfaf-7f6e4ccbb45f"
+        name: "status_and_command"
+        properties: ["read", "write", "notify"]
+        notes: >
+          Notifies status_frame; accepts command_frame. Writes are with response
+          only. At most 37 bytes on v0.8.0.
+      - uuid: "dac21402-cfdd-462f-bfaf-7f6e4ccbb45f"
+        name: "configuration"
+        properties: ["read", "write"]
+        notes: >
+          Fixed 161 bytes, see configuration_block. Writes are with response
+          only.
+      - uuid: "dac21403-cfdd-462f-bfaf-7f6e4ccbb45f"
+        name: "unknown"
+        properties: ["read", "write", "notify"]
+        notes: >
+          Registered by v0.8.0, at most 15 bytes. Purpose unknown: the firmware
+          does nothing with a write and the companion app never uses it.
+    status_frame:
+      characteristic: "dac21401-cfdd-462f-bfaf-7f6e4ccbb45f"
+      direction: "from_device"
+      length: 37
+      notes: >
+        Multiply the raw value by scale. 37 bytes is bridge v0.8.0; v0.3.0 and
+        v0.7.0 send 33 bytes, ending at motor_state, and the companion app
+        v0.4.0 discards those. A notification this long does not fit the default
+        23-byte ATT MTU, so negotiate a larger one. The error codes are
+        bridge/OSF codes, NOT the stock motor_status.error_code: 8 means
+        overvoltage here and undervoltage there.
+      fields:
+        - {offset: 0, length: 2, name: "battery_voltage", type: "uint16", endianness: "little", scale: 0.1, unit: "V"}
+        - {offset: 2, length: 1, name: "battery_current", type: "uint8", scale: 0.2, unit: "A"}
+        - {offset: 3, length: 2, name: "wheel_speed", type: "uint16", endianness: "little", scale: 0.1, unit: "km/h", notes: "The app shows no unit here; km/h is inferred from its max-speed setting."}
+        - {offset: 5, length: 1, name: "flags", type: "bitfield", encoding: "bit0 braking, bit1 light"}
+        - {offset: 6, length: 1, name: "motor_hall_sensors", type: "uint8", notes: "Raw."}
+        - {offset: 7, length: 1, name: "pas_pedal_right", type: "uint8", notes: "Raw."}
+        - {offset: 8, length: 1, name: "throttle_adc", type: "uint8", notes: "Raw."}
+        - {offset: 9, length: 1, name: "motor_temperature", type: "uint8", notes: "Decoded without scaling; the unit is not stated, presumably degrees C."}
+        - {offset: 10, length: 1, name: "throttle", type: "uint8", notes: "Processed value."}
+        - {offset: 11, length: 2, name: "pedal_torque_adc", type: "uint16", endianness: "little", notes: "Raw."}
+        - {offset: 13, length: 1, name: "pedal_weight_with_offset", type: "uint8", notes: "Unit not stated, presumably kg."}
+        - {offset: 14, length: 1, name: "pedal_weight", type: "uint8", notes: "Unit not stated, presumably kg."}
+        - {offset: 15, length: 1, name: "pedal_cadence", type: "uint8", notes: "Unit not stated, presumably rpm."}
+        - {offset: 16, length: 1, name: "pwm_duty_cycle", type: "uint8", notes: "Raw."}
+        - {offset: 17, length: 2, name: "motor_speed", type: "uint16", endianness: "little", notes: "Electrical revolutions per second."}
+        - {offset: 19, length: 1, name: "foc_angle", type: "uint8", notes: "Raw."}
+        - {offset: 20, length: 1, name: "error_code", type: "uint8", encoding: "0 none, 1 motor blocked, 2 torque sensor, 6 low controller voltage, 8 overvoltage, 9 temperature limit (power reduced), 10 temperature maximum (stop)"}
+        - {offset: 21, length: 1, name: "motor_current", type: "uint8", scale: 0.2, unit: "A"}
+        - {offset: 22, length: 2, name: "battery_current_adc", type: "uint16", endianness: "little", notes: "Raw."}
+        - {offset: 24, length: 1, name: "assist_level", type: "uint8"}
+        - {offset: 25, length: 2, name: "human_pedal_power", type: "uint16", endianness: "little", unit: "W"}
+        - {offset: 27, length: 1, name: "battery_soc", type: "uint8", unit: "%"}
+        - {offset: 28, length: 4, name: "energy_used", type: "uint32", endianness: "little", scale: 0.1, unit: "Wh", notes: "There is no odometer in this frame. The companion app shows these same bytes as an odometer too, and mis-assembles the upper bytes, so both of its readings go wrong; decode a plain 32-bit value."}
+        - {offset: 32, length: 1, name: "motor_state", type: "uint8", encoding: "0 off, 1 ready, any other value initialising"}
+        - {offset: 33, length: 2, name: "motor_power", type: "uint16", endianness: "little", unit: "W", notes: "v0.8.0 frame only."}
+        - {offset: 35, length: 2, name: "battery_resistance_estimated", type: "uint16", endianness: "little", scale: 0.001, unit: "ohm", notes: "v0.8.0 frame only."}
+    command_frame:
+      characteristic: "dac21401-cfdd-462f-bfaf-7f6e4ccbb45f"
+      direction: "to_device"
+      length: 37
+      notes: >
+        v0.8.0 ignores a write that is not exactly 37 bytes. Only the first two
+        bytes are read; send zero in bytes 2-36. Assist level 3 with the motor
+        state untouched is 03 ff followed by 35 zero bytes.
+      fields:
+        - {offset: 0, length: 1, name: "assist_level_target", type: "uint8", encoding: "0-7 as sent by the companion app; 0xFF = no change", notes: "The bridge does not range-check it, so the client must."}
+        - {offset: 1, length: 1, name: "motor_state_target", type: "uint8", encoding: "1 = on, 2 = off, 0xFF = no change", notes: "Acted on only from certain motor states and silently ignored otherwise; check motor_state afterwards."}
+    configuration_block:
+      characteristic: "dac21402-cfdd-462f-bfaf-7f6e4ccbb45f"
+      length: 161
+      advanced: true
+      advanced_reason: >
+        Writing replaces the whole motor configuration, including current,
+        voltage and temperature limits. Raising the maximum speed or relaxing
+        the street-mode fields is derestriction, which can move a pedelec out of
+        EAPC classification and change what licence, insurance and road access
+        apply. Read and save the block first; writing the saved copy back is the
+        way to restore it.
+      notes: >
+        Read the block, change only the bytes you mean to, and write all 161
+        back. The bridge rejects a write whose version byte differs from its
+        own. The companion app clears street_mode_enabled every time it saves;
+        that is app behaviour, not a protocol rule. The app requests no larger
+        MTU, and how the bridge handles a long write of this block is untested.
+        Multiply the raw value by scale.
+      fields:
+        - {offset: 0, length: 1, name: "version", type: "uint8", encoding: "0xA6 on v0.8.0"}
+        - {offset: 1, length: 1, name: "assist_level", type: "uint8"}
+        - {offset: 2, length: 2, name: "wheel_perimeter", type: "uint16", endianness: "little", unit: "mm", notes: "App range 750-3000."}
+        - {offset: 4, length: 1, name: "wheel_max_speed", type: "uint8", unit: "km/h", notes: "App range 1-99. Derestriction-relevant, see advanced_reason."}
+        - {offset: 5, length: 1, name: "units_type", type: "uint8"}
+        - {offset: 6, length: 4, name: "battery_energy_used", type: "uint32", endianness: "little", scale: 0.1, unit: "Wh"}
+        - {offset: 10, length: 4, name: "battery_energy_at_100_percent", type: "uint32", endianness: "little", scale: 0.1, unit: "Wh"}
+        - {offset: 14, length: 1, name: "battery_soc_enable", type: "uint8"}
+        - {offset: 15, length: 1, name: "battery_max_power_target", type: "uint8", scale: 25, unit: "W"}
+        - {offset: 16, length: 1, name: "battery_max_current", type: "uint8", unit: "A", notes: "App range 1-20."}
+        - {offset: 17, length: 1, name: "motor_max_current", type: "uint8", unit: "A", notes: "App range 1-30."}
+        - {offset: 18, length: 1, name: "motor_current_min_adc", type: "uint8"}
+        - {offset: 19, length: 1, name: "field_weakening", type: "uint8"}
+        - {offset: 20, length: 1, name: "current_ramp_up", type: "uint8", scale: 0.1, unit: "A/s", notes: "App range 0.4-10.0 A/s."}
+        - {offset: 21, length: 2, name: "battery_low_voltage_cut_off", type: "uint16", endianness: "little", scale: 0.1, unit: "V", notes: "App range 16.0-63.0 V."}
+        - {offset: 23, length: 1, name: "motor_type", type: "uint8", encoding: "0 = 48 V motor, 1 = 36 V motor"}
+        - {offset: 24, length: 1, name: "motor_current_control_mode", type: "uint8", encoding: "0 power, 1 torque"}
+        - {offset: 25, length: 1, name: "assistance_startup_without_pedal_rotation", type: "uint8"}
+        - {offset: 26, length: 14, name: "assist_level_factor", type: "uint16[7]", endianness: "little", scale: 0.001, notes: "Levels 1-7 in order. Index 4 is an ordinary value at bytes 34-35; the companion app takes its high byte from byte 33 when reading, an app fault."}
+        - {offset: 40, length: 1, name: "number_of_assist_levels", type: "uint8"}
+        - {offset: 41, length: 1, name: "startup_boost_enabled", type: "uint8"}
+        - {offset: 42, length: 1, name: "startup_boost_always", type: "uint8"}
+        - {offset: 43, length: 1, name: "startup_boost_limit_to_max_power", type: "uint8"}
+        - {offset: 44, length: 12, name: "startup_boost_factor_1_to_6", type: "uint16[6]", endianness: "little", scale: 0.001, notes: "Level 7 is at bytes 159-160."}
+        - {offset: 56, length: 1, name: "startup_boost_time", type: "uint8", scale: 0.1, unit: "s"}
+        - {offset: 57, length: 1, name: "startup_boost_fade_time", type: "uint8", scale: 0.1, unit: "s"}
+        - {offset: 58, length: 1, name: "temperature_limit_enabled", type: "uint8"}
+        - {offset: 59, length: 1, name: "motor_temperature_limit_min", type: "uint8", notes: "Same unit as motor_temperature in the status frame."}
+        - {offset: 60, length: 1, name: "motor_temperature_limit_max", type: "uint8", notes: "Same unit as motor_temperature in the status frame."}
+        - {offset: 61, length: 1, name: "coast_brake_enable", type: "uint8"}
+        - {offset: 62, length: 1, name: "coast_brake_adc", type: "uint8"}
+        - {offset: 63, length: 2, name: "battery_voltage_reset_energy_counter", type: "uint16", endianness: "little", scale: 0.1, unit: "V"}
+        - {offset: 65, length: 1, name: "system_power_off_time", type: "uint8", unit: "min"}
+        - {offset: 66, length: 2, name: "battery_pack_resistance", type: "uint16", endianness: "little", scale: 0.001, unit: "ohm"}
+        - {offset: 68, length: 4, name: "odometer", type: "uint32", endianness: "little", scale: 0.1, notes: "Distance unit not stated, presumably km. Write back the value you read."}
+        - {offset: 72, length: 1, name: "walk_assist_enabled", type: "uint8"}
+        - {offset: 73, length: 7, name: "walk_assist_level_factor", type: "uint8[7]"}
+        - {offset: 80, length: 1, name: "torque_calibration_enabled", type: "uint8"}
+        - {offset: 81, length: 1, name: "torque_calibration_pedal_ground", type: "uint8", encoding: "0 left, 1 right"}
+        - {offset: 82, length: 1, name: "torque_sensor_filter", type: "uint8"}
+        - {offset: 83, length: 1, name: "torque_sensor_adc_threshold", type: "uint8", notes: "App range 5-100."}
+        - {offset: 84, length: 32, name: "torque_calibration_table_left", type: "uint16[16]", endianness: "little", notes: "Eight pairs of (weight, ADC reading); ADC at most 1023."}
+        - {offset: 116, length: 32, name: "torque_calibration_table_right", type: "uint16[16]", endianness: "little", notes: "Same shape as the left table."}
+        - {offset: 148, length: 1, name: "street_mode_function_enabled", type: "uint8", notes: "Derestriction-relevant, see advanced_reason."}
+        - {offset: 149, length: 1, name: "street_mode_enabled", type: "uint8", notes: "Sent again at byte 157. On write the bridge stores this byte, then overwrites it with byte 157, so 157 wins: write both the same. Derestriction-relevant, see advanced_reason."}
+        - {offset: 150, length: 1, name: "street_mode_enabled_on_startup", type: "uint8", notes: "Derestriction-relevant, see advanced_reason."}
+        - {offset: 151, length: 1, name: "street_mode_speed_limit", type: "uint8", notes: "Unit not stated, presumably km/h. Derestriction-relevant, see advanced_reason."}
+        - {offset: 152, length: 1, name: "street_mode_power_limit", type: "uint8", scale: 25, unit: "W", notes: "Derestriction-relevant, see advanced_reason."}
+        - {offset: 153, length: 1, name: "street_mode_throttle_enabled", type: "uint8", notes: "Derestriction-relevant, see advanced_reason."}
+        - {offset: 154, length: 1, name: "street_mode_hotkey_enabled", type: "uint8", notes: "Derestriction-relevant, see advanced_reason."}
+        - {offset: 155, length: 1, name: "pedal_cadence_fast_stop", type: "uint8"}
+        - {offset: 156, length: 1, name: "throttle_virtual_step", type: "uint8"}
+        - {offset: 157, length: 1, name: "street_mode_enabled_repeat", type: "uint8", notes: "Second copy of byte 149, and the one the bridge keeps."}
+        - {offset: 158, length: 1, name: "ant_device_id", type: "uint8"}
+        - {offset: 159, length: 2, name: "startup_boost_factor_7", type: "uint16", endianness: "little", scale: 0.001}
+    firmware_update:
+      format: "Nordic DFU zip, application image only"
+      notes: >
+        Install the project's zips with an external Nordic DFU tool; the
+        companion app v0.4.0 cannot update the bridge. How to put the bridge
+        into update mode is not recorded.

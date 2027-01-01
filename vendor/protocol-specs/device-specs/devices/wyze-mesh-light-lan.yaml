@@ -102,6 +102,10 @@ device:
       Vendor account, BLE-assisted 2.4 GHz onboarding and cloud inventory are
       prerequisites. Direct LAN is the final stage of this ONE route, not an
       independent account-free setup method.
+
+      Save each light's enr and MAC while the account still works. Only the
+      cloud issues enr, so it cannot be fetched if the service or the account
+      goes away. How long a saved enr keeps working is untested.
     methods:
       - type: "cloud_account"
         name: "Vendor BLE onboarding, cloud inventory, then direct LAN"
@@ -112,7 +116,7 @@ device:
           account, gate the exact model/type/firmware tuple, and only then send
           encrypted commands to the confirmed device address.
         cloud:
-          provider: "Wyze cloud and developer API"
+          provider: "Wyze cloud and developer API. The public light library logs in at auth-prod.api.wyze.com and reads the device list from app.wyzecam.com."
           local_alternative: >
             Local writes are possible only after this account/cloud-mediated
             setup and inventory. There is no account-free provisioning,
@@ -299,8 +303,9 @@ http_endpoints:
       protocol_details.local_mesh_api and is not a generic plaintext JSON
       command. HTTP 200 acknowledges the request only; no local state-read
       schema is declared. Normal attended light operation, not an advanced
-      firmware/configuration endpoint, but unavailable to this project's
-      generic consumer while integration is identify_only.
+      firmware/configuration endpoint. It needs the handler named in
+      protocol_handler, and the model and firmware gates must pass before
+      every write.
     request_body:
       content_type: "application/json"
       fields:

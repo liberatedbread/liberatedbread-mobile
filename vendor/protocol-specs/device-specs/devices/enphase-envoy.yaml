@@ -6,6 +6,23 @@ device:
   name: "Enphase Envoy"
   manufacturer: "Enphase Energy"
   manufacturer_status: "active"
+  aliases:
+    - "IQ Gateway"
+    - "IQ Envoy"
+    - "Envoy-S"
+    - "ENV-120-01"
+    - "ENV-120-02"
+    - "IEMU-03"
+    - "ENV-S-AB-120-A"
+    - "ENV-S-AM1-120"
+    - "ENV-S-AM1-230-60"
+    - "ENV-S-WM-230"
+    - "ENV-S-EM-230"
+    - "ENV-S-WB-230"
+    - "ENV-IQ-AM1-240"
+    - "ENV2-IQ-AM1-240"
+    - "ENV-IQ-AM3-3P"
+    - "ENV2-IQC2-AM3-3P"
   testing:
     status: verified
     detail: minimally-verified
@@ -27,11 +44,27 @@ device:
   category: "energy"
   transport: "http"
   notes: >
-    Enphase Envoy gateways expose a local REST API on port 80 for solar
-    production and inverter telemetry. Some endpoints are readable locally,
-    while newer firmware gates selected endpoints behind token-based
-    authentication. Discovery uses the Enphase-specific mDNS service and the
+    Enphase Envoy gateways (now sold as IQ Gateway) expose a local REST API
+    for solar production and inverter telemetry. Firmware 7 and later serves
+    it over HTTPS on 443 with a self-signed certificate and requires a token
+    for most endpoints; firmware before 7 served plain HTTP on port 80
+    (reported). The mDNS answer may still advertise port 80 on firmware that
+    refuses it. Discovery uses the Enphase-specific mDNS service and the
     serialnum TXT record is the stable identity.
+
+    Published firmware flaws, from the advisories and not tested here. Keep
+    the gateway updated and never expose it to the internet.
+    CVE-2023-33869: root command injection in 7.0.88, fixed in 7.3.130 and
+    7.6.175. CVE-2024-21876 to CVE-2024-21879 affect 4.x through 8.2.4224,
+    CVE-2024-21880 affects 4.x through 7.x and CVE-2024-21881 affects 4.x and
+    5.x; Enphase's fix for all six is 8.2.4225 or newer. The first three
+    chain into unauthenticated remote command execution. ENSA-2026-1 (no CVE
+    number as of 2026-11-08): unauthenticated command execution, reachable
+    from the local network, in 8.2.4264 through 8.3.5171. Enphase lists
+    8.3.5169, 8.3.5289, 8.3.5427 and 8.3.5562 or newer as fixed. Match that
+    list as written: 8.3.5169 is a listed fix although it falls numerically
+    inside the affected range. The D8.3.5427 unit probed for this spec runs a
+    listed release, which is a match on paper and not a test.
   identification:
     mdns_service_type: "_enphase-envoy._tcp.local."
     default_port: 443
@@ -62,7 +95,7 @@ device:
         mdns:
           service_type: "_enphase-envoy._tcp.local."
           port: 80
-          txt_record_keys: ["serialnum", "protovers"]
+          txt_record_keys: ["txtvers", "serialnum", "protovers"]
           identity_mapping:
             stable_keys:
               - source: "txt:serialnum"
@@ -146,6 +179,14 @@ device:
           establish that the Envoy commissioning path uses it, so the session
           security scheme stays an open question. All app-derived; not yet
           exercised against hardware (medium confidence).
+          Enphase's separate installer app also uses three more gateway
+          services: 5c498caa-da4d-4ff3-ae16-fecb5a5027d2 (provisioning),
+          19f4de83-9f00-4760-8743-d6012189a569 (validation and live data) and
+          ba808b5a-de23-4cf5-9a47-0f2849934896 (device control). It also names
+          two firmware-update characteristics,
+          57c44b4b-915d-44e7-94b8-aa748ed63cbd (start upgrade) and
+          57c44b4c-915d-44e7-94b8-aa748ed63cbd (upgrade status); their parent
+          service was not found. These too come from static analysis only.
         ble:
           protocol: "Enphase Connectivity protobuf (commissioning.proto)"
           service_uuid: "ed453f0f-8dd9-461c-ae07-723f55d83442"
@@ -183,13 +224,21 @@ device:
         Older firmware used HTTP digest auth with an installer password derived
         from the serial number; current firmware requires a cloud-issued token
         that expires, which makes even 'local' telemetry cloud-dependent for
-        renewal. Cache the token and record its expiry. The pre-JWT scheme was
-        the subject of CVE-2020-25752, CVE-2020-25753 and CVE-2020-25754: the
-        serial is readable unauthenticated at /info (also /info.xml) and
-        default or derived credentials follow from it — the reason Enphase
-        moved to JWT in firmware 7. Gateway firmware is distributed OTA-only
-        from a CloudFront CDN gated by signed cookies; no freely downloadable
-        images exist.
+        renewal. Cache the token and record its expiry.
+
+        Four separate CVEs cover R3.x/D4.x firmware, where the serial is
+        readable unauthenticated at /info (also /info.xml).
+        CVE-2020-25752: fixed web passwords for the installer and Enphase
+        accounts, computed from username, serial and static strings, which
+        the owner cannot change. CVE-2020-25753: the default admin password
+        is the last six digits of the serial. CVE-2020-25754: a custom login
+        module accepts a serial-derived password even after the account's
+        password is changed. CVE-2020-25755: a logged-in installer can inject
+        commands through the upgrade function. Firmware 7 brought in token
+        authentication; no source read here ties that change to these CVEs.
+
+        Gateway firmware is distributed OTA-only from a CloudFront CDN gated
+        by signed cookies; no freely downloadable images exist.
 
   pairing:
     required: true
@@ -210,10 +259,33 @@ device:
         multi-factor authentication, and a hand-copied token is then the
         only route). The client presents it as a Bearer header to
         /auth/check_jwt, which answers 200 with a session cookie that later
-        requests can carry. pyenphase documents owner tokens as lasting about
-        a year and installer tokens about twelve hours; read the token's own
-        exp claim rather than assume either. Home Assistant renews thirty
-        days before expiry. Firmware before 7: HTTP digest auth, user
+        requests can carry. Enphase's technical brief (TEB-00060) gives one
+        year for a system owner's token and 12 hours for an installer's; read
+        the token's own exp claim rather than assume either. Home Assistant
+        renews thirty days before expiry.
+
+        The brief's scripted route: POST form fields user[email] and
+        user[password] to
+        https://enlighten.enphaseenergy.com/login/login.json and take
+        session_id from the JSON reply, then POST JSON with session_id,
+        serial_num (the gateway serial) and username to
+        https://entrez.enphaseenergy.com/tokens, which returns the token. Its
+        browser route: while signed in to Enlighten, open
+        https://enlighten.enphaseenergy.com/entrez-auth-token?serial_num=<serial>,
+        whose reply also carries the expiry as a Unix timestamp. The 2025
+        edition's sample scripts print http:// for the first two; use https.
+        A self-installer whose account is both owner and installer gets a
+        12-hour token from the web portal.
+
+        Session model (community-documented by Matthew1471/Enphase-API, not
+        exercised here): the gateway verifies the token against a public key
+        it holds and reads the role from the enphaseUser claim. On a
+        commissioned system aud must match the gateway's serial;
+        uncommissioned tokens follow a separate rule. The cookie is named
+        sessionId and stays valid as long as it was used within the last 10
+        minutes, so that is an idle limit and not a fixed lifetime.
+
+        Firmware before 7: HTTP digest auth, user
         "envoy" with the last six digits of the gateway serial, or user
         "installer" with a password computed from the serial by a published
         algorithm (pyenphase carries it) — both derived from a serial the
@@ -251,8 +323,8 @@ device:
       replayed here — but renewal needs entrez and an Enlighten account.
       If Enphase retires that service, a firmware-7+ gateway's local API
       closes within a year of the last token. No owner-accessible
-      downgrade back to the serial-derived digest scheme (the one the CVEs
-      in setup.credentials describe) is known; firmware arrives OTA only.
+      downgrade back to the serial-derived digest scheme is known; firmware
+      arrives OTA only.
       Store the token and its expiry alongside the gateway's serial.
 
 evidence:
@@ -325,7 +397,70 @@ http_endpoints:
     path: "/ivp/livedata/status"
     name: "Live Data Status"
     status: "unverified"
-    description: "Live-data status polled by the Android app through its dynamic-URL helper. App-derived (static-analysis audit 2026-08), not yet probed on hardware."
+    description: "Live-data status polled by the Android app through its dynamic-URL helper. App-derived (static-analysis audit 2026-08) and documented in Enphase's local-API token brief (TEB-00060). Answered 401 without a token on D8.3.5427; the authorised reply has not been seen here."
+  - method: "GET"
+    path: "/ivp/meters"
+    name: "Meter Details"
+    status: "unverified"
+    description: "Status, type and phase count of each fitted meter. Vendor-documented (Enphase local-API token brief, TEB-00060). Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/ivp/meters/readings"
+    name: "Meter Readings"
+    status: "unverified"
+    description: "Measurements from the production, storage and consumption CTs, limited to the CTs actually fitted. Vendor-documented (Enphase local-API token brief, TEB-00060). Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/ivp/meters/reports/consumption"
+    name: "Consumption Report"
+    status: "unverified"
+    description: "Load consumption: a cumulative object and a lines array per phase, with active power currW and actPower in W and delivered energy whDlvdCum in Wh. The brief says it updates every five minutes. Vendor-documented (Enphase local-API token brief, TEB-00060). Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/ivp/meters/gridReading"
+    name: "Grid Readings"
+    status: "unverified"
+    description: "Per-phase readings at the point of grid connection: activePower (W), reactivePower (VAr), voltage (V), current (A) and freq (Hz). Vendor-documented (Enphase local-API token brief, TEB-00060), 2025 edition only. Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/ivp/pdm/energy"
+    name: "Energy Data"
+    status: "unverified"
+    description: "Energy today, over seven days and lifetime (Wh) and present power (W), broken down by source: microinverters, revenue-grade meter, and the gateway's own production and consumption meters. The brief says it works without a production meter. Vendor-documented (Enphase local-API token brief, TEB-00060), 2025 edition only. Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/ivp/ensemble/device_list"
+    name: "Energy System Devices"
+    status: "unverified"
+    description: "Commissioning status of provisioned energy-system devices such as batteries and system controllers. Vendor-documented (Enphase local-API token brief, TEB-00060), 2025 edition only. Token required. Not exercised here. Other paths under /ivp/ensemble/ change state, so do not probe that family by guessing."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/ivp/ensemble/inventory"
+    name: "Energy System Inventory"
+    status: "unverified"
+    description: "Batteries and related energy-system devices, grouped by device type. Community-documented (Matthew1471/Enphase-API). Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/inventory.json"
+    name: "Device Inventory"
+    status: "unverified"
+    description: "Microinverters, AC batteries, relays and system controllers known to the gateway, grouped by type. Optional query deleted=1 includes removed devices. Community-documented (Matthew1471/Enphase-API). Token required. Not exercised here."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/stream/meter"
+    name: "Meter Stream"
+    status: "unverified"
+    description: "Continuous meter readings as server-sent events. Community-documented (Matthew1471/Enphase-API). Needs a provisioning-level (prov) or higher token; the same source says newer firmware such as D7.6.175 refuses the tokens owners normally get, so do not rely on it with an owner token. Not exercised here."
+    response_body:
+      content_type: "text/event-stream"
 
 # The invocations entities bind. Each is a plain http GET whose whole
 # instruction is its path — the same shape the Roku spec's keypress commands

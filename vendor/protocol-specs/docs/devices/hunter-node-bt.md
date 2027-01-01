@@ -12,8 +12,9 @@ cloud or OS Bluetooth bond is required. The documented core covers controller,
 state and sensor reads, configuration and logs, timed station starts, stored
 program starts and stop-all.
 
-Only the **NODE-BT-200** core has upstream physical evidence, on controller
-firmware 2.2A, bootloader 1.00 and Bluetooth firmware 1.02. NODE-BT-100,
+Only **two-station** units have upstream physical evidence: two of them, both
+on controller firmware 2.2A. One also reported bootloader 1.00 and Bluetooth
+firmware 1.02. NODE-BT-100,
 100-LS, 100-VALVE and 400 are identified in the spec but are not silently
 claimed compatible. The separate legacy HunterBTT family is out of scope.
 
@@ -40,7 +41,8 @@ one transaction at a time under a per-controller lock and disconnect when idle.
 
 Advertisements can be intermittent and cached addresses can go stale. Bound
 retries and re-verify the complete GATT instead of assuming a fixed name,
-address or NUS identity. Close the official app and other integrations first.
+address or NUS identity. Unrenamed units have been seen as `NODE-BT-` plus six
+digits, which helps the owner pick but is not a matcher. Close the official app and other integrations first.
 
 **Factory reset**: unknown. The app has a factory-reset request, but its effect
 on PIN, programs and logs was deliberately not tested. It is not offered as an
@@ -130,6 +132,21 @@ not leave the valve open beyond the accepted duration. If a start
 acknowledgement is lost after transmission, read live state before deciding;
 **never blindly repeat watering**. Stop-all does not need cached state.
 
+### Settings writes
+
+```json
+{"Controller":{"ControllerOff":true}}
+{"Controller":{"ProgrammableDaysOff":1792972800}}
+{"Controller":{"CurrentTime":1788895260}}
+{"Controller":{"SeasonAdjust":90,"SeasonAdjustByMonthEnable":false}}
+```
+
+`ControllerOff` stops all automatic watering until `false` is written.
+`ProgrammableDaysOff` suspends it until a local wall-clock time, and `0`
+cancels. All four were accepted on upstream units, not by this project. The
+spec lists the remaining settings with the evidence for each. Send only the
+fields being changed, then read back.
+
 ### Schedules and the combined-write defect
 
 Programs A/B/C live on the controller. `StartTimes` has eight entries in
@@ -137,6 +154,12 @@ minutes after midnight, with `65535` disabled. Enabled entries are sorted and
 compacted, so positions are not stable slot IDs. `RunTime` contains per-station
 seconds; preserve the array shape and all unknown fields returned by that
 controller. New names are conservatively limited to 14 UTF-8 bytes.
+
+`ScheduleDays` is Monday-first: Monday is bit 0 and Sunday bit 6. Mask it with
+`0x7f`, because the app also stores 128 or 256 in the same field.
+`ScheduleType` is 0 weekdays, 1 odd/even dates, 2 interval. The second public
+client uses a Sunday-first order and different type numbers; do not follow it.
+An upstream run with mask 2 watered on a Tuesday.
 
 Every edit is read-modify-verify under one lock:
 
@@ -162,7 +185,7 @@ LastRun and device-generated timestamp semantics remain open.
 
 Two pinned public implementations and the vendor product/support pages back
 the spec. No controller or irrigation write was performed here. One-/four-
-station models, wrong-PIN behavior, nonzero statuses, live state enums,
+station models, wrong-PIN behavior, nonzero statuses, most live state values,
 proxies, factory reset and OTA remain open. The focused standard-library test
 covers the PIN transform, JSON fragmentation/reassembly, clock encoding and
 the separate schedule-write rule with split/coalesced/malformed inputs.

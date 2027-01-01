@@ -7,8 +7,8 @@
 
 ## Overview
 
-The LeakSmart whole-home shut-off valve remains usable without the defunct
-LeakSmart apps, hubs and clouds. Join it to an owner-controlled Zigbee
+The LeakSmart whole-home shut-off valve remains usable without the
+LeakSmart apps, hubs and clouds, which are reported shut down. Join it to an owner-controlled Zigbee
 coordinator. Endpoint 1 uses standard HA On/Off commands, Power Configuration
 battery voltage, and Appliance Events and Alerts for obstruction and self-test
 outcomes.
@@ -24,21 +24,30 @@ every example frame and exercise the safety state machine.
 
 | Property | Value |
 |----------|-------|
-| Retail models | 8811100 / 8815000 shut-off valve; washing-machine kit 8810100 uses the same Zigbee family |
+| Retail models | 8811100 / 8815000 shut-off valve; also reported as 8830000L and 8810300L. The 8810100 washing-machine kit is a separate wired system and is not covered |
 | Basic manufacturer | `WAXMAN` |
 | Basic model identifiers | `House Water Valve - MDL-8810300L`, `House Water Valve - MDL-TBD`, `leakSMART Water Valve v2.10` |
 | Radio | Zigbee HA, profile `0x0104`, endpoint 1 |
 | Device role | Sleepy end device, **not a router** |
 | Power | 9 V adapter plus 4×AA backup |
-| Zigbee module | CEL ZICM357SP2; FCC ID W7Z-ZICM357SP2 (modular grant) |
+| Zigbee module | Reported CEL ZICM357 series; the Hubitat driver gives FCC ID W7Z-ZICM357SP2, Protect-generation manuals print FCC W72-ZICM357SP1 / IC 8254A-ZICM357SP2 (difference unresolved) |
 | Category | `irrigation` / whole-home water shut-off valve |
 | Companion apps | LeakSmart `com.waxman.mobile.volansys`; LeakSmart Classic `com.waxman.mobile` — both historical and hub/cloud-side only |
 
 Require an exact model string as well as `WAXMAN`. Early MDL-8810300L units can
 report manufacturer code `0x1002` or `0x113B`; the other two report `0x113B`.
-MDL-TBD and v2.10 include an OTA client and the undecoded manufacturer cluster
-`0xFC02`. The older MDL-8810300L adds Groups and Scenes and is not documented
-as OTA-capable.
+MDL-TBD and v2.10 include an OTA client. The older MDL-8810300L has Groups and
+Scenes and is not documented as OTA-capable.
+
+Do not tell variants apart by which clusters are present. Sources disagree about
+MDL-TBD: the Hubitat driver lists two fingerprints, both with Groups, Scenes and
+output Identify, but only one with the undecoded manufacturer cluster `0xFC02`
+(the other has `0x0008` and `0x000F`, use unknown). The Arcus cluster comment
+lists `0xFC02` without Groups or Scenes.
+
+Firmware `113B-03E8-0000001D` on MDL-TBD is reported to send a false mains flag;
+`113B-03E8-00000019` on v2.10 is reported to send a valid one. Do not trust Basic
+Power Source alone on any variant.
 
 ## Initial Setup
 
@@ -103,12 +112,12 @@ numbers and are not radio captures.
 |---------|-----------|---------|
 | `0x0000` Basic | Server | Manufacturer/model; Power Source `0x0007` (unreliable on some firmware) |
 | `0x0001` Power Configuration | Server | Battery Voltage `0x0020`; optional percentage `0x0021` has compatibility problems |
-| `0x0003` Identify | Server (and client on early model) | Identify; Arcus requests 300 seconds |
-| `0x0004` / `0x0005` | Server, MDL-8810300L only | Groups / Scenes |
+| `0x0003` Identify | Server (and client on MDL-8810300L; also MDL-TBD per Hubitat) | Identify; Arcus requests 300 seconds |
+| `0x0004` / `0x0005` | Server, MDL-8810300L; also MDL-TBD per Hubitat | Groups / Scenes |
 | `0x0006` On/Off | Server | Open, close and state |
 | `0x0020` Poll Control | Server | Sleepy-device polling/check-in |
 | `0x0B02` Appliance Events and Alerts | Server | Obstruction and self-test events — required |
-| `0xFC02` | Server, MDL-TBD/v2.10 only | Manufacturer-specific, undecoded |
+| `0xFC02` | Server, v2.10 and MDL-TBD (absent from one reported MDL-TBD fingerprint) | Manufacturer-specific, undecoded |
 | `0x0019` OTA Upgrade | Client, MDL-TBD/v2.10 only | Firmware update; no public Waxman image located |
 
 Arcus configures Poll Control check-in at 28 quarter-seconds (7 seconds), long
@@ -197,7 +206,9 @@ Ayla-generic Salus packages examined during research.
 ## Cloud and other LeakSmart hardware
 
 Hub 2.0 used Exosite and Hub 3.0 used Ayla. Neither app speaks Zigbee directly,
-and the original app route is dead. The valve needs neither cloud once joined
+and the clouds behind the original app route are reported shut down (owner
+reports of failures from 2024-01-21; a retailer post dated 2024-05-23). Current
+reachability was not checked. The valve needs neither cloud once joined
 to a replacement coordinator. Hub 3.0 Ayla LAN recovery is conditional on
 unproven firmware support and an existing owner-issued key; it is not promised
 by this spec.

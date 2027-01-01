@@ -12,8 +12,10 @@ print path with no Wi-Fi, cloud account, PIN or application credential. The
 machine-readable spec is
 `device-specs/devices/king-jim-tepra-lite.yaml`.
 
-This document covers **LR30 only**. The vendor app also accepts `LR30SG`, but
-that alias is not wire-verified. Although its name matches the `LR30` discovery
+This document covers **LR30 only**. `LR30SG` is a character edition with the
+same published specification table, but its manual names a separate companion
+app. The plain vendor app also accepts `LR30SG`, but that alias is not
+wire-verified. Although its name matches the `LR30` discovery
 prefix, do not assume that it accepts this print sequence. **LR5 is excluded.**
 No firmware-update route is established or declared.
 
@@ -32,6 +34,11 @@ so protocol facts in the YAML remain `reported`.
 | Examples accepted by the clients | `LR30`, `LR30 #1`, `TepraBLE Demo` |
 | Companion app | TEPRA Lite (`jp.co.kingjim.TEPRALite`) |
 | Category | `printer` / label printer |
+| Print width | About 9 mm (64 dots at 180 dpi) |
+| Tape | TEPRA Lite and Koharu thermal tapes; manual cutter |
+| Power | Four AAA alkaline cells; switches off after about 10 minutes idle |
+| Range | About 10 m |
+| Market | For use in Japan only, per the vendor manual |
 
 The sources establish the custom service after connection, not that every
 advertisement contains its UUID. Match either name prefix, then confirm the
@@ -41,7 +48,8 @@ FFF0/FFF1/FFF2 layout before printing.
 
 No provisioning is required.
 
-1. Power on the LR30.
+1. Power on the LR30. The white LED blinks slowly while it waits for a
+   connection.
 2. Scan for a local name beginning `LR30` or `TepraBLE` and connect.
 3. Discover GATT services and **subscribe to FFF1 notifications before any
    FFF2 write**. Notifications carry command replies, raster flow control and
@@ -51,6 +59,25 @@ No provisioning is required.
 
 The setup flow is derived from the public clients and has not been replayed by
 this project.
+
+### LEDs and troubleshooting
+
+From the vendor manual:
+
+| LED | State | Meaning |
+|-----|-------|---------|
+| White | Off | Power off |
+| White | Slow blink | On, waiting for a connection |
+| White | Steady | Connected |
+| White | Blink | Printing |
+| Orange battery | Blink | Cells running low |
+| Orange error | Steady | Error: check the cover and tape, then switch off and on |
+
+If the printer disappears from a scan, it may have switched itself off, be
+connected to another client, have depleted cells or be out of range.
+
+To tell a printer fault from a BLE fault, run the built-in demo print: with the
+power on, press the power button quickly **4 times**. No phone is needed.
 
 ## Pairing, reset and moving hosts
 
@@ -66,11 +93,13 @@ this project.
 Both clients use an unpaired connection, and the reviewed capture contains no
 SMP exchange. Do not request a bond merely to make printing work. There is no
 device-side pairing record to unpair in the documented flow; disconnect and
-connect from the new host. Simultaneous-central behavior and acceptance of an
-optional host-initiated bond remain unknown.
+connect from the new host. The vendor manual says the printer **cannot connect
+to more than one terminal at a time**, so close any other client first.
+Acceptance of an optional host-initiated bond remains unknown.
 
 **Factory reset:** no reset command, button procedure or settings-clearing
-effect is established. None is needed to change hosts because the direct flow
+effect is established, and the vendor manuals describe only switching the
+printer off and on. None is needed to change hosts because the direct flow
 creates no bond, network credential or owner binding. A power cycle ends a
 connection, but is not claimed to restore factory settings. Do not borrow a
 reset sequence from another TEPRA model.
@@ -105,7 +134,8 @@ GATT write, no more than 18 bytes.
 The four variable bytes in an `F1 5C` reply are not decoded. The last `F1 5E`
 byte is `00` in the public capture but has no established meaning. Treat poll
 values other than the documented busy/complete pair as unknown rather than
-reporting success.
+reporting success. Completion does not show that a label came out: the printer
+does not detect the end of the tape and keeps printing past it.
 
 The older written reverse-engineering note calls the poll replies `F1 5D 01
 00` and `F1 5D 00 00`. Its own capture instead consistently carries **`F1 5E
@@ -151,9 +181,11 @@ checksum.
    This centers the content; when there is an extra odd padding pixel, it is
    on the left.
 
-The maximum feed-direction width, physical DPI and tape-media table are not
-established. The spec therefore does not invent `max_height`, DPI or media
-codes.
+The vendor manual gives 180 dpi for the print width; the feed-axis pitch has not
+been measured, and the manual warns that the printed length may differ from the
+length its app shows. The maximum feed-direction width and the tape widths are
+not established, so the spec does not invent `max_height` or media codes. The
+vendor app caps its own labels at 400 mm, which is an app limit.
 
 ### Rotation and row packing
 
@@ -236,7 +268,8 @@ Battery Service characteristic `00002a19-0000-1000-8000-00805f9b34fb` uses the
 standard one-byte Battery Level percentage encoding. Its **LR30 calibration is
 not established**: the bridge README reports a persistent 99% reading. Expose
 it only as a raw, uncalibrated value. Do not derive charge health, runtime or a
-low-battery threshold from it.
+low-battery threshold from it. The documented low-battery indication is the
+orange battery LED blinking.
 
 ## BlueZ compatibility
 
@@ -263,6 +296,10 @@ result, and no BlueZ-version-specific fix is claimed.
 - [Public LR30 BLE capture, pinned pcapng](https://github.com/puhitaku/tepra-lite-esp32/blob/bfa7dd1d2d4e496319edaa43be32730f95c33905/doc/sniffed_packets.pcapng) —
   evidence for the operations, batching, partial final groups and `F1 5E`
   busy/completion replies.
+- KING JIM user manuals (Japanese) for the
+  [LR30](https://www.kingjim.co.jp/resource-files/download/manual/tepra/lr30.pdf) and
+  [LR30SG](https://www.kingjim.co.jp/resource-files/download/manual/tepra/lr30sgm.pdf) —
+  print width and dpi, tapes, LEDs, power, demo print and the one-terminal limit.
 
 ## Remaining gaps
 
@@ -270,7 +307,7 @@ result, and no BlueZ-version-specific fix is claimed.
 - LR30SG compatibility is unverified; LR5 needs separate evidence.
 - Battery accuracy, all non-prefix `F1 5A`/`F1 5B` fields, `F1 5C` payload
   semantics, and unusual `F1 5E` values remain unresolved.
-- Maximum label length, physical DPI, media details, reset behavior and
-  simultaneous-central behavior are unknown.
+- Maximum label length, feed-axis dot pitch, tape widths and reset behavior are
+  unknown.
 - No firmware-update surface or vendor credential mechanism was established;
   none is invented here.

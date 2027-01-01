@@ -5,6 +5,10 @@
 # Sources (all public; clean-room — derived facts only):
 #   - libpebble2 (official Pebble Python library) protocol + transport docs.
 #   - Rebble Foundation; Google's 2025 PebbleOS open-source release.
+#   - Static analysis of the Pebble Time Android app 4.4.3 (Classic serial
+#     UUID, pairing service roles, watch-hosted PPoGATT UUIDs).
+#   - FCC filings RGQ-PEBBLE-WATCH / -WATCHA / -WATCH2, RGQ-501 / -511 / -601
+#     (model numbers).
 
 device:
   name: "Pebble Smartwatch (Classic / Time / Pebble 2 / 2025 revival)"
@@ -34,7 +38,8 @@ device:
     Fixed, BinaryArray); Union/FixedList/PascalList/Embed/Padding/Optional.
     Default field endianness is big-endian, configurable per field.
 
-    TRANSPORTS: direct Bluetooth serial to a paired watch at 115200 baud;
+    TRANSPORTS: direct Bluetooth serial (RFCOMM, standard Serial Port
+    Profile UUID; Classic-radio models only) to a paired watch at 115200 baud;
     phone-hosted PPoGATT (10000000); Pebble-2 watch-hosted V1 (30000003) and
     reversed V2 (40000000). Watch-hosted services are declared under services;
     the phone-hosted forward definition is under
@@ -47,6 +52,40 @@ device:
 
     Endpoint NUMBER assignments beyond examples should be taken from libpebble2
     source per message type.
+
+    MODEL NUMBERS: device.variants lists the regulatory model numbers and FCC
+    IDs. The filings print the numbers but not retail names, so the pairing of
+    number to retail name is this project's mapping; 501 (Time) against 511
+    (Time Steel) is the least certain of them.
+
+  variants:
+    - model: "Pebble (original)"
+      fcc_ids: ["RGQ-PEBBLE-WATCH", "RGQ-PEBBLE-WATCHA"]
+      model_numbers: ["8471_41_01_50", "301BL", "301RD", "301OR", "301GR", "301WH"]
+      notes: >
+        RGQ-PEBBLE-WATCH (granted 2012-12-26) covers 8471_41_01_50 only.
+        RGQ-PEBBLE-WATCHA (2013-10-20) reuses that number and adds the five
+        301 colour models.
+    - model: "Pebble Steel"
+      fcc_ids: ["RGQ-PEBBLE-WATCH2"]
+      model_numbers: ["401B", "401S"]
+      notes: "Granted 2014-01-07. Retail name mapped by this project; the filing's photos show a metal case."
+    - model: "Pebble Time"
+      fcc_ids: ["RGQ-501"]
+      model_numbers: ["501"]
+      notes: "Granted 2015-03-23. Retail name mapped by this project."
+    - model: "Pebble Time Steel"
+      fcc_ids: ["RGQ-511"]
+      model_numbers: ["511"]
+      notes: "Granted 2015-06-28. Retail name mapped by this project."
+    - model: "Pebble Time Round"
+      fcc_ids: ["RGQ-601"]
+      model_numbers: ["601"]
+      notes: "Granted 2015-09-22. Retail name mapped by this project; the filing's photos show a round watch."
+    - model: "Pebble 2"
+      notes: "The vendor app reaches it over BLE, not Classic. No FCC ID or model number found."
+    - model: "Core Devices watches (2025 revival)"
+      notes: "BLE only. No FCC ID or model number found."
 
   openness:
     status: "open_by_design"
@@ -232,7 +271,232 @@ device:
       answers the protocol. Medium confidence: Pebble's archived help, the
       PebbleOS developer documentation and Gadgetbridge agree, but this
       project has not paired one.
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  address_shared_with_ble: "unknown"
+  verification: "reported"
+  variants: ["Pebble (original)", "Pebble Steel", "Pebble Time", "Pebble Time Steel", "Pebble Time Round"]
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: >
+        Carries Pebble Protocol frames directly, with no PPoGATT header.
+        Resolve the RFCOMM channel through SDP. The vendor app opens it as a
+        secure socket on the five models listed and treats Pebble 2 as a BLE
+        watch, so do not expect it there.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      indicator: "The watch's Bluetooth settings screen reads \"Now Discoverable\"."
+      procedures:
+        - name: "Open Bluetooth settings on the watch, then pair"
+          verified: false
+          basis: "Pebble's own help articles (Pebble Time settings; iOS pairing), preserved by the Rebble archive."
+          power_state: "on"
+          glyph: "generic/on-screen-menu.svg"
+          steps:
+            - action: "On the watch, open Settings, then Bluetooth, and leave the screen open."
+              actor: "user"
+              expect: "The screen reads \"Now Discoverable\"."
+            - action: "Pair with the \"Pebble XXXX\" entry (\"Pebble-LE XXXX\" is the separate LE one)."
+              actor: "client"
+            - action: "Accept the prompt on the host and on the watch."
+              actor: "user"
+    notes: >
+      The Classic bond is separate from the LE one in device.pairing. Which
+      association model the Classic side uses has not been established.
+  notes: >
+    From static analysis of the vendor's Android app, not tried against a
+    watch. These models also hold a separate LE pairing (see device.pairing).
+
 services:
+  - uuid: "0000fed9-0000-1000-8000-00805f9b34fb"
+    name: "Pebble Pairing and Connectivity Service"
+    notes: >
+      Used on a BLE link before any PPoGATT traffic. The vendor app's order is:
+      discover services, connection parameters (00000005), MTU, subscribe to
+      connectivity status (00000001), pair if the watch says it is not paired
+      (00000002 and/or an ordinary OS bond), then PPoGATT. The service is on
+      the Bluetooth SIG base; its characteristics are on the Pebble base.
+      Everything here is reported, from static analysis of how the vendor's
+      Android app uses the service; the listed properties are the ones that
+      app relies on, not a GATT dump. Whether the watch advertises this UUID
+      is not established, so do not scan for it.
+    characteristics:
+      - uuid: "00000001-328e-0fbb-c642-1aa6699bdada"
+        name: "Connectivity Status"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          At least four bytes. Byte 0 is a bit field and byte 3 a pairing error
+          code; the vendor app does not decode bytes 1-2.
+        format:
+          - {offset: 0, length: 1, name: "connected", type: "uint8", mask: 0x01, values: {0: "no", 1: "yes"}}
+          - {offset: 0, length: 1, name: "paired", type: "uint8", mask: 0x02, values: {0: "no", 1: "yes"}}
+          - {offset: 0, length: 1, name: "encrypted", type: "uint8", mask: 0x04, values: {0: "no", 1: "yes"}}
+          - {offset: 0, length: 1, name: "gateway_bond_present", type: "uint8", mask: 0x08, values: {0: "no", 1: "yes"}}
+          - offset: 0
+            length: 1
+            name: "client_starts_bond"
+            type: "uint8"
+            mask: 0x10
+            role: "framing"
+            values: {0: "no", 1: "yes"}
+            notes: "Copied into bit 1 of the pairing trigger write; also decides whether the client must start the OS bond itself."
+          - offset: 0
+            length: 1
+            name: "stale_pairing_attempt"
+            type: "uint8"
+            mask: 0x20
+            values: {0: "no", 1: "yes"}
+            notes: "The other side tried to use a pairing the watch no longer holds."
+          - offset: 1
+            length: 2
+            name: "undecoded"
+            type: "bytes"
+            role: "framing"
+          - offset: 3
+            length: 1
+            name: "pairing_error"
+            type: "uint8"
+            values:
+              0: "none"
+              1: "passkey entry failed"
+              2: "OOB not available"
+              3: "authentication requirements"
+              4: "confirm value failed"
+              5: "pairing not supported"
+              6: "encryption key size"
+              7: "command not supported"
+              8: "unspecified reason"
+              9: "repeated attempts"
+              10: "invalid parameters"
+              11: "DHKey check failed"
+              12: "numeric comparison failed"
+              13: "BR/EDR pairing in progress"
+              14: "cross-transport key derivation not allowed"
+              255: "unknown"
+            notes: "Treat any unlisted code as unknown."
+      - uuid: "00000002-328e-0fbb-c642-1aa6699bdada"
+        name: "Pairing Trigger"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Older firmware may lack the write property; check it after service
+          discovery, and if it is absent skip the write and just start OS
+          bonding. If it is present, write the trigger, then also start OS
+          bonding when status bit 4 (0x10) is set.
+        commands:
+          trigger_pairing:
+            description: "Ask the watch to begin pairing with this client."
+            verification: "reported"
+            template: ["{flags}"]
+            parameters:
+              flags:
+                type: "uint8"
+                allowed: [1, 3, 9, 11, 17, 19, 25, 27]
+                default: 1
+                description: >
+                  Bit field. Bit 0 (0x01): always 1. Bit 1 (0x02): copy of
+                  connectivity status bit 4. Bit 2 (0x04): always 0. Bit 3
+                  (0x08): set by the vendor app on Android older than 5.0.
+                  Bit 4 (0x10): set when the client will use the watch-hosted
+                  V1 PPoGATT service (30000003) instead of hosting PPoGATT
+                  itself.
+      - uuid: "00000003-328e-0fbb-c642-1aa6699bdada"
+        name: "MTU Negotiation"
+        properties: ["write", "notify"]
+        notes: >
+          Only for a host that cannot request an ATT MTU (the vendor app uses
+          it on Android older than 5.0; otherwise it makes the normal ATT MTU
+          request). Subscribe, write the wanted MTU, and the granted MTU
+          arrives as a notification.
+        commands:
+          request_mtu:
+            description: "Ask for a larger ATT MTU."
+            verification: "reported"
+            template: ["{mtu}"]
+            parameters:
+              mtu:
+                type: "uint16"
+                endianness: "little"
+                default: 339
+                description: "Wanted MTU in bytes. The vendor app always asks for 339."
+        format:
+          - {offset: 0, length: 2, name: "granted_mtu", type: "uint16", endianness: "little", role: "framing", notes: "Granted MTU in bytes."}
+      - uuid: "00000005-328e-0fbb-c642-1aa6699bdada"
+        name: "Connection Parameters"
+        properties: ["write", "notify"]
+        notes: >
+          Missing on older firmware; skip this step when it is not there.
+          Subscribe before writing. The first byte of a write selects the
+          request: 0 parameter management, 1 interval, 2 packet length
+          extension.
+        commands:
+          set_parameter_management:
+            description: "Say whether the watch may manage the connection parameters itself. The vendor app's first write."
+            verification: "reported"
+            template: [0, "{disable}"]
+            parameters:
+              disable:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["watch manages", "watch management disabled"]
+                default: 0
+                description: "Disable-management flag. The vendor app always sends 0."
+          set_parameter_management_with_sets:
+            description: "The same request, also replacing the watch's three connection-parameter sets."
+            verification: "reported"
+            template: [0, "{disable}", "{parameter_sets}"]
+            parameters:
+              disable:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["watch manages", "watch management disabled"]
+                default: 0
+                description: "Disable-management flag. The vendor app always sends 0."
+              parameter_sets:
+                type: "bytes"
+                min_length: 15
+                max_length: 15
+                description: >
+                  Three 5-byte sets in the order max, middle, min interval.
+                  Each set: u16 little-endian minimum interval (1.25 ms
+                  units), u8 maximum minus minimum interval (1.25 ms units),
+                  u8 peripheral latency (connection events), u8 supervision
+                  timeout (30 ms units). Example set 10 00 08 0a c8: interval
+                  20-30 ms, latency 10, timeout 6000 ms.
+          request_interval:
+            description: "Ask the watch to switch to one of its three parameter sets."
+            verification: "reported"
+            template: [1, "{interval}"]
+            parameters:
+              interval:
+                type: "uint8"
+                min: 0
+                max: 2
+                labels: ["max interval", "middle interval", "min interval"]
+                description: "Longest interval saves power; shortest gives the most throughput."
+          request_packet_length_extension:
+            description: "Ask for LE packet length extension."
+            verification: "reported"
+            value: [2, 1]
+        format:
+          - {offset: 0, length: 1, name: "undecoded", type: "uint8", role: "framing", notes: "Not decoded by the vendor app."}
+          - {offset: 1, length: 2, name: "connection_interval_ms", type: "uint16", endianness: "little", unit: "ms", scale: 1.25}
+          - {offset: 3, length: 2, name: "peripheral_latency", type: "uint16", endianness: "little", notes: "Connection events the watch may skip."}
+          - {offset: 5, length: 2, name: "supervision_timeout_ms", type: "uint16", endianness: "little", unit: "ms", scale: 10}
+
   - uuid: "30000003-328e-0fbb-c642-1aa6699bdada"
     name: "PPoGATT Watch-Server V1 (Pebble 2)"
     notes: >
@@ -271,6 +535,25 @@ services:
         properties: ["write_without_response"]
         notes: "Phone -> watch PPoGATT packets; phone sends initial ResetRequest here."
 
+client_hosted_services:
+  - uuid: "10000000-328e-0fbb-c642-1aa6699bdada"
+    name: "PPoGATT Service (phone-hosted)"
+    requirement: "unknown"
+    characteristics:
+      - uuid: "10000001-328e-0fbb-c642-1aa6699bdada"
+        name: "PPoGATT Data"
+        properties: ["write_without_response", "notify"]
+        notes: "The watch writes packets here, starting with a ResetRequest; the phone notifies its own."
+      - uuid: "10000002-328e-0fbb-c642-1aa6699bdada"
+        name: "PPoGATT Meta"
+        properties: ["read"]
+        notes: "Read by the watch before the session starts."
+    verification: "reported"
+    notes: >
+      Only for watches that use the forward transport; others host PPoGATT
+      themselves (see services). Which generations need it is not settled. Packet
+      format: protocol_details.pebble_protocol.
+
 protocol_details:
   pebble_protocol:
     framing:
@@ -281,7 +564,7 @@ protocol_details:
     field_types: "Uint8/16/32/64, Int*, Boolean, UUID; strings PascalString/NullTerminated/Fixed/BinaryArray; Union/FixedList/PascalList/Embed/Padding/Optional. Big-endian by default, configurable per field."
     ppogatt_packet: "One-byte header: sequence number in bits 3-7 and packet type in bits 0-2; data=0, ack=1, ResetRequest=2, ResetComplete=3. Payload then carries the Pebble Protocol stream."
     transports:
-      bluetooth_serial: "Direct to a paired watch over the OS Bluetooth serial stack at 115200 baud."
+      bluetooth_serial: "Direct to a paired watch over the OS Bluetooth serial stack at 115200 baud: RFCOMM on the standard Serial Port Profile UUID 00001101-0000-1000-8000-00805f9b34fb. For the original, Steel, Time, Time Steel and Time Round; the vendor app treats Pebble 2 as a BLE watch."
       ppogatt_forward:
         host: "phone"
         service_uuid: "10000000-328e-0fbb-c642-1aa6699bdada"
@@ -312,6 +595,40 @@ http_endpoints:
       Placeholder only. Control is the Pebble Protocol (endpoint-addressed
       packets) over Bluetooth serial or the port-9000 WebSocket developer
       connection (see protocol_details.pebble_protocol), not HTTP/REST.
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Pebble Time for Android, com.getpebble.android.basalt 4.4.3 (versionCode 1406)"
+      sha256: "7be78e833a65e2bd0db1d40c3e1063bbcf64a8068990b5a26fecfd24b2daaabc"
+      description: >
+        The Classic serial UUID and secure socket, which models it reaches over
+        Classic and which over BLE, the pairing service and the role and layout
+        of its characteristics, and the watch-hosted V1 PPoGATT UUIDs.
+    - type: "fcc_filing"
+      artifact: "FCC ID RGQ-PEBBLE-WATCH, granted 2012-12-26"
+      description: "Model 8471_41_01_50. Test report covers the Classic (EDR) radio, as do all six filings."
+    - type: "fcc_filing"
+      artifact: "FCC ID RGQ-PEBBLE-WATCHA, granted 2013-10-20"
+      description: "Models 8471_41_01_50, 301BL, 301RD, 301OR, 301GR and 301WH."
+    - type: "fcc_filing"
+      artifact: "FCC ID RGQ-PEBBLE-WATCH2, granted 2014-01-07"
+      description: "Models 401B and 401S."
+    - type: "fcc_filing"
+      artifact: "FCC ID RGQ-501, granted 2015-03-23"
+      description: "Model 501."
+    - type: "fcc_filing"
+      artifact: "FCC ID RGQ-511, granted 2015-06-28"
+      description: "Model 511."
+    - type: "fcc_filing"
+      artifact: "FCC ID RGQ-601, granted 2015-09-22"
+      description: "Model 601."
+    - type: "vendor_documentation"
+      artifact: "Quick-start guides for Pebble Steel, Pebble Time and Pebble Time Steel (FCC user-manual exhibits)"
+      description: "Pairing with the phone over Bluetooth, and the button names. They do not cover the reset or the pairing security mode."
+  open_questions:
+    - "Whether the watch advertises the pairing service UUID (0000fed9-0000-1000-8000-00805f9b34fb), and the real GATT properties of its characteristics."
+    - "FCC IDs and model numbers for Pebble 2 and the 2025 Core Devices watches."
 
 helpful_urls:
   - title: "Core Devices PebbleOS Bluetooth identifiers and PPoGATT"

@@ -37,7 +37,8 @@ mode where the grill hosts its own AP and the same UDP protocol works).
 
 ## APK
 Not needed — protocol fully RE'd by multiple independent implementations.
-GMG app (`com.greenmountaingrills.app` or similar) not fetched.
+GMG apps: `com.grillus.main.ui` (legacy) and `com.greenmountaingrills.prime`
+(GMG Prime).
 
 ## What needs cloud
 Nothing. Cloud is only for out-of-home monitoring; the vendor app has an

@@ -66,8 +66,8 @@ device:
           discoverable whenever they have power from the connector, under a
           fixed name -- no button and no pairing window. The SPP UUID alone
           matches every serial module ever made, so the name list is the
-          needle; "OBDLink MX" also covers the dual-mode MX+, whose BLE side
-          the ble_scan method above finds more cheaply.
+          needle; "OBDLink MX" also covers the MX+, which vendor
+          documents list as Bluetooth Classic only.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -113,11 +113,11 @@ device:
         local_name_prefix: "OBDLink MX+"
       notes: >
         STN2255 on original units — now out of production per the OBDLink FRPM rev F
-        §3.1 device table; current-production MX+ uses STN2256 (reported). Dual-mode:
-        Bluetooth Classic v3.0 with MFi (SPP/iAP2) as primary link, plus a BLE GATT
-        pipe. MS-CAN and SW-CAN as well as every legislated protocol — the only
+        §3.1 device table; current-production MX+ uses STN2256 (reported). Bluetooth
+        Classic v3.0 with MFi (SPP/iAP2); vendor documents list no BLE side, and one
+        is unverified. MS-CAN and SW-CAN as well as every legislated protocol — the only
         wireless iOS adapter that reaches those manufacturer buses. Dedicated spec:
-        device-specs/devices/obdlink-mx-plus.yaml (GATT UUIDs, button-pairing flow
+        device-specs/devices/obdlink-mx-plus.yaml (button-pairing flow
         and firmware-update mechanism recovered from the vendor app).
     - model: "Bluetooth Classic SPP (no GATT)"
       notes: >
@@ -446,10 +446,9 @@ bluetooth_classic:
     Describes the Classic-only SPP members of the family -- the "Bluetooth
     Classic SPP (no GATT)" and "OBDLink MX Bluetooth" variants -- which is why
     `dual_mode` is false and `ble_role` is none here. The family as a whole
-    has Classic-only, BLE-only (GATT families A/B/C, UniCarScan) and dual-mode
-    members; the dual-mode OBDLink MX+ (Classic SPP plus iAP2 for iOS, plus a
-    BLE GATT pipe -- `ble_role` would be secondary_control) has its own spec,
-    obdlink-mx-plus. This spec stays `protocol: ble` because the BLE GATT pipe
+    has Classic-only and BLE-only members (GATT families A/B/C, UniCarScan);
+    the OBDLink MX+ (Classic SPP plus iAP2 for iOS, any BLE side unverified)
+    has its own spec, obdlink-mx-plus. This spec stays `protocol: ble` because the BLE GATT pipe
     is the path a BLE-only phone client drives; the Classic path is what
     Android SPP tools such as Torque Pro require, and it is invisible to a
     BLE-only client.
@@ -525,8 +524,8 @@ obd:
         native-can tier (SocketCAN, PCAN, Kvaser): adds monitor_all and
         non_standard_bitrate. No AT layer, so nothing is hidden — the research tier.
       - >
-        alt_can_bus (Ford MS-CAN, GM SW-CAN) cuts across the tiers: only the OBDLink MX,
-        MX+ and EX provide it. An otherwise advanced-stn adapter without it cannot run
+        alt_can_bus (Ford MS-CAN, GM SW-CAN) cuts across the tiers: the OBDLink MX and
+        MX+ reach both buses; the OBDLink EX, a USB adapter, reaches MS-CAN only. An otherwise advanced-stn adapter without it cannot run
         FORScan's body and chassis module functions, because those buses sit on
         non-standard pins rather than behind a protocol setting.
 

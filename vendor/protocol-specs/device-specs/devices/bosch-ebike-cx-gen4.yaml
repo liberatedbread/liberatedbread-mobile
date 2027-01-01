@@ -30,8 +30,10 @@ device:
     status: untested
     detail: capture-verified
     notes: >-
-      CAN-layer facts checked against a first-party candump of a real ride
-      (research store: bosch-ebike-cx-gen4/captures/candump-tour-001.log). The
+      CAN-layer facts checked against a third-party candump published by the
+      community bosch-nerds/ebike repository, which our research describes as
+      a simulated tour, not a ride recorded by this project (research store:
+      bosch-ebike-cx-gen4/captures/candump-tour-001.log). The
       BLE surface is static-analysis only; nothing has been driven end-to-end
       from this spec by this project.
   protocol: "can"
@@ -71,6 +73,12 @@ device:
     display, and pairing is gated by a per-device key issued by the Bosch
     backend, so it changes nothing about reaching the bus itself.
 
+    ALSO IN THE APP, FOR ANOTHER DISPLAY (`reported`, static analysis): it
+    listens on a classic-Bluetooth RFCOMM channel, service UUID
+    a0030388-10ca-4184-8c54-d733b4f16f97, whose service name refers to model
+    BUI270 -- not the BUI330 or BUI350 covered here. It is not a GATT service,
+    so it is not listed under `services:`.
+
     NO CAN IN THE APP: the eBike Connect app contains zero CAN code -- no
     SocketCAN, no CAN-frame handling anywhere in its code; it
     talks BLE (and backend REST) only. The CAN open questions in this spec
@@ -78,7 +86,10 @@ device:
 
     VERIFICATION: link parameters and wiring are `reported` and reproducible.
     The single frame below is `hypothesis` -- reported by one source and not
-    reproduced by us. Nothing here has been observed on our own bus.
+    reproduced by us. Nothing here has been observed on our own bus. The
+    community capture does contain that frame, three times in the last 0.3 s
+    of the log; see the message's own notes for what that does and does not
+    show.
     Everything under `services:` is app-confirmed, not hardware-tested: it
     comes from static analysis of the eBike Connect app, and no frame of the
     display BLE link has been captured or replayed by us.
@@ -401,6 +412,20 @@ bus:
     Adafruit Feather M4 CAN Express. Kiox display internals, for anyone working
     on the display itself: STM32F469IIH6 CPU, W25M512JV 512 Mbit SPI flash,
     W9864G6KH 64 Mbit SDRAM.
+
+    OBSERVED IDS, UNDECODED (`reported`): a baseline to diff your own capture
+    against, counted from the ~610 s candump of a simulated tour published by
+    the community bosch-nerds/ebike repository. That log records nearly every
+    frame twice, so halve raw line counts. It holds 75 IDs (hex below);
+    what their payloads mean is unknown. Approximate rates: 0F1, 048 at
+    100 Hz; 0D0 at 50 Hz; 09A at 20 Hz; 037, 059, 0C7, 0D1, 0D2, 0D3, 0D4,
+    10A, 111, 205, 206, 220, 221 at 10 Hz; 09B, 151 at 5 Hz; 08C at 4 Hz;
+    03B, 03C, 101, 202, 203, 211, 2AA at 2 Hz; 01C, 210 at 1 Hz; 170 every
+    5 s; 131 sporadic. 061, 068 and 04A appear only at the very end (see
+    start_stop). The other 41 IDs appear only in the first ~2.2 s. One of
+    those is a 29-bit extended ID, 092A3F65 (39 frames about 10 ms apart,
+    payload always 0000), so a listener must accept extended frames as well
+    as standard ones.
   messages:
     - name: "start_stop"
       description: >
@@ -420,6 +445,15 @@ bus:
       notes: >
         Reproducing or refuting this frame is the natural first milestone after
         a clean passive capture.
+
+        The community capture (see `bus.notes`) contains 061#00 only as three
+        frames about 10 ms apart, roughly 0.26 s before the log ends. A lone
+        068#00 comes 1.5 ms before the first; other traffic stops about 1 ms
+        after the third, leaving only 04A#00 every ~90 ms. That is consistent
+        with the "stop" half of the reported meaning, but it is an inference
+        from timing: the log does not identify the sender, which could be the
+        capturing host, the "start" half is unseen, and we have transmitted
+        nothing.
       verification: "hypothesis"
 
 helpful_urls:

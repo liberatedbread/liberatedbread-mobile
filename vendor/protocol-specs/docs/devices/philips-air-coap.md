@@ -66,7 +66,7 @@ arrives, not after.
 
 | Property | Value |
 |----------|-------|
-| Setup required | Yes. Wi-Fi is provisioned by the Philips app with a Philips account |
+| Setup required | Yes. Wi-Fi is provisioned by the Philips app (Air+, formerly Clean Home+). An account is not mandatory per Philips's Air+ FAQ, though this may vary by model |
 | Method | `cloud_account` (pairing-mode hold on the unit, then the app) |
 | Setup AP | `PHILIPS Setup` (open), while the Wi-Fi light blinks orange |
 | Passphrase protection | unknown |
@@ -77,9 +77,13 @@ button pair) for about 3 seconds until it beeps. The button differs by model:
 the AC2729 uses power plus child lock together, and the AC0850/20 manual
 describes a single 3-second hold. Philips requires a 2.4 GHz network. No
 open-source client provisions this generation's Wi-Fi without the app.
+The AC1715 and AC0850 manuals also list a Bluetooth LE radio, and the app can
+send Wi-Fi details over it. Which models use that route is not established.
 
-After the unit is on the LAN, a local client only needs its address. The unit
-advertises no mDNS or SSDP service. Home Assistant finds it from DHCP: MAC
+After the unit is on the LAN, a local client only needs its address. No mDNS
+or SSDP service is known. The Philips app searches with CoAP GETs to multicast
+`224.0.1.187:5683` (`/sys/dev/info` and `/sys/dev/info/encryption`), but
+whether any unit answers is untested. Home Assistant finds it from DHCP: MAC
 prefixes 68:79:C4, B0:F8:93, 04:78:63, 84:9D:C2 and 80:A0:36, or a hostname
 starting with `mxchip`. Reserve the address in DHCP, and key a stored unit by
 the `DeviceId` in its status.
@@ -166,8 +170,12 @@ meanings and per-model notes are in `protocol_details.key_sets`.
 
 ## Tools Used
 
-- Source reading only: py-air-control, aioairctrl (master and the 0.3.1 PyPI
-  release) and the kongo09 integration. Nothing was run against hardware.
+- Source reading: py-air-control, aioairctrl (master and the 0.3.1 PyPI
+  release) and the kongo09 integration.
+- Static analysis of the Philips Air+ Android app 3.19.0, which carries a
+  client for this same local protocol and prefers it to the cloud for the
+  appliances it handles this way.
+- Nothing was run against hardware.
 
 ## References
 
@@ -180,5 +188,5 @@ meanings and per-model notes are in `protocol_details.key_sets`.
 
 ## Contributors
 
-- Spec drafted from the open-source clients above (clean-room, no vendor app
-  internals).
+- Spec drafted from the open-source clients above, with derived facts from the
+  vendor app (clean-room, no vendor app internals named).

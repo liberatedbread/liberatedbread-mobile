@@ -89,6 +89,11 @@ Do not COBS-encode them again.
 | Request battery status | `03 01 02 01 01 00` |
 | Request device information | `03 01 03 01 01 00` |
 
+Sending the battery and device-information requests after entering API mode is a
+conservative choice, not a documented requirement. The official Python client
+sends device-information first, and the C++ examples never send a mode request.
+Whether the ring answers outside API mode is unverified.
+
 ### API frame and COBS stream
 
 Before COBS encoding, every package is:
@@ -114,6 +119,15 @@ Incoming BLE notifications do not preserve package boundaries:
 Split at zero bytes, COBS-decode each nonempty body, then require exactly
 `4 + payload_size` decoded bytes before parsing the payload. There is no
 additional fragment header or BLE-MIDI timestamp in this API stream.
+
+### USB serial route
+
+The official Python client can also read the same API stream over USB serial at
+921600 baud with even parity (8 data bits and 1 stop bit are its library's
+defaults). Turn Wave off and disconnect it from Bluetooth first, open the port,
+write only `enter_api_mode`, then decode the same COBS frames. This is reported
+from source and untested here. The bridge chip and USB VID/PID are unknown, and
+using the charging port for it is an inference.
 
 ### The two configuration widths are different
 
@@ -177,6 +191,19 @@ so a 12-byte payload may also be encountered; preserve those trailing bytes
 rather than decoding them as fields. The actual on-wire length and padding are
 unconfirmed and remain a capture target.
 
+### Button event — 8 bytes
+
+| Offset | Type | Meaning |
+|---:|---|---|
+| 0 | u8 | button: 0 top, 1 middle, 2 bottom |
+| 1 | u8 | action: 0 up, 1 down, 2 long, 3 long up, 4 extra long, 5 extra long up, 6 click, 7 double click (marked not used upstream) |
+| 2 | 2 bytes | reserved; zero in upstream test fixtures |
+| 4 | float32 | timestamp; seconds is inferred, epoch unknown |
+
+Long means held for 500 ms or more. A short press arrives as down, up, then
+click, so do not count the click as a second press. The timestamp's relation to
+the motion counter is not established.
+
 ### Spectrogram — 392 bytes
 
 Ninety-six floats occupy offsets 0–383, followed by the unsigned 64-bit
@@ -206,9 +233,9 @@ The source constant `1.7.4` is an API compatibility value, **not a claim that
 
 Still needed: an owner advertisement/GATT dump; motion, battery and spectrogram
 captures; sensor and bin calibration; timestamp semantics; a standalone-MIDI
-mapping check; a clean-disconnect test; and bonding/reset documentation. Button
-timestamp semantics and operations outside the minimal command set are left
-out rather than guessed.
+mapping check; a clean-disconnect test; a USB serial check; the button
+timestamp's unit and epoch; and bonding/reset documentation. Operations outside
+the minimal command set are left out rather than guessed.
 
 `tests/test_genki_wave.py` independently implements COBS and stream
 reassembly with the Python standard library, checks every fixed write against

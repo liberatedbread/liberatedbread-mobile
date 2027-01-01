@@ -173,7 +173,12 @@ def test_upload_key_recovery_is_limited_to_exact_reported_firmware():
     assert "no dump obtainable" in matrix["5.3008"]["dump_recovery"]
     assert "static-analysis-derived only" in matrix["4.5166"]["dump_recovery"]
     assert "no live crash/dump confirmation" in matrix["4.5166"]["dump_recovery"]
-    assert "no live 4.x card tested" in matrix["4.5166"]["card"]
+    assert "stored keys were recovered" in matrix["4.5166"]["dump_recovery"]
+    assert "one card reported by attikov/eyefi-uploadkey" in matrix["4.5166"]["card"]
+    assert (
+        "no live 4.x card tested by RamSet/eyefi-recovery or this project"
+        in matrix["4.5166"]["card"]
+    )
 
     current = matrix["5.0020"]
     assert current["direct_o_0xfd"].startswith(
@@ -196,7 +201,9 @@ def test_structured_note_firmware_and_mailbox_boundaries_match_spec():
     assert matrix["x2_5_2010"]["direct_o_0xfd"] == "returns_existing_key"
     assert matrix["x2_5_2011"]["direct_o_0xfd"] == "returns_existing_key"
     assert matrix["mobi_pro_5_3008"]["direct_o_0xfd"] == "returns_existing_key"
-    assert "static_analysis_only" in matrix["firmware_4_5166"]["dump_recovery"]
+    assert matrix["firmware_4_5166"]["dump_recovery"] == (
+        "existing_dump_keys_recovered_on_one_reported_x2_question_trigger_static_analysis_only"
+    )
     assert matrix["firmware_5_0020"]["direct_o_0xfd"] == "no_lowercase_key_read"
     assert matrix["firmware_5_0020"]["write_O_0xfd"] == "uppercase_rejected"
     assert matrix["firmware_5_0020"]["generic_key_write"] is False

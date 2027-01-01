@@ -15,16 +15,20 @@ the watch directly over BLE. Almost everything useful, from setting the time
 to syncing activity, needs an application-layer session authenticated with a
 **16-byte AES-128 key that is unique to each watch**.
 
-The vendor app gets that key from Fossil's cloud when it pairs the watch.
+The phone and watch negotiate that key over BLE when the vendor app pairs the
+watch, but only after a challenge answered with values from the vendor's
+service. No command reads an existing key back.
 That is why this spec matters now. Fossil left the smartwatch business in
 2024 and has said updates will continue only "for the next few years". It has
 announced no date for the key service. Once that service stops, a watch whose
-owner never exported the key can no longer be set up by anyone. With the key
+owner never exported the key has no demonstrated way to be set up. With the key
 in hand, everything on this page is local, and no cloud is involved again.
 
 **If you own one of these watches, export its key now.** Gadgetbridge
 documents a way for an owner to get their own watch's key from their own
-account. This page does not describe any account API. Keep the key in a
+account. This page does not describe any account API. A raw account value can
+be 32 bytes in base64: the first 16 bytes are the key, but keep the full value.
+Keep the key in a
 password manager. Gadgetbridge's
 [pairing guide](https://gadgetbridge.org/basics/pairing/fossil-server/) says
 that unpairing the watch in the vendor app and a factory reset each
@@ -43,7 +47,7 @@ Its synthetic vectors are rebuilt by `tests/test_fossil_hybrid_hr_spec.py`.
 | Hardware revision (from firmware string) | `DN1.0` HR 42 mm · `IV0.0` HR 38 mm · `VA0.0` Gen 6 and Jorn 42 mm · `WA0.0` Jorn 38 mm |
 | Radio | BLE only |
 | Category | `wearable` / hybrid smartwatch |
-| Companion apps | Fossil Smartwatches (vendor); Citizen's app for the CZ; Gadgetbridge (Android) and Hybridge (iOS) as open replacements |
+| Companion apps | Fossil Smartwatches (`com.fossil.wearables.fossil`, iOS `com.fossil.q`); Skagen Smartwatches (`com.skagen.connected`); Citizen Connected (`com.citizen.connected`) for the CZ; Gadgetbridge (Android) and Hybridge (iOS) as open replacements |
 | Not covered | Fossil Q hybrids without a display, and Misfit-era Q watches. They share the service UUID but use no key and unencrypted files. Gen 6 Wear OS smartwatches are unrelated. |
 
 ## Initial setup
@@ -121,9 +125,14 @@ All multi-byte integers are little-endian, except the CTR counter.
 | Step | Direction | Bytes |
 |------|-----------|-------|
 | 1 | phone → watch | `02 01 01` + `phone_random` (8 fresh random bytes) |
-| 2 | watch → phone | byte 1 = `01`. Bytes 4–19 = AES-128(key, `watch_random ‖ phone_random`) |
+| 2 | watch → phone | `03 01 <status> <key type>`, then bytes 4–19 = AES-128(key, `watch_random ‖ phone_random`) |
 | 3 | phone → watch | `02 02 01` + AES-128(key, `phone_random ‖ watch_random`) |
-| 4 | watch → phone | `03 02 <result>`. 0 is success |
+| 4 | watch → phone | `03 02 <status>`. 0 is success |
+
+The `01` in byte 2 of steps 1 and 3 is the key type: the working key. Type `00`
+is a pre-shared key used only in vendor pairing. The status byte has its own
+table (`protocol_details.authentication.status_codes`), separate from the file
+layer's result codes.
 
 Inbound framing stays loose: do not require a `02…` prefix. A challenge whose
 byte 0 is `02` is valid; only byte 1 and the marked fields matter. For the
@@ -233,8 +242,10 @@ documented vocabulary for a dedicated handler.
 - A scrubbed GATT dump per hardware revision, and the advertisement contents
   (is `3dda0001` always present? what do the Skagen and Citizen units call
   themselves?).
-- The unmapped bytes in the handshake challenge and the transfer-complete
-  frame.
+- The unmapped bytes in the transfer-complete frame.
+- Whether a reset watch accepts a public-key exchange without the vendor
+  service's challenge. The YAML's `vendor_pairing` block outlines the vendor
+  flow, which is not implementable from what is known.
 - Which plain files the watch accepts before authentication.
 - How the download IV step is derived, rather than searched for.
 - What a factory reset clears besides the key.
@@ -248,6 +259,10 @@ documented vocabulary for a dedicated handler.
   (AGPL-3.0). Facts were derived from it; no code was copied.
 - [Hybridge at f4b07f9d](https://github.com/jfoucher/Hybridge/tree/f4b07f9dd12e187ce7310ed34941d7a8e4424401)
   (MIT, iOS), used as an independent cross-check.
+- WatchAuthenticator (dakhnod, public-source Android tool) and static reading of
+  the vendor Android app 5.1.20, for the key-type byte, handshake status codes
+  and vendor pairing flow. Neither was run here. WatchAuthenticator skips TLS
+  certificate-chain checks and logs the account password and key.
 - [Gadgetbridge: using a Fossil watch's key](https://gadgetbridge.org/basics/pairing/fossil-server/),
   the owner-facing export route.
 

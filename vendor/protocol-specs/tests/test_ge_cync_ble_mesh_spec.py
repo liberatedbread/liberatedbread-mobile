@@ -392,9 +392,9 @@ def test_status_fields():
     assert SPEC["protocol_handler"] == "telink_mesh"
     dfu = SPEC["features"][0]["dfu"]
     assert SPEC["features"][0]["type"] == "firmware_update"
-    assert dfu["mechanisms"] == ["unknown"]
+    assert dfu["mechanisms"] == ["telink_ota"]
     assert dfu["image"]["signing"] == "unknown"
-    assert dfu["enter"]["how"] == "unknown"
+    assert dfu["enter"]["how"] == "in_place"
 
 
 def test_credentials_are_owner_supplied():

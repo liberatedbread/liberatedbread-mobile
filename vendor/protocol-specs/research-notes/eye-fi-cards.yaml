@@ -158,7 +158,7 @@ configuration:
       dump_recovery: no_dump_obtainable
     firmware_4_5166:
       direct_o_0xfd: not_established
-      dump_recovery: existing_dump_and_question_trigger_static_analysis_only_no_live_4x_test
+      dump_recovery: existing_dump_keys_recovered_on_one_reported_x2_question_trigger_static_analysis_only
     firmware_5_0020:
       direct_o_0xfd: no_lowercase_key_read
       empty_read_proves_key_absent: false

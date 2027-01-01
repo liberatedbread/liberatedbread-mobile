@@ -67,10 +67,29 @@ deletes existing PINs and prevents later addition to the Danalock app.
 ### Factory reset
 
 The official click-command guide assigns **ten pinhole-button clicks** to factory
-reset. It deletes all user settings and is not a way to obtain an independent
+reset. Wait five seconds after the last click; a red blink acknowledges it. It
+deletes all user settings, on the HomeKit variant also removes the lock from
+Apple Home, and is not a way to obtain an independent
 login token. Re-enrollment still needs the vendor signing service or a supported
 radio-specific controller. Check dual-radio pairing/calibration effects before
 resetting. This procedure is official-source-backed but was not run here.
+
+### Other pinhole clicks
+
+From Salto's click-command page, not run here. Wait five seconds after the last
+click. The HomeKit variant has its own table.
+
+| Clicks | BT / Z-Wave / Zigbee | HomeKit |
+|--------|----------------------|---------|
+| 1 | Z-Wave include or exclude; Zigbee join | — |
+| 2 | Manual calibration | Manual calibration |
+| 3 | Semi-automatic calibration | Automatic calibration |
+| 4 | — | Hold-back latch: off / 5 s / 15 s |
+| 5 | — | Auto-lock: off / 15 s / 60 s |
+| 6 | — | End-to-end on / off |
+| 7 | App-less keypad pairing (Z-Wave and Zigbee only) | — |
+| 9 | Zigbee leave | — |
+| 10 | Reset | Reset |
 
 ### Rejoining
 
@@ -90,7 +109,7 @@ structure). It identifies the broader DMI family, including devices that are not
 this lock. Do not auto-activate lock control from it, from the DMI UART service,
 or from an encrypted broadcast. Manually select the exact model/radio variant.
 
-A normal manufacturer payload is 24 bytes:
+A normal (version 2) manufacturer payload is 24 bytes:
 
 | Offset | Size | Meaning |
 |--------|------|---------|
@@ -98,6 +117,10 @@ A normal manufacturer payload is 24 bytes:
 | 1 | 6 | DMI serial — authoritative identity, not the rotating BLE address |
 | 7 | 1 | Reserved |
 | 8 | 16 | AES-128-CBC status, zero IV, using the broadcast key |
+
+In a version-3 payload bytes 8, 9 and 10 are instead the bootloader version
+(major, minor, revision, one byte each, not encrypted). Its total length is not
+established.
 
 The decrypted 16-byte block starts with CRC-16/CCITT-FALSE over bytes 2–15,
 stored little-endian. Then come a little-endian update counter and device flags,
@@ -255,8 +278,20 @@ and start with read-only calls:
 Device information returns seven varints (product, three hardware and three
 firmware components) followed by a NUL-terminated UTF-8 firmware identifier.
 Power Source returns TLV data; validate actual members before assigning units.
-Status `0x41` means not logged in and `0x5E..0x73` covers token-validity
-failures. Expiry requires a fresh grant.
+Status 65 means not logged in; 74, 75, 84–90 and 94–115 are login-token
+failures, which need a fresh grant. For 94 (not yet valid) and 95 (expired),
+check the clock first. The spec lists every known status.
+
+Settings are TLV members: 1 speed, 2 auto-lock time, 3 brake-and-go-back time
+(both in seconds, 0 = off), 4 twist assist (unsupported, never write it) and
+5 end-to-end mode (0 off, 1 or 2). Class 4, function 7 writes exactly one member;
+auto-lock 60 s is `01 04 07 02 01 3c`. Status 7 there means it was already set.
+
+Class 4, function 2 stores the lock's current position as a calibration point:
+`01 04 02 00` for the unlocked end and `01 04 02 01` for the locked end. Allow
+30 seconds; the motor may move. Both writes are attended and never bound to a
+generic entity. The library author reports live BTZE runs of the auto-lock write
+and of both calibration points.
 
 `LockOperate` is class 4, function 1: varint 2 unlocks and 3 locks. It is
 **attended**, never bound to a generic entity. Send one intentional
@@ -282,9 +317,19 @@ These are survival notes only; no additional unimplemented specs are claimed.
 
 Public Nordic secure-DFU packages declare ECDSA-P256-SHA256 signatures and their
 init hashes match the images. Actual vendor signature verification, target
-bootloader enforcement, anti-downgrade behavior and interrupted-update recovery
-were not established. DFU advertisements use manufacturer payload version 3 and
+bootloader enforcement and anti-downgrade behavior were not established. DFU advertisements use manufacturer payload version 3 and
 retain the DMI serial; ordinary controls must stop. No uploader is provided.
+
+The vendor app enters update mode with an AFI request (`01 02 05`) inside the
+logged-in session, disconnects, waits for the version-3 advertisement and then
+runs Nordic Secure DFU. This is from static analysis and was never exercised.
+
+Salto documents that an interrupted update can leave the lock in update mode
+with a solid purple LED (solid red on a HomeKit unit without dual-mode firmware).
+Rerun a manual update with the Danalock Toolbox app, or the nRF Device Firmware
+Update app for that HomeKit unit; several attempts may be needed. If it stays
+stuck, remove one battery, press the pinhole button several times to free it, and
+refit the battery.
 
 ## Verification and remaining work
 

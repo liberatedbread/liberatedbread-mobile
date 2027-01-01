@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Sources: MNDP reverse-engineering (Wireshark packet-mndp.c value_string,
-# authoritative for TLV types + big-endian framing) + live hardware.
+# authoritative for TLV types + big-endian framing) + live hardware. Static
+# analysis of the vendor Android app 1.5.10 independently agrees with the
+# 4-zero-byte solicit on UDP 5678, Winbox on TCP 8291, and the MAC, Identity,
+# Version, Platform, Uptime, Software-ID and Board TLV numbers.
 
 device:
   name: "MikroTik RouterOS Device (router / switch / AP)"
@@ -51,7 +54,15 @@ device:
 
     Admin: WebFig at http://<ip>/webfig/ (plain HTTP 80 by default, or
     https://<ip>/ when www-ssl is enabled). The native Winbox app listens on
-    TCP 8291 (winbox://<ip>:8291).
+    TCP 8291 (winbox://<ip>:8291). A hEX in its default configuration is at
+    192.168.88.1 on its LAN side (reported, from MikroTik's hEX quick guide);
+    do not assume that address for every RouterOS device.
+
+    Updates (reported): the hEX manual starts a RouterOS update from the
+    "Check for updates" button in the device's own admin UI. RouterBOOT, the
+    boot loader, is versioned separately: the vendor phone app reads two
+    RouterBOOT version fields from the device and offers an upgrade when they
+    differ.
   identification:
     # The strong signal: a device that answered (or beaconed) MNDP on UDP 5678.
     # The app's MikroTik transport tags a device it heard MNDP from with this,
@@ -131,9 +142,14 @@ device:
           indicator_glyph: "generic/led-flashing.svg"
           verified: false
           basis: >
-            MikroTik's hEX user manual and quick guide. The same RouterBOOT
-            behaviour is documented across the product line, but confirm the
-            LED colours against the manual for the specific board.
+            MikroTik's hEX user manual, which covers the RB750Gr3 (2023), and
+            its older hEX quick guide, which covers the RB750Gr2 (2015): two
+            different boards sold under one name. The steps and the
+            twenty-second figure follow the RB750Gr3 manual; the RB750Gr2
+            guide puts LED-off at about fifteen seconds. The same RouterBOOT
+            behaviour is documented across the product line, but the meaning
+            of the solid-LED release point varies, so confirm it and the LED
+            colours against the manual for the specific board.
           power_state: "booting"
           indicator: "Green LED flashing, then solid green, then dark at roughly twenty seconds."
           steps:
@@ -141,11 +157,26 @@ device:
               actor: "user"
             - action: "Apply power while still holding."
               actor: "user"
+              notes: >
+                Pressing the button before applying power makes the device
+                start from its backup RouterBOOT loader, whichever release
+                point below is used. To load only the backup loader, when a
+                failed RouterBOOT upgrade has left the device not working,
+                the RB750Gr2 quick guide says to release about three seconds
+                after power, before the LED starts flashing. RouterOS can
+                then be set to keep using the backup loader, or RouterBOOT
+                can be reinstalled.
             - action: "Release when the green LED starts flashing to reset the RouterOS configuration to defaults."
               actor: "user"
               expect: "RouterOS boots with its default configuration."
             - action: "Or keep holding until the LED is solid green, then release, to clear all configuration and bridge every interface."
               actor: "user"
+              notes: >
+                Documented for the hEX RB750Gr3. MikroTik's older quick guide
+                gives this release point as CAPs mode, which joins the device
+                to a wireless network managed by CAPsMAN, and says that does
+                not apply to the hEX RB750Gr2 it covers. Check the board's
+                own manual first, especially on a wireless model.
             - action: "Or keep holding until the LED is no longer lit — about twenty seconds — to make the device look for a Netinstall server instead of booting."
               actor: "user"
               notes: >
@@ -224,9 +255,13 @@ device:
 local_access:
   status: native
   summary: >
-    Fully locally controllable in principle (RouterOS API 8728/8729, WebFig,
-    Winbox) — this project deliberately scopes it to identify-only and links
-    to the device's own admin UI rather than managing it.
+    Fully locally controllable in principle (RouterOS API on TCP 8728, or 8729
+    with TLS; REST API; WebFig; Winbox) — this project deliberately scopes it
+    to identify-only and links to the device's own admin UI rather than
+    managing it. The REST API (reported, from MikroTik's documentation) is
+    JSON at https://<ip>/rest from RouterOS v7.1beta4, with HTTP Basic auth
+    using a RouterOS user. It needs the www-ssl service enabled; from v7.9 the
+    www service also serves it over plain HTTP, which exposes the password.
 
 helpful_urls:
   - url: "https://help.mikrotik.com/docs/spaces/ROS/pages/24805517/Neighbor+discovery"

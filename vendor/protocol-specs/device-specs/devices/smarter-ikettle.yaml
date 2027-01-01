@@ -5,23 +5,39 @@
 # Sources (all public; clean-room — derived facts only):
 #   - ian-kent/ikettle2 protocol notes.
 #   - jkellerer/iBrew (fork of Tristan79/iBrew) — cross-checked command IDs.
+#   - Smarter's iKettle 2.0 manual (SMK20-UK1) — resets, limits.
+#   - Static analysis of the legacy vendor app 3.2.5 — derived facts only.
 
 device:
   name: "Smarter iKettle 2.0 (and Smarter Coffee)"
   manufacturer: "Smarter Applications Ltd"
+  aliases:
+    - "SMK20-UK1"
   manufacturer_status: "shutdown"
   testing:
     status: untested
     notes: >
       Not driven against hardware by this project. The port-2081 framing and
       command IDs are cross-checked between ian-kent/ikettle2 and iBrew (which
-      tested against iKettle 2.0 firmware v19).
+      tested against iKettle 2.0 firmware v19). Facts credited to the legacy
+      app come from static analysis of version 3.2.5, not from a session.
+  companion_apps:
+    - name: "Smarter"
+      package: "am.smarter.smarterandroid"
+      role: "historical"
+      platform: "android"
+      notes: >
+        The legacy app for the iKettle 2.0 and Smarter Coffee 1 (3.2.5
+        analysed). It is not the app for the 3rd generation.
   protocol: "wifi"
   category: "appliance"
   transport: "tcp"
   notes: >
-    The Smarter iKettle 2.0 (and the same-protocol Smarter Coffee) are Wi-Fi
-    kettles/coffee makers. Smarter is still a company, but the smart features for
+    The Smarter iKettle 2.0 and the first Smarter Coffee are Wi-Fi
+    kettles/coffee makers that share one framing and port but not one command
+    set. Smarter is reported to be out of business: an Electric Imp staff
+    reply on that company's forum (16 December 2025) says so. The smart
+    features for
     these devices were removed from the app in mid-2025 — owners report the
     kettles can no longer connect to the app, leaving "very expensive ordinary
     kettles". The LAN protocol needs no cloud at all, so it is the rescue path.
@@ -50,14 +66,24 @@ device:
     per-unit off-base calibration baseline, not a Boolean first byte. The
     earlier 7-off/8-on observation belongs to one client/unit. Temperature
     0x7f means off-base/unavailable. Status and ACK layouts are declared
-    under protocol_details.smarter_protocol.
+    under protocol_details.smarter_protocol, with the calibration and
+    settings commands.
+
+    SMARTER COFFEE: device type 0x02 in the 0x65 reply is a coffee machine.
+    It has its own command set (0x33 onwards) and its own 0x32 status frame,
+    so heat 0x15, stop 0x16 and status 0x14 are for the kettle only. Read the
+    device type before sending either. See
+    protocol_details.smarter_protocol.smarter_coffee.
+
+    LIMITS: the vendor app and manual offer 20-100 C and up to 30 minutes of
+    keep-warm. The wire field takes 0-100 per iBrew; 20 C is the app's floor.
 
     DISCOVERY: the device-info command 0x64 (100) is used over UDP broadcast after
     setup — but this fails on routers that do not forward UDP broadcasts, so a
     direct TCP connection to a known IP is the reliable path.
 
-    NOTE: the original iKettle (v1) uses an older, different protocol. This spec
-    covers the 2.0 / Smarter Coffee family.
+    NOTE: the original iKettle (v1) uses an older, different protocol (ASCII
+    text on TCP port 2000). This spec covers the 2.0 / Smarter Coffee family.
 
   safety_advisory:
     severity: "warning"
@@ -123,19 +149,43 @@ device:
     notes: >
       A factory-fresh kettle hosts its own AP for Wi-Fi onboarding; joining it to
       the home network needs no cloud. The firmware-update command 0x6d (109) also
-      creates an "iKettle Update" AP. Onboarding wire steps are not documented
-      here.
+      creates an update AP, which is not the setup AP. The frames below agree
+      between ian-kent/ikettle2, iBrew and the legacy app; none has been sent
+      to hardware here.
     methods:
       - type: "softap_http"
         verified: false
         description: >
-          Join the kettle's setup AP and hand it the home Wi-Fi credentials over
-          the port-2081 protocol; it reboots onto the LAN and answers device-info
-          0x64 (100) there.
+          Join the kettle's open setup AP and hand it the home Wi-Fi
+          credentials over the binary port-2081 protocol (raw TCP frames, not
+          HTTP, whatever the method type is called). It then joins the LAN and
+          answers device-info 0x64 (100) there.
+
+          The sources disagree on timing. The legacy app waits for the 0x03
+          ack after the name frame and again after the password frame before it
+          sends join; iBrew says not to wait between the three or the join
+          fails. Neither is tested here.
+        softap:
+          ssid_prefix: "iKettle 2.0"
+          ssid_examples: ["iKettle 2.0:xx"]
+          open_network: true
+          gateway_ip: "192.168.4.1"
+          port: 2081
         steps:
-          - action: "Power a new/reset kettle and join its setup AP."
+          - action: "Power a new/reset kettle and join its open setup AP, \"iKettle 2.0:xx\", where xx is part of its MAC. A Smarter Coffee names its AP \"Smarter Coffee\" instead."
             actor: "user"
-          - action: "Send the home Wi-Fi credentials over the port-2081 protocol."
+          - action: "Open TCP to 192.168.4.1:2081."
+            actor: "client"
+          - action: "Optional: send scan_wifi (0d 7e) for the networks the kettle can see."
+            actor: "client"
+            expect: "A 0x0e reply: repeated `SSID,-dB}` entries, then 7e."
+          - action: "Send set_wifi_ssid (05 <ssid> 7e)."
+            actor: "client"
+            expect: "A 0x03 ack."
+          - action: "Send set_wifi_password (07 <password> 7e)."
+            actor: "client"
+            expect: "A 0x03 ack."
+          - action: "Send the join frame 0c 7e on the same session. These are the same bytes as reset_wifi: they join only because a name and password came first."
             actor: "client"
             expect: "The kettle joins the home network and answers the 0x64 (100) device-info probe."
     factory_reset:
@@ -145,13 +195,14 @@ device:
         Clears the stored WiFi credentials, returning the base
         to onboarding so it can be given a new network.
       description: >
-        On the iKettle 2.0 the community-documented hard reset is holding the
-        power button for about ten seconds; a client can also clear the Wi-Fi
-        over the protocol (reset_wifi). Smarter's own reset article is for
-        the 3rd generation, whose reset lives on the BASE with the kettle
-        body lifted off. It is kept below as a variant procedure because it
-        is the only vendor-documented one, not because it is known to work
-        on a 2.0.
+        On the iKettle 2.0 the manual's factory reset, Wi-Fi included, is
+        holding the power button for ten seconds: the power ring flashes and
+        it sounds three times. Letting go at five seconds (ring flashes, two
+        sounds) only puts the default temperature back to 100 C and leaves the
+        Wi-Fi alone. A client can also clear the Wi-Fi over the protocol
+        (reset_wifi). Smarter's reset article is for the 3rd generation, whose
+        reset lives on the BASE with the kettle body lifted off; it is kept
+        below as a variant procedure and is not for a 2.0.
 
         One detail that saves a support ticket (3rd generation, per Smarter):
         after the reset the connection light keeps flashing green, which
@@ -160,13 +211,15 @@ device:
       procedures:
         - name: "Hold the power button for ten seconds (iKettle 2.0)"
           verified: false
-          basis: "ian-kent/ikettle2 protocol notes: the recovery from command 0x6d (109)'s update mode is a hard reset holding the power button for 10 seconds."
+          basis: "Smarter's iKettle 2.0 manual (SMK20-UK1), page 13. ian-kent/ikettle2 gives the same hold as the way out of command 0x6d (109)'s update mode."
+          hold_seconds: 10
           power_state: "on"
           glyph: "generic/hold-button.svg"
+          indicator: "The power ring flashes and the kettle sounds three times. Two sounds mean only the default temperature was reset."
           steps:
-            - action: "Press and hold the kettle's power button for about ten seconds."
+            - action: "Press and hold the kettle's power button for ten seconds."
               actor: "user"
-              expect: "The kettle drops its network settings and comes back up in onboarding (not established which LED pattern confirms it)."
+              expect: "The power ring flashes and three sounds. The kettle drops its network settings and comes back up in onboarding."
         - name: "Clear Wi-Fi over the protocol (iKettle 2.0)"
           verified: false
           basis: "iBrew: command 0x0c (Join wireless network) sent without a preceding SSID/password resets the Wi-Fi to factory settings; ian-kent/ikettle2 says the same of command 12."
@@ -196,14 +249,15 @@ device:
         No documented in-place Wi-Fi rewrite; treat a network change as a
         reprovision via the setup AP.
     credentials:
-      wifi_passphrase_protection: "unknown"
+      wifi_passphrase_protection: "plaintext"
       stored_on_device:
         - "Wi-Fi credentials"
       issued_to_client: []
       notes: >
         Onboarding passes the Wi-Fi credentials over the port-2081 protocol on
-        the setup AP; no encryption is documented. Post-setup control is
-        unauthenticated on the LAN.
+        the setup AP. The password goes into the frame as plain ASCII and the
+        AP is open, so anyone in radio range during setup can read it.
+        Post-setup control is unauthenticated on the LAN.
 
   pairing:
     required: false
@@ -218,7 +272,9 @@ device:
       (ian-kent/ikettle2, iBrew). The discontinued app and cloud were never
       in this path. That covers the iKettle 2.0 and Smarter Coffee 1 only.
       The 3rd generation refuses LAN connections and goes through an
-      Electric Imp cloud, and the original iKettle uses a different
+      Electric Imp cloud (FCC ID 2AKC5-SMKET01; 2.4 GHz only, set up by
+      holding the phone over the base's connect light; no local API is
+      known), and the original iKettle uses a different
       protocol. Neither source says whether the kettle accepts more than one
       TCP client at a time.
 
@@ -231,21 +287,37 @@ protocol_details:
     framing: "<id> <args> <terminator 0x7e>"
     id_notation: "hex wire byte, decimal in brackets; ian-kent/ikettle2 lists decimal, iBrew bare hex"
     commands:
+      "0x02 (2)": "set clock; args <second> <minute> <hour> <unknown, perhaps day of week> <day> <month> <century> <year>, one binary byte each (2016 = 14 10). Ack 0x03. iBrew only."
+      "0x05 (5)": "set Wi-Fi network name; args <ssid, ASCII>. Ack 0x03"
+      "0x07 (7)": "set Wi-Fi password; args <password, ASCII>. Ack 0x03"
+      "0x0c (12)": "join the network just named; with no name and password first, resets the Wi-Fi"
+      "0x0d (13)": "scan for Wi-Fi networks; reply 0x0e"
+      "0x10 (16)": "reset the kettle's stored defaults: keep-warm 0 minutes, 100 C, formula mode off, formula temperature 75 C. Does nothing on Smarter Coffee. Ack 0x03. iBrew only."
       "0x15 (21)": "heat / boil; args <temperature 0x00-0x64 = 0-100 C> <keep-warm minutes, 0x00 off or 0x05-0x1e>"
       "0x16 (22)": "stop heating"
+      "0x1f (31)": "store defaults; args <keep-warm minutes> <temperature C> <formula temperature C>, as the legacy app sends them. iBrew lists a formula on/off byte before the last argument but doubts it belongs there. Ack 0x03"
+      "0x21 (33)": "heat using the stored defaults. Ack 0x03. iBrew only."
+      "0x28 (40)": "get kettle history; reply 0x29. Reading it ERASES it. iBrew only."
+      "0x2c (44)": "calibrate the water sensor; reply 0x2d. Only with the kettle OFF its base"
+      "0x2e (46)": "get stored defaults; reply 0x2f"
       "0x64 (100)": "get device info (also the UDP-broadcast discovery probe after setup)"
-      "0x6d (109)": "firmware-update mode (creates an 'iKettle Update' AP)"
+      "0x6d (109)": "firmware-update mode (raises an update AP; see features)"
     responses:
       "0x03 (3)": "command status (ack)"
+      "0x0e (14)": "Wi-Fi scan result: repeated <ssid>,-<dB>} entries, ASCII, e.g. MyWifi,-56}OtherWifi,-82}"
       "0x14 (20)": "kettle status (flag, temperature, water level)"
-      "0x65 (101)": "device info reply, e.g. 65 01 13 7e = kettle, firmware 0x13 (19)"
+      "0x29 (41)": "kettle history: records each ended by 0x7d; field layout not established. iBrew only."
+      "0x2d (45)": "calibration done: 2d <base_hi> <base_lo> 7e, an unsigned big-endian u16 raw sensor value per iBrew. The legacy app ignores the value"
+      "0x2f (47)": "stored defaults: 2f <temperature C> <keep-warm minutes> <formula temperature C> 7e"
+      "0x65 (101)": "device info reply, e.g. 65 01 13 7e = kettle, firmware 0x13 (19). Device type 0x01 = kettle, 0x02 = Smarter Coffee"
     status_frame:
+      applies_to: "device type 0x01 (kettle) only"
       verification: "reported"
       layout: "[0x14][flag][temperature][water_hi][water_lo][unknown][0x7e]"
       full_frame_bytes: 7
       flags: {0: "ready", 1: "boiling", 2: "keep_warm", 3: "finished", 4: "cooling"}
       temperature: "Unsigned byte in C; 0x7f means off-base/unavailable, not 127 C."
-      water: "Unsigned big-endian u16 raw sensor value at bytes 3-4. Calibrated level = raw minus the per-unit off-base baseline recorded by calibration command 44. The earlier 7-off/8-on observation describes one client/unit and is not a Boolean encoding or a safety threshold."
+      water: "Unsigned big-endian u16 raw sensor value at bytes 3-4. Calibrated level = raw minus the per-unit off-base baseline. The client records that baseline itself: with the kettle off its base, keep the raw water value from a status frame, then send 0x2c (44). The kettle does not subtract it for you. The earlier 7-off/8-on observation describes one client/unit and is not a Boolean encoding or a safety threshold."
       synthetic_off_base_vector:
         frame_hex: "14 00 7f 07 d7 00 7e"
         expected_flag: "ready"
@@ -258,7 +330,36 @@ protocol_details:
       full_frame_bytes: 3
       result_offset: 1
       results: {0: "success", 1: "busy", 4: "failed", 105: "invalid"}
-      note: "Result 0x69 (105 decimal) is invalid; do not confuse it with the separate device-info response ID 0x65 (101)."
+      note: "Result 0x69 (105 decimal) is invalid; do not confuse it with the separate device-info response ID 0x65 (101). During a firmware upload the legacy app reads result 1 as 'block accepted', not busy."
+    smarter_coffee:
+      verification: "reported"
+      applies_to: "device type 0x02 (Smarter Coffee 1) only"
+      note: "Sent on the same port with the same 0x7e terminator. From iBrew and the legacy app, which agree except where conflicts says so. Not declared as sendable commands: nothing here has driven a machine."
+      commands:
+        "0x33 (51)": "brew; args <cups 1-12> <strength 0 weak, 1 medium, 2 strong> <hotplate minutes> <grind 1 beans, 0 filter>"
+        "0x34 (52)": "stop brewing (see conflicts)"
+        "0x35 (53)": "set strength; args <0 weak, 1 medium, 2 strong>"
+        "0x36 (54)": "set cups; args <1-12>"
+        "0x37 (55)": "brew with the current settings (see conflicts)"
+        "0x38 (56)": "store defaults; args <strength> <cups> <grind> <hotplate minutes>"
+        "0x3c (60)": "toggle between grinder and filter"
+        "0x3e (62)": "hotplate on; args <minutes>"
+        "0x48 (72)": "get stored defaults; reply 0x49 (73) (see conflicts)"
+        "0x4a (74)": "hotplate off"
+        "0x4b (75)": "set whether the carafe is required; args <0 required, 1 not required>"
+        "0x4c (76)": "get whether the carafe is required; reply 0x4d (77) <0 required, 1 not required>"
+        "0x4e (78)": "set mode; args <0 carafe, 1 cup>"
+      status_frame:
+        layout: "[0x32][flags][water][unknown][strength][cups][0x7e]"
+        full_frame_bytes: 7
+        water: "Low nibble is the level, 0 (empty) to 3 (full)."
+        strength: "0 weak, 1 medium, 2 strong"
+        cups: "Low nibble is the selected cup count, 1-12."
+      conflicts:
+        - "0x34 stop: `34 7e` in iBrew, `34 00 7e` in the legacy app."
+        - "0x37 brew with current settings: `37 7e` in iBrew, `37 00 7e` in the legacy app."
+        - "0x49 reply: iBrew reads strength, cups, grind, hotplate; the legacy app reads cups, strength, grind, hotplate."
+        - "0x32 flags bits 4 and 5: heater and working in iBrew, water pump running and cycle complete in the legacy app."
 
 http_endpoints:
   - method: "GET"
@@ -274,9 +375,9 @@ commands:
     description: >
       Heat / boil (command 0x15 = 21). Arguments are the target temperature
       as one byte in degrees C (0x00-0x64 = 0-100) and the keep-warm time in
-      minutes (0x00 off, 0x05-0x1e); iBrew's example `15 32 00 7e` heats to
-      50 C with no keep-warm. The legacy app's use of the second byte reads
-      as a units flag instead, so treat it as keep-warm per iBrew and send 00.
+      minutes (0x00 off, 0x05-0x1e): `15 32 00 7e` heats to 50 C with no
+      keep-warm. iBrew and the legacy app agree on both bytes. Kettle only
+      (device type 0x01).
     transport: "tcp-json"
     body: "15 <target_temp?> <keep_warm_min?> 7e"
     verification: "reported"
@@ -285,7 +386,7 @@ commands:
       water and sits on its base first: a dry or off-base boil is not
       guarded by anything in this protocol.
   stop:
-    description: "Stop heating (command 0x16 = 22)."
+    description: "Stop heating (command 0x16 = 22). Kettle only (device type 0x01)."
     transport: "tcp-json"
     body: "16 7e"
     body_encoding: "hex"
@@ -299,12 +400,60 @@ commands:
     body: "64 7e"
     body_encoding: "hex"
     verification: "reported"
+  scan_wifi:
+    description: >
+      List the Wi-Fi networks the appliance can see (command 0x0d = 13). The
+      reply is 0x0e, then repeated `SSID,-dB}` entries in ASCII, then 0x7e.
+      Status frames (0x14, or 0x32 on a coffee machine) may arrive first; skip
+      them.
+    transport: "tcp-json"
+    body: "0d 7e"
+    body_encoding: "hex"
+    verification: "reported"
+    notes: >
+      iBrew warns that repeated scans crash the Wi-Fi module, so do not poll.
+  set_wifi_ssid:
+    description: >
+      Name the Wi-Fi network to join (command 0x05 = 5). Answered by a 0x03
+      ack. Takes effect only when the join frame 0c 7e follows.
+    transport: "tcp-json"
+    body: "05 {ssid} 7e"
+    body_encoding: "hex"
+    verification: "reported"
+    parameters:
+      ssid:
+        type: "string"
+        required: true
+        min_length: 1
+        max_length: 32
+        description: "Network name as raw ASCII bytes, no length prefix or padding. No escape is documented for a 0x7e ('~') in it."
+  set_wifi_password:
+    description: >
+      Give the password for that network (command 0x07 = 7). Answered by a
+      0x03 ack. It travels in plain text over the open setup AP.
+    transport: "tcp-json"
+    body: "07 {password} 7e"
+    body_encoding: "hex"
+    verification: "reported"
+    parameters:
+      password:
+        type: "string"
+        required: true
+        min_length: 0
+        max_length: 32
+        description: "Password as raw ASCII bytes, no length prefix or padding. No escape is documented for a 0x7e ('~') in it."
+        notes: >
+          ian-kent/ikettle2 gives 0-32 bytes; the legacy app refuses more than
+          31. Which one the kettle enforces is not established, so 31 is the
+          safe length.
   reset_wifi:
     description: >
       Join wireless network (command 0x0c = 12) with no SSID/password sent
       first: iBrew and ian-kent/ikettle2 both report that this resets the
-      Wi-Fi to factory settings. The app's normal join sends
-      `0c 7e 00 00 00 00 00 00` after the name and password frames.
+      Wi-Fi to factory settings. Sent after set_wifi_ssid and
+      set_wifi_password, the same frame joins that network instead. iBrew says
+      the apps send `0c 7e 00 00 00 00 00 00`; the legacy app 3.2.5 sends only
+      `0c 7e`.
     transport: "tcp-json"
     body: "0c 7e"
     body_encoding: "hex"
@@ -316,8 +465,11 @@ commands:
   enter_firmware_update:
     description: >
       Enter firmware-update mode (command 0x6d = 109). The kettle drops off
-      the home Wi-Fi and raises its own "iKettle Update" access point; iBrew
-      notes it also opens TCP port 6000 there.
+      the home Wi-Fi and raises its own update access point (the name varies by
+      source, see features). iBrew alone says it also opens TCP port 6000
+      there; the legacy app does not use that port. On kettle firmware 17 or
+      later (coffee machine 19 or later) the legacy app then asks the user to
+      press the button on the appliance to continue.
     transport: "tcp-json"
     body: "6d 7e"
     body_encoding: "hex"
@@ -325,10 +477,11 @@ commands:
     advanced: true
     advanced_reason: >
       Takes the kettle off your Wi-Fi and into its update access point, where
-      it waits for a firmware image. Smarter's update service is gone, so there
-      is no image to give it. The community notes get it back with a hard
-      reset (hold the power button about ten seconds) or by pulling power for
-      a moment; neither is verified here.
+      it waits for a firmware image. The only known images are the ones inside
+      the legacy app, and nobody here has flashed one. The community notes get
+      it back with a hard reset (hold the power button about ten seconds,
+      which also clears the Wi-Fi) or by pulling power for a moment; neither
+      is verified here.
 
 features:
   - type: "firmware_update"
@@ -337,34 +490,60 @@ features:
       transport: "tcp"
       image:
         signing: "unknown"
-        source: "unknown"
+        source: "bundled_in_app"
         notes: >
-          The vendor's update service went with the rest of the smart features
-          in 2025. No image source is known.
+          The legacy app (am.smarter.smarterandroid 3.2.5) carries both images
+          and picks one by device type: kettle, 31,172 bytes, which the app
+          labels version 19, and coffee machine, 48,084 bytes, labelled version
+          22. The labels are the app's, not read from the images. Whether a
+          device accepts them is untested. The app does no signature step,
+          which does not show whether the bootloader checks for one.
       enter:
         how: "command"
         command: "enter_firmware_update"
       dfu_mode:
         ssid_prefix: "iKettle Update"
         notes: >
-          The kettle leaves the home network and hosts the "iKettle Update"
-          access point instead; whether the SSID carries a suffix is not
-          established. A client that loses the kettle on the LAN and sees this
-          AP should report it as mid-update, not as a new device.
+          The kettle leaves the home network and hosts an update access point
+          instead. Its name differs by source: "iKettle Update"
+          (ian-kent/ikettle2 and an iBrew note), "iKettle 2.0 Update" (iBrew's
+          constant) and "Smarter Kettle Update" (the legacy app's
+          instructions; "Smarter Coffee Update" for the coffee machine).
+          ssid_prefix covers only the first. Match an SSID that contains
+          "Update" plus "Kettle" or "Coffee", which is what the app does, and
+          check it before the setup AP's "iKettle 2.0" prefix. A client that
+          loses the kettle on the LAN and sees this AP should report it as
+          mid-update, not as a new device.
       recovery:
         interrupted: "unknown"
       verification: "reported"
       notes: >
         Entry and the update AP are from the community protocol notes
-        (ian-kent/ikettle2, iBrew), not hardware-verified. The legacy app's
-        own update path (research-notes/smarter-ikettle.md, app-derived and
-        not cross-checked) sends an update-init frame `6E 7E`, then
-        `70 <len32> 7E` followed by 261-byte image blocks with a `7E 7E 7E`
-        trailer, over the port-2081 TCP session. How that relates to command
-        0x6d (109) and the update AP (same flow, or two paths) is not
-        established; neither ian-kent/ikettle2 nor iBrew lists 0x6e (110) or
-        0x70 (112), so the mechanism is `custom` and `6E` is not declared as a
-        command.
+        (ian-kent/ikettle2, iBrew); the upload is from static analysis of the
+        legacy app 3.2.5. Nothing here is hardware-verified, so the upload
+        frames are described and not declared as commands.
+
+        It is one flow. Send 0x6d (`6d 7e`), confirm on the appliance's button
+        if its firmware asks for it, join the update AP, find the device with
+        the 0x64 broadcast, and open TCP to the address and port that reply
+        came from. Then:
+
+        1. Start: `6e 7e`.
+
+        2. Blocks, 264 bytes each: `6f <block number, from 1> <length_hi>
+        <length_lo> 7d`, 256 data bytes, `7e 7e 7e`. The length is a
+        big-endian u16 and is always 256 (01 00), because the last block is
+        padded with zeros. The app tries a block up to five times. A 0x03
+        reply with result 1 means go on to the next block; that is not the
+        "busy" it means in normal use.
+
+        3. Finish: `70 <checksum, 4 bytes, big-endian> 7e`. The checksum is
+        the sum of the unpadded image bytes modulo 0xffffffff. Computed over
+        the two bundled images it is 0x0029af34 for the kettle (122 blocks)
+        and 0x004029be for the coffee machine (188 blocks).
+
+        The 0x70 argument is a checksum, not a length. iBrew also uses
+        0x70, for its own relay and not for a kettle.
 
 entities:
   - platform: "switch"

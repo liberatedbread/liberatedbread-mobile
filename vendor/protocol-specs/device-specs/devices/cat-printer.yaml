@@ -17,7 +17,7 @@ device:
     No cloud dependency — fully local BLE. The stock vendor app is iPrint
     (com.frogtosea.iprint); its device filter hardcodes GB04 and GT02 in
     addition to the list above — neither is in NaitLee's model registry
-    nor verified against hardware.
+    nor verified against hardware, so both are low-confidence variants here.
 
     PROTOCOL: uses a custom BLE UART service (0xAE30) with TX/RX
     characteristics (0xAE01/0xAE02). Command frames have a fixed header:
@@ -70,8 +70,15 @@ device:
     1-bit color, runs longer than 0x7F are split — sent as command 0xBF,
     falling back to uncompressed draw_bitmap (0xA2) when the RLE row
     exceeds 48 bytes (implemented in rbaron/catprinter; NaitLee only
-    stubs it). Undocumented commands 0xBB (iPrint pre-print frame) and
-    0xBC (thermy) have also been observed; purpose unknown.
+    stubs it).
+
+    DEVICE ID (0xBB): not a pre-print frame, as this spec used to say, but a
+    device-ID query. iPrint 1.1.0 sends it once per connection, after the
+    0xA8 reply, to GB03, GB04, GT01 and GT02 (not GB01 or GB02); see
+    get_device_id. The app also has a 7-byte form that writes the ID
+    (0x00 plus the 6 ID bytes), not declared as a command here. Printing
+    does not need either. Command 0xBC (thermy) has also been observed;
+    purpose unknown.
 
     CONFIDENCE: HIGH for all UUIDs, frame format, CRC8 algorithm, command
     IDs, model flags, printing sequence, and flow control — sourced from
@@ -79,10 +86,13 @@ device:
     cross-platform support (Linux, macOS, Windows, Android, Web). The
     0xAE3A secondary service, 0xBF RLE rows and the 0xBB/0xBC sightings
     come from independent corroborating sources: lisp3r's GT01 captures,
-    rbaron/catprinter, mazoqui/thermy and the vendor iPrint APK.
+    rbaron/catprinter, mazoqui/thermy and the vendor iPrint APK. MEDIUM for
+    the reply layouts (0xA3, 0xA8, 0xBB), the 0xA4 quality levels and the
+    0xBE print types: static analysis of iPrint 1.1.0 only. LOW for the
+    GB04 and GT02 variants.
 
   identification:
-    local_name_prefixes: ["GB0", "GT01", "YT01", "MX05", "MX06", "MX08", "MX09", "MX10", "MX11", "PD01", "SC03h", "MXTP"]
+    local_name_prefixes: ["GB0", "GT01", "GT02", "YT01", "MX05", "MX06", "MX08", "MX09", "MX10", "MX11", "PD01", "SC03h", "MXTP"]
     service_uuids:
       - "0000ae30-0000-1000-8000-00805f9b34fb"
       - "0000af30-0000-1000-8000-00805f9b34fb"  # the same service as Apple platforms may report it
@@ -94,7 +104,7 @@ device:
         ble:
           local_name:
             match: "prefix"
-            values: ["GB0", "GT01", "YT01", "MX05", "MX06", "MX08", "MX09", "MX10", "MX11", "PD01", "SC03h", "MXTP"]
+            values: ["GB0", "GT01", "GT02", "YT01", "MX05", "MX06", "MX08", "MX09", "MX10", "MX11", "PD01", "SC03h", "MXTP"]
           service_uuids:
             - "0000ae30-0000-1000-8000-00805f9b34fb"
             - "0000af30-0000-1000-8000-00805f9b34fb"  # the same service as Apple platforms may report it
@@ -163,9 +173,22 @@ device:
       identification:
         local_name_prefix: "GB03"
       notes: "Supports compressed data. Use start_printing_new (0x12 prefix)."
+    - model: "GB04"
+      identification:
+        local_name_prefix: "GB04"
+      notes: >
+        Low confidence: known only from the vendor app's model table, which
+        drives it with the same frames as GB03. Not tested.
     - model: "GT01"
       identification:
         local_name_prefix: "GT01"
+    - model: "GT02"
+      identification:
+        local_name_prefix: "GT02"
+      notes: >
+        Low confidence: known only from the vendor app's model table, which
+        drives it with the same frames as GT01. Not tested, and whether it
+        advertises service 0xAE30 is not known.
     - model: "YT01"
       identification:
         local_name_prefix: "YT01"
@@ -282,13 +305,44 @@ services:
             verification: "reported"
             value: [0x12, 0x51, 0x78, 0xA3, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF]
           get_device_info:
-            description: "0xA8 with payload 0x00 — device info query; reply arrives on 0xAE02 (lisp3r capture 51 78 a8 00 01 00 00 00 ff)."
+            description: >
+              0xA8 with payload 0x00 — device info query; reply arrives on
+              0xAE02 (lisp3r capture 51 78 a8 00 01 00 00 00 ff) and carries a
+              type code and a 7-character firmware version. Its layout is in
+              protocol_details.notification_replies.device_info.
             verification: "reported"
             value: [0x51, 0x78, 0xA8, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF]
-          set_dpi_as_200:
-            description: "0xA4 with the fixed value 50 (0x32) — step 3 of the printing sequence. Purpose beyond 'set 200 dpi' unknown; every client sends exactly this."
+          get_device_id:
+            description: >
+              0xBB with payload 0x01 — device-ID query. The vendor app sends it
+              after the get_device_info reply on GB03, GB04, GT01 and GT02.
+              The reply on 0xAE02 is laid out in
+              protocol_details.notification_replies.device_id. Not needed to
+              print.
             verification: "reported"
-            value: [0x51, 0x78, 0xA4, 0x00, 0x01, 0x00, 0x32, 0x9E, 0xFF]
+            value: [0x51, 0x78, 0xBB, 0x00, 0x01, 0x00, 0x01, 0x07, 0xFF]
+          set_dpi_as_200:
+            description: >
+              0xA4 — print-quality level, 0x31-0x35; step 3 of the printing
+              sequence. The command name is NaitLee's: the byte is a level, not
+              a dpi. The open-source clients always send 50 (0x32). The vendor
+              app picks the level from its darkness setting: 0x32 light, 0x33
+              medium (its default), 0x35 dark, except GB01, which always gets
+              0x33. It defines 0x31 but never sends it.
+            verification: "reported"
+            template: [0x51, 0x78, 0xA4, 0x00, 0x01, 0x00, "{level}", "{crc}", 0xFF]
+            parameters:
+              level:
+                type: "uint8"
+                min: 0x31
+                max: 0x35
+                default: 0x32
+                description: "Quality level byte, 0x31-0x35; higher goes with a darker setting in the vendor app. 0x32 is what the open-source clients send."
+              crc:
+                type: "uint8"
+                auto: "crc8"
+                checksum_start: 6
+                description: "CRC-8 (poly 0x07) over the payload byte; encoder-filled. 0x9E for level 0x32."
           set_speed:
             description: >
               0xBD — feed/retract speed, ONE byte, lower = faster. Default 32
@@ -335,9 +389,27 @@ services:
                 checksum_start: 6
                 description: "CRC-8 (poly 0x07) over the two energy bytes; encoder-filled."
           apply_energy:
-            description: "0xBE with payload 0x01 — commit the energy set by set_energy (step 6). The payload byte is 0x01, not 0x00 (NaitLee commander.py)."
+            description: >
+              0xBE — sent after set_energy (step 6). The vendor app uses the
+              payload byte as the print type, 0x00 for an image and 0x01 for
+              text. NaitLee (commander.py) treats the frame as "apply energy"
+              and sends 0x01 for everything, which prints, so 0x01 is the
+              default.
             verification: "reported"
-            value: [0x51, 0x78, 0xBE, 0x00, 0x01, 0x00, 0x01, 0x07, 0xFF]
+            template: [0x51, 0x78, 0xBE, 0x00, 0x01, 0x00, "{print_type}", "{crc}", 0xFF]
+            parameters:
+              print_type:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["image", "text"]
+                default: 1
+                description: "Print type: 0 = image, 1 = text. 1 is what NaitLee sends for both."
+              crc:
+                type: "uint8"
+                auto: "crc8"
+                checksum_start: 6
+                description: "CRC-8 (poly 0x07) over the payload byte; encoder-filled. 0x07 for print type 1."
           update_device:
             description: "0xA9 with payload 0x00 — apply the configuration sent so far (step 7)."
             verification: "reported"
@@ -416,6 +488,46 @@ services:
         notes: >
           Notification channel for flow-control signals (pause/resume) and
           responses. Subscribe to notifications before sending commands.
+          Byte 2 is the command ID and the payload starts at byte 6. `format`
+          decodes only the 0xA3 status reply; the 0xA8 and 0xBB replies are in
+          protocol_details.notification_replies and the 0xAE flow-control
+          frames in protocol_details.flow_control. The status bits are
+          `reported`, from static analysis of the vendor app; no capture of a
+          non-zero status exists. The app shows only the lowest set bit, so
+          that several can be set at once is inferred.
+        format_match:
+          offset: 2
+          value: 0xA3
+          notes: "0xA3 = status reply to get_device_state. Other command IDs are not decoded by `format`."
+        format:
+          - offset: 6
+            length: 1
+            name: "no_paper"
+            type: "uint8"
+            mask: 0x01
+            values: {0: "ok", 1: "no_paper"}
+            notes: "Bit 0."
+          - offset: 6
+            length: 1
+            name: "cover_open"
+            type: "uint8"
+            mask: 0x02
+            values: {0: "closed", 1: "open"}
+            notes: "Bit 1. Paper compartment cover."
+          - offset: 6
+            length: 1
+            name: "overheated"
+            type: "uint8"
+            mask: 0x04
+            values: {0: "ok", 1: "overheated"}
+            notes: "Bit 2."
+          - offset: 6
+            length: 1
+            name: "low_battery"
+            type: "uint8"
+            mask: 0x08
+            values: {0: "ok", 1: "low"}
+            notes: "Bit 3. The app asks the user to charge the printer."
 
   - uuid: "0000ae3a-0000-1000-8000-00805f9b34fb"
     name: "Secondary Service (GT01)"
@@ -445,10 +557,10 @@ protocol_details:
     steps:
       - { command: "get_device_state" }
       - { command: "start_printing_new", when: "new_kind", otherwise: "get_device_state" }
-      - { command: "set_dpi_as_200" }
+      - { command: "set_dpi_as_200", parameters: { level: 50 } }
       - { command: "set_speed", parameters: { speed: 32 } }
       - { command: "set_energy", parameters: { energy: 12288 } }
-      - { command: "apply_energy" }
+      - { command: "apply_energy", parameters: { print_type: 1 } }
       - { command: "update_device" }
       - { command: "start_lattice" }
       - { command: "draw_bitmap", repeat: "once per row, top to bottom" }
@@ -464,6 +576,30 @@ protocol_details:
     pause_hex: "5178ae0101001070ff"
     resume_hex: "5178ae0101000000ff"
     rule: "After pause, send nothing until resume."
+  notification_replies:
+    # The 0xA3 status reply is the RX characteristic's `format`.
+    verification: "reported"
+    basis: "Static analysis of the vendor app, iPrint 1.1.0; not checked against hardware"
+    characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    offsets: "From the start of the notification; byte 2 is the command ID"
+    device_info:
+      command_id: 0xA8
+      request: "get_device_info"
+      fields:
+        - { offset: 6, length: 1, name: "type_code", type: "uint8" }
+        - { offset: 7, length: 1, name: "wifi_state_alt", type: "uint8", notes: "Another part of the app reads this byte as the same 0-3 Wi-Fi code; which of bytes 7 and 8 is authoritative is unclear." }
+        - offset: 8
+          length: 1
+          name: "wifi_state"
+          type: "uint8"
+          values: { 0: "offline, Wi-Fi not set", 1: "offline, Wi-Fi set", 2: "online, Wi-Fi not set", 3: "online, Wi-Fi set" }
+          notes: "Meaningful only on Wi-Fi printers outside this spec that share the protocol."
+        - { offset: 9, length: 7, name: "firmware_version", type: "string", notes: "Dotted text such as 1.1.1.1." }
+    device_id:
+      command_id: 0xBB
+      request: "get_device_id"
+      fields:
+        - { offset: 6, length: 6, name: "device_id", type: "bytes", notes: "All zeros means no ID is set." }
   run_length_row:
     verification: "reported"
     basis: "rbaron/catprinter, cmds.py"
@@ -481,8 +617,8 @@ entities:
 
 remaining_unknowns:
   - "set_energy byte order is declared little-endian on NaitLee's authority (and WerWolv's decompile); rbaron sends big-endian and also prints. Nobody has compared the two on one unit at a fixed darkness, so which the firmware actually reads is unresolved — a threshold value swaps silently rather than failing."
-  - "The 0xBF run-length row (rbaron) is described in protocol_details.run_length_row and not declared as a command: its payload length varies per row and the parameter vocabulary has no payload-length role, only a whole-packet one. Which models accept it is not recorded."
-  - "None of the command bytes has been run against hardware by this project; every `verification: reported` rests on the open-source clients and captures named in the TX characteristic notes."
+  - "The 0xBF run-length row (rbaron) is described in protocol_details.run_length_row and not declared as a command: its payload length varies per row and the parameter vocabulary has no payload-length role, only a whole-packet one. The vendor app (iPrint 1.1.0) sends 0xBF rows to GT01 and GT02 and plain 0xA2 rows to GB01-GB04, which sits awkwardly with NaitLee flagging GB03 as new_kind; what each firmware accepts is untested."
+  - "None of the command bytes has been run against hardware by this project; every `verification: reported` rests on the open-source clients and captures named in the TX characteristic notes, or on static analysis of the vendor app where the text says so."
 
 helpful_urls:
   - title: "NaitLee/Cat-Printer"
@@ -512,8 +648,8 @@ helpful_urls:
     kind: "manual"
     description: >
       Manual for a PeriPage sibling of the cat-printer hardware. Archived because the live host refuses automated requests.
-# Newer MXW01 model (outside this registry — no protocol section here):
-# a newer "cat printer" hardware revision with its own RE efforts —
+# Newer MXW01 model: a different command protocol on the same service UUIDs,
+# documented in device-specs/devices/cat-printer-mxw01.yaml. Its RE efforts —
 # https://github.com/MaikelChan/CatPrinterBLE ,
 # https://github.com/dave9123/MXW01-catprinter ,
 # https://github.com/jeremy46231/MXW01-catprinter

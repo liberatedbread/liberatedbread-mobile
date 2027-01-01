@@ -43,11 +43,14 @@ device:
         covers: "State, temperature, timer and system-info response examples and the second official 96e3 clock mapping."
     notes: >
       The official pages are incomplete: no safe operating range, full state
-      enumeration, notification schema, general timer-write object, universal
-      error envelope or authenticated manual was recovered. This spec implements
-      the demonstrated polling/command subset and leaves those questions open.
-      It does not cover the original cooker's ASCII protocol, the Nano's
-      COBS/protobuf protocol, later Mini/Lite hardware, Wi-Fi or Anova cloud APIs.
+      enumeration, notification schema, general timer-write object or universal
+      error envelope was recovered. The Mini / Lite quick start guide from the
+      FCC filing covers parts, light modes, water lines and care, not protocol.
+      This spec implements the demonstrated polling/command subset and leaves
+      those questions open. It does not cover the original cooker's ASCII
+      protocol, the Nano's COBS/protobuf protocol, Wi-Fi or Anova cloud APIs.
+      Whether the Mini documented here is the same hardware as the Mini / Lite
+      with Wi-Fi (FCC ID 2APBOAN300) is unresolved.
   safety_advisory:
     severity: "warning"
     summary: >-
@@ -56,14 +59,17 @@ device:
       ordinary, immediately available command.
     detail: >-
       Use only a correctly installed cooker with the water and vessel conditions
-      required by its own vendor instructions. No authentic Mini manual was
-      acquired in the research, so this spec deliberately supplies no temperature
-      range, water-depth rule or unattended-use claim. Read STATE for the current
-      unit immediately before every setpoint or start write and again afterwards.
-      An accepted ATT write is not proof that heating started, stopped or reached
-      a safe condition: read STATE and CURRENT_TEMPERATURE, preserve unknown
-      states, and keep stop_cooking available. The model-specific vendor manual,
-      when obtained, takes precedence over this protocol reconstruction.
+      required by its own vendor instructions. The vendor guide for
+      the Mini / Lite (FCC ID 2APBOAN300, not proven to be the same hardware as
+      this BLE Mini) marks MIN and MAX water lines on the cooker and says not to
+      unplug it while it is running. It gives no temperature range, so none is
+      supplied here, and this spec makes no unattended-use claim. Read STATE for
+      the current unit immediately before every setpoint or start write and
+      again afterwards. An accepted ATT write is not proof that heating started,
+      stopped or reached a safe condition: read STATE and CURRENT_TEMPERATURE,
+      preserve unknown states, and keep stop_cooking available. The vendor
+      instructions supplied with the cooker take precedence over this protocol
+      reconstruction.
   companion_apps:
     - name: "Anova Culinary"
       package: "com.anovaculinary.android"
@@ -96,9 +102,17 @@ device:
     cookableId and cookableType for start; this spec does not invent behavior for
     omitted optional fields.
 
-    SCOPE: this is only the first Precision Cooker Mini documented by Anova's
-    Mini-specific API. It is not the original Precision Cooker, Nano, A2/A3,
-    Nano 3.0/Wi-Fi, or the later Mini/Lite family merely sharing a retail name.
+    LIGHT (Mini / Lite quick start guide, FCC ID 2APBOAN300; not checked on
+    hardware): white is idle, pulsing blue is preheating, solid blue is cooking,
+    red is low water or an error, and pulsing white is pairing. The matching
+    STATE words for preheating and for low water or an error are not known.
+
+    SCOPE: this covers the Precision Cooker Mini described by Anova's
+    Mini-specific BLE documentation. It is not the original Precision Cooker,
+    Nano, A2/A3 or Nano 3.0/Wi-Fi. Whether it is the same hardware as the
+    Mini / Lite with Wi-Fi (FCC ID 2APBOAN300, which also has BLE) is unresolved.
+    No source establishes that they are two products, and none proves they
+    are one.
 
   identification:
     service_uuids:
@@ -173,9 +187,10 @@ device:
         clock, unit or other settings are erased, nor whether every firmware
         revision behaves alike.
       description: >-
-        No complete Mini manual was recovered. The procedure below is a
-        source-documented recovery action, not a claim of a fully understood
-        factory reset, and it was not executed by this project.
+        The Mini / Lite quick start guide from the FCC filing gives no reset
+        steps. The procedure below is a source-documented recovery
+        action, not a claim of a fully understood factory reset, and it was not
+        executed by this project.
       procedures:
         - name: "Top-button reset (scope not fully documented)"
           verified: false
@@ -225,7 +240,9 @@ device:
       notes: >-
         The Mini advertises its service without a documented button-only pairing
         window. Pairing is accepted at the host after connection. Use the
-        top-button hold only for the documented recovery case.
+        top-button hold only for the documented recovery case. The Mini / Lite
+        guide lists a pulsing white light as pairing, but gives no steps to
+        start it.
     unpair:
       supported: "unknown"
       clears: "Unknown. The top-button recovery permits pairing again, but the sources do not say whether it clears only the bond or additional settings."
@@ -650,17 +667,23 @@ evidence:
       artifact: "Anova Precision Cooker Mini Quickstart Guides article metadata"
       url: "https://support.anovaculinary.com/hc/en-us/articles/32668242410765-Anova-Precision-Cooker-Mini-Quickstart-Guides"
       obtained_via: "public support metadata, 2026-11-01"
-      description: "Names regional quickstart guides but yielded no complete manual for this research. It is not used to assert electrical, water or temperature limits."
+      description: "Names regional quickstart guides. Those PDFs were not acquired; the FCC exhibit below was reviewed instead."
+    - type: "vendor_documentation"
+      artifact: "Anova Precision Cooker Mini / Lite Quick Start Guide (EN/FR-CA, 24 pages), user-manual exhibit for FCC ID 2APBOAN300"
+      url: "https://fccid.co/api/files/s1/2apboan300_usersmanual_7557519_7e9efcea09.pdf"
+      obtained_via: "public FCC exhibit"
+      description: "Covers parts, light modes, MIN/MAX water lines and care. It gives no reset steps, temperature range or electrical rating, and is not proven to describe the same hardware as this BLE Mini."
   open_questions: >-
     See remaining_unknowns. First obtain an owner-authorized GATT and notification
-    capture plus the authentic manual. Begin read-only, resolve the clock table,
-    bond behavior and actual response/error shapes, then verify stop before any
-    attended start or setpoint write.
+    capture; the FCC-filed Mini / Lite guide does not answer these. Begin
+    read-only, resolve the clock table, bond behavior and actual response/error
+    shapes, then verify stop before any attended start or setpoint write.
 
 remaining_unknowns:
   - "The actual Mini GATT table and properties, including final resolution of the SET_CLOCK 96e3 versus 96c3 documentation conflict."
-  - "Authenticated manual limits: electrical ratings, safe temperature range, vessel/water requirements and regional-model differences. The reference client's example 65.0 is not a range."
-  - "The complete state enumeration and whether a distinct preheating/error state exists; unknown states must remain unknown."
+  - "Whether the Mini in Anova's BLE documentation is the same hardware as the Mini / Lite with Wi-Fi (FCC ID 2APBOAN300, which also has BLE)."
+  - "Safe temperature range, vessel requirements, electrical ratings and regional-model differences. The FCC-filed Mini / Lite guide gives MIN/MAX water lines but no temperature range or rating; the FCC test report rates model AN300-10 at 120 V AC, 60 Hz, 850 W, for that model number only. The reference client's example 65.0 is not a range."
+  - "The complete state enumeration. The Mini / Lite light distinguishes preheating and low water/error, but the matching state strings are unknown; unknown states must remain unknown."
   - "Notification subscription requirements and payloads, including whether they equal the documented read objects."
   - "Standalone SET_TEMPERATURE and TIMER read/write response schemas, timer zero semantics, completion behavior and valid timer bounds."
   - "Error delivery and correlation beyond the single INVALID_TEMP example; invalid unit, wrong state, connection and timer errors have no published codes."
@@ -689,7 +712,7 @@ helpful_urls:
   - title: "Anova Precision Cooker Mini Quickstart Guides"
     url: "https://support.anovaculinary.com/hc/en-us/articles/32668242410765-Anova-Precision-Cooker-Mini-Quickstart-Guides"
     kind: "vendor_support"
-    description: "Official regional-guide landing page. The research recovered metadata but no complete manual, so this is not the basis for operating limits."
+    description: "Official regional-guide landing page. Its own PDFs were not acquired. The Mini / Lite guide in the FCC filing was reviewed instead; it covers parts, light modes, water lines and care, and gives no reset steps, temperature range or electrical rating."
   - title: "Anova Precision Cooker original Bluetooth spec"
     url: "https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/anova-precision-cooker.yaml"
     kind: "protocol_writeup"

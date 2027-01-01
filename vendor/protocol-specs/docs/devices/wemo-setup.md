@@ -405,7 +405,7 @@ Two caveats worth stating plainly:
 
 | Symptom | Likely cause |
 |---|---|
-| No `Wemo.*` network after a reset | Button was not held *through* power-on (plug devices), or the hold was too short. Watch the LED, not the clock. |
+| No `Wemo.*` network after a reset | Button was not held *through* power-on (plug devices), or the hold was too short. Watch the LED, not the clock. On a very early F7C027 or F7C028, also look for an open network whose name starts with `B.`, as the 2011 filing manuals show; pick it by hand, never automatically. |
 | `ConnectHomeNetwork` accepted, `GetNetworkStatus` never reaches 1 | Wrong passphrase, or the SSID is 5 GHz-only. Every Wemo radio is 2.4 GHz. |
 | `NetworkStatus` returns 2 | Passphrase is shorter than 8 characters — a firmware limit, not a bug. |
 | `NetworkStatus` sits at 3 | Handshaking. Wait a few more seconds before retrying; 3 usually precedes success. |
@@ -415,7 +415,7 @@ Two caveats worth stating plainly:
 | Fails repeatedly for no clear reason | Genuinely try again — pywemo's own docs list this first. Move the device closer to the AP; some units need a strong signal to complete setup even though they run fine on a weak one. |
 | Setup AP visible but HTTP times out | Client fell back to cellular or another interface. Pin the route to the 10.22.22.0/24 subnet. |
 | Device joins, then never appears in SSDP | Client AP isolation, or a router that blocks multicast between wireless clients. |
-| Device appears, then disappears, on a different port | Normal. Wemo ports move across 49152–49159; rediscover rather than caching the port. |
+| Device appears, then disappears, on a different port | Normal. Wemo ports move across 49151–49159; rediscover rather than caching the port. |
 | Everything works, then breaks after a power cut | Also normal, same cause. Never store the port as identity. |
 
 ## References

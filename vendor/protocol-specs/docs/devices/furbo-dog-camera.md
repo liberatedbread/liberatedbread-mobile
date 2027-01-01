@@ -69,7 +69,7 @@ treat-toss endpoint, AI, alert and Nanny features, and OTA updates.
 
 | Property | Value |
 |----------|-------|
-| Model Number | Sticker models (vendor table): `Furbo2`, `Furbo2.5` (Furbo Dog Camera), `Furbo3` (Dog Camera 360), `FurboCat` (Cat Camera 360), `FurboMini`. Cloud ProductIds: FB001, FB002, FB0025, FB0030, FB0035, FBC0030, FBC0035, MC0010, MC0020, MC0030. Reported mappings: FB0030 = Furbo 360 (ha-furbo), FB0035 = a later Furbo 360 firmware line (NVD's 2025 CVE scope), MC0010 = original Furbo Mini (Somerset's `MC0010_IMG_120.0.swu` image), MC0020 = a Furbo Mini (NVD), MC0030 = Furbo Mini 360 (offleash). The rest are hypotheses |
+| Model Number | Sticker models (vendor table): `Furbo2`, `Furbo2.5` (Furbo Dog Camera), `Furbo3` (Dog Camera 360), `FurboCat` (Cat Camera 360), `FurboMini`. Cloud ProductIds: FB001, FB002, FB0025, FB0030, FB0035, FBC0030, FBC0035, FB0040, MC0010, MC0020, MC0030, MC0040. Reported mappings, from the vendor app's model table: FB001 = first-generation Furbo, FB002 = Furbo 2, FB0025 = 2.5 generation, FB0030 and FB0035 = Furbo 3 family (Furbo 360; the app separates FB0035 as a 3.5 generation, not a confirmed retail name), FBC0030 and FBC0035 = Furbo 3 for cat, FB0040 = Furbo 4, MC0010 = original Furbo Mini, MC0020 = Furbo Mini 2, MC0030 = Furbo Mini 360, MC0040 = Furbo Mini 2K. FB0040 and MC0040 rest on the app alone. Which BLE name each one uses, and the sticker models not tied to a ProductId by another source, are hypotheses |
 | Chipset | Furbo 2: Ambarella S2Lm (Somerset Recon); furbo-local's inventory of one Furbo 2 adds an AR0237 image sensor, RT5670 audio codec, Wi-Fi on the Cypress `cywdhd` driver and Linux 3.10.73+. Furbo Mini: Augentix (Somerset Recon). Newer units: Winbond W25N02KV NAND (Software Secured). None checked here. Furbo 360: SoC not identified |
 | Radio | 2.4 GHz Wi-Fi (802.11b/g/n, US channels 1–11) and BLE. The Mini shares one dipole antenna between them (FCC leaflet) |
 | Power | 5 V 2 A (Furbo2.5T label) |
@@ -121,9 +121,10 @@ not document it further.
 **Rebinding to a new network**: done in place. The app's "Reset Wi-Fi" menu
 item re-runs the BLE flow on a bound camera, whose light blinks blue when it
 has lost its network. The vendor says not to press the reset button for this.
-Over BLE the app writes `2` to the reset-setup characteristic and adds an
-encrypted ownership proof. If the proof is missing the camera reports `-101`;
-if it is wrong, `-102`. The P2P UID belongs to the camera, not the network, so
+Over BLE the app writes `2` to the reset-setup characteristic and adds the
+camera's AuthKey, encrypted. That is the cloud-issued key the app already
+holds for the camera; with none, it skips the write. If the AuthKey is missing
+the camera reports `-101`; if it is wrong, `-102`. The P2P UID belongs to the camera, not the network, so
 sessions need no change afterwards.
 
 ## Pairing
@@ -217,7 +218,7 @@ the vendor cloud manager on a Furbo 2 that **already** has root SSH. It keeps
 the factory media services, and it ships no root exploit, flash image or
 partition restore. Do not try it as a first rescue.
 
-### IOCTRL messages (V3: Furbo 360, 360 Cat, Mini 2/3)
+### IOCTRL messages (V3: Furbo 360, 360 Cat, Furbo 4, Mini 2, Mini 360, Mini 2K)
 
 A reply's opcode is the request's plus one, and its payload starts with a
 status byte (`0` = OK). A refused request comes back as `0x40001` with
@@ -324,10 +325,14 @@ half of the spec rests on is not named in any of it.
 - **Furbo Mini:** unsigned firmware fetched without certificate checks.
 - **Furbo 360 and Mini, 2025:** cleartext BLE provisioning and BLE disclosure
   of the UID and DeviceToken (which do not reveal the AV key). Also an
-  account-endpoint SSRF, one MQTT client certificate shared by every unit,
+  endpoint SSRF, an account-handler SSRF listed for the Furbo 360 only
+  (CVE-2025-11636), one MQTT client certificate shared by every unit,
   and UART/root-password findings that need physical access
   ([CVE-2025-11640](https://nvd.nist.gov/vuln/detail/CVE-2025-11640) and
   siblings).
+- **Vendor Android app through 7.57.0a:** leaves account and P2P credentials
+  in the phone's memory (CVE-2025-11645). Not checked in later versions, and
+  not a supported way to export a credential.
 - **TWCERT TVN-202305006 (CVE-2023-28704):** a BLE device-log command
   injection on firmware 542, model not stated.
 - **ThroughTek Kalay advisories:** these depend on the SDK build and its
@@ -352,7 +357,8 @@ for this research.
   cross-check)
 - [x] Published sources: ha-furbo (code, DOCS.md, HARDWARE_VERIFICATION.md,
   issue 3, CHANGELOG), go2rtc `pkg/tutk`, offleash, furbo-local,
-  cuboai-tutk, Somerset Recon's and Software Secured's posts, NVD and TWCERT
+  cuboai-tutk, Somerset Recon's and Software Secured's posts, the
+  Furbo-Advisories repository, the DeepSec 2025 slides, NVD and TWCERT
   records
 - [x] Static read of the app's TLS configuration: no certificate pinning in
   the vendor package; bundled IOTC SDK 4.3.8.1

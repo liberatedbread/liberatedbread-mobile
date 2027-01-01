@@ -40,12 +40,13 @@ device:
     Nordic UART, specified separately in truma-inet-box.yaml. Never send TRBT
     to an iNet X panel or these CBOR envelopes to an iNet Box.
 
-    IDENTITY: the advertised name prefix is Truma iNetX, possibly delivered in
-    a scan response, and advertised service fc310001-…. Community evidence
-    reports a rapidly rotating resolvable private address. Do not persist MAC,
-    weaken host privacy or clear bonds to make telemetry work. Pairing is
-    reported Just Works only in the panel's add-device mode with about four
-    bond slots.
+    IDENTITY: the advertised name is reported as Truma iNetX-<6 hex digits>,
+    possibly delivered only in a scan response. The advertised service varies
+    by panel: device.identification lists the five known values. Community
+    evidence reports a resolvable private address that rotates every few
+    minutes. Do not persist MAC, weaken host privacy or clear bonds to make
+    telemetry work. Pairing is reported Just Works only in the panel's
+    add-device mode with about four bond slots.
 
     TELEMETRY MODEL: retain (source group, topic, parameter) with every value.
     Group hints are not universal: heating often uses 0x0201, tanks/switches
@@ -57,8 +58,22 @@ device:
   identification:
     local_name_prefix: "Truma iNetX"
     service_uuids:
+      - "fc310000-f3b2-11e8-8eb2-f2801f1b9fd1"
       - "fc310001-f3b2-11e8-8eb2-f2801f1b9fd1"
-    notes: "The name may arrive only in a scan response; the advertised service can identify a first-pass candidate."
+      - "fc310002-f3b2-11e8-8eb2-f2801f1b9fd1"
+      - "fc310005-f3b2-11e8-8eb2-f2801f1b9fd1"
+      - "fc310006-f3b2-11e8-8eb2-f2801f1b9fd1"
+    notes: >
+      A panel advertises one of these services, not all of them. fc310000 and
+      fc310001 are community-reported on iNet X panels, and fc310006 on an
+      iNet X Panel 2 with the same fc314001 to fc314004 characteristics.
+      fc310002 and fc310005 come from static app analysis only. fc310003 and
+      fc310004 belong to the separate iNet X Interface products and are left
+      out. The value does not reliably tell the retail model, and which one an
+      iNet X Pro uses is not established. The name may arrive only in a scan
+      response, so it needs an active scan. A first-generation panel in
+      add-device mode is reported to send its service UUID but no name and no
+      scan response; a Panel 2 is reported to keep its name.
   discovery:
     methods:
       - type: "ble_scan"
@@ -67,20 +82,30 @@ device:
             match: "prefix"
             value: "Truma iNetX"
           service_uuids:
+            - "fc310000-f3b2-11e8-8eb2-f2801f1b9fd1"
             - "fc310001-f3b2-11e8-8eb2-f2801f1b9fd1"
+            - "fc310002-f3b2-11e8-8eb2-f2801f1b9fd1"
+            - "fc310005-f3b2-11e8-8eb2-f2801f1b9fd1"
+            - "fc310006-f3b2-11e8-8eb2-f2801f1b9fd1"
         verification: "reported"
-        notes: "Name or advertised service, then confirm the required control/request/data characteristics after bonding."
+        notes: >
+          Name or advertised service, then confirm the required
+          control/request/data characteristics after bonding. Use an active
+          scan and find the panel by name before the user opens add-device
+          mode; match a panel already in that mode by service UUID, because a
+          first-generation panel then sends no name.
     identity:
       stable_keys: ["local_name"]
       display: "local_name"
       notes: >
-        Do not use the rapidly rotating resolvable private MAC as durable
-        identity. local_name is the only pre-connect key, and it is unverified
-        whether panels append a per-unit suffix to "Truma iNetX": if they all
-        advertise the plain name, two panels in range collide on this key.
-        No better key is established. A client that sees two panels with the
-        same name should not merge them: tell them apart by the bond (once
-        bonded, the host's resolved identity address is stable for that
+        Do not use the resolvable private MAC (reported to rotate every few
+        minutes) as durable identity. local_name is the only pre-connect key.
+        Its reported form is "Truma iNetX-<6 hex digits>", the digits being
+        the last three bytes of the panel's identity address, so the full name
+        separates panels. Wait for a real name: some hosts substitute the
+        rotating address when none was received. A client that sees two panels
+        with the same name should not merge them: tell them apart by the bond
+        (once bonded, the host's resolved identity address is stable for that
         host) and let the user label them. Post-connect responses carry
         per-unit fields (SerialNr, UniqueID; see protocol_details.telemetry.privacy) that
         could disambiguate, unverified as a key and private: store them
@@ -109,10 +134,13 @@ device:
           pairing_required: true
           pin_source: "None — reported Just Works; no passkey."
         steps:
+          - action: "With the panel on its normal screen, run an active scan and find it by name. If it is already in add-device mode, match it by advertised service UUID instead; a first-generation panel then sends no name."
+            actor: "client"
+            expect: "One candidate panel, with its full advertised name when it was not already in add-device mode."
           - action: "Open the panel's add-device mode using its own UI; the exact menu path is not asserted here."
             actor: "user"
             expect: "The panel accepts a new Just Works bond while a slot is available."
-          - action: "Scan by name or advertised service, connect and complete Just Works bonding without changing host privacy settings."
+          - action: "While the panel is still in add-device mode, connect and complete Just Works bonding without changing host privacy settings."
             actor: "client"
             request:
               protocol: "ble_gatt"
@@ -134,7 +162,13 @@ device:
       notes: >
         Reuse the existing bond and rediscover by name/service rather than MAC.
         A new client needs the add-device flow and a free slot; do not factory
-        reset merely because the address changed.
+        reset merely because the address changed. After a dropped link the
+        panel is reported to accept connections and drop them 250-500 ms later
+        (HCI 0x3e), before encryption starts. The longest reported spell was
+        15 minutes, and it cleared without a power-cycle, so retry with
+        backoff. Put a timeout on every write and on session startup, because
+        a hung write can otherwise hold a dead session open. After a host
+        reboot, allow about 90 seconds before treating silence as a fault.
     credentials:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device: ["ble_bond"]
@@ -158,13 +192,29 @@ device:
               expect: "The panel accepts a Just Works bond while a slot is available."
       notes: "About four bond slots are reported; no pairing window duration is asserted."
     exclusivity:
-      single_connection: "unknown"
+      single_connection: false
       single_bond: false
-      recovery: "Close the other client and retry with an existing bond or a free add-device slot; do not clear all bonds or change adapter privacy."
-      notes: "Approximately four bond slots, not one. Host-specific Linux/ESPHome reports are not blanket claims that an adapter cannot work."
+      recovery: >
+        Close the other client and retry with an existing bond or a free
+        add-device slot. If a new bond fails, first check the panel's stored
+        device list for a full list or a stale entry for this client, and have
+        the user remove what is no longer needed. If that does not help,
+        power-cycle the panel, which is reported to drop ghost connections and
+        give it a fresh address, then open add-device mode again. Do not clear
+        all bonds or change adapter privacy.
+      notes: >
+        The vendor manuals for both panel generations say up to 3 mobile
+        devices can be connected at the same time. About four stored devices
+        are reported, and a full list is reported to reject new bonds
+        silently. Host-specific Linux/ESPHome reports are not blanket claims
+        that an adapter cannot work.
     unpair:
-      supported: "unknown"
-      notes: "No bond-management route is included in this strict-read spec."
+      supported: true
+      notes: >
+        A user action only. Stored devices are managed on the panel (vendor
+        manuals) or in the vendor app (community report); the exact menu path
+        is not established. This strict-read spec still declares no client
+        operation for it.
     notes: "Just Works has no MITM protection. Bonding is required by the reported client flow but was not tested by this project."
 
 local_access:
@@ -217,7 +267,7 @@ services:
         notes: "Wait for 81 00 before writing the request. Transport acceptance is not proof of a setting change."
       - uuid: "fc314002-f3b2-11e8-8eb2-f2801f1b9fd1"
         name: "Request"
-        properties: ["write"]
+        properties: ["write_without_response"]
         verification: "reported"
         commands:
           protocol_version:
@@ -240,7 +290,7 @@ services:
               target_hi: { type: "uint8", description: "High byte of the discovered target group." }
               source_lo: { type: "uint8", description: "Low byte of the assigned client source." }
               source_hi: { type: "uint8", description: "High byte of the assigned client source." }
-        notes: "These are read envelopes only. Build registrations from strict_read.topic_registration: four concrete CBOR {tn: [...]} batches with target zero, the learned source, operation 3 and flags 0x0002."
+        notes: "Write without response only (reported property byte 0x04); control takes a write with response. These are read envelopes only. Build registrations from strict_read.topic_registration: four concrete CBOR {tn: [...]} batches with target zero, the learned source, operation 3 and flags 0x0002."
       - uuid: "fc314003-f3b2-11e8-8eb2-f2801f1b9fd1"
         name: "Data"
         properties: ["notify"]
@@ -373,7 +423,7 @@ protocol_details:
       heating_activity: { name: "System.FlameStatus", caveat: "Follows gas or electric heat, not only a flame." }
       gas_contents: { name: "GasBtl.FillLevelW", unit: "mass_kg", caveat: "Reported LevelControl installation only." }
       unresolved: { name: "GasBtl.RemTime", unit: "none", caveat: "Remaining-time interpretation was not substantiated; keep raw/unitless." }
-    privacy: "Redact CertThumb, Muid, SerialNr, UniqueID, UserName, Uuid, real MACs, assigned labels, raw identity responses and account data by default."
+    privacy: "Redact the advertised name (its suffix is part of the panel's hardware address), CertThumb, Muid, SerialNr, UniqueID, UserName, Uuid, real MACs, assigned labels, raw identity responses and account data by default."
 
 features:
   - type: "firmware_update"
@@ -394,10 +444,10 @@ features:
         strict-read spec deliberately provides no update operation.
 
 remaining_unknowns:
-  - "Whether the advertised name carries a per-unit suffix after \"Truma iNetX\". If not, local_name (the only identity key) collides between panels; no better pre-connect key is established."
-  - "Live pairing/encryption, Panel 1/Panel 2 inventory, strict-read completeness, real ATT/MTU fragmentation and firmware compatibility."
+  - "Which service UUID an iNet X Pro advertises, and the rest of the Panel 1/Panel 2 inventory: for Panel 2 only the advertised service and main characteristics are reported."
+  - "Live pairing/encryption, strict-read completeness, real ATT/MTU fragmentation and firmware compatibility."
   - "Per-parameter scales/sentinels, optional remote-module behavior and whether any read requires the omitted clock/last-message frames."
-  - "Factory reset, standalone unpairing, update transport and recovery. None should be probed with appliance writes."
+  - "Factory reset, the menu path for removing a stored device, update transport and recovery. None should be probed with appliance writes."
 
 helpful_urls:
   - title: "Truma iNet X / iNet X Pro operating instructions"

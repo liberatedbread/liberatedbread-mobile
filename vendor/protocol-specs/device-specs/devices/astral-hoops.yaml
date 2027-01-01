@@ -12,7 +12,7 @@ device:
   category: "light"
   category_hierarchy: ["light", "led"]
   notes: >
-    Programmable LED flow props (hula hoops, wands, fans) sold by Astral Hoops,
+    Programmable LED flow props (hula hoops, wands) sold by Astral Hoops,
     driven by the "Astral" app (Android package com.astral.astral, v2.0.16 /
     versionCode 36 analyzed). The app is small, unobfuscated, contains no
     native libraries, no crypto, no account system and no ad/analytics SDKs;
@@ -34,9 +34,14 @@ device:
     of them for synchronized control — a group of props is just N GATT
     connections receiving the same bytes.
 
-    WIRE PROTOCOL: ASCII. App -> device commands are short strings beginning
-    with '#'; device -> phone messages are '&'-prefixed status records, simple
-    ACKs ("OK", "BL"), or single control bytes (0x05 ENQ, 0x06 ACK, 0x18 CAN).
+    WIRE PROTOCOL: ASCII opcodes, mostly raw-byte operands. App -> device
+    commands begin with '#'; device -> phone messages are '&'-prefixed status
+    records, simple ACKs ("OK", "BL"), or single control bytes (0x05 ENQ,
+    0x06 ACK, 0x18 CAN). Of the '#' commands only #SM2, #SM3 (decimal digits)
+    and #SN (text) carry ASCII operands; every other '#S' setter takes raw
+    bytes, and so do the values in '&' records except the text in '&N' and
+    '&V'. '#ST' followed by the character '1' is therefore not "on": the
+    operand is the byte 0x01.
     On connect the app walks a settings query chain #GS -> #GT -> #GD -> #GA
     -> #GO -> #GE -> #GL -> #GN (sleep seconds, POV stabilization, LED count,
     battery type, prop type, LED type, battery level, product ID) and the
@@ -57,7 +62,9 @@ device:
     the app's OTA updater reads the Cortex-M0+ CPUID (0x410CC601) and the
     SAM D21 Device ID register (0x10010305 at its datasheet address
     0x41002018) through the bootloader and checks both magic values. The BLE
-    front-end is the matching Microchip ISSC module. Firmware images are
+    front-end is the matching Microchip ISSC module: the AF hoop manual prints
+    "Contains Transmitter Module, FCC ID: A8TBM71S2", a Microchip Technology
+    Bluetooth module grant (BM71 series). Firmware images are
     PUBLIC, unauthenticated, plain-HTTPS downloads:
       https://astralhoops.com/images/a5.ver      -> dotted version ("5.2.5")
       https://astralhoops.com/images/a5beta.ver  -> beta version ("5.3.0")
@@ -74,14 +81,13 @@ device:
     hardware by this project.
 
     CONFIDENCE: BLE UUIDs, advertised-name filter, command/response inventory,
-    settings chain, image-upload framing, firmware URLs (fetched live; a5.ver
+    settings chain, operand encodings, '&M' field order, image-upload framing
+    and slot save, firmware URLs (fetched live; a5.ver
     returned "5.2.5" and af5.bin downloaded) HIGH from app analysis. MEDIUM:
     exact '#GV'/'&V' reply layout (both an "&V<string>" branch and a
     0x05-led binary triplet branch exist in the parser — needs a live
-    capture), '&M' payload field semantics (mode/group/speed/hue mapping and
-    the mode/item index tables, which live in UI resources), whether "#SS"
-    takes an ASCII or binary operand, whether the XMODEM block path is still
-    exercised, and the gallery folders.php/patterns.php response formats.
+    capture), whether the XMODEM block path is still exercised,
+    and the gallery folders.php/patterns.php response formats.
   identification:
     local_name_prefix: "Atomic"
     service_uuids:
@@ -182,33 +188,41 @@ device:
     - model: "Atomic V Wand"
       identification:
         local_name_prefix: "Atomic"
-    - model: "Atomic V Fan"
-      identification:
-        local_name_prefix: "Atomic"
       notes: >
-        Hoop/wand/fan share the firmware and protocol; the prop form factor
+        Hoop and wand share the firmware and protocol; the prop form factor
         is a device setting (prop/product type index, queried with #GO, set
-        with #SO<i>) rather than a different build. Variant split is by
-        product line, not by protocol.
+        with #SO) rather than a different build. Variant split is by product
+        line, not by protocol. The app can also assign the types Staff and
+        Astralizer; whether either is sold as a separate Atomic V AF model is
+        not established. It has no fan type, and neither the
+        vendor's LED fan manual nor its Atomic V fan-attachment manual
+        mentions the app.
 
 features:
   - type: "stored_upload"
     format: "rgb888"
     frame_size: 20
     response_characteristic: "49535343-8841-43f4-a8d4-ecbe34729bb3"
-    play_command: "pattern_preview_slot"
+    max_width: 120
+    max_height: 160
     resolution_source: "device_reported"
     notes: >
       POV pattern upload (persists on the device into a numbered slot and
       plays standalone after disconnect). Flow, all over the BLE UART:
       1) send image_upload_start ('#D'), wait for "OK";
-      2) send a 10-byte header: [width, height, 3, 0, 0, 0, 0, 0, 0, 0]
-         (3 = bytes per pixel, RGB888; width/height each carry a small pad —
-         confirm exact padding against a live unit);
+      2) send a 10-byte header: [height + pad, width + pad, 3, 0, 0, 0, 0,
+         0, 0, 0] (3 = bytes per pixel, RGB888), wait for "OK";
       3) send the pixel data in 20-byte chunks, waiting for an "OK" after
          EACH chunk before sending the next;
-      4) after the last chunk send a single byte = the pattern slot number
-         to save into, expecting "OK".
+      4) save it: send '#V', then one raw slot byte (pattern_save_slot). This
+         is the only step that names a slot.
+      Header byte 0 is the HEIGHT, not the width. The two dimensions swap when
+      the app's wand-orientation switch is on. The pad defaults to 5 (the app
+      allows 0-20) and the extra rows and columns are sent as zero pixels.
+      The pixel data is byte0 rows of byte1 pixels, 3 bytes each in R, G, B
+      order, so its length is byte0 * byte1 * 3; all 45 factory images
+      bundled with the app fit that. The app limits the canvas to 160 high by
+      120 wide before padding.
       Every pixel is passed through a 256-entry gamma/level-correction
       lookup table before transmission (table hardcoded in the vendor app's
       pattern designer; functionally a standard LED gamma ramp — recover the
@@ -280,15 +294,16 @@ services:
         name: "TX (phone to device)"
         properties: ["write"]
         notes: >
-          All commands are ASCII strings written here; string parameters in
-          the templates below are encoded as their ASCII bytes (decimal
-          numbers as ASCII digits). The device answers on the RX
-          characteristic. Writes longer than 20 bytes should be split into
-          16-byte GATT writes with ~10 ms spacing (the app never negotiates
+          All commands start with an ASCII opcode. `string` parameters in the
+          templates below are encoded as their ASCII bytes (decimal numbers
+          as ASCII digits); `uint8` parameters are one raw byte. Among the
+          '#' settings commands only #SM2, #SM3 and #SN take ASCII operands.
+          The device answers on the RX characteristic.
+          Writes longer than 20 bytes should be split into 16-byte GATT writes with ~10 ms spacing (the app never negotiates
           an MTU). The app supports broadcasting every command to multiple
           connected props for synchronized control. Confidence: command
-          inventory HIGH (every opcode observed in the app); operand
-          encodings for #SS/#SD MEDIUM (see per-command notes).
+          inventory and operand encodings HIGH from the app's writers, not
+          replayed on hardware.
         commands:
           get_mode:
             description: "'#GM' — query current mode; device replies with an '&M' record."
@@ -301,42 +316,51 @@ services:
               app; confirm on a live unit (MEDIUM).
             value: [0x23, 0x47, 0x56]
           get_sleep_seconds:
-            description: "'#GS' — query auto-sleep timeout; replies '&S<n>' (seconds; 0 = off)."
+            description: "'#GS' — query auto-sleep timeout; replies '&S' + one raw byte (seconds; 0 = off)."
             value: [0x23, 0x47, 0x53]
           get_pov_stabilization:
-            description: "'#GT' — query POV stabilization; replies '&T<0|1>'."
+            description: "'#GT' — query POV stabilization; replies '&T' + one raw byte, 0x00 or 0x01."
             value: [0x23, 0x47, 0x54]
           get_led_count:
-            description: "'#GD' — query LED count; replies '&D<n>' or '&D<n,m>'."
+            description: "'#GD' — query LED count; replies '&D' + one or two raw bytes (see the RX record map)."
             value: [0x23, 0x47, 0x44]
           get_battery_type:
-            description: "'#GA' — query battery type index; replies '&A<n>'."
+            description: "'#GA' — query battery type index; replies '&A' + one raw index byte (table under set_battery_type)."
             value: [0x23, 0x47, 0x41]
           get_prop_type:
-            description: "'#GO' — query prop/product type index (hoop/wand/fan); replies '&O<n>'."
+            description: "'#GO' — query prop/product type index; replies '&O' + one raw index byte (table under set_prop_type)."
             value: [0x23, 0x47, 0x4F]
           get_led_type:
-            description: "'#GE' — query LED type index; replies '&E<n>'."
+            description: "'#GE' — query LED type index; replies '&E' + one raw index byte (table under set_led_type)."
             value: [0x23, 0x47, 0x45]
           get_battery_level:
-            description: "'#GL' — query battery level; replies '&L<n>' with n in 0-7."
+            description: "'#GL' — query battery level; replies '&L' + one raw byte, 0-7."
             value: [0x23, 0x47, 0x4C]
           get_product_id:
             description: "'#GN' — query product ID string; replies '&N<text>'."
             value: [0x23, 0x47, 0x4E]
           set_mode:
             description: >
-              '#SM2=<mode>;1=<item>;' — set display mode and menu item
-              within the mode. mode/item are ASCII decimal indices into the
-              device's mode tables (the tables themselves live in app UI
-              resources — index map needs a live capture, MEDIUM). Device
-              replies with an '&M' record.
-            template: [0x23, 0x53, 0x4D, 0x32, 0x3D, "{mode}", 0x3B, 0x31, 0x3D, "{item}", 0x3B]
+              '#SM2=<group>;1=<item>;' — select a pattern by menu group and
+              item within the group, both ASCII decimal. Device replies with
+              an '&M' record, which carries the same two numbers as raw bytes
+              in the opposite order (item first). Names below are the app's
+              button labels; the firmware's own menu naming is not verified.
+            template: [0x23, 0x53, 0x4D, 0x32, 0x3D, "{group}", 0x3B, 0x31, 0x3D, "{item}", 0x3B]
             parameters:
-              mode:
+              group:
                 type: "string"
+                description: >
+                  Menu group, ASCII decimal 0-12: 0 Megamix, 1 Favs 1,
+                  2 Favs 2, 3 Solids, 4 Spin 1, 5 Spin 2, 6 Sparkles,
+                  7 Mash-ups, 8 POV 1, 9 POV 2, 10 POV 3, 11 Designer 1,
+                  12 Designer 2.
               item:
                 type: "string"
+                description: >
+                  Item within the group, ASCII decimal 1-19: 1-15 are the
+                  numbered patterns, 16 Random, 17 Scan 1, 18 Scan 2,
+                  19 Scan 3.
           set_speed_hue:
             description: >
               '#SM3=<speed>;4=<hue>;' — set custom animation speed and hue
@@ -346,54 +370,84 @@ services:
             parameters:
               speed:
                 type: "string"
+                description: >
+                  ASCII decimal 0-9. The app's slider is inverted: slider
+                  position p sends 9 - p.
               hue:
                 type: "string"
+                description: >
+                  ASCII decimal 0-33: 0-31 are hues, 32 is white, 33 is
+                  rainbow. The app ignores an '&M' record whose hue byte is
+                  above 32, so rainbow may not read back there.
           set_prop_type:
-            description: "'#SO<i>' — set prop/product type index (hoop/wand/fan); <i> is one ASCII decimal digit/number."
+            description: "'#SO' + one raw index byte (not an ASCII digit) — set prop/product type."
             template: [0x23, 0x53, 0x4F, "{index}"]
             parameters:
               index:
-                type: "string"
+                type: "uint8"
+                min: 0
+                max: 3
+                labels: ["Hoop", "Wand", "Staff", "Astralizer"]
           set_led_type:
-            description: "'#SE<i>' — set LED type index; <i> is ASCII decimal."
+            description: "'#SE' + one raw index byte (not an ASCII digit) — set LED type."
             template: [0x23, 0x53, 0x45, "{index}"]
             parameters:
               index:
-                type: "string"
+                type: "uint8"
+                min: 0
+                max: 2
+                labels: ["SK9822", "APA102", "WS2812"]
           set_battery_type:
-            description: "'#SA<i>' — set battery type index; <i> is ASCII decimal."
+            description: "'#SA' + one raw index byte (not an ASCII digit) — set battery type."
             template: [0x23, 0x53, 0x41, "{index}"]
             parameters:
               index:
-                type: "string"
+                type: "uint8"
+                min: 0
+                max: 5
+                labels:
+                  - "350mAh (1 Li-Ion)"
+                  - "700mAh (2 Li-Ion)"
+                  - "720mAh (4 LiPo)"
+                  - "1000mAh (4 AAA NiMH)"
+                  - "2000mAh (8 AAA NiMH)"
+                  - "3000mAh (4 AA NiMH)"
           set_led_count:
             description: >
               '#SD' + LED count. Firmware >= 5.2 takes the count as TWO raw
               big-endian bytes appended after the ASCII "#SD"; older firmware
-              takes ONE raw byte. (Operand encoding from the app's settings
-              writer — MEDIUM, confirm against a live unit.)
+              takes ONE raw byte. The app accepts 1-499, or 1-255 on the
+              older firmware. Not replayed on hardware.
             template: [0x23, 0x53, 0x44, "{count_hi}", "{count_lo}"]
             parameters:
               count_hi:
                 type: "uint8"
                 default: 0x00
+                description: "High byte of the LED count: 0x01 for 256-499, else 0x00. Omit on firmware older than 5.2."
               count_lo:
                 type: "uint8"
+                description: "Low byte of the LED count."
           set_sleep_seconds:
             description: >
-              '#SS<n>' — set auto-sleep timeout in seconds; 0 (or ASCII '0')
-              disables. Operand encoding (ASCII vs raw byte) MEDIUM —
-              confirm on a live unit.
+              '#SS' + one raw byte — set auto-sleep timeout in seconds. The
+              app offers 5-120; 0x00 turns auto-sleep off. One path in the
+              app sends ASCII '0' (0x30) for off instead. Do not copy that:
+              on the wire it is the same byte as 48 seconds, and whether the
+              firmware special-cases it is not known.
             template: [0x23, 0x53, 0x53, "{seconds}"]
             parameters:
               seconds:
-                type: "string"
+                type: "uint8"
+                unit: "s"
+                min: 0
+                max: 120
+                description: "Seconds before sleep, 5-120, or 0 for off."
           pov_stabilization_off:
-            description: "'#ST0' — disable POV stabilization; replies '&T0'."
-            value: [0x23, 0x53, 0x54, 0x30]
+            description: "'#ST' + raw byte 0x00 (not ASCII '0') — disable POV stabilization; reads back as '&T' + 0x00."
+            value: [0x23, 0x53, 0x54, 0x00]
           pov_stabilization_on:
-            description: "'#ST1' — enable POV stabilization; replies '&T1'."
-            value: [0x23, 0x53, 0x54, 0x31]
+            description: "'#ST' + raw byte 0x01 (not ASCII '1') — enable POV stabilization; reads back as '&T' + 0x01."
+            value: [0x23, 0x53, 0x54, 0x01]
           set_product_id:
             description: "'#SN<text>' — assign the product ID string (ASCII text follows '#SN')."
             template: [0x23, 0x53, 0x4E, "{text}"]
@@ -409,16 +463,28 @@ services:
               factory pattern set must be re-uploaded (the vendor app
               re-sends its bundled default art through the normal image
               upload flow).
+            advanced: true
+            advanced_reason: "Erases every stored pattern, including the factory set. A client that does not have the factory images cannot put them back."
             value: [0x23, 0x46, 0x4F, 0x52, 0x4D, 0x41, 0x54]
-          pattern_preview_slot:
+          pattern_save_slot:
             description: >
-              '#V' + one selector byte — select/preview stored pattern slot.
-              The selector byte is 46 + slot index (slot 0 = 0x2E '.').
-            template: [0x23, 0x56, "{selector}"]
+              '#V' + one raw slot byte — save the image just uploaded into a
+              stored pattern slot. It is the last
+              step of an upload, not a way to preview or play a slot. The app
+              writes '#V' and the slot byte as two separate writes. Its
+              factory restore waits for "OK" after the slot byte; its pattern
+              designer does not wait.
+            template: [0x23, 0x56, "{slot}"]
             parameters:
-              selector:
+              slot:
                 type: "uint8"
-                min: 46
+                min: 1
+                max: 75
+                description: >
+                  46-60 are Designer 1 positions 1-15 and 61-75 are Designer 2
+                  positions 1-15. The factory restore counts up from 1, one
+                  slot for each of its 45 bundled images. How those lower
+                  slots map to menu positions is not established.
           image_upload_start:
             description: >
               '#D' — begin pattern image upload; device must answer 'OK'
@@ -496,18 +562,21 @@ services:
         properties: ["notify"]
         notes: >
           Enable notifications via the CCC descriptor after connecting. All
-          device-originated traffic arrives here. Record map (ASCII unless
-          noted):
+          device-originated traffic arrives here. Record map:
             '&' (0x26) starts a settings/status record; the second byte
-            selects the field:
-              &M <mode> <group?> <speed> <hue?>  mode change (>=6 bytes,
-                field semantics MEDIUM — mode/group/speed/hue mapping and
-                index tables live in app UI resources)
+            selects the field. <n> is ONE RAW BYTE at offset 2, not an ASCII
+            digit; only <text> is ASCII:
+              &M <item> <group> <hue> <speed>  mode change (>=6 bytes; four
+                raw bytes: offset 2 item 1-19, offset 3 group 0-12, offset 4
+                hue 0-32, offset 5 speed 0-9; names under set_mode and
+                set_speed_hue)
               &L<n>  battery level 0-7
               &S<n>  sleep seconds        &B<n>  brightness
-              &T<0|1> POV stabilization   &P<0|1> ISO stabilization
+              &T<n>  POV stabilization 0/1  &P<n>  ISO stabilization 0/1
               &C<n>  scan speed           &X<n>  megamix speed
-              &D<n> or &D<n,m>  LED count
+              &D<n> or &D<n><n>  LED count, one or two raw bytes (byte order
+                of the two-byte form not established: the app displays only
+                the first byte)
               &A<n>  battery type         &O<n>  prop type
               &E<n>  LED type             &N<text> product ID string
               &V<text> firmware version (dotted string)
@@ -526,13 +595,13 @@ entities:
     state_characteristic: "49535343-8841-43f4-a8d4-ecbe34729bb3"
     command_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
     notes: >
-      Mode and color control. '&M' records on RX carry current
-      mode/speed/hue. There is no dedicated power on/off command in the
+      Mode and color control. '&M' records on RX carry the current item,
+      group, hue and speed, in that order, as raw bytes. There is no dedicated power on/off command in the
       observed protocol — props wake on motion/physical switch; the "off"
       equivalent is the auto-sleep timeout (set_sleep_seconds).
     commands:
       # `set_effect` is the vocabulary's name for a mode/animation picker;
-      # the command keeps its own name. It takes two values (mode and menu
+      # the command keeps its own name. It takes two values (menu group and
       # item), so a consumer that draws one-value controls will not resolve
       # it yet — but the binding now says what it IS.
       set_effect: "set_mode"
@@ -541,7 +610,7 @@ entities:
     name: "Battery Level"
     state_characteristic: "49535343-8841-43f4-a8d4-ecbe34729bb3"
     notes: >
-      '&L<n>' record, n in 0-7 (device-side battery gauge steps; query with
+      '&L' record, one raw byte 0-7 at offset 2 (device-side battery gauge steps; query with
       get_battery_level). Reported raw — a consumer should scale 0-7 to a
       percentage or show the step directly.
     commands:
@@ -551,7 +620,7 @@ helpful_urls:
   - title: "Astral Hoops"
     url: "https://astralhoops.com/"
     description: >-
-      Vendor site; sells the Atomic V AF-series hoops/wands/fans and hosts the
+      Vendor site; sells the Atomic V AF-series hoops and wands and hosts the
       firmware and pattern gallery endpoints below.
   - title: "Firmware version check (release)"
     url: "https://astralhoops.com/images/a5.ver"
@@ -584,21 +653,28 @@ helpful_urls:
     kind: "manual"
     description: >
       Vendor manual for the AF hoop, the exemplar in this spec.
-  - title: "Astral Atomic V Classic hoop manual (PDF, vendor-hosted)"
+  - title: "Astral Atomic V hoop manual (remote-control, non-AF; PDF, vendor-hosted)"
     url: "https://astralhoops.com/docs/manual-atomicv-hoop.pdf"
     kind: "manual"
     description: >
-      The remote-control Classic variant.
+      The remote-control Atomic V hoop, not the app-controlled AF series.
 
 remaining_unknowns:
   - >
     The Battery Level entity has no format block and cannot have one as the
-    schema stands: the RX characteristic is a stream of ASCII records
+    schema stands: the RX characteristic is a stream of tagged records
     (`&L<n>` for battery, `&B<n>` for brightness, `&M ...` for mode, `OK`
     acknowledgements, ...) that share one characteristic and are told apart
-    by their first two characters, and the value is a decimal digit in text
-    rather than a binary field. A flat offset table would read byte 2 of
-    whichever record arrived last. What a consumer needs is a record
-    selector (first byte `&`, second byte `L`) plus an ASCII-integer field
-    type, neither of which the format vocabulary has, so the entity keeps its
-    prose description and reads unavailable in a binding-only consumer.
+    by their first two characters. The value itself is plain: byte 2 of an
+    `&L` record is an unsigned byte 0-7. But a flat offset table would read
+    byte 2 of whichever record arrived last. What a consumer needs is a record
+    selector (first byte `&`, second byte `L`), which the format vocabulary
+    does not have, so the entity keeps its prose description and reads
+    unavailable in a binding-only consumer.
+  - >
+    The byte order of a two-byte `&D` (LED count) record. The setter is
+    big-endian, but the app only ever displays the first byte of the reply, so
+    the reply's order is not shown by the app.
+  - >
+    How pattern slots 1-45 map to the POV menu groups. Only the Designer slots
+    46-75 have a mapping the app states.

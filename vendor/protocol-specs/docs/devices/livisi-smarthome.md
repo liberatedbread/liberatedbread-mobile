@@ -55,8 +55,8 @@ already makes that possible.
 | Property | Value |
 |----------|-------|
 | Setup required | Yes |
-| Method | `wired`: Ethernet, then the controller's local web app |
-| Passphrase protection | not_applicable (Ethernet) |
+| Method | `wired`: Ethernet, then the controller's local web app. SHC 2 can also join Wi-Fi over Bluetooth LE (`ble_provisioning`) |
+| Passphrase protection | Ethernet: no Wi-Fi password involved. SHC 2 over Bluetooth LE: plaintext |
 | Confidence | Initialized API: public clients/docs; accountless lifecycle: static evidence on two exact versions, no hardware |
 
 ### Initialized controller and normal token login
@@ -158,9 +158,45 @@ behavior was not exercised and no credential example is supplied. These facts
 do not establish any button-hold timing, and the Classic window must not be
 copied to SHC 2.
 
-**Factory reset remains unknown**: no reviewed source supplies its button
-procedure, timing, or state-erasure semantics. Password recovery is not a
-factory reset and must not be used to claim one.
+### Factory reset
+
+**Do not reset a working controller casually.** A reset deletes the settings,
+and the cloud copy that used to restore them is gone. A reset SHC 1 may also
+not reach its local web app again, because a fresh one attempts an update and
+a registration with the vendor's servers first. Neither procedure below has
+been tested by this project.
+
+- **SHC 1** (vendor manual): unplug the controller. Hold the **left button**
+  below the display while plugging it back in, and keep holding for
+  10 seconds. The display shows `RESET`; the restart takes up to 2 minutes.
+- **SHC 2** (static analysis of `shca-core` 1.2.44.498): hold the button for at
+  least 10 seconds while the controller starts. The firmware does not say
+  which button it means.
+
+### Wi-Fi over Bluetooth LE (SHC 2 only)
+
+The vendor app could put an SHC 2 on Wi-Fi without a cable. This is reported
+from static analysis and has not been run. The controller advertises as `SHH `
+plus its 20-character serial. The service is
+`fe290000-4ea9-4524-95eb-fbc005aaa7a5`, and only the first group changes
+between characteristics:
+
+| Characteristic | Use |
+|---|---|
+| `fe290001` | Client name, written first |
+| `fe290002` | Status notifications; byte 1 is 0 idle, 1 in progress, 2 success, 3 failed |
+| `fe290003` | Network name |
+| `fe290004` | Network password (skip for an open network) |
+| `fe290005` | `wep`, `wpa` or `wpa2` (skip for an open network) |
+| `fe290006` | One byte: 0 disconnect, 1 connect |
+| `fe290008` | Write 1 to rescan for networks |
+| `fe290009` | End the Bluetooth session |
+
+Write 0 to `fe290006`, wait one second, write the network name, password and
+security type, then write 1 to `fe290006` and wait for status 2. The app sends
+the password as plain text. Bluetooth carries only the Wi-Fi details, so the
+local web app setup above still has to follow. The scan-result layout is in the
+YAML.
 
 **Everything is plain HTTP.** The password and token cross the LAN in clear.
 Keep the controller on a trusted network, and use a VPN rather than a port
@@ -193,9 +229,30 @@ on the WebSocket as a `StateChanged` event whose `properties` carry the same
 names, flat. Reading one capability (`GET /capability/{id}/state`) returns
 `{"<property>": {"value": …, "lastChanged": …}}`.
 
+Event frames may be interleaved with `{"hbeat":"pong"}`, the answer to an
+optional `{"hbeat":"ping"}` heartbeat. It has no `type`; skip it.
+
 The device and capability lists are JSON **arrays**, so the spec's
 `instances` mechanism cannot enumerate them yet. The spec declares the full
 command set but binds entities only for controller-level readings.
+
+## Finding the controller
+
+An SHC 2 on `shca-core` 1.2.44.498 advertises itself over SSDP as
+`urn:schemas-upnp-org:device:Basic:1` at every start. Many other devices use
+that type, so fetch the description document and accept it only when the UDN
+starts with `uuid:15e43877-be54-4524-940b-`. This comes from static analysis
+and has not been captured on a network. No announcement is known for the SHC 1;
+enter its address by hand.
+
+## Firmware updates
+
+The cloud that served updates is gone. Both generations can also take an update
+from a USB stick, and community mirrors hold packages: OS 1.914 with app
+3.1.1111.0 for the SHC 1, and app 1.2.44.498 for the SHC 2. No SHC 2 OS package
+is known. This is untested here and can brick the controller: no restore has
+been demonstrated, and one community report describes an SHC 1 stuck on
+`UPDATING`.
 
 ## Remaining unknowns
 
@@ -210,12 +267,15 @@ command set but binds entities only for controller-level readings.
 - WAN-less physical cold boot on the two held versions, especially Classic's
   NTP/update/registration/master-key sequence, and accountless behavior on any
   other firmware.
-- Physical button identity/hold timing for setup or recovery. Factory-reset
-  procedure and erasure semantics remain separate and unknown; the five-minute
+- Physical button identity/hold timing for setup or recovery. The five-minute
   Classic recovery window and SHC 2 token invalidation are established only on
   the held versions.
-- Discovery. No mDNS/SSDP announcement is documented, and clients take the
-  host by hand.
+- Factory reset: which button the SHC 2 means, and exactly what survives a
+  reset.
+- Whether the SHC 2 requires an encrypted Bluetooth link for Wi-Fi setup.
+- A network capture of the SHC 2 SSDP announcement, including the port of its
+  description document.
+- Whether either controller enforces firmware signatures.
 - LIVISI GmbH's status. It was registered 2018-12-11 at Amtsgericht Essen
   (HRB 29622). A register aggregator shows that entry deleted with a later
   Munich record, which looks like a seat move but is unconfirmed. No source

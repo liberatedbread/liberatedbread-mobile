@@ -6,7 +6,13 @@
 #         attachment; the login-free moto17 repack's contents match the protocol
 #         strings described here but its hashes differ, inner TigerTool.exe
 #         43b372a5..., so treat the cited hash as unverified)
-#         and independently confirmed by static analysis of the TuneECU tool.
+#         and independently confirmed by static analysis of TuneECU for Android 6.5,
+#         versionCode 6506 (SHA-256
+#         f724294669a3bc008d81dbb590a8c0bfa1b4ac4a223d524e040c85bc885408eb), rechecked
+#         against release 6.5.11, versionCode 6517 (SHA-256
+#         287159f0f8e00cc2f149fb7b198136990d7dbc606e7c5b37ea54cc6314f5517e): the adapter
+#         init profiles and the service-reset builder are unchanged between the two.
+#         TuneECU's Windows edition is discontinued; Android is the supported one.
 #         Two unrelated codebases build the same command with the same scaling.
 #         Derived from tool binaries, NOT yet reproduced on a bike, so these carry
 #         `verification: reported` rather than `confirmed`.
@@ -593,11 +599,19 @@ obd:
       writes: true
       verification: "reported"
     - name: "tpms_live_monitor"
-      description: "Passive listen for live TPMS pressure/temperature broadcasts (ATCRA600 + ATMA)."
+      description: "Passive listen for live TPMS pressure/temperature broadcasts, as TigerTool does it (ATCRA600 + ATMA)."
       command_class: "advanced"
       requires: ["custom_headers", "monitor_all"]
       writes: false
       verification: "reported"
+      notes: >
+        TuneECU does not use monitor-all. It sets ATE0, ATL0, ATS0, ATH1, ATAT0, ATST50,
+        ATTP6, ATCAF0, ATCFC0, ATCRA600 and then transmits a one-byte frame, 0D, repeating
+        it (a bounded number of tries) until a frame with ID 0x600 arrives and sending it
+        again after each one received. That profile sets no transmit header, so the 0D goes
+        out under the adapter's default ID. Whether the bike needs the 0D, or it only opens
+        a receive window on a periodic broadcast, is unknown. The field layout of the 0x600
+        frames is not decoded.
 
   data_identifiers:
     - did: "0xF190"

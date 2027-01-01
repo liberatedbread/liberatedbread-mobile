@@ -15,6 +15,7 @@
 | UT383BT | Light |
 | UT325F | Four thermocouples (layout only) |
 | UT372D | Rotation speed (layout only) |
+| UT381A | Light (layout only) |
 
 The first four need the BT in the name. The same models without it have no Bluetooth.
 
@@ -27,8 +28,9 @@ The first four need the BT in the name. The same models without it have no Bluet
 | Confidence | medium (from the vendor's app, not tried) |
 
 Switch the meter's Bluetooth on and connect to the device named after the model. On the
-UT325F and UT372D, hold MAX until the Bluetooth symbol flashes. No account, PIN or reset
-was found.
+UT325F and UT372D, hold MAX until the Bluetooth symbol flashes. On the UT381A, hold
+MAX/MIN while it shows live readings. No account or PIN was found. Only the UT381A's
+manual describes a reset, in its settings menu.
 
 ## Pairing
 
@@ -49,5 +51,8 @@ Service `ff12`: subscribe to `ff02`, write to `ff01`. The four BT models send 19
 
 A button is `aa bb 04 30`, a code and the same kind of sum: Hold is
 `aa bb 04 30 42 01 db`.
+
+The UT381A may need a start command, `aa bb 03 39 01 a1`, before it sends readings. The
+app always writes it.
 
 See `device-specs/devices/uni-t-environmental-meters.yaml` for the full spec.

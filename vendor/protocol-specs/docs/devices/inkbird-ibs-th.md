@@ -21,7 +21,7 @@ delisted from Google Play and all public mirrors as of 2026-08.
 
 | Property | Value |
 |----------|-------|
-| Model Number | IBS-TH1, IBS-TH2, IBS-P01B |
+| Model Number | IBS-TH1, IBS-TH1 Plus, IBS-TH2, IBS-P01B |
 | Radio | BLE 4.x (legacy advertising) |
 | Advertised name | `sps` (IBS-TH1), `tps` (IBS-TH2/P01B) |
 | Advertised service | `0000fff0-0000-1000-8000-00805f9b34fb` |
@@ -64,8 +64,13 @@ looks like a new manufacturer-data entry. Match on name + service UUID +
 
 Byte 8 is a client-routing flag, not evidence of a hardware revision. Example
 frame `fc 07 c7 12 00 c8 3d 56 06` → 20.44 °C, 48.07 %, 86 %, with the
-connected-onboarding route. Decoded humidity above 100 % marks a corrupt
-packet — drop it whole.
+connected-onboarding route.
+
+Raw humidity `0x0000`, or `0xffff` on IBS-P01B firmware 2.3.0, means no humidity
+sensor is fitted: keep the temperature and battery. Example frame
+`b8 01 ff ff 00 f4 27 32 08` → 4.40 °C, 50 %, no humidity. Any other humidity
+above 100 % marks a corrupt packet — drop it whole. The IBS-TH2 does have a
+humidity sensor, although the vendor apps hide humidity for every `tps` unit.
 
 ### BLE Services
 
@@ -87,6 +92,11 @@ meaningful compressed bytes followed immediately by the meaningful remainder
 and CRC16-Modbus only those bytes—never the notification padding. The separate
 six-byte header is `count u32le` plus CRC16 of its first four bytes.
 
+Download order: enable `fff6`, read `fff1`, then write 2, 1, 7 to `fff8` for
+temperature and 4, 3, 8 for humidity (the app skips humidity on `tps` units),
+about 500 ms apart and after each reply. To disconnect politely, write `0x06` to
+`fff9` and wait 1 s.
+
 ### Firmware update (reported, not hardware-tested)
 
 SHB accepts Intel HEX (`.hex`/`.hex16`). On the normal device, an acknowledged
@@ -100,6 +110,8 @@ and uses service `0000feb3-0000-1000-8000-00805f9b34fb`, acknowledged command
 `0000fed5-…`, no-response data `0000fed7-…`, and notify `0000fed8-…`.
 
 Firmware URLs come from `POST https://api-inkbird.com/api/bleDevice/firmware`.
+The request always names the device `engbird` and never says which model is
+asking, so match the image to the unit by hand before flashing.
 Do not infer that OTA UUIDs are advertised or that images are unsigned:
 advertisement contents and signature enforcement remain unknown.
 
@@ -107,6 +119,8 @@ Note the fff0 service is shared with the iBBQ BBQ thermometers
 (spec `device-specs/devices/ibbq-meat-thermo.yaml`), and the
 IBT/IBBQ-4BW line uses a completely different `0000ff00` ASCII-hex protocol
 (spec `device-specs/devices/inkbird-bbq-thermometer.yaml`).
+ITH-11-B / ITH-13-B / ITH-21-B sensors, and units named `IBS-Mini`, also use
+fff0 but not this protocol; the spec records the longer ITH advertisement.
 Discriminate by name + manufacturer-data length + service UUID.
 
 ## Tools Used

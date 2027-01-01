@@ -4,6 +4,18 @@ from __future__ import annotations
 
 STOPPED = bytes.fromhex("02 51 00 51 03")
 STARTING = bytes.fromhex("02 51 02 05 56 03")
+COUNTDOWN = {
+    4: bytes.fromhex("02 51 02 04 57 03"),
+    3: bytes.fromhex("02 51 02 03 50 03"),
+    2: bytes.fromhex("02 51 02 02 51 03"),
+    1: bytes.fromhex("02 51 02 01 52 03"),
+}
+# Same framing, other markers: speed range, no motorised incline, control ack.
+NON_STATUS = (
+    bytes.fromhex("02 50 02 78 08 00 22 03"),
+    bytes.fromhex("02 50 03 53 03"),
+    bytes.fromhex("02 53 01 05 57 03"),
+)
 RUNNING = bytes.fromhex("02 51 03 0d 00 20 00 09 00 03 00 00 00 53 00 26 03")
 STOPPING = bytes.fromhex("02 51 04 0a 00 21 00 09 00 03 00 00 00 54 00 20 03")
 POLL = bytes.fromhex("02 51 51 03")
@@ -40,7 +52,7 @@ def decode_frame(data: bytes) -> dict:
         "distance_km": None,
     }
     if len(data) == 6:
-        result["offset_3_raw"] = data[3]
+        result["countdown_s"] = data[3]
     if len(data) == 17:
         result.update(
             speed=data[3] * 0.1,
@@ -71,6 +83,11 @@ class StreamDecoder:
                 del self.buffer[:start]
             if len(self.buffer) < 5:
                 break
+            # The marker comes first: a 0x50 reply has 2 or 3 where a status frame
+            # has its mode, and would otherwise be given the wrong length.
+            if self.buffer[1] != 0x51:
+                del self.buffer[0]
+                continue
             length = expected_length(self.buffer[2])
             if length is None:
                 del self.buffer[0]
@@ -87,8 +104,12 @@ class StreamDecoder:
         return output
 
 
-def test_exact_mode_length_pairs_and_starting_reserved_byte() -> None:
-    assert decode_frame(STARTING)["offset_3_raw"] == 0x05
+def test_exact_mode_length_pairs_and_starting_countdown() -> None:
+    assert decode_frame(STARTING)["countdown_s"] == 5
+    for seconds, frame in COUNTDOWN.items():
+        decoded = decode_frame(frame)
+        assert (decoded["mode"], decoded["countdown_s"]) == ("starting", seconds)
+        assert decoded["speed"] == 0.0
     valid_lengths = {0: 5, 2: 6, 3: 17, 4: 17}
     for frame in (STOPPED, STARTING, RUNNING, STOPPING):
         for mode in (0, 2, 3, 4):
@@ -159,6 +180,18 @@ def test_bad_checksum_recovers_at_next_valid_frame() -> None:
     decoder = StreamDecoder()
     packets = decoder.feed(bytes(bad) + STOPPED)
     assert packets == [decode_frame(STOPPED)]
+
+
+def test_non_status_frames_are_skipped_without_stalling() -> None:
+    for frame in NON_STATUS:
+        assert checksum(frame[1:-2]) == frame[-2]
+        try:
+            decode_frame(frame)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("non-status frame decoded as status")
+        assert StreamDecoder().feed(frame + STOPPED) == [decode_frame(STOPPED)]
 
 
 def test_malformed_delimiters_modes_lengths_and_truncation() -> None:

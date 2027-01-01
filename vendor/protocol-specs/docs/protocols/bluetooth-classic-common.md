@@ -16,13 +16,14 @@ pairing vocabulary the two share is
 |---|---|---|
 | **Classic only** | BR/EDR inquiry, pair from the OS, open SPP | Brother QL-1110NWB (Bluetooth path), Classic ELM327 dongles |
 | **Dual-mode, BLE for discovery** | BLE scan finds it; the *same address* takes an RFCOMM socket for all data | Quin / Daviky pill boxes (A170, A1310) |
-| **Dual-mode, both usable** | A GATT serial pipe *and* an SPP channel carry the same protocol | OBDLink MX+ |
+| **Dual-mode, both usable** | A GATT serial pipe *and* an SPP channel carry the same protocol | Dual-mode ELM327 dongles |
 
 The distinction decides `device.protocol`. State the protocol of the link the
 **control surface** actually runs on: the pill box is `bluetooth_classic` with
 a `ble_scan` discovery method and `bluetooth_classic.ble_role: discovery_only`;
-the MX+ stays `ble` because a BLE-only phone can drive it, and its Classic side
-lives in the `bluetooth_classic` block beside the GATT services. A device
+a dongle whose GATT pipe carries the whole command set stays `ble`, because a
+BLE-only phone can drive it, and its Classic side lives in the
+`bluetooth_classic` block beside the GATT services. A device
 whose Classic side is only audio (a smartwatch with A2DP) is `ble` and says
 `ble_role: primary_control`.
 
@@ -256,7 +257,7 @@ gets a placeholder.
   first `bluetooth_classic` spec
 - [OBD-II Bluetooth Adapters](../devices/obd2-bluetooth-adapter.md) — Classic SPP
   dongles with a fixed PIN, beside their BLE cousins
-- [OBDLink MX+](../devices/obdlink-mx-plus.md) — dual-mode with both links usable,
-  iAP2 for iOS
+- [OBDLink MX+](../devices/obdlink-mx-plus.md) — Classic SPP, with iAP2
+  for iOS; the vendor manuals describe no BLE link
 - [Brother QL-1110NWB](../devices/brother-ql-1110nwb.md) — a LAN printer whose
   Bluetooth path is Classic SPP after a button press

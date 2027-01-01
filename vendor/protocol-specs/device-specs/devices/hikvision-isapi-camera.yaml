@@ -4,6 +4,14 @@
 #
 # Sources (all public; clean-room — derived facts only):
 #   - maciej-or/hikvision_next (HA integration); hikvisionapi (PyPI).
+#   - Hikvision "Intelligent Security API (General Application) Developer
+#     Guide", 2019 edition: a vendor document, read from the third-party mirror
+#     in loozhengyuan/hikvision-sdk (resources/isapi.pdf). Section numbers below
+#     are this guide's.
+#   - Hikvision network camera user manuals UD15501B-C (firmware 5.5.90) and
+#     UD21022B-E (firmware 5.5.111).
+#   - Static analysis of the vendor's mobile app, for the activation byte
+#     layout the guide leaves out.
 
 device:
   name: "Hikvision IP Camera / NVR (ISAPI)"
@@ -14,7 +22,9 @@ device:
     notes: >
       Not driven against hardware by this project. The ISAPI paths, the RTSP
       channel URL, ports and auth are from maciej-or/hikvision_next and the
-      hikvisionapi PyPI client.
+      hikvisionapi PyPI client. Activation, factory reset, reboot and firmware
+      upload are from Hikvision's 2019 ISAPI guide and camera manuals, with the
+      activation byte layout from static analysis of the vendor app.
   protocol: "wifi"
   category: "camera"
   pictogram: "ip-camera"
@@ -24,7 +34,11 @@ device:
     controllable locally with no Hik-Connect cloud (relevant given Hikvision's
     US NDAA restrictions).
 
-    PORTS: HTTP 80 (default), RTSP 554. AUTH: Basic and Digest.
+    PORTS (factory defaults, every one changeable in the camera's port
+    settings): HTTP 80, RTSP 554, HTTPS 443, server port 8000 (the port
+    Hikvision's client software logs in on), WebSocket 7681, WebSockets 7682.
+    The manual documents 443 for the web interface; ISAPI over it is not
+    established here. AUTH: Basic and Digest.
 
     ISAPI (REST/XML over HTTP, resources under /ISAPI/...):
       /ISAPI/System/deviceInfo                          device info
@@ -96,8 +110,17 @@ device:
     confidence: "low"
     notes: >
       The camera is activated with a strong admin password on first use (via SADP
-      or the web UI); local ISAPI over Digest thereafter, no cloud. Provisioning
-      wire steps are not documented here.
+      or the web UI); local ISAPI over Digest thereafter, no cloud.
+
+      The documented factory address is 192.168.1.64, so a new camera is
+      reached from a computer on that subnet. A camera that ships with DHCP on
+      is not there; find it with SADP instead.
+
+      A client can also activate the camera itself: POST an RSA public key to
+      /ISAPI/Security/challenge, recover an AES key from the reply, and PUT the
+      encrypted password to /ISAPI/System/activate. The bytes are in
+      protocol_details.activation. Nobody here has run it, and the vendor guide
+      and the vendor app disagree on one step of the encryption.
     methods:
       - type: "device_ui"
         verified: false
@@ -115,7 +138,9 @@ device:
       effect: >
         Clears config and the admin password, returning the camera to the
         unactivated state. Performed by holding the reset button; the hold time is
-        model-specific.
+        model-specific. The web page's Default action and ISAPI's factoryReset
+        also return every parameter to its default, but the vendor documents
+        do not say that they leave the camera unactivated.
       procedures:
         - name: "Reset button hold"
           verified: false
@@ -124,6 +149,25 @@ device:
             - action: "Hold the camera's reset button until it reboots into the unactivated state."
               actor: "user"
               expect: "The camera returns to first-boot (requires re-activation)."
+        - name: "Default, in the camera's web page"
+          verified: false
+          basis: "Hikvision camera manual UD21022B-E, section 9.7 (Restore and Default); not replayed here."
+          power_state: "on"
+          description: >
+            Needs a working admin login, so it does not recover a forgotten
+            password. Default resets every parameter, the IP address included,
+            so look for the camera again afterwards. Restore, beside it, is the
+            milder choice: it keeps user accounts and IP settings (and, on the
+            newer manual, the video format). The closest ISAPI calls are the two
+            factoryReset entries in http_endpoints.
+          steps:
+            - action: "Log in to the camera's web page as admin."
+              actor: "user"
+            - action: "Open Configuration > System > Maintenance > Upgrade & Maintenance."
+              actor: "user"
+            - action: "Click Default."
+              actor: "user"
+              expect: "All parameters return to the factory default."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -136,7 +180,9 @@ device:
       issued_to_client: []
       notes: >
         Local control uses the camera's admin credential over Basic/Digest.
-        Activation/onboarding is via SADP/web UI and not documented here.
+        Activation is via SADP, the web UI, or the ISAPI exchange in
+        protocol_details.activation, which encrypts the new admin password with
+        an AES key the camera sends under the client's RSA public key.
   pairing:
     required: true
     confidence: "medium"
@@ -162,8 +208,10 @@ device:
         The count varies by firmware: a Hikvision bulletin gives five, and
         older manuals seven for admin and five for other users. Stop on the
         first 401 rather than retrying, then wait the 30 minutes, connect from
-        another address, or reboot the camera. The lock and its count can be
-        changed in the camera's security settings.
+        another address, or reboot the camera. The lock, its count and, on
+        newer firmware (manual for 5.5.111), its duration can be changed in the
+        camera's security settings, so 30 minutes is the usual value and not a
+        fixed one.
       notes: >
         Many clients may be logged in at once. The limit that bites is the
         number of concurrent streams the camera will serve, not authorisation.
@@ -177,8 +225,9 @@ device:
         client; changing a shared password cuts off everyone who used it.
         ONVIF users are a separate list on Hikvision firmware, and ONVIF
         itself is off by default, so an ONVIF client needs its own account
-        there. A forgotten admin password needs the reset in
-        setup.factory_reset, which returns the camera to the inactive state.
+        there. A forgotten admin password needs the
+        reset-button procedure in setup.factory_reset, which returns the camera
+        to the inactive state; the software resets need the admin login.
     enter_pairing_mode:
       required: false
     notes: >
@@ -224,6 +273,146 @@ http_endpoints:
     path: "/ISAPI/Event/notification/alertStream"
     name: "Event stream"
     description: "Long-lived multipart event stream (motion, tamper, line-crossing, etc.)."
+  - method: "POST"
+    path: "/ISAPI/Security/challenge"
+    name: "Activation challenge"
+    description: >
+      First half of activating a new camera (guide sections 5.1.1 and 15.7.8;
+      untested). Sends the client's RSA-1024 public key; the reply carries a
+      random string encrypted to it. The vendor app sends no login. Encoding
+      in protocol_details.activation.
+    request_body:
+      content_type: "application/xml"
+      fields:
+        - name: "key"
+          type: "string"
+          required: true
+          description: "PublicKey/key: Base64 of the 256 lowercase hex characters of the 128-byte RSA modulus. Not a DER or PEM key."
+      example: |
+        <PublicKey version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+          <key>{base64 of the modulus as hex text}</key>
+        </PublicKey>
+    response_body:
+      content_type: "application/xml"
+      fields:
+        - name: "key"
+          type: "string"
+          description: "Challenge/key: Base64 of hex text; the bytes it spells are the RSA ciphertext of the random string."
+      example: |
+        <Challenge version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+          <key>{base64 of the RSA ciphertext as hex text}</key>
+        </Challenge>
+  - method: "PUT"
+    path: "/ISAPI/System/activate"
+    name: "Activate"
+    description: >
+      Second half of activating a new camera (guide sections 5.1.1 and
+      15.10.3; untested): sets the first admin password. Replies with a
+      ResponseStatus document; the vendor app takes subStatusCode "ok" as
+      success and "riskPassword" as a refused password.
+    request_body:
+      content_type: "application/xml"
+      fields:
+        - name: "password"
+          type: "string"
+          required: true
+          description: "ActivateInfo/password: Base64 of the ciphertext written as lowercase hex, built as in protocol_details.activation."
+      example: |
+        <ActivateInfo version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+          <password>{base64 of the AES ciphertext as hex text}</password>
+        </ActivateInfo>
+  - method: "PUT"
+    path: "/ISAPI/System/reboot"
+    name: "Reboot"
+    description: >
+      Reboots the device. No request body; replies with a ResponseStatus
+      document. Needs the admin login. Guide section 15.10.160; untested.
+  - method: "PUT"
+    path: "/ISAPI/System/factoryReset?mode=full"
+    name: "Factory reset (everything)"
+    description: >
+      Restores every device parameter to its default. "full" is also what the
+      device does when mode is left out. No request body; replies with a
+      ResponseStatus document. Guide section 15.10.29; untested. The guide's
+      third mode, "part", is spelled out only for facial recognition
+      terminals, so do not offer it for a camera.
+    advanced: true
+    advanced_reason: >
+      Erases the camera's whole configuration, network settings included, and
+      cannot be undone; the camera may come back at another address. Export the
+      configuration from the web page first, and be ready to find the camera
+      with SADP and set it up again.
+  - method: "PUT"
+    path: "/ISAPI/System/factoryReset?mode=basic"
+    name: "Factory reset (keep network and users)"
+    description: >
+      Restores device parameters to their defaults except the network and user
+      parameters. No request body; replies with a ResponseStatus document.
+      Guide section 15.10.29; untested.
+    advanced: true
+    advanced_reason: >
+      Erases image, recording and event settings and cannot be undone. The
+      documentation says network settings and user accounts are kept, so the
+      camera should stay reachable. Export the configuration from the web page
+      first so it can be restored.
+  - method: "PUT"
+    path: "/ISAPI/System/updateFirmware"
+    name: "Upload firmware"
+    description: >
+      Installs a firmware package. PUT takes the raw file as the body; POST to
+      the same path takes multipart/form-data with the file in a part named
+      "updateFile". Replies with a ResponseStatus document, and the device then
+      reboots by itself. Documented failure reasons: "upgrading" (an upgrade is
+      already running), "badFlash" (flash error), "badLanguage" (the package's
+      language does not match). Guide section 15.10.193; untested. The same
+      upload is in the web page under Configuration > System > Maintenance >
+      Upgrade & Maintenance. Only Hikvision's own packages are documented:
+      whether the device checks a signature or accepts an older version is
+      unknown, as is which models take this endpoint.
+    request_body:
+      content_type: "application/octet-stream"
+    advanced: true
+    advanced_reason: >
+      Replaces the camera's firmware. A package for another model or region, or
+      losing power during the write, can leave the camera unable to boot. Use
+      the exact package for this model, keep the power on until it has rebooted,
+      and have the vendor's recovery route for the model in hand first. No
+      recovery procedure is documented here.
+
+protocol_details:
+  activation:
+    verification: "reported"
+    basis: >
+      The exchange, the RSA-1024 and AES-128-CBC choice, and the plaintext layout
+      are from Hikvision's 2019 ISAPI guide, section 5.1.1. The guide does not
+      give the IV, the padding, the hex layers around the ciphertexts or how
+      the random string becomes a key; those are from static analysis of the
+      vendor app, which runs this against a camera at a local HTTP address
+      during setup. Not tried on a camera.
+    namespace: "http://www.isapi.org/ver20/XMLSchema"
+    steps:
+      - "Generate an RSA-1024 key pair. Only the modulus is sent, so use the usual public exponent, 65537."
+      - "Write the 128-byte modulus, big-endian and without a leading zero byte, as 256 lowercase hex characters; Base64 that text."
+      - "POST it as PublicKey/key to /ISAPI/Security/challenge."
+      - "Base64-decode Challenge/key to hex text, turn the hex into bytes, and decrypt them with the private key (RSA PKCS#1 v1.5)."
+      - "The result, called random below, is itself hex text. The bytes it spells are the AES-128 key (32 characters, 16 bytes)."
+      - "Take two 16-byte plaintext blocks: the first 16 characters of random as ASCII text, and the password as UTF-8 padded with zero bytes to 16. The app cannot take a longer password."
+      - "Encrypt with AES-128-CBC, IV of 16 zero bytes, no padding scheme, chained in one of the two ways under chaining."
+      - "Write the 32 ciphertext bytes as 64 lowercase hex characters, Base64 that text, and PUT it as ActivateInfo/password to /ISAPI/System/activate."
+    chaining:
+      notes: >
+        The two sources disagree and which one a camera accepts is unknown. The
+        first ciphertext block is the same either way; the second differs.
+      vendor_guide: "Both blocks are one CBC message, so the second is chained to the first."
+      vendor_app: "Each block is encrypted separately from the zero IV, and the two ciphertexts are joined."
+    test_vector:
+      notes: "Computed from the steps above with made-up inputs; not captured from a camera."
+      random: "00112233445566778899aabbccddeeff"
+      password: "Abc12345"
+      ciphertext_hex_vendor_guide: "d6ab68138dc8836ecfe2a9f83b7910b17d1b52c05119f9464eee8970080023e2"
+      ciphertext_hex_vendor_app: "d6ab68138dc8836ecfe2a9f83b7910b1bace0952a23108218603d43ffda0fdfd"
+      activate_password_vendor_guide: "ZDZhYjY4MTM4ZGM4ODM2ZWNmZTJhOWY4M2I3OTEwYjE3ZDFiNTJjMDUxMTlmOTQ2NGVlZTg5NzAwODAwMjNlMg=="
+      activate_password_vendor_app: "ZDZhYjY4MTM4ZGM4ODM2ZWNmZTJhOWY4M2I3OTEwYjFiYWNlMDk1MmEyMzEwODIxODYwM2Q0M2ZmZGEwZmRmZA=="
 
 helpful_urls:
   - title: "maciej-or/hikvision_next"

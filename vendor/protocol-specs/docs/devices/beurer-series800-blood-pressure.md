@@ -1,4 +1,4 @@
-# Beurer Series 800 (Premium 800 / BM92) Blood Pressure Monitor
+# Beurer Premium 800 (BM92) Blood Pressure Monitor
 
 > **Status**: Research
 > **Protocol**: BLE
@@ -7,11 +7,15 @@
 
 ## Overview
 
-The Beurer "Series 800" — sold as the "Premium 800", model **BM92** — is an
+The Beurer "Premium 800", model **BM92**, is an
 upper-arm Bluetooth blood-pressure monitor with voice output, a 2-user ×
 120-reading memory, WHO risk classification, and cuff-position and arrhythmia
 indicators. It belongs to Beurer's HealthManager family and pairs with the
 "beurer HealthManager Pro" app (`com.beurer.healthmanager`).
+
+!!! note "Looking for the Series 800?"
+    The US "Series 800" is the **BM69W**: see [Beurer BM69](beurer-bm69-blood-pressure.md).
+    This page once used that name for the BM92, and its address still does.
 
 !!! warning "Medical device"
     Readings synced through this spec are a personal log, not a clinical
@@ -23,22 +27,25 @@ indicators. It belongs to Beurer's HealthManager family and pairs with the
 The good news up front: the BM92 implements the **standard Bluetooth SIG Blood
 Pressure Profile**, so there is no proprietary command protocol to liberate —
 any generic BLE BP-profile client can read it, and the vendor cloud is optional
-account sync, not a dependency. What this spec adds on top of the published
-profile is the set of **Beurer quirks** in the record format (big-endian
-SFLOATs, a kPa unit flag, appended user-slot and status bytes) recovered from
-the vendor apps and corroborated by community work on the sister BM85.
+account sync, not a dependency.
+
+!!! warning "Corrected: the byte order"
+    Earlier versions of this spec said Beurer sends every pressure big-endian.
+    That was wrong. The record is little-endian, as the standard says. Only the
+    pulse is swapped, and only on the BM85 and BM59 family. A client built from
+    the old version reads a BM92 wrongly. The status byte is at 17, not 18.
 
 ## Hardware
 
 | Property | Value |
 |----------|-------|
-| Model Number | BM92 (US "Series 800" / "Premium 800"); wrist sister BC54W advertises as `PREMIUM800W` |
+| Model Number | BM92 (US "Premium 800"); wrist sister BC54W advertises as `PREMIUM800W` |
 | Category / hierarchy | `health` + `["measurement", "health", "blood_pressure"]` |
 | Manufacturer | Beurer GmbH |
 | Companion app | beurer HealthManager Pro (`com.beurer.healthmanager`); no account required for local use |
 | Chipset | Unknown (no teardown/FCC detail retrieved) |
 | Radio | BLE only — no WiFi |
-| FCC ID | Unknown — device.report lists a filing dated 2023-08-30 but is bot-blocked; the printed manual should carry it |
+| FCC ID | Unknown — device.report lists a filing dated 2023-08-30 but is bot-blocked, and the 2023 US manual prints none; needs a device-label photo |
 | BLE name | `PREMIUM800` |
 
 ## Initial Setup
@@ -52,14 +59,13 @@ transfers the saved result.
 | Setup required | No |
 | Method | `ble_direct` |
 | Advertised name | `PREMIUM800` (BM92), `PREMIUM800W` (BC54W) |
-| Passphrase protection | not_applicable (no WiFi, no PIN found in app code) |
+| Passphrase protection | not_applicable (no WiFi, no app-level PIN; the OS may ask for a passkey) |
 | Confidence | medium (app analysis and vendor manual; not replayed against hardware) |
 
-The app requests OS bonding and carries no PIN of its
-own. Beurer's manuals for sibling HealthManager Pro monitors (BM 96, BM 54)
-have the monitor show a PIN on its display at first connection, entered on the
-phone — so expect an OS passkey prompt (six digits on the BM 54). Unconfirmed
-for the BM92 until someone pairs one.
+The app does not ask for a bond itself and carries no PIN. Beurer's manuals for
+sibling monitors (BM 96, BM 54) have the monitor show a PIN at first connection,
+entered on the phone, so a passkey prompt is possible. Unconfirmed for the BM92:
+its own manual mentions no PIN, passkey or pairing code.
 
 The BM92-specific manual workflow is:
 
@@ -72,12 +78,12 @@ The BM92-specific manual workflow is:
    valid date/time before taking offline measurements.
 3. Select user memory **1** or **2** with the User button, then inflate the
    cuff and take a measurement. The result saves automatically.
-4. With HealthManager Pro or another BLE client ready, connect and bond when
+4. With HealthManager Pro or another BLE client ready, connect when
    the monitor advertises for its automatic transfer. Do not power it off
-   during transfer.
-5. Write standard Current Time (`0x2A2B` on service `0x1805`) so subsequent
-   records carry correct timestamps.
-6. Enable **indications** on `0x2A35` (CCCD write of `0x0002`) and collect
+   during transfer. `Er7` on the display means the data could not be sent:
+   enable Bluetooth on the phone and start the app. The monitor switches
+   itself off after one minute without a button press.
+5. Enable **indications** on `0x2A35` (CCCD write of `0x0002`) and collect
    saved records, parsing them per the format below.
 
 This is **post-measurement saved-record transfer**, not app-controlled cuff
@@ -87,10 +93,15 @@ record; use the Pro reconnect/transfer prompt or take a new measurement until
 a capture establishes other behavior. Measurements still work without the
 phone and remain in the two 120-entry user memories.
 
-**Factory reset**: unknown. Neither app contains a BP-monitor reset procedure
-and no hardware was available. Check the printed manual; do not guess a button
-sequence. A reset would presumably clear the measurement memory and user
-configuration.
+**Factory reset** (from the 2023 US manual; not verified on hardware): with the
+monitor on, press **MEMORY** (`AVG` flashes), press an arrow button to reach
+the morning average, then hold **both arrow buttons for 15 seconds** until `CL`
+appears. This erases every saved reading and restores the default settings. The
+manual does not say whether Bluetooth bonds are cleared.
+
+**Clearing one user's readings**: with the monitor on and that user selected,
+press **MEMORY**, then hold both arrow buttons for **5 seconds** until `CL 0_`
+appears.
 
 **Rebinding to a new phone**: just pair from the new phone. There is no network
 credential to move. If the device stops accepting new bonds, remove the
@@ -104,7 +115,6 @@ not yet confirmed on this device).
 | UUID | Name | Description |
 |------|------|-------------|
 | `0x1810` | Blood Pressure | Standard SIG service; the entire measurement surface |
-| `0x1805` | Current Time | Clock sync via `0x2A2B` write (standard 10-byte CTS format) |
 | `0x180A` | Device Information | Model `0x2A24`, firmware `0x2A26`, hardware `0x2A27` |
 | `0x180F` | Battery | Standard level `0x2A19` (0–100 %) |
 
@@ -114,50 +124,34 @@ Characteristics of interest:
 |------|------|-----------|-------|
 | `0x2A35` | Blood Pressure Measurement | indicate | Record stream; enable via CCCD |
 | `0x2A49` | Blood Pressure Feature | read | Listed for the family; **presence on BM92 unverified** |
-| `0x2A2B` | Current Time | write | Standard CTS write |
 
 ### Record format (`0x2A35` indication payload)
 
-IEEE-11073-style, with Beurer quirks (from the classic app's BM85-family
-parser, corroborated by smurfix/ble-stuff):
+The standard record, little-endian. The offsets are the fixed ones the vendor app
+reads; they hold when flags bits 1 to 4 are all set.
 
 | Offset | Length | Description |
 |--------|--------|-------------|
-| 0 | 1 | Flags: bit0 = values in kPa (multiply by 7.50061683 → mmHg); bit1 = timestamp present |
-| 1–2 | 2 | Systolic, SFLOAT **big-endian** (quirk — swap bytes before decoding) |
-| 3–4 | 2 | Diastolic, SFLOAT big-endian |
-| 5–6 | 2 | Mean arterial pressure, SFLOAT big-endian |
-| 7–8 | 2 | Year, **little-endian** uint16 (only if flag bit1) |
+| 0 | 1 | Flags: bit0 = kPa (multiply by 7.50061683 for mmHg); bit1 time, bit2 pulse, bit3 user, bit4 status present |
+| 1–2 | 2 | Systolic, SFLOAT |
+| 3–4 | 2 | Diastolic, SFLOAT |
+| 5–6 | 2 | Mean arterial pressure, SFLOAT |
+| 7–8 | 2 | Year, uint16 |
 | 9–13 | 5 | Month, day, hour, minute, second |
-| 14–15 | 2 | Pulse, SFLOAT big-endian (high byte observed zero) |
+| 14–15 | 2 | Pulse, SFLOAT |
 | 16 | 1 | User slot (which of the 2 memories) |
-| 17 | 1 | Unused in the BM85 layout |
-| 18 | 1 | Status: bit2 (0x04) = irregular heartbeat; bits 6–7 = resting (HSD) indicator (00 = insufficient rest, 01 = sufficient) |
+| 17–18 | 2 | Status: bit2 (0x04) = irregular heartbeat |
 
-**Unverified for BM92 specifically**: the Pro app's measurement model also
-tracks afib and triple-measurement flags, so BM92-era firmware may use extra
-status bits or append bytes past 19. One btsnoop capture of a sync settles
-this — it is the top open question.
+This comes from the app's decoder. No BM92 record has been captured.
 
 ### Commands
 
-#### Command: Set Current Time
+None. The vendor app writes a clock to some models (BM59, BM48, Elite 900) but
+not this one, so set the date and time on the monitor. The app also runs a
+[Current Time server on the phone](beurer-bm69-blood-pressure.md#which-way-round);
+whether the BM92 uses it is unknown.
 
-Write to `0x2A2B` (CTS), standard format:
-
-| Offset | Length | Description |
-|--------|--------|-------------|
-| 0–1 | 2 | Year, little-endian uint16 |
-| 2 | 1 | Month (1–12) |
-| 3 | 1 | Day (1–31) |
-| 4 | 1 | Hour (0–23) |
-| 5 | 1 | Minute |
-| 6 | 1 | Second |
-| 7 | 1 | Day of week (1=Mon…7=Sun, 0=unknown) |
-| 8 | 1 | Fractions (1/256 s; 0 is fine) |
-| 9 | 1 | Adjust reason bitmask (0x01 = manual update) |
-
-There is no other command surface: no OTA path exists for the BM92 in either
+No OTA path exists for the BM92 in either
 app (firmware update support exists only for the BF880/BF980/BF990 WiFi
 scales).
 
@@ -172,9 +166,9 @@ in the app, which itself works fully without registration.
 
 Practical guidance:
 
-- Use a BLE Blood Pressure Profile client with the Beurer parser above. In
-  Home Assistant, an ESPHome Bluetooth proxy plus a parser for the big-endian
-  SFLOATs and kPa flag is the likely route, but this spec remains untested on
+- Use a BLE Blood Pressure Profile client with the record format above. In
+  Home Assistant, an ESPHome Bluetooth proxy plus a parser for the SFLOATs and
+  kPa flag is the likely route, but this spec remains untested on
   a BM92 and has no dedicated HA integration yet.
 - Blocking or DNS-redirecting `hmpro*.connect.beurer.com` and
   `sync.connect-beurer.com` does not impair local BLE operation, if you want
@@ -185,7 +179,7 @@ Practical guidance:
 
 ## Tools Used
 
-- [x] Static analysis of both vendor apps (Pro 1.17.2, classic 2.17)
+- [x] Static analysis of both vendor apps (Pro 1.17.2 and 1.22.0, classic 2.17)
 - [x] Live HTTPS probes of the cloud endpoints (2026-08-18)
 - [x] US BM92 manual and Pro workflow review (2026-11-07)
 - [ ] No BM92 packet capture yet — bonding type, 0x2A49 presence, exact

@@ -26,16 +26,20 @@ page still works with the servers gone.
 The machine-readable spec is
 [`device-specs/devices/boosted-boards.yaml`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/boosted-boards.yaml).
 Every fact in it is `verification: reported`. The characteristics, value
-layouts and writes come from static analysis of the final Android release
-of the vendor app (1.4.5, December 2019). Two placements are backed by
-owners reading real hardware with a generic BLE explorer, as reported in the
+layouts (except the power characteristic's) and writes come from static
+analysis of the final Android release of the vendor app (1.4.5, December
+2019). Two placements are backed by owners reading real hardware with a
+generic BLE explorer, as reported in the
 [Forever Boosted FAQ](https://foreverboosted.co/faq): the Device Information
-service and the battery service UUID. Nobody on this project has connected
-to a board.
+service and the battery service UUID. The community project
+`d0nt-car3/boosted-rev-ble` adds live findings from one Rev on firmware
+3.1.3. Nobody on this project has connected to a board.
 
 !!! danger "A ride-mode write changes a moving vehicle"
     These boards reach about 38 km/h. A ride-mode write changes acceleration
-    and top speed the moment it lands. The spec documents only what the
+    and top speed, so treat it as immediate. One community project reports
+    that its Rev held the change until the motor had fully stopped. How
+    the boards behave is not recorded. The spec documents only what the
     vendor app did, which is picking one of the firmware's own modes. Send it only with the board stopped and nobody on it.
     Speed-cap changes, battery limits and the firmware-flashing protocol are
     deliberately left out.
@@ -146,9 +150,9 @@ a generic module service that unrelated products also carry.
 
 | UUID | Name | Placement evidence |
 |------|------|-------------|
-| `7dc55a86-c61f-11e5-9912-ba0be0483c18` | Vehicle service | Advertised. The `7dc5…` characteristics share its base, so placement is probable |
-| `65a8eaa8-c61f-11e5-9912-ba0be0483c18` | Battery service | Owners' own reads with a BLE explorer (community FAQ) |
-| `ea32b817-d410-42e2-848a-1218201468fc` | Lights service | Inferred from the shared base |
+| `7dc55a86-c61f-11e5-9912-ba0be0483c18` | Vehicle service | Advertised. Speed, odometer, power, mode and units are reported here on a Rev. The rest, and all of them on boards, are assumed from the shared base |
+| `65a8eaa8-c61f-11e5-9912-ba0be0483c18` | Battery service | Owners' own reads with a BLE explorer (community FAQ). Battery percent and charging are also reported here on a Rev |
+| `ea32b817-d410-42e2-848a-1218201468fc` | Lights service | Lights status is reported here on a Rev. The rest is inferred from the shared base |
 | `0000180a-0000-1000-8000-00805f9b34fb` | Device Information | Owners' own reads (Firmware Revision String) |
 | `da2b84f1-6279-48de-bdc0-afbea0226079` | BlueRadios BRSP (1st gen) | Identification only |
 
@@ -167,7 +171,7 @@ All values are little-endian.
 | `7dc55f22-…` vehicle_mode | read, write, notify | u8 | 0 Beginner, 1 Eco, 2 Expert, 3 Pro, 4 Hyper. The app shows these as 1–5, and any other value as Eco |
 | `7dc56594-…` vehicle_odometer | read, notify | u32 LE | Lifetime count × per-model factor = miles |
 | `7dc56b34-…` vehicle_speed | read, notify | s16 LE | Count × per-model factor = mph. Negative values are shown as 0 |
-| `7dc56bfc-…` vehicle_power | unknown | unknown | Known to the app, never read |
+| `7dc56bfc-…` vehicle_power | read, notify (Rev) | 16-bit LE, signedness unresolved (Rev) | Raw motor effort with no known unit, not watts or percent. Reported on a Rev by a community project. The app never reads it, and boards are unknown |
 | `7dc5c19d-…` vehicle_units | read, write | u8 | 0 US (mi, mph), 1 metric (km, km/h). Meaningful on the Rev's display |
 | `7dc5c201-…` motor_driver_serial | read | bytes | Shown by the app as uppercase hex |
 | `7dc5c202-…` motor_driver_firmware | read | 3 × u8 | Printed as byte0.byte1.byte2 |
@@ -185,6 +189,12 @@ All values are little-endian.
 The Plus/Stealth odometer factor is 1.0625 times the others, the ratio of
 85 mm to 80 mm wheels. That points to a wheel-rotation count, but it is an
 inference.
+
+The community Rev project decodes the Rev odometer with 3.6128e-5 mi per
+count, 17.2 times smaller than the app's Rev factor. In the app that number
+is the board factor, and the project reports checking only that the count
+goes up. The spec keeps the app's Rev factor. Neither has been checked
+against a known distance.
 
 Worked examples, which the spec carries as test vectors:
 
@@ -235,8 +245,8 @@ no checksum.
 
 | Command | Characteristic | Bytes | Notes |
 |---|---|---|---|
-| `set_ride_mode` | `7dc55f22-…` | `[mode]`, 0–4 | Only indices below `modes_count`, only while stationary. Read first to be able to undo |
-| `set_units` | `7dc5c19d-…` | `[0]` US / `[1]` metric | |
+| `set_ride_mode` | `7dc55f22-…` | `[mode]`, 0–4 | Only indices below `modes_count`, only while stationary. Read first to be able to undo. The Rev has three modes (0–2). On one Rev the change is reported to wait until the motor stops and to survive power cycles |
+| `set_units` | `7dc5c19d-…` | `[0]` US / `[1]` metric | Reported to switch a Rev's display live |
 | `rename_vehicle` | `7dc5bb39-…` | raw UTF-8, no terminator | Must not be blank. Maximum length not recorded |
 | `set_lights_power` | `ea32dcac-…` | `[0]` / `[1]` | The remote's double press also switches the lights. That it is the same state is an inference |
 | `set_lights_startup` | `ea32b761-…` | `[0]` / `[1]` | |
@@ -289,7 +299,10 @@ of text ending in CR, and replies arrive as notifications ending in CRLF.
 One of them is a version query, `ALLFW`. From ESC firmware v1.5.0 the app
 frames its writes. From v1.6.0 it must first read a challenge from
 `58856524-0065-11e6-8d22-5e5517507c66`, send it with the board ID to
-Boosted's servers, and write the answer back. Those servers are gone. The
+Boosted's servers, and write the answer back. Those servers are gone. On a
+Rev the challenge is reported as 16 random bytes that change on every read.
+The locked channel accepts writes but never replies. Mode, telemetry and
+lights do not need it. The
 framing and the bootloader frames are **deliberately not documented** here.
 A half-flashed ESC is a board nobody can ride.
 
@@ -321,17 +334,20 @@ cycled with three presses of the remote's button.
 
 ## Remaining unknowns
 
-- Nothing has been checked on hardware. That includes the generation
-  mapping, the Rev's advertised services (the app's scan filters imply it
-  advertises `7dc55a86` too) and the parent services of the vehicle, lights
-  and serial characteristics.
+- This project has checked nothing on hardware. Still open are the
+  generation mapping, the Rev's advertised services (the app's scan filters
+  imply it advertises `7dc55a86` too), the parent services of the vehicle
+  and lights characteristics on boards (and of those not yet placed on a
+  Rev), and the serial pair's service.
+- The Rev's odometer scale, which has not been checked against a known
+  distance.
 - The pairing association model, whether the board enforces the bond, how
   many bonds it keeps, and how long the pairing window lasts.
 - The unit of the capacity count, the lengths of the serial and pack ID
   values, the maximum board-name length, and whether a rename changes the
   advertised name.
-- The layout of `7dc56bfc` (power), whether boards expose `7dc5c19d`
-  (units), and which boards expose the lights characteristics.
+- The signedness and unit of `7dc56bfc` (power), whether boards expose it
+  or `7dc5c19d` (units), and which boards expose the lights characteristics.
 - The 1st-gen BRSP payload, the serial-pipe framing and the bootloader
   protocol are unmapped, the last two on purpose.
 
@@ -369,3 +385,5 @@ cycled with three presses of the remote's button.
 
 - Initial spec: static analysis of the vendor app, archived vendor support
   pages and the owner community's FAQ. No hardware was used.
+- Rev findings: the `d0nt-car3/boosted-rev-ble` community project (one Rev,
+  firmware 3.1.3).

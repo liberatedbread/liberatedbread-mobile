@@ -8,8 +8,8 @@
 ## Overview
 
 Govee's plain-RGB light family: bulbs (H6071/H6075, H6085/H6086/H6089,
-H60A0), non-segmented strips (H6110, H614B/H614E, H6159, H6160, H6178), car
-lights (H6114, H6118, H6194) and assorted older strips. All speak the
+H60A0), non-segmented strips (H6110, H6121, H613A-F, H614A/H614B/H614E,
+H615A-E, H6159, H6160, H6178), car lights (H6114, H6118, H6194) and assorted older strips. All speak the
 shared Govee 20-byte BLE protocol on service `00010203-…-1910`,
 characteristic `…2b11` (write and notify on the same characteristic).
 "Classic" means colour is whole-device only — there are no per-segment
@@ -27,8 +27,8 @@ Machine-readable spec: `device-specs/devices/govee-rgb-light.yaml`.
 
 | Property | Value |
 |----------|-------|
-| Model Number | ~30 SKUs; see `device.variants` in the spec for the per-model list |
-| Radio | BLE; many members (H6085/H6086/H6089 bulbs, H61xx strips) are WiFi+BLE |
+| Model Number | ~45 SKUs; see `device.variants` in the spec for the per-model list |
+| Radio | BLE; many members (H6085/H6086/H6089 bulbs, H61xx strips) are WiFi+BLE. Per FCC filings, H6121 and H615A-D are BLE + 2.4 GHz Wi-Fi and H613A-F are BLE only |
 | Advertised name | `GVH6…`/`GVH7…` (modern), `ihoment_H6…`/`ihoment_H7…` (legacy), `Govee_H…`, `Minger_H…` — both sku ranges this spec covers, in each of the four name forms (low confidence per form) |
 | Advertised service | `00010203-0405-0607-0809-0a0b0c0d1910` (presence in the ADV packet varies by model, unverified for most) |
 | Manufacturer company ID | `0xEC88` (60552), or `0x88XX` when a version byte leads the payload — match `88 EC` at offset 0 or 1. goodsType (2 bytes BE after the company bytes) distinguishes BLE-first models (57=H6071, 67=H6075, 188=H60A0, …); WiFi-first models carry generic values there and are named by the local name |
@@ -92,7 +92,7 @@ detail notifies cover light status, battery and music.
 | `33 01 01 00×16 33` / `33 01 00 00×16 32` | Power on / off |
 | `33 04 <1–100> 00×16 <xor>` | Set brightness in percent, on newer hardware |
 | `33 04 <20–254> 00×16 <xor>` | Set brightness on older lights: always on H6085, H6113, H6114, H6118, H6160, H6179, H6181, H6188, H6194, and on several others when `AA 07 03` reports hardware 1.x (list in the spec) |
-| `33 05 02 <R> <G> <B> 00×13 <xor>` | Whole-device RGB (manual mode) |
+| `33 05 02 <R> <G> <B> 00×13 <xor>` | Whole-device RGB (manual mode). The app sends `33 05 0D <R> <G> <B>` instead to every H6121, H6154 and H6197, and to newer units of H6109, H613A-F, H614A and H615A-E; whether those also accept `02` is untested |
 | `33 05 02 FF FF FF 01 <Wr> <Wg> <Wb> 00×9 <xor>` | White / color temperature via the vendor's fixed Kelvin→RGB shade table (app range 1000–10000 K; no Kelvin value crosses the link). A color+white mix form `…R1 G1 B1 01 R2 G2 B2…` also exists |
 | `33 05 04 <id_lo> <id_hi> 00×14 <xor>` | Built-in scene (16-bit LE id; seen in the app: 1=sunset, 4=movie, 5=date, 7=romantic, 8=blinking, 9=candlelight, 10=breath, 15=snow, 16=dynamic, 21=chase, 22=stream) |
 | `33 05 11 <effect> <sensitivity> …` | Legacy music mode: effects 16=energy, 17=rhythm, 18=spectrum, 19=scroll; the latter three add `[dynamic, colorFlag, R, G, B]` (colorFlag 0 = use the fixed RGB) |

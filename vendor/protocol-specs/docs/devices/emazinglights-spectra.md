@@ -71,16 +71,16 @@ remove the hub from that phone's Bluetooth device list first.
 
 | UUID | Name | Description |
 |------|------|-------------|
-| `f4db6da0-2fcf-d296-a741-42ff6328ef42` | Command service | All commands + OTA stream |
+| `f4db6da0-2fcf-d296-a741-42ff6328ef42` | Command service | All commands |
 | `58511d0a-2cd1-6188-5445-9f98c91be785` | Command characteristic | 20-byte framed commands (write) |
 | `0788ead1-3899-45ac-0346-094599b058b8` | Housekeeping service | Battery / firmware version / rename |
 | `e3daf87b-abe9-4a8f-9a42-1f27d2faa8fd` | Battery | Read (encoding unverified) |
 | `b66dac3c-da9d-dabe-524b-32c864bbba0e` | Firmware version | Read; hex int, high byte = major, low = minor |
 | `cba9b4f5-bfed-959d-5741-bf7340d19491` | Hub name | Read/write; rename writes name chars as ASCII hex |
 | `8a97f7c0-8506-11e3-baa7-0800200c9a66` | OTA service | Qualcomm CSR firmware-update family |
-| `210f99f0-8508-11e3-baa7-0800200c9a66` | OTA new image | 12-byte image header |
-| `2691aa80-8508-11e3-baa7-0800200c9a66` | OTA image content | 16-byte blocks |
-| `2bdc5760-8508-11e3-baa7-0800200c9a66` | OTA expected sequence | Block flow control |
+| `210f99f0-8508-11e3-baa7-0800200c9a66` | OTA new image | 12-byte image header; the app also writes the block frames here |
+| `2691aa80-8508-11e3-baa7-0800200c9a66` | OTA image content | Presumed image body; never written by the app (unverified) |
+| `2bdc5760-8508-11e3-baa7-0800200c9a66` | OTA expected sequence | Notify; byte 0 = next block number |
 
 ### Command frame format
 
@@ -94,32 +94,58 @@ Every command is a fixed 20-byte frame written to the command characteristic:
 | 3–18 | 16 | Payload, zero-padded |
 | 19 | 1 | Checksum: XOR of bytes 0–18 |
 
-Writes are plain GATT writes (no encryption, no authentication). When sending a
-multi-frame upload, pace frames at **one per 200 ms** — that is the timing the
-original app uses.
+Writes are plain GATT writes (no encryption, no authentication). In a live
+preview, pace frames at **one per 200 ms** — that is the timing the original app
+uses. In a stored glove-set sync, the app instead sends each frame as soon as the
+previous write is acknowledged.
 
 ### Commands (opcodes)
 
 | Opcode | Name | Payload | Description |
 |--------|------|---------|-------------|
-| `0x01` | writeModeSettings | `[numColors, patternCode, 0, motionType, 1, threshold, low, medium, high]` | Mode header; pattern code `0xFF` = custom pattern (send `0x07` next) |
-| `0x02` | writeBlockSettings | `[blockIndex, R, G, B, 0, 1]` | One color of the sequence; one frame per color, in order |
-| `0x03` | changeDisplayMode | `[mode]` | App sends `[1]` after an upload ("show uploaded mode") |
-| `0x04` | changeRunMode | index `1`, payload `[0, 0]` | Start running the uploaded mode |
+| `0x01` | writeModeSettings | index = mode slot, `[numColors, patternCode, 0, motionType, sequence, threshold, low, medium, high]` | Mode header; for a custom pattern the pattern code is the ID in its `0x07` frame |
+| `0x02` | writeBlockSettings | index = mode slot, `[blockIndex, R, G, B, 0, sequence]` | One color of the sequence (1–8); one frame per color, in order |
+| `0x03` | changeDisplayMode | `[mode]` | App sends `[1]` after a preview ("show uploaded mode") |
+| `0x04` | changeRunMode | index `1`, `[0, 0]` (preview) or `[mode count, option]` (stored sync); index `3`, `[0, 0]` | `1` = run modes; `3` = direct color, sent once before `0x05` |
 | `0x05` | setPWMColor | `[R, G, B]` | Set a direct color immediately |
-| `0x07` | flashingPatternSettings | 14 bytes | Custom strobe/gap/fader pattern definition |
+| `0x07` | flashingPatternSettings | index = pattern ID, 14 bytes | Custom strobe/gap/fader pattern definition; ID `0xFF` in a preview, counting up from 34 in a stored sync |
 | `0x09` | exitPairingMode | all zero | Leave pairing mode |
-| `0x0A` | syncStarted | index `1` = start, `2` = end | Brackets a sync/OTA session |
+| `0x0A` | syncStarted | index `1` = start, `2` = end | Start and end bracket a stored sync; OTA sends start only |
 
-A full mode upload is: `0x01` → one `0x02` per colour → optional `0x07` →
-`0x03(1)` → `0x04`. Opcode `0x06` is skipped in the app and presumed reserved.
+The `0x07` payload, in order: strobe, gap, group gap, brightness speed, fader
+speed, color repeat, group repeat, grouping number, first-color strobe,
+first-color repeat, first-color position, ramp target, first-color gap,
+gap up/down.
+
+Motion type is 0 none, 1 speed, 2 tilt, 3 flux. `threshold` is a preset selector
+(0 low, 1 medium, 2 high, 3 custom), not a boundary. Speed and flux use `low` and
+`high` with `medium` 0; tilt puts its high value in `medium` and leaves `high` 0.
+
+**Live preview** (mode slot 0, sequence 1): `0x01` → one `0x02` per colour →
+optional `0x07` → `0x03(1)` → `0x04(1)`. Previewing a single colour is just one
+`0x02` and then `0x03(1)`.
+
+**Stored glove-set sync**: `0x0A(1)` → for each enabled mode (at most 6, numbered
+from 1) and each of its two sequences: optional `0x07` → `0x01` → one `0x02` per
+colour → then, once, `0x04(1)` with `[mode count, option]` → `0x0A(2)`. No `0x03`
+is sent.
+
+Both sequences come from static analysis and have not been run on hardware.
+Opcode `0x06` is skipped in the app and presumed reserved.
 
 ### Firmware updates (OTA)
 
-The hub implements the documented Qualcomm CSR OTA service, and the updater flow
-is known: CRC32 the image (zero-padded to a 16-byte multiple), write a 12-byte
-header `[CRC32 LE][length LE][00 10 01 08]`, bracket with `syncStarted`, stream
-16-byte blocks, abort on a 10-second stall. In practice this is moot today: the
+The app's updater flow is: CRC32 the image (zero-padded to a 16-byte multiple; an
+aligned image still gains 16 zero bytes), send `syncStarted(1)`, write a 12-byte
+header `[CRC32 LE][padded length LE][00 10 01 08]` to `210f99f0`, enable
+notifications on `2bdc5760`, then send one block frame per notification and abort
+on a 10-second stall. It never sends `syncStarted(2)`. Each block frame is 20
+bytes: an XOR of the data and block-number bytes, 16 data bytes, `00`, and the
+block number (2 bytes, little-endian).
+
+A working transfer is unproven. The app writes the blocks to `210f99f0` rather
+than to the image-content characteristic, and its sender fills in only the first
+block, sending zeros for the rest. In practice this is moot today: the
 vendor's firmware host is dead, so no image is available to flash unless one is
 recovered from the community.
 

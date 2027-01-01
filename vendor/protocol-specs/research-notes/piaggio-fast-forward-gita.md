@@ -47,7 +47,7 @@ All characteristics share `87654321-1234-5678-1234-56789abcdef0`:
 |---|---|
 | `…def1` | Authenticated session-key command write |
 | `…def2` | Operational encrypted command write |
-| `…def3` | Plaintext Wi-Fi notifications |
+| `…def3` | Plaintext access-point list and saved-profile notifications |
 | `…def4` | Per-phone identity write |
 | `…def5` | Phone ECDH public-key write |
 | `…def6` | Robot ECDH public-key read |
@@ -98,8 +98,9 @@ before implementing the algorithm; static analysis does not prove it works.
 A fresh session-key request sends robot values to `/session-keys` with the
 owner's bearer token. The returned 64-hex-character credential is split into
 another AES key/IV pair and used to authenticate to the robot. The app stores
-it by robot UUID and chooses existing-key verification when offline or when
-it is no more than seven days old; older keys are refreshed when online.
+it by robot UUID and verifies that saved key unless it is more than seven
+days old, the phone is online and the account session is valid; only then does
+it request a fresh one. The robot decides whether a saved key is accepted.
 
 This is a credible **post-registration offline-control candidate**, not proof
 of unlimited offline use or offline enrollment. Revocation, reset, logout,

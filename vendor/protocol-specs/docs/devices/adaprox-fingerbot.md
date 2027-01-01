@@ -7,8 +7,9 @@
 
 ## Overview and safety boundary
 
-This page covers three reported protocol-3 products: `ltak7e1p`,
-`y6kttvd6` and `blliqpsj`. It does not treat every “Fingerbot” advertisement as
+This page covers fourteen reported protocol-3 product IDs in five datapoint
+layouts, [listed below](#datapoint-layouts): thirteen from the vendor app's
+own product table, plus `ltak7e1p`, which only community sources list. It does not treat every “Fingerbot” advertisement as
 supported, and it does not include CubeTouch or other Tuya protocol
 generations. The physical model/product-ID/GATT/DP association is still
 reported pending a real device-info and GATT dump.
@@ -33,7 +34,8 @@ and this project does not offer unattended actuation.
 Bind in the applicable Adaprox/Tuya app, then export the device ID and
 16-character local key from the owner’s Tuya IoT project. These are
 password-equivalent credentials; do not log them, PAIR payloads, derived
-session keys, owner MAC addresses or account data. The vectors below use an
+session keys, the auth key in the device-info reply, owner MAC addresses or
+account data. The vectors below use an
 invented key only.
 
 For a local session, take the first six local-key characters as `secret`:
@@ -52,8 +54,11 @@ unbind/reset, a new vendor binding, export of replacement credentials and a new
 local session.
 
 **Factory reset:** the reported route is vendor-app removal/reset (Tuya
-UNBIND `0x0005` or DEVICE_RESET `0x0006`). No universal physical button hold is
-asserted. Reset invalidates the current local credential; whether all stored
+UNBIND `0x0005` or DEVICE_RESET `0x0006`). On model ADFB0301, the manual filed
+under FCC ID 2A2X5-ADFBB531 also gives a physical route: hold the reset button
+for 5 seconds until the blue light starts flashing, and the unit is in pairing
+mode. This project has not tried it, and no hold is asserted for other models.
+Reset invalidates the current local credential; whether all stored
 schedules survive is unknown, so do not use reset as a schedule-clearing
 operation.
 
@@ -70,6 +75,13 @@ key. **Manual selection is required**: do not auto-select this spec for another
 Tuya product. Confirm the product ID and expected protocol-3 GATT layout after
 connection. Do not probe layouts by actuating the arm.
 
+The A201 service data is `id-type u8 | product id`; type 0 means the product ID
+is plain ASCII, so a listed ID there is a strong hint while choosing manually.
+The bytes after company `0x07D0` are flags (bit 7 = bound), protocol version 3,
+ID type, two capability bytes, one reserved byte and the 16-byte device UUID,
+encrypted with AES-128-CBC where key and IV are both MD5 of the product-ID
+bytes. No real Fingerbot advertisement has been recorded to check this.
+
 | Role | Protocol-3 UUID |
 |------|-----------------|
 | Service | `00001910-0000-1000-8000-00805f9b34fb` |
@@ -78,7 +90,10 @@ connection. Do not probe layouts by actuating the arm.
 
 Subscribe before sending device-info. Notifications are fragments, not complete
 packets. If the expected protocol-3 service is absent, stop rather than
-substituting endpoints from another Tuya protocol generation.
+substituting endpoints from another Tuya protocol generation. A unit exposing
+service `0xFD50` with characteristics `00000001-0000-1001-8001-00805f9b07d0`
+and `00000002-0000-1001-8001-00805f9b07d0` speaks Tuya protocol 4, whose DP
+writes use function `0x0027`; it is out of scope here.
 
 ## Wire envelope and fragmentation
 
@@ -141,6 +156,24 @@ starts with packet number `01`. `tests/test_adaprox_fingerbot.py` rebuilds the
 plaintext, CRC, AES-CBC ciphertext and both fragments independently; it never
 uses a real credential or performs actuation.
 
+## Device clock requests
+
+Stored schedules depend on the clock the client gives the device. It asks with
+an empty `0x8011` or `0x8012`; reply with the same function code:
+
+```text
+0x8011: Unix milliseconds, 13 ASCII digits | timezone i16be
+0x8012: year mod 100 | month | day | hour | minute | second | weekday |
+        timezone i16be
+```
+
+The timezone is the UTC offset in hundredths of an hour (UTC-5 is `-500`,
+`fe0c`). **Clients disagree on `0x8012`:** the vendor app sends UTC fields with
+Sunday = 0, while `ha_tuya_ble` and `tuya-ble-sdk` send local fields with
+Monday = 0. Neither has been checked on a Fingerbot here, and a wrong choice
+shifts when schedules move the arm. The spec carries a vector for each, and the
+full device-info reply table.
+
 ## Datapoint layouts
 
 Protocol-3 DP records are:
@@ -156,29 +189,43 @@ DP_V4.
 
 DP2 is the mode-dependent action: attended push in push/click mode, switch
 on/off in switch mode, and start/stop in program mode. Read DP8 and current
-state first. **DP2 is the push operation for every covered layout.** DP101 is
-only original `ltak7e1p`’s reported alternative to DP2 push, per
-[ha_tuya_ble issue #9](https://github.com/PlusPlus-ua/ha_tuya_ble/issues/9);
-do not assert it for the other products or send it as an additional push.
+state first.
 
-Other shared controls are mode DP8 (0 click/push, 1 switch, 2 program), down
-movement DP9, up movement DP15, inversion DP11 and battery DP12. Down/up
-movement is reported as 50–100% and 0–50% respectively; battery is 0–100%.
-Tap-enable DP17 is reported on original `ltak7e1p` and Plus, not Plus-only and
-not asserted for `y6kttvd6`.
+**Pushing.** Two BOOL datapoints can push in click mode, DP2 and DP101. Earlier
+versions of this page limited DP101 to `ltak7e1p`; the vendor app's table gives
+it to all thirteen products it lists. The app writes the *inverse of the last
+value* to DP101 when the firmware version is known and is not 1.0, or when the
+product has a program mode, and to DP2 otherwise. `ha_tuya_ble` inverts DP2 on
+every product. Send one, never both. Whether an unchanged value also fires is
+unknown.
 
-| Layout | Product ID | Sustain DP10 | Raw timer | Four week programs | DP121 |
-|--------|------------|--------------|-----------|--------------------|-------|
+Other shared controls are mode DP8 (0 click/push, 1 switch, 2 program on the
+two Plus products only), down movement DP9 (51–100%), up movement DP15 (0–50%)
+and inversion DP11 (an enum, `up_on` / `up_off`; wire indices not established).
+**Changing the mode erases every stored schedule**, per the vendor app's own
+warning. Battery DP12 is 0–100%; the vendor table omits it for the nine
+non-Plus DP111 products. Charging state DP13 is listed for `y6kttvd6` and
+`cboqjxan`. Tap-enable DP17 is reported on `ltak7e1p` and both Plus products.
+
+| Layout | Product IDs | Sustain DP10 | Raw timer | Four week programs | DP121 |
+|--------|-------------|--------------|-----------|--------------------|-------|
 | `original_tenths` | `ltak7e1p` | raw × 0.1 s, raw 0–100 | DP111 | DP112–115 | Original-model support not asserted |
-| `adaprox_low_schedule` | `y6kttvd6` | raw × 0.1 s, raw 0–100 | DP3 | DP4–7 | Reported only; representation/availability needs a dump |
-| `plus_seconds` | `blliqpsj` | raw seconds, 0–10 | DP111 | DP112–115 | Reported Plus loop control; read before writing |
+| `adaprox_low_schedule` | `y6kttvd6`, `cboqjxan` | raw × 0.1 s, raw 2–100 | DP3 | DP4–7 | Not in the vendor table; no program mode |
+| `high_schedule_tenths` | `yrnk7mnn`, `0kwnjypz`, `1ncfaxuy`, `d0lu1tmp` | raw × 0.1 s, raw 2–100 | DP111 | DP112–115 | Not in the vendor table; no program mode |
+| `high_schedule_seconds` | `5xhbk964`, `ycgwjtmb`, `nvr2rocq`, `01l4zn6x`, `bnt7wajf` | raw seconds, 0–10 (disputed, see below) | DP111 | DP112–115 | Not in the vendor table; no program mode |
+| `plus_seconds` | `blliqpsj`, `neq16kgd` | raw seconds, 0–10 | DP111 | DP112–115 | Plus loop program; read before writing |
+
+**Disputed hold time:** for `5xhbk964`, `nvr2rocq` and `bnt7wajf` the vendor app
+uses whole seconds but `ha_tuya_ble` uses 0.1 s. Read DP10 first (a raw value
+above 10 can only mean tenths) and do not write it until the real hold time has
+been observed.
 
 Do not import the `adaptive_movement` meaning used for DP121 on other
 category-`kg` products.
 
 All actuation, movement, sustain, timer, week-program and loop commands in the
 spec are `advanced`. The layout-specific sustain scaling matters: a raw value
-of 50 means 5 seconds on the first two layouts, while raw 5 means 5 seconds on
+of 50 means 5 seconds on the tenths layouts, while raw 5 means 5 seconds on
 Plus. Treating them alike can produce a tenfold hold.
 
 ### Raw timer and week payloads
@@ -197,9 +244,23 @@ operation u8 | days+enable u8 | hour u8 | minute u8 | second u8
 
 Reported operation codes are 0 cancel, 1 click, 2 switch-on, 3 switch-off,
 4 program-on and 5 program-off. The timer fixture for click after 300 seconds
-is `010000012c`. The week fixture `0181061e00` uses `0x81` only as an opaque
-encoding example. **Weekday bit ordering and the enable-bit position are not
-established and are deliberately not guessed.**
+is `010000012c`.
+
+The vendor app encodes the days byte as Sunday `0x80`, Monday `0x40`, Tuesday
+`0x20`, Wednesday `0x10`, Thursday `0x08`, Friday `0x04`, Saturday `0x02` and
+enabled `0x01`. The week fixture `0181061e00` is therefore a click at 06:30 on
+Sundays, and `017d071e00` a click at 07:30 Monday to Friday. **How the firmware
+reads those bits, and whether the time is local or UTC, is unverified.**
+
+### Loop program (DP121, Plus only)
+
+```text
+repeat count u16be (ffff = for ever) | rest position % u8 (ff = none) |
+step count u8 | per step: position % u8 (0–100), delay seconds u16be (0–28800)
+```
+
+An empty program is `ffffff00`. Three repeats, rest at 0%, then 80% for a
+5-second delay and 0% for a 10-second delay is `0003000250000500000a`.
 
 Timers, week programs and loops can actuate after the phone disconnects. Build
 and decode these payloads offline first, then test only on an inert installation
@@ -207,23 +268,50 @@ with a person present.
 
 ## Separate optional legacy plaintext
 
-A separate legacy ASB/ABB report uses ASCII `*<code><payload>$`. Its transport
-UUIDs, product applicability and code meanings are unknown. It is not the Tuya
-encrypted DP protocol and not SwitchBot. Do not send those frames to `0x2B11`,
-wrap them in Tuya AES/fragmentation, or parse either protocol with the other’s
-handler. No legacy commands are declared.
+Older units whose Bluetooth name starts with `ASB` (the Adaprox Switch Robot, a
+different product) or `ABB` (apparently an early Fingerbot) use ASCII
+`*<code><payload>$` over the Nordic UART service
+`6e400001-b5a3-f393-e0a9-e50e24dcca9e`: write to
+`6e400002-b5a3-f393-e0a9-e50e24dcca9e`, replies on
+`6e400003-b5a3-f393-e0a9-e50e24dcca9e`. The serial number is the name from its
+fifth character on. There is no encryption or authentication. The vendor app
+spaces queries 200 ms apart, and a reply payload of `S` means success.
+
+| Code | Meaning |
+|------|---------|
+| `A` / `B` | Move to position A / B (ABB: up / down) |
+| `C` | Status |
+| `D` | Set timer: `*DA<seconds>\|HHMMSS$` or `*DB…` on ASB, `*DM<seconds>\|HHMMSS$` on ABB; `HHMMSS` is the local end time |
+| `E` / `F` | Query / cancel timer |
+| `G` | Battery: an integer, or `C` on ASB while charging |
+| `H` | Version |
+| `I` | Enter firmware-update mode. **Never send this:** no recovery image is known |
+| `J` / `K` / `L` | ASB only: SOS on / off / query |
+| `M` | ABB only: click |
+| `N` / `O` | ABB only: query / set stroke |
+| `P` / `Q` | ABB only: query / set sustain time |
+
+These codes come from static analysis of the vendor app and are untested. This
+is not the Tuya encrypted DP protocol and not SwitchBot. Do not send those
+frames to `0x2B11`, wrap them in Tuya AES/fragmentation, or parse either
+protocol with the other's handler. No legacy commands are declared in the spec.
 
 ## Firmware and unresolved work
 
-Only generic reported Tuya OTA functions `0x000C–0x0010` are recorded. No image,
+Only generic reported Tuya OTA functions `0x000C–0x0010` are recorded. The
+vendor app gets each device's image URL, MD5, signature and size from the Tuya
+cloud while signed in; whether the device checks the signature is unknown. The
+2025 ADFB0301 FCC sample uses a Beken BK3432 with a 16 MHz crystal and declares
+hardware 1.0 / software 2.9; older units' chips are not established. No image,
 signature rule, bootloader identity, interruption recovery or production
 firmware update is established. The update command is advanced; do not test it
 on an installed actuator.
 
 Remaining evidence needed: real GATT/device-info dumps for each product,
-especially `y6kttvd6`’s DP3/4–7 mapping; fragment-nibble acceptance; weekday
-bits; DP121 representation outside Plus; physical reset and schedule survival;
-legacy ASB/ABB transport; and model-specific OTA/recovery. Protocol 4 and
+especially `y6kttvd6`’s DP3/4–7 mapping; fragment-nibble acceptance; how the
+firmware reads weekday bits and clock replies; the disputed DP10 scale; whether
+an unchanged press value fires; physical reset on other models and schedule
+survival; legacy ASB/ABB behavior; and model-specific OTA/recovery. Protocol 4 and
 CubeTouch require separate evidence and specifications.
 
 ## References

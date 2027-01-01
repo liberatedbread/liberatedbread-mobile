@@ -50,23 +50,23 @@ partially inferred):
 
 | Frame (hex) | Meaning |
 |---|---|
-| `15 <temp> <units> 7E` | Start heat to target temp (°C), units flag |
+| `15 <temp> <keepWarmMin> 7E` | Start heat to target temp (°C), then keep warm for that many minutes |
 | `16 7E` | Sent on control-panel stop path (stop/interrupt heat?) |
-| `30 7E` | Stop heating |
-| `2C 7E` | Sent on panel exit (end session / close command?) |
-| `2E 7E` → reply `2F …` | Status query (temp, water sensor, on-base) |
+| `30 7E` | Sent when keep-warm is switched off |
+| `2C 7E` → reply `2D …` | Calibrate the water sensor, with the kettle off its base |
+| `2E 7E` → reply `2F <temp> <keepWarmMin> <babyTemp> 7E` | Read kettle defaults |
 | `1F <keepWarmMin> <temp> <babyTemp> 7E` | Set kettle defaults |
-| `19 <value> 00 7E` | Set scalar setting (keep-warm time?) |
+| `19 <babyTemp> <keepWarmMin> 7E` | HEATS the kettle in formula mode, then cools to that temperature (iBrew); the app sends 00 for keep-warm |
 | `6E 7E` | Firmware-update init (the app's firmware-update service) |
-| `70 <len32> 7E` + 261-byte blocks `7E 7E 7E` | Firmware image upload |
+| `6F <block> <len16> 7D` + 256 data bytes + `7E 7E 7E` | Firmware image block, 264 bytes in all, numbered from 1 |
+| `70 <sum32> 7E` | Sent last: additive checksum of the image, big-endian |
 
 Cross-check against iBrew's published command list before writing the spec.
 
 ## Open questions
-1. Precise semantics of opcodes 0x16/0x2C/0x30 (stop vs end-session) — reconcile
-   with iBrew.
-2. Status reply (`2F`) byte layout incl. water-sensor encoding (aslabicki notes
-   raw range 2080–2250).
+1. What `30 7E` does beyond ending keep-warm; iBrew lists it as unknown.
+2. Water-sensor range (aslabicki notes raw values of 2080–2250). The reading is
+   in the 0x14 status frame, not in the `2F` reply.
 3. Gen-3: any local fallback after Electric Imp unblessing? Needs hardware.
 4. Smarter Coffee 1 command set (same framing, different opcodes) — in same app,
    its CoffeeControlPanel.

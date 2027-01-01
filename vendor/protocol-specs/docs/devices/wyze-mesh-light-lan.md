@@ -28,7 +28,7 @@ This is one route with three required stages, not alternative setup choices:
 2. **Cloud inventory and gates.** Authenticate with the owner's Wyze account and developer API Key/ID. Require the exact model/type tuple, established firmware compatibility, a 16-byte ASCII `enr`, and the MAC. Confirm the current IP by MAC at the router.
 3. **Direct LAN writes.** Build the encrypted request below. Continue authorized Wyze cloud polling for actual state.
 
-There is no account-free provisioning, `enr` enumeration, or LAN discovery route.
+There is no account-free provisioning, `enr` enumeration, or LAN discovery route. Save each light's `enr` and MAC while the account still works: only the cloud issues `enr`. How long a saved value keeps working is untested.
 
 ## Protocol Summary
 

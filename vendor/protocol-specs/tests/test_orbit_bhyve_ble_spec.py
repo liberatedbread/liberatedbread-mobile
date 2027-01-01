@@ -144,7 +144,7 @@ def test_handshake_derives_the_stated_nonce_and_counters(vectors):
     write = bytes.fromhex(vectors["handshake_write"])
     read = bytes.fromhex(vectors["handshake_read"])
     assert len(write) == 20 and len(read) == 20
-    assert write[11] == 0x00, "the spec says byte 11 of the handshake write is forced to 0"
+    assert write[11] == 0x00, "this vector uses 0x00 for byte 11 (the client's TX delay in ms)"
     assert any(read[:4]) and not any(read[4:]), "a valid handshake read is seed + 16 zeros"
     nonce, ctr_tx, ctr_rx = session(write, read)
     assert nonce.hex() == vectors["nonce"]

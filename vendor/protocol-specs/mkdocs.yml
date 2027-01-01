@@ -181,12 +181,13 @@ nav:
           - Bosch GLM Laser Distance Meters: devices/bosch-glm-rangefinder.md
           - Leica DISTO D1 / D110 Laser Distance Meters: devices/leica-disto-d1.md
           - "Amazon Cloud Cam (Bluetooth setup)": devices/amazon-cloud-cam.md
+          - Beurer BM69 / Series 800 Blood Pressure Monitor: devices/beurer-bm69-blood-pressure.md
           - Beurer PO60 Pulse Oximeter: devices/beurer-po60-pulse-oximeter.md
-          - Beurer Series 800 Blood Pressure Monitor: devices/beurer-series800-blood-pressure.md
+          - Beurer Premium 800 (BM92) Blood Pressure Monitor: devices/beurer-series800-blood-pressure.md
           - QardioArm A100/A101 Blood Pressure Monitor: devices/qardio-arm.md
           - QardioArm 2 A200 Blood Pressure Monitor: devices/qardio-arm-2.md
           - FOREO Peach 2 IPL: devices/foreo-peach-2.md
-          - Braun Silk-expert Pro 5 IPL: devices/braun-silk-expert-pro5.md
+          - Braun Skin i-expert (PL7xxx) IPL: devices/braun-silk-expert-pro5.md
           - Silk'n Infinity / Silk'n 7 IPL: devices/silkn-infinity.md
           - Hyperice Hypervolt Plus: devices/hyperice-hypervolt-plus.md
           - BIO-key TouchLock Fingerprint Locks: devices/biokey-touchlock-fingerprint-lock.md
@@ -216,7 +217,7 @@ nav:
           - iHealth Wireless Scale HS3: devices/ihealth-hs3.md
           - Victron Instant Readout (BLE): devices/victron-instant-readout-ble.md
           - JBD / Xiaoxiang Smart BMS: devices/jbd-xiaoxiang-bms-ble.md
-          - Renogy BT-1 / BT-2 Solar Controllers: devices/renogy-bt-ble.md
+          - Renogy BT-1 / BT-2 Bluetooth Modules: devices/renogy-bt-ble.md
           - Anki Overdrive / Drive Cars: devices/anki-overdrive-ble.md
           - TTLock / Sciener BLE Locks: devices/ttlock-sciener-ble.md
           - SESAME (CANDY HOUSE) Locks: devices/sesame-candyhouse-ble.md
@@ -465,6 +466,8 @@ nav:
           - Daikin Wi-Fi Adapters (BRP069/BRP072/BRP084): devices/daikin-wifi-adapters.md
           - Fujitsu FGLair Wi-Fi Adapters (Ayla LAN): devices/fujitsu-fglair.md
           - Samsung Legacy Wi-Fi Air Conditioners (TLS 2878 / HTTPS 8888): devices/samsung-legacy-ac.md
+          - "Samsung Bespoke AI Laundry Combo (WD18DB8995BZT1, OCF-PKI generation)": devices/samsung-bespoke-ai-laundry-combo.md
+          - "Samsung SmartThings Appliances (OCF local-control generation, LocalThings)": devices/samsung-smartthings-ocf-appliances.md
           - Radio Thermostat CT30/CT50/CT80: devices/radiothermostat-ct50.md
           - Smarter iKettle / Coffee: devices/smarter-ikettle.md
           - WeatherFlow Tempest: devices/weatherflow-tempest-udp.md

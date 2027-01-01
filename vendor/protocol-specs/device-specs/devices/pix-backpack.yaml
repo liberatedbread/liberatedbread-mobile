@@ -68,9 +68,12 @@ device:
     sequential writes. Default write chunking is 20 bytes; on Android the app
     optionally requests MTU 517 (on by default) and lets the BLE library
     chunk larger writes. A replacement client can simply chunk to 20 bytes
-    and skip MTU negotiation. Connect sequence: discover services, read DIS
-    firmware revision (2a26) and hardware revision (2a27), optionally request
-    MTU, then read matrix width (0103), height (0104) and max frames (0105).
+    and skip MTU negotiation. The app's connect sequence: discover services,
+    read DIS firmware revision (2a26), optionally request MTU 517, read
+    brightness (0106) as a pairing test (see pairing), ask Android for a
+    bond, then read brightness, demo mode (0110), width (0103), height
+    (0104), max frames (0105), hardware revision (2a27) and firmware revision
+    again. That order is the app's habit, not a known requirement.
 
     PIXEL ENCODING: frames are width x height bytes (320 B at 16x20), ONE
     byte per pixel = index into an RGB888 palette, row-major. The palette is
@@ -94,8 +97,7 @@ device:
     writes 0 to OTA-enable (0107), writes a fixed 215-byte config blob to
     0108 — [ssid CStr pad32][password CStr pad64][flags u8 = 0][hostname CStr
     pad32][port u16LE = 80][path CStr pad64][size u32LE][md5 16 raw bytes] —
-    then writes 1 to 0107. The device joins the named Wi-Fi network (2.4 GHz
-    only — the app refuses 5 GHz networks for updates), HTTP-GETs
+    then writes 1 to 0107. The device joins the named Wi-Fi network, HTTP-GETs
     http://<host>:80<path>, verifies size and MD5, and flashes it. Port 80 is
     hardcoded and the scheme is plain HTTP, so a rescue OTA server is any
     HTTP server on port 80 serving an image with matching size/MD5. The app
@@ -105,7 +107,9 @@ device:
     the binary was at {device-gateway}/firmware/{version}. OTA requires
     hardware revision >= 3.1; no firmware image is bundled in the app and the
     image format is unknown (ESP32-class OTA bin suspected — see chip
-    hypothesis).
+    hypothesis). The app tells the user the network must not be 5 GHz and
+    shows a warning, which the user can dismiss, when the network name
+    contains "5G"; it never checks the frequency and does not refuse.
 
     CHIP FAMILY (HYPOTHESIS): BLE + Wi-Fi combo with Wi-Fi OTA over HTTP and
     ~2020 firmware suggests an ESP32-class part. No chip strings exist in the
@@ -115,11 +119,13 @@ device:
     CONFIDENCE — HIGH (read directly from the app's encoders): advertised-name
     rule, all UUIDs and the base-selection rule, GATT map, RPC framing and
     full opcode table, palette/frame encoding, upload sequence, brightness
-    encoding, OTA blob layout and flow, cloud endpoint shapes. MEDIUM (needs
-    live capture): whether 0101 streams RPC responses when notifications are
+    encoding and read-back, demo-mode (0110) values, widget and game config
+    bytes as sent, OTA blob layout and flow, cloud endpoint shapes. MEDIUM
+    (needs live capture): whether 0101 streams RPC responses when notifications are
     enabled, max-frames/palette limits, the SET_FRAME offset semantics
-    (partial-frame writes), demo-mode (0110) semantics, game-mode config
-    bytes, OTA flags byte, mini variant behaviour.
+    (partial-frame writes), what demo mode displays, the unexplained
+    constants in the widget and game configs, OTA flags byte, mini variant
+    behaviour. LOW: whether the pack needs OS-level pairing (see pairing).
   identification:
     service_uuids:
       - "00000100-e984-11e7-b78e-ffd6fcc3450f"
@@ -158,11 +164,11 @@ device:
     required: false
     confidence: "medium"
     notes: >
-      No provisioning, no pairing, no account. The backpack advertises as
+      No provisioning and no account. The backpack advertises as
       soon as the display is powered (it is USB-power-bank powered — the
-      backpack itself has no battery) and accepts a connection from any
-      central; the app connects in-app with no OS-level bond. Confidence
-      medium: derived from the app's scanner/connect code, not yet exercised
+      backpack itself has no battery) and the app connects to it in-app. The
+      phone may show an OS pairing prompt; whether a pack needs one is not
+      known (see pairing). Confidence medium: derived from the app's scanner/connect code, not yet exercised
       against hardware by this project.
     methods:
       - type: "ble_direct"
@@ -172,11 +178,11 @@ device:
         description: >
           Scan for the "pix <12-hex>" name / 0100 service, connect, discover
           services, then read width/height/max-frames to learn the matrix.
-          No PIN, no bond, no credentials. Notifications are never enabled by
-          the vendor app.
+          No credentials. Accept the phone's pairing prompt if one appears;
+          whether a pack asks for it is not known (see pairing).
+          Notifications are never enabled by the vendor app.
         ble:
           advertised_name: "pix "
-          pairing_required: false
         steps:
           - action: "Power the backpack's display (connect its internal USB cable to a power bank) and scan for a 'pix <12-hex>' advertisement."
             actor: "user"
@@ -184,6 +190,8 @@ device:
             actor: "client"
             request:
               protocol: "ble_gatt"
+          - action: "Read brightness (0106); if the read is refused, pair through the OS and read it again."
+            actor: "client"
           - action: "Read firmware/hardware revision (DIS 2a26/2a27), then matrix width (0103), height (0104) and max frames (0105)."
             actor: "client"
     factory_reset:
@@ -191,10 +199,10 @@ device:
       confidence: "low"
       effect: >
         No factory reset exists in the app, and there is little to reset: the
-        device holds no accounts, no keys and no bonds. Persistent state is
-        only the saved animation (erasable over BLE with SET_FRAME_COUNT(0))
-        and, transiently during OTA, the Wi-Fi credentials written into the
-        OTA config. A hardware/button reset procedure is unknown.
+        device holds no accounts. Known persistent state is the saved
+        animation (erasable over BLE with SET_FRAME_COUNT(0)) and,
+        transiently during OTA, the Wi-Fi credentials written into the OTA
+        config. Whether it also stores a Bluetooth bond is unknown. A hardware/button reset procedure is unknown.
       procedures:
         - name: "Erase stored content over BLE"
           verified: false
@@ -210,8 +218,10 @@ device:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
-        Nothing binds the backpack to a phone — switching controllers is just
-        connecting from the new one. Wi-Fi is involved only during OTA (the
+        No account or ownership record ties the backpack to a phone, so
+        switching controllers should only mean connecting from the new one,
+        and accepting the OS pairing prompt if one appears. Whether the pack
+        keeps a bond that gets in the way is unknown (see pairing). Wi-Fi is involved only during OTA (the
         device joins a network named in the OTA config to download firmware);
         it is not a LAN-controllable device and there is no network to
         rejoin. Expect a single BLE connection at a time: disconnect the old
@@ -219,36 +229,42 @@ device:
     credentials:
       wifi_passphrase_protection: "plaintext"
       stored_on_device:
-        - "Wi-Fi SSID/passphrase, written transiently into the OTA config during a firmware update (cleartext over an unbonded BLE link)"
+        - "Wi-Fi SSID/passphrase, written transiently into the OTA config during a firmware update (cleartext in the BLE payload)"
       issued_to_client: []
       notes: >
         Normal control needs no credentials at all. The one place a secret
         crosses a link is OTA: the phone hands the device the Wi-Fi SSID and
-        passphrase as cleartext inside the 0108 config blob over an
-        unencrypted, unbonded BLE connection, and the firmware download
-        itself is plain HTTP on port 80. Owners should treat OTA as
+        passphrase as cleartext inside the 0108 config blob, with nothing in
+        the protocol to protect it, and the firmware download itself is plain
+        HTTP on port 80. Whether the BLE link underneath is encrypted is
+        unknown (see pairing). Owners should treat OTA as
         trust-everyone-in-range and prefer a throwaway hotspot for it.
   pairing:
-    required: false
-    confidence: "medium"
-    security_mode: "none"
-    bonding: "none"
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
     enter_pairing_mode:
       required: false
     exclusivity:
       single_connection: "unknown"
-      single_bond: false
+      single_bond: "unknown"
       recovery: >
         If a connect times out, close the vendor app (or disconnect whatever
         other phone last drove the backpack) and retry; unplugging the power
         bank for a few seconds drops any stale link.
     notes: >
-      From app analysis: the vendor app connects on a bare link, never asks
-      the OS to create a bond, never enables notifications, and has no PIN or
-      pairing screen anywhere. Unreplayed against hardware, so a firmware
-      that demands encryption on some characteristic (which the OS would
-      answer with a Just Works pairing) is not ruled out. Nothing is stored on either side, so there is nothing to unpair and
-      a second-hand unit needs no reset to adopt. Whether the firmware
+      From app analysis; no pack has been tested. After connecting, the
+      vendor app reads brightness (0106) as a pairing test. If that read
+      fails it disconnects, tells the user the backpack has to be paired, and
+      asks them to reconnect and accept the phone's pairing prompt. This
+      suggests that at least some firmware protects a characteristic with
+      encryption, but does not prove it. After a successful read the app also
+      asks Android for a bond, waits at most 1 s and ignores a failure; it
+      removes that bond when the user forgets the backpack. For a client: try
+      a bare connection first, and accept OS pairing if a read is refused.
+      The app also has settings for a PIN code, but changing them sends
+      nothing to the backpack. Whether the firmware
       accepts more than one central at a time is not established.
 
   variants:
@@ -365,14 +381,16 @@ features:
       notes: >
         From static analysis of the vendor app's firmware updater; never
         replayed against hardware. The app only offers the update when the
-        device reports hardware revision >= 3.1 (DIS 2a27), and it refuses
-        5 GHz networks for it.
+        device reports hardware revision >= 3.1 (DIS 2a27). It tells the user
+        the Wi-Fi network must not be 5 GHz, and shows a warning the user can
+        dismiss when the network name contains "5G"; it does not check the
+        frequency.
     notes: >
       Device-side Wi-Fi OTA: the phone does NOT transfer the image. Sequence:
       ota_disable (write 0 to 0107) -> ota_configure (215-byte blob to 0108:
       ssid pad32, password pad64, flags 0, hostname pad32, port u16LE = 80,
       path pad64, size u32LE, md5 16 raw bytes) -> ota_enable (write 1 to
-      0107); the device joins the named 2.4 GHz Wi-Fi network, plain-HTTP
+      0107); the device joins the named Wi-Fi network, plain-HTTP
       GETs the image from port 80, verifies size + MD5 and flashes. Render
       mode OTA_PROGRESS(3) shows progress on the matrix; the app disconnects
       and polls OTA state on 0109 (stage 2 = failed). Firmware metadata was
@@ -529,8 +547,9 @@ services:
               18 CRAWLER. Scrolling-text config layout:
               [2, direction(0=left), speed u16LE, charW=8, charH=20,
               seqLen u16LE, sprite-index per char...] with the 8x20 font
-              sprites uploaded beforehand as ordinary frames. Config layouts
-              for CLOCK/BIKE/widgets/games are not yet extracted (MEDIUM).
+              sprites uploaded beforehand as ordinary frames. The layouts for
+              CLOCK, BIKE, COUNTDOWN, STOPWATCH and the games are in
+              protocol_details.widget_configs.
             template: ["{call_id}", 7, "{offset}", "{config}"]
             parameters:
               call_id:
@@ -556,9 +575,11 @@ services:
           set_input:
             description: >
               Opcode 8 — input to the interactive widgets/games: input_id u8
-              (rolling 1..255 per event), command u8. Known widget commands
-              for stopwatch/timer modes: 1 START, 2 STOP, 3 RESET, 4 LAP.
-              Widgets require firmware >= 2.2.5.
+              (rolling 1..255 per event), command u8. What the command means
+              depends on the render mode. Stopwatch: 1 START,
+              2 STOP, 3 RESET, 4 LAP. Games: 1 up, 2 down, 3 left, 4 right,
+              5 action. The minimum firmware differs per mode; see
+              protocol_details.widget_configs.
             template: ["{call_id}", 8, "{input_id}", "{command}"]
             parameters:
               call_id:
@@ -599,7 +620,11 @@ services:
       - uuid: "00000105-e984-11e7-b78e-ffd6fcc34510"
         name: "Max Frames"
         properties: ["read"]
-        notes: "Maximum animation frame count the device holds; value unverified (no live read yet)."
+        notes: >
+          Maximum animation frame count the device holds; value unverified (no
+          live read yet). The app accepts 1, 2 or 4 bytes here, little-endian,
+          so decode by the length returned. The one-byte format below is an
+          assumption until a pack is read.
         format:
           - offset: 0
             length: 1
@@ -607,11 +632,18 @@ services:
             type: "uint8"
       - uuid: "00000106-e984-11e7-b78e-ffd6fcc34510"
         name: "Brightness"
-        properties: ["write"]
+        properties: ["read", "write"]
         notes: >
           Single byte: the app writes floor(255 * level) for a 0..1 slider,
-          i.e. raw 0-255. Whether the value is readable or persisted is
-          unknown (the app only writes).
+          i.e. raw 0-255. It reads the same byte back twice on every connect,
+          first as a pairing test (see device.pairing). Whether the value
+          survives a power cycle is unknown.
+        format:
+          - offset: 0
+            length: 1
+            name: "brightness"
+            type: "uint8"
+            notes: "0-255. The app shows floor(byte * 100 / 255) percent."
         commands:
           set_brightness:
             description: "Set display brightness, 0 (off) to 255 (full)."
@@ -690,9 +722,26 @@ services:
         name: "Demo Mode"
         properties: ["read", "write"]
         notes: >
-          Demo-mode state (the app only ever references a "disabled" state).
-          Read/write semantics are not extracted — MEDIUM confidence that this
-          toggles a demo/attract loop.
+          Demo-mode state, one byte, with inverted polarity: 0 is enabled, 1
+          is disabled. The app reads any value other than 0 as disabled. It
+          treats a failed read as "not supported" and hides its control, so
+          some firmware may lack this characteristic. What demo mode shows on
+          the matrix is unknown.
+        format:
+          - offset: 0
+            length: 1
+            name: "demo_mode"
+            type: "uint8"
+            values:
+              0: "enabled"
+              1: "disabled"
+        commands:
+          demo_mode_enable:
+            description: "Turn demo mode on. The value is inverted: 0 means enabled."
+            value: [0]
+          demo_mode_disable:
+            description: "Turn demo mode off. The value is inverted: 1 means disabled."
+            value: [1]
 
   # ---- Pix RPC service, LEGACY base (chosen when the legacy 0100 service is present) ----
   - uuid: "00000100-e984-11e7-b78e-ffd6fcc3450f"
@@ -799,7 +848,7 @@ services:
                 type: "uint8"
                 auto: "sequence"
           set_config:
-            description: "Opcode 7 — render mode + config, offset u16LE, 512-byte chunks. Mode byte first: 0 NONE, 1 ANIMATION, 2 SCROLLING, 3 OTA_PROGRESS, 6 CLOCK, 7 BIKE, 8 COUNTDOWN, 9 STOPWATCH, 16/17/18 games. See V1 block."
+            description: "Opcode 7 — render mode + config, offset u16LE, 512-byte chunks. Mode byte first: 0 NONE, 1 ANIMATION, 2 SCROLLING, 3 OTA_PROGRESS, 6 CLOCK, 7 BIKE, 8 COUNTDOWN, 9 STOPWATCH, 16/17/18 games. Layouts in protocol_details.widget_configs. See V1 block."
             template: ["{call_id}", 7, "{offset}", "{config}"]
             parameters:
               call_id:
@@ -821,7 +870,7 @@ services:
                 type: "uint8"
                 auto: "sequence"
           set_input:
-            description: "Opcode 8 — widget/game input: rolling input_id u8 + command u8 (1 START, 2 STOP, 3 RESET, 4 LAP). See V1 block."
+            description: "Opcode 8 — widget/game input: rolling input_id u8 + command u8 (stopwatch: 1 START, 2 STOP, 3 RESET, 4 LAP; games: 1 up, 2 down, 3 left, 4 right, 5 action). See V1 block."
             template: ["{call_id}", 8, "{input_id}", "{command}"]
             parameters:
               call_id:
@@ -859,6 +908,7 @@ services:
       - uuid: "00000105-e984-11e7-b78e-ffd6fcc3450f"
         name: "Max Frames"
         properties: ["read"]
+        notes: "Decode by the length returned: 1, 2 or 4 bytes, little-endian. The one-byte format is an assumption. See V1 block."
         format:
           - offset: 0
             length: 1
@@ -866,8 +916,14 @@ services:
             type: "uint8"
       - uuid: "00000106-e984-11e7-b78e-ffd6fcc3450f"
         name: "Brightness"
-        properties: ["write"]
-        notes: "Single byte 0-255 (app writes floor(255*level))."
+        properties: ["read", "write"]
+        notes: "Single byte 0-255 (app writes floor(255*level) and reads it back at connect). See V1 block."
+        format:
+          - offset: 0
+            length: 1
+            name: "brightness"
+            type: "uint8"
+            notes: "0-255. The app shows floor(byte * 100 / 255) percent."
         commands:
           set_brightness:
             description: "Set display brightness, 0 (off) to 255 (full)."
@@ -938,7 +994,22 @@ services:
       - uuid: "00000110-e984-11e7-b78e-ffd6fcc3450f"
         name: "Demo Mode"
         properties: ["read", "write"]
-        notes: "Demo-mode state; semantics not extracted (see V1 block)."
+        notes: "Demo-mode state, inverted: 0 enabled, 1 disabled. May be missing on some firmware. See V1 block."
+        format:
+          - offset: 0
+            length: 1
+            name: "demo_mode"
+            type: "uint8"
+            values:
+              0: "enabled"
+              1: "disabled"
+        commands:
+          demo_mode_enable:
+            description: "Turn demo mode on. The value is inverted: 0 means enabled."
+            value: [0]
+          demo_mode_disable:
+            description: "Turn demo mode off. The value is inverted: 1 means disabled."
+            value: [1]
 
   # ---- Standard Device Information Service, read at connect ----
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
@@ -948,8 +1019,9 @@ services:
         name: "Firmware Revision String"
         properties: ["read"]
         notes: >
-          Read immediately after service discovery. Widgets (stopwatch etc.)
-          require firmware >= 2.2.5; OTA requires hardware >= 3.1.
+          Read immediately after service discovery. The widgets and games each
+          have their own minimum firmware, 2.2.1 to 2.4.1 (see
+          protocol_details.widget_configs); OTA requires hardware >= 3.1.
         format:
           - offset: 0
             length: 16
@@ -971,14 +1043,17 @@ entities:
   - platform: "light"
     name: "LED Matrix"
     variants: ["Pix Backpack"]
+    state_characteristic: "00000106-e984-11e7-b78e-ffd6fcc34510"
     command_characteristic: "00000106-e984-11e7-b78e-ffd6fcc34510"
+    state_mapping:
+      brightness: "brightness"
     notes: >
       The matrix as a light: brightness is the one direct control. There is
       no power on/off command — clear_screen (render mode NONE) blanks the
       display and is the closest "off"; content/mode is re-established by
-      uploading or by set_config. No state channel exists (the app never
-      subscribes to notifications), so current brightness/mode cannot be read
-      back. For a legacy-base unit use the …3450f characteristic UUIDs.
+      uploading or by set_config. Brightness can be read back; the render
+      mode cannot, and nothing is notified (the app never subscribes), so
+      poll. For a legacy-base unit use the …3450f characteristic UUIDs.
     commands:
       set_brightness: "set_brightness"
       turn_off: "clear_screen"
@@ -999,7 +1074,7 @@ entities:
     name: "Firmware Version"
     variants: ["Pix Backpack"]
     state_characteristic: "00002a26-0000-1000-8000-00805f9b34fb"
-    notes: "DIS 2a26 string, read at connect. Widgets need >= 2.2.5."
+    notes: "DIS 2a26 string, read at connect. Widgets and games need 2.2.1 to 2.4.1, depending on the mode."
   - platform: "sensor"
     name: "Hardware Version"
     variants: ["Pix Backpack"]
@@ -1069,6 +1144,86 @@ protocol_details:
       16: "PIX_BLOCKS (game)"
       17: "PIXEL_BREAKER (game)"
       18: "CRAWLER (game)"
+  widget_configs:
+    verification: "reported"
+    basis: "The app's own config encoders. Not run on a pack."
+    description: >
+      Config bytes for set_config (opcode 7, offset 0), one layout per widget
+      or game. min_firmware is the version the app asks for before offering
+      the mode. Bytes marked unknown are constants the app always sends.
+    modes:
+      clock:
+        render_mode: 6
+        min_firmware: "2.2.1"
+        before: "clear_screen, then set_palette from index 0 with three colours: numbers, AM/PM marker, alarm"
+        fields:
+          - { offset: 0, name: "render_mode", type: "uint8", value: 6 }
+          - { offset: 1, name: "current_time", type: "uint32", endianness: "little", unit: "s", notes: "Unix time, UTC" }
+          - { offset: 5, name: "alarm_time", type: "uint32", endianness: "little", unit: "s", notes: "Unix time; current_time - 60 when no alarm is set" }
+          - { offset: 9, name: "alarm_duration", type: "uint8", unit: "s", notes: "App default 10; 0 when no alarm is set" }
+          - { offset: 10, name: "stage", type: "uint8", value: 0, notes: "Meaning unknown" }
+          - { offset: 11, name: "watch_face", type: "uint8", value: 1, notes: "The only face the app defines" }
+          - { offset: 12, name: "time_format", type: "uint8", values: { 0: "12 h", 1: "24 h" } }
+          - { offset: 13, name: "position", type: "uint16", endianness: "little", value: 6, notes: "Centred. The app's mini build would send 4" }
+          - { offset: 15, name: "hour_digit_1_color", type: "uint8", value: 0, notes: "Palette index, as are the next six" }
+          - { offset: 16, name: "hour_digit_2_color", type: "uint8", value: 0 }
+          - { offset: 17, name: "minute_digit_1_color", type: "uint8", value: 0 }
+          - { offset: 18, name: "minute_digit_2_color", type: "uint8", value: 0 }
+          - { offset: 19, name: "am_marker_color", type: "uint8", value: 1 }
+          - { offset: 20, name: "pm_marker_color", type: "uint8", value: 1 }
+          - { offset: 21, name: "alarm_color", type: "uint8", value: 2 }
+          - { offset: 22, name: "timezone", type: "string", encoding: "ASCII, ended by one 0 byte" }
+        timezone: >
+          "UTC", a sign and the offset in hours. The sign is POSIX style, west
+          positive, the opposite of everyday use: UTC-8 is sent as "UTC+8",
+          and zero as "UTC-0".
+        example:
+          provenance: "Computed from the layout, not captured."
+          current_time: 1700000000
+          alarm: "none"
+          time_format: 1
+          timezone: "UTC+8"
+          config_hex: "0600f15365c4f05365000001010600000000000101025554432b3800"
+      bike:
+        render_mode: 7
+        min_firmware: "2.2.1"
+        layout: "[7, stage u8, 0]"
+        stages: { 0: "init", 1: "idle", 2: "stop", 3: "left", 4: "right" }
+        notes: "The app blanks the screen, sends stage 0, then one write per change. The last byte is always 0; its meaning is unknown."
+      countdown:
+        render_mode: 8
+        min_firmware: "2.2.5"
+        layout: "[8, 0, seconds u16LE, 5]"
+        max_seconds: 5999
+        default_seconds: 30
+        example: { seconds: 30, config_hex: "08001e0005" }
+        notes: "The meaning of the 0 and the 5 is unknown."
+      stopwatch:
+        render_mode: 9
+        min_firmware: "2.2.5"
+        layout: "[9, 0, 1, 0, 0, 255, 255, 255, 255]"
+        config_hex: "0900010000ffffffff"
+        notes: >
+          What the Android app sends. Its source holds four 16-bit 0xffff
+          values here, which the Bluetooth library cuts to one byte each, so
+          the vendor may have meant eight 0xff bytes. What the iOS app sends
+          was not checked. The meaning of the fields is unknown.
+      pix_blocks:
+        render_mode: 16
+        min_firmware: "2.2.5"
+        layout: "[16, 400 u16LE, 0]"
+        config_hex: "10900100"
+        notes: "400 is probably a step time, but the app does not name it."
+      pixel_breaker:
+        render_mode: 17
+        min_firmware: "2.4.1"
+        layout: "[17, 0]"
+        config_hex: "1100"
+      crawler:
+        render_mode: 18
+        min_firmware: "2.3.2"
+        layout: "[18, 0]"
+        config_hex: "1200"
   ota_config_layout:
     description: "Fixed 215-byte blob written to characteristic 0108 during firmware update."
     fields:
@@ -1081,12 +1236,26 @@ protocol_details:
       - "image_size: u32LE"
       - "image_md5: 16 raw bytes"
   widget_input_commands:
-    description: "SET_INPUT (opcode 8) command byte for stopwatch/countdown widgets (firmware >= 2.2.5)."
+    description: "SET_INPUT (opcode 8) command byte while the stopwatch is running (firmware >= 2.2.5). The app sends no input to the countdown."
     values:
       1: "START"
       2: "STOP"
       3: "RESET"
       4: "LAP"
+  game_input_commands:
+    verification: "reported"
+    description: "SET_INPUT (opcode 8) command byte while a game is running."
+    values:
+      1: "up"
+      2: "down"
+      3: "left"
+      4: "right"
+      5: "action"
+    used_by:
+      pix_blocks: [1, 2, 3, 4, 5]
+      pixel_breaker: [3, 4, 5]
+      crawler: [1, 2, 3, 4]
+    notes: "The app gives the blocks game two action buttons, A and B, and both send 5."
 
 evidence:
   artifacts:
@@ -1111,10 +1280,11 @@ evidence:
 remaining_unknowns:
   - "Whether a pack needs set_config with render mode 1 after an upload. The app never sends it (protocol_details.upload.render_mode_after_clear), but no pack has been tested. If a picture stays dark, try it."
   - "Does the 0101 characteristic stream RPC responses when notifications are enabled? The app declares it as the response characteristic but never subscribes — verify on hardware."
-  - "MAX_FRAME (0105) value and real palette cap (256 assumed)."
+  - "Whether any characteristic requires encryption, and so OS pairing. The app treats a failed brightness read as 'not paired'; try a bare read on a pack."
+  - "MAX_FRAME (0105) value, its length on the wire (the app accepts 1, 2 or 4 bytes), and real palette cap (256 assumed)."
   - "SET_FRAME's offset u16: always 0 in the app; likely partial-frame writes — unexercised."
-  - "Config byte layouts for CLOCK/BIKE/COUNTDOWN/STOPWATCH and the three games (present in the bundle, not yet extracted)."
-  - "OTA config flags byte meaning; whether paths >64 chars are accepted; demo-mode (0110) read/write semantics."
+  - "The unexplained constants in the widget and game configs (protocol_details.widget_configs), and how a pack behaves when it receives them."
+  - "OTA config flags byte meaning; whether paths >64 chars are accepted; what demo mode (0110) shows on the matrix."
   - "Firmware image format (ESP32-class OTA bin suspected); no image is bundled in the app and none is publicly archived."
   - "Pix Mini: characteristic layout and matrix geometry (mini base UUID recorded, never exercised in the analyzed build)."
   - "Chip family (ESP32-class hypothesis): confirm via FCC ID or a firmware image header."

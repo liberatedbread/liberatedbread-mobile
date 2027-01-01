@@ -81,7 +81,9 @@ device:
       Service 0x1320 alone is only a saved-device/candidate hint: a live assignment
       requires protocol_details.broadcast_transport's full 14-byte payload, known
       signature, checksum and reversed-address echo. Never force an unknown YUNMAI
-      model into either parser merely because its name contains YUNMAI.
+      model into either parser merely because its name contains YUNMAI. openScale notes
+      that the vendor app labels the broadcast family "YUNMAI-ADV"; that is an app-side
+      label, never an advertised name, so do not match on it.
   discovery:
     methods:
       - type: "ble_scan"
@@ -170,9 +172,12 @@ device:
       confidence: "low"
       effect: "No model-specific full factory reset or clearing scope was established."
       description: >
-        No official model-specific owner manual was located. Battery removal is not
-        asserted to erase user profiles/history and is not listed as a reset. Guest
-        measurements and local-only storage reduce cloud exposure but do not prove a reset.
+        The FCC-filed YUNMAI Smart Scale manual (2ADEB-M1301) gives no reset procedure.
+        It shows an aligning key on the underside beside the battery cover, says it is
+        set at the factory and tells owners not to touch or change it, so never offer
+        that key as a reset button. Battery removal is not asserted to erase user
+        profiles/history and is not listed as a reset. Guest measurements and local-only
+        storage reduce cloud exposure but do not prove a reset.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -320,7 +325,17 @@ protocol_details:
           action: "Reject as unknown instead of reading beyond an 18-byte buffer or assuming 0x1e/0x1f layout."
       target_user: "u32 BE at 9 must equal zero-extended stored 16-bit ID. On mismatch resynchronize profile or reconnect; never attach to active local user by default."
       timestamp_fallback: "If timestamp is before 1980-01-01 UTC, use host receive time."
+      validation_provenance: "XOR, packet_size and exact-length enforcement, and rejection of protocol >=0x20, are this project's defensive rules; keep them. The pinned openScale handler checks only final type 02, at least 18 bytes, target user and nonzero weight, and in its Mini mode reads the inline value @17 for any protocol >=0x1e. Its source comment does document the 18-byte (<0x1e, checked only with 0x13) and 20-byte (0x1e/0x1f) layouts, citing a public gist by conoro for the latter; the gist was not reviewed here."
       sequence: "Subscribe FFE4; write set_user, set_time, query_protocol_version on FFE9; ask user to step on scale; accept only valid final type 02."
+      sequence_provenance: "Subscribing first is this project's choice, so no response is missed; it is untested on hardware. openScale instead writes set_user, then set_time, then subscribes FFE4, then writes query_protocol_version, which it treats as the measurement start."
+      duplicate_suppression:
+        verification: "reported"
+        scope: "openScale client behaviour, not a protocol requirement."
+        compared_with: "The last published final measurement."
+        max_timestamp_difference_s: 2
+        max_value_difference: 0.01
+        values_compared: ["weight (kg)", "body fat (percent)", "water (percent)", "muscle (percent)", "bone (kg)", "visceral fat (rating)"]
+        rule: "Skip a final when its timestamp is within the time limit AND every listed value is within the value limit (both inclusive). Composition values are openScale's derived or inline estimates; impedance is not compared."
       capability_boundary: "Body-composition read is implemented upstream, but complete history, time sync, user sync and unit configuration are known capabilities not all claimed finished. This spec does not advertise history download."
     test_vectors:
       set_time:
@@ -344,7 +359,7 @@ protocol_details:
       fields:
         - {offset: 0, length: 6, name: "device_address_reversed", notes: "Bytes 0-1 become Android manufacturer ID; they are not a SIG company assignment."}
         - {offset: 6, length: 3, name: "signature", values: {"0b 74 17": "international YMBS-M268", "06 52 11": "Chinese M1827CH"}}
-        - {offset: 9, length: 1, name: "session", notes: "Per-weigh-in byte of unknown purpose; validate but do not compare or decode it."}
+        - {offset: 9, length: 1, name: "session", notes: "Per-weigh-in byte of unknown purpose; cover it with the checksum but do not compare or decode it. openScale observed 0x04, 0x0f and 0x10; the M1827CH fixture has 0x7f. Not an exhaustive set, so never validate against these values."}
         - {offset: 10, length: 1, name: "state", values: {1: "live", 2: "stable", 3: "final with impedance"}}
         - {offset: 11, length: 2, name: "weight", type: "uint16", endianness: "big", scale: 0.01, unit: "kg"}
         - {offset: 13, length: 2, name: "impedance", type: "uint16", endianness: "big", unit: "ohm", notes: "Zero until final; zero final gives weight-only."}
@@ -386,12 +401,17 @@ evidence:
     Exactly one M1827CH final frame is preserved in openScale's public test with all
     address-echo bytes zeroed. It establishes that signature/layout/final values, not
     international X or connected Mini/SE hardware behavior and not this project's test.
+    openScale also states that its layout came from a YMBS-M268 advertisement capture
+    confirmed against a live measurement, but preserves no such frame, so the
+    international X layout stays reported.
   app_static_analysis: >
     Archived vendor app 3.10 independently references FFE9/FFE4. Its broad model list
     is explicitly not treated as proof that Mini 2 Wi-Fi, Color, Pro, 3G or other
     regional revisions use either parser. No account/cloud functions were exercised.
   negative_findings: >
-    No official model-specific manual/FCC record was established. No history download,
+    An FCC user manual exists for the YUNMAI Smart Scale (2ADEB-M1301; the later
+    2ADEB-M1302 exhibit is recorded as identical), but nothing maps those FCC models to
+    Mini, SE, X or Mini 2S, and it gives no reset procedure. No history download,
     medical validation, full profile/unit manager, firmware update flow or generic
     YUNMAI-name compatibility is claimed.
   checksum_variants: >

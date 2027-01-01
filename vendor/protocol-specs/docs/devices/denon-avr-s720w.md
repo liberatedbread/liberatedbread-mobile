@@ -72,37 +72,42 @@ identity is the UDN or the AirPlay `deviceid` value.
 
 | Property | Value |
 |----------|-------|
-| Setup required | Yes — Ethernet, or on the receiver's own on-screen menu |
-| Method | `wired` — plug into the NETWORK port, no menu interaction — or `device_ui` (Wi-Fi, WPS, or credentials copied over USB from an iOS device) |
-| Passphrase protection | not_applicable — it is typed on the receiver, never handed to it by a client |
+| Setup required | Yes — Ethernet, the receiver's own on-screen menu, or a browser |
+| Method | `wired` — plug into the NETWORK port, then **Setup > Network > Connection > Connect Using > Wired(Ethernet)** (the default is Wireless) — or `device_ui` (**Connection > Wi-Fi Setup**: Scan Networks, Use iOS Device, WPS Router, Manual) or `softap_http` (browser, below) |
+| Passphrase protection | unknown — the browser and iOS routes send it to the receiver, and the manual does not say how it is protected |
 | Client pairing | None. There is no authentication anywhere on the local surface. |
 | Confidence | medium (published sources; not run here) |
 
-The step that matters for every consumer of this spec is not the network join —
-it is the one after it:
+**Browser setup**: with the receiver on, hold **TUNE +** and
+**TUNE −** for at least 3 seconds, join the Wi-Fi network `Denon AVR-S720W` from
+a PC or tablet, open the receiver's fixed setup address in a browser (the
+`gateway_ip` in the machine-readable spec), enter the settings and select
+**Connect**.
+The manual does not say whether that setup network has a password, and the
+page's request format is undocumented.
+
+The setting that matters for every consumer of this spec is not the network
+join. Confirm this one, which is the default on the AVR-S720W:
 
 > **Setup > Network > Network Control > Always On**
 
-With it off, the receiver's *entire* LAN surface — HTTP, port 23, UPnP and mDNS
+With the alternative, "Off In Standby", the receiver's *entire* LAN surface — HTTP, port 23, UPnP and mDNS
 alike — is powered down in standby, and no client can bring it back up. No
 Wake-on-LAN path is documented for this generation. The trade-off is real and
-the user's: "Always On" raises idle draw, and Denon ships it off on some model
-years.
+the user's: "Always On" raises standby draw, and it lets an already-paired
+Bluetooth device power the receiver on by connecting to it.
 
-**Factory reset** — two different operations, and they are not interchangeable:
+**Factory reset**: turn the receiver off, then press power while holding
+**TUNER PRESET CH +** and **TUNER PRESET CH −**, releasing them when
+"Initialized" appears on the display. This is a full reset and also discards the
+Audyssey calibration — an hour of somebody's afternoon with a measurement
+microphone. If the point is to delete a Pandora account, sign out of Pandora
+first. The procedure is from this model's owner's manual (p.225) and has not been
+performed by this project.
 
-- *Network settings only*: **Setup > Network > Reset**. What you want when
-  moving to a new router.
-- *Full microprocessor reset*: standby, then hold **TUNER PRESET CH +** and
-  **TUNER PRESET CH −** while pressing power, releasing when the display
-  flashes. This also discards the Audyssey calibration — an hour of somebody's
-  afternoon with a measurement microphone.
-
-Neither has been performed by this project, and the front-panel button pair
-varies across the S-series, so confirm it against the unit's own manual first.
-Rebinding to a new network never needs a reset: re-run **Setup > Network >
-Connection**, and note that Ethernet takes precedence over Wi-Fi automatically
-when a cable is present.
+There is no network-only reset in the menus, and moving to a new network does not
+need one: re-run **Setup > Network > Connection > Wi-Fi Setup**, or for a cable
+select **Connect Using > Wired(Ethernet)**.
 
 ## Protocol Summary
 
@@ -179,8 +184,11 @@ status document to find out what actually happened.
 - **There is no HEOS here.** HEOS Built-in arrived on the 2018 AVR-S750H and the
   X-series H models. On an AVR-S720W, TCP 1255 is closed, and a closed 1255 is
   the expected result rather than a fault.
-- **Single zone.** The `Zone2`/`Zone3` documents and the `Z2`/`Z3` command
-  prefixes belong to the family, not to this model.
+- **There is a second zone.** ZONE2 has its own power, input and volume, and plays
+  from the SURROUND BACK terminals when the amp Assign Mode is "ZONE2" (the
+  default). With ZONE2 on, turning the main zone off does not put the unit in
+  standby. The `Z2` commands and the `Zone2` status document are expected to work
+  but are unverified on this model; no third zone is documented.
 
 ## Security note
 

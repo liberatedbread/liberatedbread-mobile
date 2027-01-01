@@ -30,6 +30,15 @@ device:
       notes: "OCLEANA1 and A1a-d use the Air 1 hybrid route and direct-read fallback; A1e/f are Type 1, not the Air 1 fallback route."
     - model: "Oclean X Pro / X Pro Elite / X Pro 20 / X Ultra families"
       notes: "Type 1 routing is reported; session details and model-specific records remain partial."
+    - model: "Oclean X Pro 20 WiFi (N1804)"
+      notes: >
+        From the vendor manual, not tested here. The white Wi-Fi light breathes
+        while the brush is connecting and stays on once it is connected. Wi-Fi is
+        added in the vendor app (Add Device, select the network, enter its
+        password). The manual says connecting from the phone's system Bluetooth
+        settings does not work. It gives no Device Information model ID, so read
+        the ID and route by it; do not assume OCLEANX20. No provisioning protocol
+        is known, and nothing ties this model to the Type F profile.
     - model: "Oclean Z1"
       notes: "OCLEANY5 uses the Type-Z1 hybrid: ordinary queries on fbb85 and sessions on fbb89."
     - model: "Oclean SE"
@@ -68,17 +77,23 @@ device:
     does not make the family supported, and protocol_details is not an executable
     mobile control surface.
   identification:
+    local_name_prefix: "Oclean"
     service_uuids: ["8082caa8-41a6-4021-91c6-56f9b954cc18"]
     notes: >
-      Match the standard Oclean service only. Type F's 0000aaaa service is declared
+      Match the standard Oclean service or the "Oclean" name prefix; either is
+      enough, as in the open integration's manifest. A name match alone identifies
+      the brand, not a supported route. Type F's 0000aaaa service is declared
       separately for implementers and is not an auto-discovery claim for this sync
       spec. Post-connect model-ID selection is mandatory.
   discovery:
     methods:
       - type: "ble_scan"
         ble:
+          local_name:
+            match: "prefix"
+            value: "Oclean"
           service_uuids: ["8082caa8-41a6-4021-91c6-56f9b954cc18"]
-        notes: "Connect for Device Information, then stop unless the exact model ID has a declared route."
+        notes: "The name prefix and the service UUID are alternatives; either is enough. Connect for Device Information, then stop unless the exact model ID has a declared route."
         verification: "reported"
     identity:
       stable_keys: ["address"]
@@ -116,9 +131,25 @@ device:
       confidence: "low"
       effect: >
         App-derived standard and Type F reset opcodes exist, but the complete state
-        they clear and a safe owner recovery flow are not established. No factory-
-        reset procedure is offered, and no reset opcode is used for discovery.
+        they clear and a safe owner recovery flow are not established. A vendor-
+        documented button hold is listed for one model only, unverified. No reset
+        opcode is offered or used for discovery.
       description: "Brush-head counter reset is also excluded: it is a settings write with unconfirmed read-back, not a factory reset."
+      procedures:
+        - name: "Hold the button for 8 seconds (X Pro 20 WiFi)"
+          verified: false
+          basis: >
+            Vendor user manual for the Oclean X Pro 20 WiFi, model N1804. Not
+            performed by this project, and not documented for any other model.
+          description: >
+            The manual says only that the hold restores factory settings. It does
+            not say what is cleared, whether the brush should start on or off, or
+            what signals success.
+          applies_to: ["Oclean X Pro 20 WiFi (N1804)"]
+          hold_seconds: 8
+          steps:
+            - action: "Hold the brush's button for 8 seconds."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -551,7 +582,8 @@ remaining_unknowns:
   - "Type F models, Wi-Fi provisioning, cloud behavior and OTA are separate unverified surfaces."
   - "Pagination termination, schemeType labels, programme names, pressure units and brush-head wear units are not fully established."
   - "The 0303 byte is not a reliable active-brushing sensor, and official-app syncing can clear or race session buffers."
-  - "No model-specific official manual was verified; no manual link is included."
+  - "Query 0314 is known but undecoded. Oclean Care + 4.0.8 writes it to fbb85 only for newer numeric model IDs that have no route in this spec. The open integration labels it Type 1 extended session data but never sends it, and its handler only logs the reply; do not add it to a Type 1 route."
+  - "An official manual was found only for the X Pro 20 WiFi (N1804). It gives no Device Information model ID, so a link to OCLEANX20 is unconfirmed. No manual was found for the other models."
 
 helpful_urls:
   - title: "deniskie/ha-oclean-integration"

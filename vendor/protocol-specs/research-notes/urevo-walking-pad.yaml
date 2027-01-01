@@ -24,16 +24,14 @@ transport:
 
 ble:
   advertising:
-    # Code-confirmed: the app's device config keys matching on advertised names
-    # starting with the model code (URTM + 3 digits, e.g. URTM022 = SpaceWalk
-    # Lite). Exact matcher semantics (startsWith vs contains) go through a
-    # dispatch table — high-confidence hypothesis, verify with one scan.
-    name_patterns: ["URTM*"]  # code-confirmed match keys, matcher semantics inferred
+    # Code-confirmed: the app checks the advertised name first, as a prefix
+    # (URTM022 = SP1 Lite per its manual). These names always use UR.
+    name_patterns: ["URTM*", "SYWP*"]
     # Scan filter registers service UUIDs 0x1826 (FTMS) and 0x180A (DIS).
-    # UR-protocol models presumably also expose 0xFFF0 — verify on scan.
+    # UR-protocol models use 0xFFF0; whether they advertise it is unknown.
     service_uuids:
       - "00001826-0000-1000-8000-00805f9b34fb"  # FTMS-generation pads
-      - "0000fff0-0000-1000-8000-00805f9b34fb"  # UR-protocol pads (inferred)
+      - "0000fff0-0000-1000-8000-00805f9b34fb"  # UR-protocol pads (advertising inferred)
   services:
     # ------------------------------------------------ UR custom protocol
     - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
@@ -57,8 +55,8 @@ ble:
       name: fitness_machine_service
       description: >
         Standard Bluetooth FTMS path (the app's FTMS equipment class family;
-        protocol-type value 2). Same model codes exist in UR and FTMS
-        variants — pick per device by which service it exposes. Characteristic
+        protocol-type value 2). Selected by 0x1826 only when
+        the name is not URTM*/SYWP*. Characteristic
         set is exactly the FTMS standard; control opcodes are the standard
         ones (0x00 Request Control, 0x07 Start/Resume, 0x08 Stop/Pause,
         0x02 Set Target Speed uint16-LE 0.01 km/h) — opcode usage assumed
@@ -89,24 +87,25 @@ ble:
     - uuid: "0000fee0-0000-1000-8000-00805f9b34fb"
       name: ota_service
       description: >
-        OTA firmware service (protocol-type value 1). 0xFEE1 = notify
-        (code-confirmed); 0xFEE2 present in the UUID pool, almost certainly
-        the write char (inferred). Do not write — interrupted flashes brick
+        OTA / version service (protocol-type value 1), in the app's handler
+        for every UR model except URTM018. 0xFEE1 = notify, 0xFEE2 = write.
+        The only treadmill command found for it is the Frame-B version
+        query. Send no firmware data — interrupted flashes brick
         controllers.
       characteristics:
         - uuid: "0000fee1-0000-1000-8000-00805f9b34fb"
           name: ota_notify
           properties: [notify]
         - uuid: "0000fee2-0000-1000-8000-00805f9b34fb"
-          name: ota_write  # inferred
+          name: ota_write
           properties: [write]
 
 protocol:
   note: >
     Two protocol generations, like the KingSmith pads: a UREVO custom "UR"
     protocol on service 0xFFF0 (Frame-A frames) and standard FTMS on
-    0x1826. The app picks per model (UR vs FTMS treadmill class families;
-    same numeric model codes exist in both families).
+    0x1826. The app checks the name first: URTM*/SYWP* always uses UR, and
+    0x1826 selects FTMS only for other names.
 
     UR frame (Frame A), phone->pad commands AND pad->phone responses:
       [0x02] [B] [C (optional)] [payload...] [chk] [0x03]
@@ -130,9 +129,9 @@ protocol:
     buttons just compute a new absolute target and
     send the same set-speed command. There are no step opcodes.
 
-    A second packet type, Frame B (0x5A 0xA5 header, CRC-16/CCITT poly
-    0x1021 init 0x0000), exists for other UREVO equipment families (bike /
-    massager); not used by UR treadmills.
+    A second packet type, Frame B (0x5A 0xA5 header, CRC-16/CCITT-FALSE poly
+    0x1021 init 0xFFFF), carries the controller version query on 0xFEE0
+    (every UR model except URTM018); the massager uses it too.
 
     No pairing, bonding, token or handshake on either protocol: command
     builders send immediately on connect. Consequence (as with KingSmith):
@@ -143,9 +142,9 @@ protocol:
     # including checksums (stop/pause/resume/status carry NO payload — the
     # shared constant payload array was dumped from the snapshot; it is empty).
     start_prepared:
-      description: "Prepare/start training (B=0x53, C=0x01). Payload is 4 bytes built from the session goals (calorie target, distance target, time/mode — exact argument order not pinned)."
-      frame: [0x02, 0x53, 0x01, "{b0}", "{b1}", "{b2}", "{b3}", "{chk}", 0x03]
-      verification: code-confirmed opcode; payload arg order TBD
+      description: "Prepare/start training (B=0x53, C=0x01). Payload is four uint16 little-endian values: target kcal, target time, target distance, mode. Mode values and the distance unit are not recovered; do not guess them on a motorised belt."
+      frame: [0x02, 0x53, 0x01, "{kcal_u16le}", "{time_u16le}", "{distance_u16le}", "{mode_u16le}", "{chk}", 0x03]
+      verification: code-confirmed layout; mode values TBD
     set_speed_and_slope:
       description: "Set absolute target speed + slope (B=0x53, C=0x02). speed byte = km/h x 10, slope byte = % x 10 (protocol-level constants, not per-device config). This is also what the speed +/- buttons send (absolute, no step opcodes)."
       frame: [0x02, 0x53, 0x02, "{speed}", "{slope}", "{chk}", 0x03]
@@ -169,11 +168,11 @@ protocol:
       verification: code-confirmed
     query_speed_config:
       description: "Read min/max speed (B=0x50, C=0x02). Response payload = [min speed, max speed] in wire units (x0.1 km/h)."
-      frame: [0x02, 0x50, 0x02, 0x57, 0x03]  # chk = (0x50+0x02)^0x5A
+      frame: [0x02, 0x50, 0x02, 0x08, 0x03]  # chk = (0x50+0x02)^0x5A
       verification: code-confirmed
     query_slope_config:
       description: "Read slope config (B=0x50, C=0x03)."
-      frame: [0x02, 0x50, 0x03, 0x54, 0x03]  # chk = (0x50+0x03)^0x5A
+      frame: [0x02, 0x50, 0x03, 0x09, 0x03]  # chk = (0x50+0x03)^0x5A
       verification: code-confirmed
     # FTMS protocol (write to 0x2AD9) — standard FTMS 1.0 opcodes
     ftms_request_control: [0x00]

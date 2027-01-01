@@ -321,6 +321,7 @@ def test_bounded_discovery_and_control_surface(spec):
         "get_sensor_status",
         "get_sync_info",
         "stop_live",
+        "ack_notification",
     }
     for command in spec["commands"].values():
         if "value" in command and command["value"][:3] == [0xFF, 0xFF, 0xFF]:

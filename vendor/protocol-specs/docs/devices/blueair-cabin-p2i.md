@@ -64,7 +64,7 @@ spec is `untested`.
 |----------|-------|
 | Setup required | No. The only one-time step is the Bluetooth bond |
 | Method | `ble_direct` |
-| Setup AP / advertised name | Local name starting `Blueair P2i` (firmware 1.2.3 and 1.2.11) or `Blueair ICP`, matched case-insensitively as a prefix |
+| Setup AP / advertised name | Local name starting `Blueair P2i` (firmware 1.2.3 and 1.2.11) or `Blueair ICP` (firmware 1.0.0, read from the image and not seen on air), matched case-insensitively as a prefix |
 | Passphrase protection | not_applicable |
 | Confidence | medium (decompiled app and vendor manual; not replayed here) |
 
@@ -405,15 +405,24 @@ tie it to this product only while an update you started is in progress.
 
 The cloud tells the app where the package is. The app fetches it over plain
 HTTP from `firmware.foobot.io`, a publicly listable Foobot/Airboxlab bucket
-that also holds Blueair's other firmware. The two packages read for this spec
+that also holds Blueair's other firmware. No digest or signature check of the
+downloaded file was found in the app, which leaves any check to the
+bootloader. The two bucket packages read for this spec
 (application 1.2.3 and 1.2.11) are application-only and need S132 v5.0.0. They
 carry an **ECDSA P-256 signed** init packet, so a replacement client can
-deliver the vendor's packages but cannot build its own. Both packages declare
+deliver the vendor's packages. It presumably cannot build its own, but that
+rests on the bootloader enforcing the signature, which was not checked: no
+bootloader image was held. Both packages declare
 application version 0, so the bootloader's version check will not tell
 releases apart.
 
-The BLE module's application image carries the main MCU's firmware inside
-it: there are embedded Arm Cortex-M images with vector tables linked at
+The app also bundles two 1.0.0 BLE-module packages that nothing in it refers
+to. They have the same structure and are near-identical builds: 9 bytes of the
+images differ, 7 of them the build hash. No embedded main-MCU image was found
+in either, and using them for recovery is untested.
+
+In 1.2.3 and 1.2.11, the BLE module's application image carries the main MCU's
+firmware inside it: there are embedded Arm Cortex-M images with vector tables linked at
 `0x08000000`. Where the knob's image sits was not traced. After the BLE module
 reboots, the unit carries on by itself. It pushes new
 firmware to the main MCU and then to the knob, reporting each stage on
@@ -470,6 +479,8 @@ Defects found in the vendor app, which a replacement client should not copy:
 - [x] Static reading of two Cabin P2i BLE-module DFU packages from the
   vendor's public bucket: manifests, init-packet structure and log strings. No
   bytes are reproduced
+- [x] Strings, init-packet structure and an image comparison of the two 1.0.0
+  BLE-module DFU packages bundled in the app (no disassembly)
 - [x] A disassembly of the 1.2.11 BLE-module application's BLE setup code:
   the GATT table (services, properties, lengths, security levels), the
   advertising data and the pairing parameters

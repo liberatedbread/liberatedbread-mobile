@@ -48,8 +48,8 @@
 │  RTS (Robot Transport Service) custom protocol               │
 │  - NaCl/libsodium encryption after handshake                 │
 │  - CLAD serialization (Compact Language for Anki Devices)    │
-│  Read UUID:  7d2a4bda-d29b-4152-b725-2491478c5cd7           │
-│  Write UUID: 30619f2d-0f54-41bd-a65a-7588d8c85b45           │
+│  Read UUID:  30619f2d-0f54-41bd-a65a-7588d8c85b45           │
+│  Write UUID: 7d2a4bda-d29b-4152-b725-2491478c5cd7           │
 │  Capabilities:                                               │
 │  - scan, connect, authorize (cloud session token)            │
 │  - configure (locale, timezone, units, data analytics)       │
@@ -78,11 +78,11 @@
 ## Device discovery signals
 
 ### BLE
-- advertised name patterns: `Vector-XXXX` where XXXX is 4 alphanumeric characters (last 4 of ESN)
+- advertised name pattern: `Vector XXXX`, with a space, where XXXX is letter-digit-letter-digit (`Vector A1B2`); only the mDNS name and hostname use a dash
 - BLE address: random resolvable (Anki's BLE stack)
-- Read characteristic UUID: `7d2a4bda-d29b-4152-b725-2491478c5cd7`
-- Write characteristic UUID: `30619f2d-0f54-41bd-a65a-7588d8c85b45`
-- RTS protocol versions: v2, v3, v4, v5 (backward compatible unions, see RtsConnection_2 through RtsConnection_5)
+- Read/notify characteristic UUID (robot to client): `30619f2d-0f54-41bd-a65a-7588d8c85b45`
+- Write characteristic UUID (client to robot): `7d2a4bda-d29b-4152-b725-2491478c5cd7`. Published clients name the two from the robot's side
+- RTS protocol versions: message sets exist for v2 to v5 (RtsConnection_2 through RtsConnection_5), but robot firmware 1.6.0 and 2.0.1 accepts only 2, 4 and 5
 - NaCl/libsodium encryption after key exchange (Curve25519 public key exchange + nonces + challenge)
 
 ### Wi-Fi
@@ -119,12 +119,13 @@ Core RPCs:
 ### BLE RTS protocol messages (from messageExternalComms.clad)
 Wire-level serialization: CLAD (tag-length-value), little-endian, encrypted via NaCl/libsodium after handshake.
 
-Handshake sequence (v2/v3/v4/v5):
-1. `RtsConnRequest` (32-byte Curve25519 public key)
-2. `RtsConnResponse` (connection type: FirstTimePair/Reconnection + 32-byte robot public key)
-3. `RtsNonceMessage` (24-byte to-robot nonce + 24-byte to-device nonce)
-4. `RtsChallengeMessage` (uint32 challenge number)
-5. `RtsChallengeSuccessMessage` (empty, indicates crypto established)
+Handshake sequence, after a 5-byte version exchange (the robot leads):
+1. `RtsConnRequest` (robot to client: 32-byte Curve25519 public key)
+2. `RtsConnResponse` (client to robot: connection type FirstTimePair/Reconnection + 32-byte client public key)
+3. `RtsNonceMessage` (robot to client: 24-byte to-robot nonce + 24-byte to-device nonce)
+4. `RtsAck` (client to robot, plaintext; encryption starts after it)
+5. `RtsChallengeMessage` (robot sends a uint32 number; client returns it plus 1)
+6. `RtsChallengeSuccessMessage` (robot to client: empty, indicates crypto established)
 
 Post-handshake messages:
 | Message | Direction | Purpose |
@@ -180,7 +181,7 @@ Post-handshake messages:
 
 ### Pairing/bonding steps (BLE onboarding)
 1. Robot enters BLE advertising after power-on / double-press backpack button
-2. App scans for Vector BLE devices (name: `Vector-XXXX`)
+2. App scans for Vector BLE devices (name: `Vector XXXX`, with a space)
 3. PIN pairing (6-digit PIN displayed on Vector's screen) — used to authenticate initial BLE connection
 4. NaCl/libsodium key exchange: Curve25519 public key exchange → shared secret
 5. App requests WiFi scan → user selects network and enters password
@@ -219,7 +220,7 @@ Post-handshake messages:
 ## Control surface inventory (what the replacement app must support)
 
 ### Onboarding/pairing UX (BLE)
-- [ ] Scan for nearby Vector robots via BLE (filter by name `Vector-XXXX`)
+- [ ] Scan for nearby Vector robots via BLE (filter by name `Vector XXXX`, with a space)
 - [ ] Display PIN from robot screen (or robot speaks it)
 - [ ] NaCl key exchange + challenge-response auth
 - [ ] WiFi scan → network selection → password entry → connect
@@ -282,7 +283,7 @@ Post-handshake messages:
 - [ ] Auth flow documented (source: Anki SDK connection docs)
 - [ ] Cloud endpoints cataloged (DDL chipper, jdocs, TMS)
 - [ ] mDNS service type confirmed: `_ankivector._tcp.local.`
-- [ ] BLE UUIDs confirmed: Read `7d2a4bda-...`, Write `30619f2d-...`
+- [ ] BLE UUIDs confirmed: Read/notify `30619f2d-...`, Write `7d2a4bda-...`
 - [ ] APK static analysis (grep for endpoints, UUIDs, native libs)
 - [ ] HCI snoop log (requires robot)
 - [ ] gRPC decrypted capture (requires robot + SDK cert)

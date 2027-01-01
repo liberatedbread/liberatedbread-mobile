@@ -1,14 +1,16 @@
 # Beddit Sleep Tracker, Bluetooth Classic generation — Device Specification
 # Status: Spec Available. Everything below comes from static analysis of the
-#         last Android app (2.3.12) plus public product history. There is no
-#         capture, no FCC filing and no manual behind it, and nobody on this
+#         last Android app (2.3.12) plus public product history. The vendor's
+#         user guide and help articles describe the product, not the protocol.
+#         There is no capture behind it, and nobody on this
 #         project has driven a sensor from it. Every protocol fact is
 #         verification: reported. Byte layouts, the CRC variant and the test
 #         vectors were re-checked against the decompile on 2026-09-28.
 # Scope: the Bluetooth Classic (BR/EDR, SPP) sensor the app calls hardware
-#         type "BT2". The file name says "Beddit 2"; the evidence points at
-#         the first-generation Beddit (2013, later sold as "Beddit Classic")
-#         instead, see device.notes. The BLE generations (app types "BTLE"
+#         type "BT2". The file name says "Beddit 2"; the vendor's own help
+#         articles put the first-generation Beddit (2013, later "Beddit
+#         Classic") on classic Bluetooth 2.0 and the Beddit Smart on BLE, so
+#         "BT2" is most likely the former, see device.notes. The BLE generations (app types "BTLE"
 #         and "BTLEv3", most likely Beddit Smart 2.0 and Beddit 3 / 3.5) are
 #         the separate beddit-sleep-monitor spec. The dead vendor cloud is
 #         recorded only as a dependency.
@@ -50,9 +52,12 @@ device:
     labels this sensor with the hardware type "BT2" and sends that string to
     the vendor's replacement service. The research this spec started from
     read "BT2" as "Beddit 2 (Smart)", and the file name keeps that label.
-    Public sources point elsewhere. Beddit Smart, which retail listings
-    titled "Beddit 2.0 Smart Sleep Tracker" (2015), connected over Bluetooth
-    Smart, which is BLE (Sleep Review, 2015-05). Beddit's own 2015 Android
+    The vendor's own documentation points elsewhere. A January 2014 help
+    article says the original Beddit uses classic Bluetooth 2.0 and not BLE,
+    chosen so that Android phones without BLE could use it. The 2015 help
+    articles say the Beddit Smart, a newer version of the Beddit Classic,
+    uses Bluetooth Smart, which is BLE. Retail listings titled the Smart
+    "Beddit 2.0 Smart Sleep Tracker" (2015). Beddit's 2015 Android
     announcement names two supported products, Beddit Smart and Beddit
     Classic. In October 2015 a commenter who said he worked for Beddit in
     the US described the two as "Classic (the original) and Smart", with
@@ -64,18 +69,20 @@ device:
     Beddit 3's layout is "BTLEv3". Read side by side, the three labels name
     radios, not products: "BT2" most likely means Bluetooth 2.x, not
     "Beddit 2". So the most likely owner of this protocol is the
-    first-generation Beddit (2013, later sold as "Beddit Classic"), which
-    Wolfram's device catalogue lists as Bluetooth 2.0. Beddit Smart 2.0 is
-    then the app's "BTLE" type. Two
-    more facts fit that reading: the app's server-side replacement check
+    first-generation Beddit (2013, later sold as "Beddit Classic"). Beddit
+    Smart 2.0 is then the app's "BTLE" type. Three
+    more facts fit that reading: the 2014 user guide names a Bluegiga
+    WT12 module, and the app treats the Bluegiga address prefix as the mark
+    of its Classic path; the app's server-side replacement check
     covers "BT2" and "BTLE" and exempts only Beddit 3, and in April 2017
     Beddit told owners of every pre-Beddit-3 sensor that it would stop
     working with the app and offered a free Beddit 3 in exchange (Wareable).
-    One fact strains the reading: the first generation shipped with an iPhone app in 2013, and
-    the same comment says the Classic still worked with the 2015 iOS app,
-    yet an SPP-only sensor reaches an iPhone only through Apple's MFi
-    accessory channel (see host_compatibility). The mapping is a hypothesis,
-    and a live inquiry of a labelled unit would settle it. See
+    The first generation also worked with an iPhone app, which fits too: the
+    2014 guide carries Apple's "Made for iPod / iPhone" badge, so iOS reached
+    it as an MFi accessory (see host_compatibility). Which radio each
+    product used is vendor-documented. The link from the app's "BT2" label
+    to the Beddit Classic is a strong inference, not yet observed on a
+    labelled unit; a live inquiry of one would settle it. See
     `evidence.open_questions`.
 
     WHAT THE SENSOR SENDS. Only the raw waveform. INFO names the channels,
@@ -121,7 +128,8 @@ device:
           say whether a found device is Classic or LE, an address in this
           block is treated as a Classic Beddit and anything else as a BLE
           one. That rule tells us the Classic sensor carries a Bluegiga module
-          and a Bluegiga public address. It does not tell us which module.
+          and a Bluegiga public address. The vendor's 2014 user guide names
+          the module: WT12-A-AI5AP, FCC ID QOQWT12 (a Bluegiga WT12).
     notes: >
       No name prefix here, on purpose. This block is what a BLE scan matcher
       reads, and the BLE Beddit strips (the beddit-sleep-monitor spec)
@@ -131,9 +139,13 @@ device:
       Classic inquiry reads it. The app accepts any device whose name starts
       with "beddit" in any case. Nobody has recorded the real inquiry name. The app's
       setup tip says a household with several Beddits should read the
-      "device number" on the back of each strip to tell them apart, which
-      suggests the name carries a per-unit number after the brand. That is
-      unconfirmed. The BLE generations share the same prefix, and the
+      "device number" on the back of each strip to tell them apart. A Beddit
+      help article says this device code is the ID the app shows on
+      connecting. A Beddit Smart's code starts with "LE" and a Beddit
+      Classic's does not, so the label tells the two apart. The serial
+      number is a different number, under the CE mark. All this
+      suggests the advertised name carries the device code after the brand,
+      but that is unconfirmed. The BLE generations share the same prefix, and the
       radio, not the name, is what tells them apart: this sensor answers a
       Classic inquiry and never appears in a BLE scan.
   discovery:
@@ -175,7 +187,8 @@ device:
       OK and INFO to read its channels, sample rate and version, save the
       address, and close. Placement and power come from the app's own
       instructions, which say to put the strip on the bed under the sheet
-      and plug its power adapter into the wall.
+      and plug its power adapter into the wall, and from the vendor's 2014
+      user guide, which gives the exact position.
     methods:
       - type: "none"
         name: "Lay the strip, power it, connect (no pairing)"
@@ -186,16 +199,19 @@ device:
           OS pairing, nothing to provision. This mirrors the vendor app's
           first-run connection, which ends after INFO without streaming.
         steps:
-          - action: "Lay the sensor strip on the bed under the bottom sheet and plug its power adapter into a wall socket."
+          - action: "Stick the sensor strip, adhesive side down, across the mattress or mattress cover under the bed sheets, where your chest will be, and plug it into the supplied USB power adapter in a wall socket."
             actor: "user"
             notes: >
-              This paraphrases the app's setup text, which is shared by
-              every generation the app drives and says nothing specific to
-              this one. Where on the mattress the strip should sit is not
-              stated in the app and is not recorded here.
+              From the vendor's 2014 user guide. A single sleeper lays the
+              strip fully on the mattress (about 65 cm), over the area they
+              normally sleep on. With two sleepers, leave a 15 cm gap
+              between the bed's midline and the end of the sensor; the gap
+              may be wider on a bed over 160 cm wide. The guide warns
+              against powering the strip from the USB port of a laptop or
+              other electronics.
           - action: "Run a Bluetooth Classic inquiry and pick the device whose name starts with 'beddit' in any case."
             actor: "client"
-            expect: "One result per powered strip. The name probably carries the number printed on the back of the strip (unconfirmed)."
+            expect: "One result per powered strip. With several strips, compare the device code on the back label, not the serial number under the CE mark. A Beddit Classic's code has no 'LE' in front. The name probably carries that code (unconfirmed)."
           - action: "Open an insecure RFCOMM socket to SPP 00001101-0000-1000-8000-00805f9b34fb. If that fails, wait about 2 s and open an insecure socket straight to RFCOMM channel 1."
             actor: "client"
             notes: "No OS pairing first. Open the socket insecure, as the vendor app does."
@@ -274,7 +290,7 @@ device:
       unauthenticated link. That is the basis for `required: false` and
       `security_mode: none`. `bonding: none` follows the catalogue's rule for
       a device whose only profile is opened insecure: the app never creates
-      a bond, and on a Bluetooth 2.0 module (the generation Wolfram lists) an
+      a bond, and on a Bluetooth 2.0 link (the version the vendor gives) an
       insecure link stores nothing. The one doubt: if the module is 2.1 or
       later with Secure Simple Pairing, the phone's stack may run Just Works
       on its own and keep a key. That would not change what a client does.
@@ -287,26 +303,26 @@ device:
       symptom: "no_transport"
       cause:
         missing_api: "rfcomm"
-      workaround: "none_known"
+      workaround: "vendor_mfi"
       verification: "reported"
       basis: >
         Static analysis of the vendor Android app: it reaches this sensor only
         through an RFCOMM socket to SPP and never looks for a BLE service on
-        it, and CoreBluetooth has no RFCOMM API. One thing weakens it: the
-        first-generation Beddit shipped with an iPhone app in 2013 (Cult of
-        Mac, 2013-08-12), and a Beddit employee wrote in 2015 that the
-        Classic still worked with the iOS app of the day (9to5Mac, reader
-        comment). If that generation is this sensor, the iPhone reached it
-        some other way. Nobody has analysed that app.
+        it, and CoreBluetooth has no RFCOMM API. The workaround comes from
+        the vendor's 2014 user guide, which carries Apple's "Made for iPod /
+        iPhone" badge and lists the iPhone 4 to 5s and the fifth-generation
+        iPod touch, with Bluetooth as the wireless sync. That guide is for
+        the first-generation Beddit, which this sensor most likely is.
       notes: >
         The strip never shows up to an iPhone or iPad app built on
         CoreBluetooth, and no socket to it can be opened. The only Classic
         data route iOS gives third parties is Apple's MFi accessory channel
         (iAP over the ExternalAccessory framework). It needs an
         authentication chip in the accessory and an app Apple has approved
-        for that accessory's protocol. If the 2013 iPhone app used it,
-        `workaround` would be `vendor_mfi`, but no iAP profile is recorded
-        for this sensor and that app is long gone from the App Store. macOS
+        for that accessory's protocol. For this sensor that was only the
+        vendor's own app, which is gone from the App Store, so in practice
+        no iPhone route is left. The accessory protocol name is unknown:
+        the guide does not give it, and nobody has analysed the iOS app. macOS
         is a different case: IOBluetooth exposes RFCOMM. That has not been
         tried.
     - stack: "android"
@@ -429,7 +445,8 @@ bluetooth_classic:
   wake_required: false
   verification: "reported"
   notes: >
-    Classic-only. The public record puts this generation on Bluetooth 2.0,
+    Classic-only. Beddit's own help article (2014-01-28) says the sensor
+    uses classic Bluetooth 2.0 and not BLE,
     and the app reaches it only over SPP. `dual_mode: false` rests on that,
     and on the app never looking for a BLE service on a sensor of this type.
 
@@ -860,6 +877,37 @@ evidence:
         have: no OTA code, no firmware images, no bonding or PIN handling,
         and no product-generation names.
     - type: "vendor_documentation"
+      artifact: "Beddit user guide (EN/FI/SE/NO/DK), Beddit Ltd., 2014"
+      url: "https://web.archive.org/web/20151028060921/http://support.beddit.com/hc/en-us/article_attachments/201534609/Beddit_UserGuide_EN_FI_SE_NO_DK.pdf"
+      description: >
+        The first-generation sensor's printed guide (2014, before the Beddit
+        Smart). It says only "Beddit", not "Classic". It names the Bluetooth
+        module and its FCC ID (WT12-A-AI5AP, QOQWT12), carries the Made for
+        iPod / iPhone badge, and gives the placement, the USB power adapter
+        and the warning against a laptop's USB port. Nothing on the
+        protocol, a button or a reset.
+    - type: "vendor_documentation"
+      artifact: "Beddit help article on pairing, 2014-01-28"
+      url: "https://web.archive.org/web/20140312191309/http://support.beddit.com/hc/en-us/articles/201901478-I-have-a-problem-with-pairing-Beddit-and-my-smartphone-"
+      description: >
+        Beddit says the sensor uses classic Bluetooth 2.0 instead of BLE, to
+        stay compatible with Android devices that lack BLE. It also says the
+        number on the sticker tells two sleepers' sensors apart.
+    - type: "vendor_documentation"
+      artifact: "Beddit help article on the Beddit Smart sensor, 2015"
+      url: "https://web.archive.org/web/20150703010042/http://support.beddit.com/hc/en-us/articles/205144655-What-s-new-in-the-Beddit-Smart-sensor-"
+      description: >
+        Calls the Smart a newer version of the Beddit Sleep Monitor / Beddit
+        Classic, and says the biggest difference is that it uses Bluetooth
+        Smart (BLE).
+    - type: "vendor_documentation"
+      artifact: "Beddit help article on the sensor's back label"
+      url: "https://web.archive.org/web/20151116004748/http://support.beddit.com/hc/en-us/articles/204850445-What-does-the-back-of-your-sensor-tell-to-you"
+      description: >
+        The device code on the label is the ID the app shows on connecting.
+        It starts with "LE" on a Beddit Smart and not on a Beddit Classic.
+        The serial number is separate, under the CE mark.
+    - type: "vendor_documentation"
       url: "https://www.prweb.com/releases/beddit_launches_new_android_app_making_it_easier_to_understand_and_improve_sleep/prweb13101182.htm"
       description: >
         Beddit press release, 2015-11-25. The Android app supports "Beddit
@@ -883,10 +931,9 @@ evidence:
       url: "https://www.cultofmac.com/news/beddit-a-permanent-sleep-tracker-that-stays-in-bed"
       description: >
         Cult of Mac, 2013-08-12, on the first-generation Beddit: its data went
-        over Bluetooth to a companion iPhone app. It bears on two questions.
-        An SPP-only sensor reaches an iPhone only through MFi, so either the
-        first generation carried an MFi channel beside SPP, or it is not the
-        sensor this spec describes.
+        over Bluetooth to a companion iPhone app. An SPP-only sensor reaches
+        an iPhone only through MFi, and the 2014 user guide's Made for
+        iPhone badge shows that this one did.
     - type: "public_research"
       url: "https://9to5mac.com/2015/10/06/beddit-apple-watch-retail-stores/"
       description: >
@@ -907,31 +954,29 @@ evidence:
         shape of the app's replacement check (see cloud).
     - type: "not_examined"
       description: >
-        No capture, no hardware, no firmware image, no FCC filing (none was
-        found for a Beddit Classic-generation sensor), no manual, and not
-        the iOS app.
+        No capture, no hardware, no firmware image, and not the iOS app. No
+        FCC ID filed by Beddit is known for this generation, only the
+        Bluetooth module's own grant (QOQWT12), whose exhibits were not read.
   open_questions:
     - >
       Which product is this? A live inquiry of a labelled unit (first
       generation / Beddit Classic versus Beddit Smart 2.0) settles it. The
-      file name says "Beddit 2", and the evidence (press release, a Beddit
-      employee's 2015 comment, the app's two pre-v3 types) points to the
-      first generation.
-    - "The real inquiry name, and whether it carries the device number printed on the back."
+      file name says "Beddit 2", but the vendor's help articles say the
+      original Beddit used classic Bluetooth 2.0 and the Beddit Smart used
+      BLE. That makes the app's "BT2" type the Beddit Classic by strong
+      inference, not yet observed on a labelled unit.
+    - "The real inquiry name, and whether it carries the device code printed on the back label."
     - "What the 5 in START 5 means, and what the sensor does when CONT stops arriving."
     - "The actual INFO line: channel names beyond 'normal', the SAMPLERATE value, the VERSION format."
     - "Whether the Bluegiga module needs a legacy PIN, runs Just Works, or neither. The app's insecure socket implies neither."
     - "Whether the sensor answers a second host while one is connected."
     - >
-      How the 2013 iPhone app reached the first-generation sensor. An MFi
-      (iAP) channel beside SPP would make the CoreBluetooth verdict's
-      workaround vendor_mfi. That route is plausible on a Bluegiga Classic
-      module, whose serial firmware could offer iAP when Apple's
-      authentication chip was fitted, but nothing in the Android app shows
-      it (hypothesis). No such channel would cast doubt on the
-      first-generation mapping.
+      The MFi accessory protocol the iPhone app used. The 2014 user guide
+      shows the sensor was a Made for iPhone accessory, but not the
+      accessory protocol name, nor whether the session carries the same OK /
+      INFO / START lines. Nothing in the Android app shows it.
     - "Class of Device and the SDP record: channel 1 is the app's fallback, not an observation."
-    - "Whether the strip has a button or LED at all, and whether the power adapter is the only power source."
+    - "Whether the strip has a button or LED at all. The user guide mentions neither, and names only the supplied USB power adapter as the power source."
     - >
       Cheapest next step: an Android HCI snoop log of the old app's setup
       wizard. The wizard runs OK and INFO before its dead-server check fails,
@@ -940,7 +985,7 @@ evidence:
       server check runs as the sensor connects.
 
 remaining_unknowns:
-  - "Product identity: the app's 'BT2' type is most likely the first-generation Beddit (Beddit Classic), not Beddit Smart 2.0. Unconfirmed."
+  - "Product identity: the vendor says the original Beddit (Beddit Classic) used classic Bluetooth 2.0 and the Beddit Smart used BLE, so the app's 'BT2' type is by strong inference the Beddit Classic. Not yet observed on a labelled unit."
   - "Inquiry name, Class of Device and SDP record (RFCOMM channel 1 is inferred from the app's fallback)."
   - "Meaning of the START argument 5, and whether any other value is accepted."
   - "What CONT does (keep-alive or flow credit) and what happens without it."
@@ -949,10 +994,10 @@ remaining_unknowns:
   - "Whether STOP is needed, and how the sensor behaves on a dropped link or a reconnect mid-stream."
   - "Pairing: whether the module ever requests a PIN or runs Secure Simple Pairing, and whether it stores a bond."
   - "How many simultaneous SPP connections the module allows."
-  - "Physical controls (button, LED), power source details, and any factory reset."
+  - "Physical controls (button, LED) and any factory reset. Power is the supplied USB adapter; the guide does not say outright that there is no battery."
   - "Physical meaning and calibration of the sample value. It is raw BCG force with no unit recorded."
   - "Firmware update: no path exists in the app. Whether the module can be updated any other way is unknown."
-  - "Whether the vendor's iOS app reached this generation through MFi/iAP."
+  - "The MFi accessory protocol name and session format the vendor's iOS app used. The sensor was a Made for iPhone accessory, per the 2014 user guide."
 
 helpful_urls:
   - title: "Beddit launches new Android app (press release, 2015-11-25)"
@@ -990,8 +1035,8 @@ helpful_urls:
     description: >
       Read the reader comments: a commenter who said he worked for Beddit
       sets out the difference between the Classic (the original) and the
-      Smart (Bluetooth Smart, automatic tracking). This is the main clue to
-      which product the app's "BT2" type is.
+      Smart (Bluetooth Smart, automatic tracking). It agrees with Beddit's
+      own help articles.
   - title: "Beddit (Wikipedia)"
     url: "https://en.wikipedia.org/wiki/Beddit"
     kind: "other"

@@ -24,12 +24,15 @@ different UUIDs and are out of scope here.)
 | Model Number | 54020 001-00 (per device.report listing) |
 | Chipset | Unknown (Nordic-based, per sibling products' FCC filings) |
 | Radio | BLE |
-| FCC ID | Not confirmed; Hyperice's grantee code is 2AY3Y (sibling filings) |
+| FCC ID | 2AWQY-54020 (Hypervolt 2: 2AWQY-HV2001) |
+| Controls | ON/OFF power switch at the base of the battery handle; one speed button (levels 1–3, then off) |
+| Speeds | Level 1 = 30 Hz, level 2 = 40 Hz, level 3 = 53 Hz |
 
 ## Initial Setup
 
 Nothing to provision — no network, no account, no cloud. The gun works
-standalone from its physical speed button; BLE adds app control.
+standalone from its physical speed button; BLE adds app control. Slide the
+power switch at the base of the battery handle to ON before trying to connect.
 
 | Property | Value |
 |----------|-------|
@@ -49,8 +52,8 @@ unnecessary, is the top open question.
 
 **Factory reset**: no reset procedure was found in the app, and the pairing
 model (a per-connection derived password rather than a stored bond) suggests
-there may be nothing persistent to clear. Whether a hardware button-combo
-reset exists is unknown.
+there is nothing persistent to clear. The vendor manual documents no reset
+control.
 
 **Rebinding to a new controller**: trivial — BLE-only, no network binding. A
 new phone or Home Assistant instance just scans, connects and handshakes. If

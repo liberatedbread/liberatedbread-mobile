@@ -233,7 +233,7 @@ connection details, not identity.
 | Vector Robot | `_ankivector._tcp.local.` | TXT serial or hostname | gRPC TLS on port 443 |
 | Philips Hue Bridge | `_hue._tcp.local.` | TXT `bridgeid`, then `mac` | `GET /api/config` |
 | Enphase Envoy | `_enphase-envoy._tcp.local.` | TXT `serialnum` | `GET /production.json` |
-| Dyson purifier | `_dyson_mqtt._tcp.local.` | Serial from hostname | MQTT connect to port 1883 |
+| Dyson purifier | `_dyson_mqtt._tcp.local.` | Serial from the mDNS instance name (`<productType>_<serial>`) | MQTT connect to port 1883 |
 | LIFX Z | `_hap._tcp.local.` where `md=LIFX Z` | TXT `id` | UDP LIFX GetService to 56700 |
 | Lutron Caseta Bridge | `_leap._tcp.local.`, `_lutron._tcp.local.` | TXT `MACADDR`, then hostname | LEAP TLS/WebSocket on 8081 |
 | Rachio Controller | `_hap._tcp.local.` where `md` starts with Rachio | TXT `id` | HAP/local control research |

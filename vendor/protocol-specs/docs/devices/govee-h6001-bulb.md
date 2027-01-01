@@ -43,9 +43,13 @@ protocol here is its documented local path.
 No pairing or bonding: the bulb advertises on power-up and accepts open BLE
 writes from any connected central. Power on, scan, connect, write.
 
-**Factory reset**: unverified. Switch the bulb off and on five times in quick
-succession. Govee's documentation for its lights says it then flashes and
-breathes slowly, ready to be added again.
+**Factory reset**: unverified, low confidence. The H6001 leaflet gives no
+reset gesture; for a failed or lost connection it says to delete the bulb in
+the Govee Home app and then reconnect, so try that first. The generic gesture
+attributed to Govee bulbs is to switch the bulb off and on five times in quick
+succession, after which it is reported to flash and breathe slowly, ready to be
+added again. The bulb also remembers its last light setting, and whether a
+reset clears that is not known.
 
 **Rebinding**: nothing to rejoin. The bulb is BLE-only and holds no bond —
 any central may connect once the previous one disconnects.

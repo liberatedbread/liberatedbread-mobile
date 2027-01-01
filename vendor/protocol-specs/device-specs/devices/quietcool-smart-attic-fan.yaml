@@ -65,9 +65,21 @@ device:
     - model: "AFG SMT ES-3.0"
       notes: "Three-speed package reported with firmware V4.1 (V2 wire dialect) and FanType THREE; MEDIUM remains gated on the live FanType value."
       verification: "reported"
+    - model: "AFG SMT PRO-3.0"
+      notes: "Two-speed gable-fan package named in the vendor AFG SMT owner guide and the app's model list. Its firmware and wire dialect are not known; detect the dialect at login and gate MEDIUM on the live FanType, not on this model name."
+      verification: "reported"
+    - model: "AFR SMT PRO-1.3"
+      notes: "Two-speed roof-fan package named in the vendor AFR SMT owner guide and the app's model list. Its firmware and wire dialect are not known; detect the dialect at login and gate MEDIUM on the live FanType."
+      verification: "reported"
+    - model: "AFR SMT PRO-2.0"
+      notes: "Two-speed roof-fan package named in the vendor AFR SMT owner guide and the app's model list. Its firmware and wire dialect are not known; detect the dialect at login and gate MEDIUM on the live FanType."
+      verification: "reported"
+    - model: "AFR SMT ES-2.0"
+      notes: "Three-speed roof-fan package named in the vendor AFR SMT owner guide; the app's model list splits it into a first and a second generation. Its firmware and wire dialect are not known, and MEDIUM still depends on the live FanType value."
+      verification: "reported"
   notes: >
-    SCOPE. Only application login/pairing, identity and work/parameter reads,
-    timer-save and timer-start, TH activation, the complete threshold write,
+    SCOPE. Only application login/pairing, identity, version, work-state, parameter
+    and remaining-time reads, timer-save and timer-start, TH activation, the complete threshold write,
     and Idle stop are documented. V1 means the long-key wire dialect reported
     before firmware 3.9; V2 means the compact-key dialect reported at 3.9 and
     later. These are wire dialect names, not firmware marketing versions.
@@ -519,6 +531,14 @@ protocol_details:
     get_parameter:
       v1: {"Api": "GetParameter"}
       v2: {"A": 2}
+    get_version:
+      effect: "Read only."
+      v1: {"Api": "GetVersion"}
+      v2: {"A": 3}
+    get_remain_time:
+      effect: "Read only. Ask in Timer mode; in TH and Idle the reply is reported to be the stored duration, not a countdown."
+      v1: {"Api": "GetRemainTime"}
+      v2: {"A": 8}
     save_timer:
       effect: "Save only; do not start or change Mode."
       v1: {"Api": "SetTime", "SetHour": 6, "SetMinute": 30, "SetTime_Range": "HIGH"}
@@ -588,6 +608,7 @@ protocol_details:
         K: {maps_to: "GetMinute"}
         L: {maps_to: "GetTime_Range"}
         B: {maps_to: "Mode"}
+        M: {maps_to: "GuideSetup", access: "Read only; guide-setup writes stay excluded."}
       humidity_decision:
         order:
           - "In TH mode, if humidity >= GetHum_H (V2 G), stop or inhibit the fan regardless of temperature or trigger."
@@ -596,6 +617,32 @@ protocol_details:
         cutout_comparison: ">="
         trigger_comparison: ">"
         trigger_disabled: 255
+    get_version:
+      v1:
+        Version: {meaning: "firmware_version", type: "string"}
+        ProtectTemp: {meaning: "protect_temperature", type: "integer", unit: "F", scale: 1, notes: "The public integration treats this as the over-temperature cutoff in F. No reading is held, so the unit and any value are unconfirmed."}
+        Create_Mode: {meaning: "create_mode", type: "string"}
+        MCU_Version: {meaning: "mcu_version", type: "string"}
+        HW_Version: {meaning: "hardware_version", type: "string", notes: "V1 only, and known only from the public integration, which prefers it over MCU_Version."}
+        Create_Date: {meaning: "create_date", type: "string"}
+      v2:
+        V: {maps_to: "Version"}
+        P: {maps_to: "ProtectTemp"}
+        M: {maps_to: "Create_Mode"}
+        H: {maps_to: "MCU_Version"}
+        D: {maps_to: "Create_Date"}
+      scope: "These compact letters apply to A=3 only. P is also the pair state in login, M the mode in A=1 and D the high temperature threshold in A=2."
+    get_remain_time:
+      v1:
+        RemainHour: {meaning: "remaining_hours", type: "integer", unit: "h", scale: 1}
+        RemainMinute: {meaning: "remaining_minutes", type: "integer", unit: "min", scale: 1}
+        RemainSecond: {meaning: "remaining_seconds", type: "integer", unit: "s", scale: 1}
+      v2:
+        H: {maps_to: "RemainHour"}
+        M: {maps_to: "RemainMinute"}
+        S: {maps_to: "RemainSecond"}
+      scope: "These compact letters apply to A=8 only. H is humidity in A=1, M is the mode there and S the sensor state."
+      validity: "A live countdown only while work-state Mode is Timer. In TH and Idle the controller is reported to return the last stored timer duration, so do not show it as time remaining."
   speed_gate:
     fan_type_source: "GetParameter FanType (V1) or C (V2)"
     three_speed_values: ["THREE"]
@@ -705,12 +752,13 @@ protocol_details:
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["unknown"]
+      mechanisms: ["custom"]
+      transport: "http"
       image:
         signing: "unknown"
         algorithm: "unknown"
         source: "public_url"
-        format: "Raw vendor-labelled .bin images; no transfer format or signature analysis was performed."
+        format: "ESP-IDF application image for the ESP32 (header chip ID 0) with an appended SHA-256 digest and no appended signature block"
         notes: >
           Public catalog https://myquietcool.com/update/firmware/test/QM.json
           now supplies versions 2.1, 4.1, 4.3, 4.4 (two aliases with identical
@@ -718,25 +766,43 @@ features:
           https://myquietcool.com/profile/upload/2026/08/25/IT-BLT-ATTICFAN_V4.5(1)_20260825030847A001.bin?versionId=2392
           with 1,311,440 bytes and SHA-256
           edf3251c49db5cd6c89d8727ebce65bda66702b3f0b0d23bf19c5dbb1fa8b94a.
-          Public bytes do not establish model compatibility, an OTA transport
-          or a safe installation/recovery path.
+          4.4 is the catalog's production entry, the one the vendor app offers
+          by default; 4.5 is its "qc" entry, so a normal install is not offered
+          it. The catalog lists plain http:// image URLs and has no hash or
+          signature field; the link above is the HTTPS equivalent. The appended
+          SHA-256 of every preserved image matches on recomputation, but that
+          is an integrity check and does not show what a given board enforces.
+          Public bytes do not establish model compatibility or a safe
+          installation/recovery path.
       enter:
-        how: "unknown"
-        notes: "No bootloader-entry command, vendor update sequence or third-party install procedure is declared."
+        how: "in_place"
+        notes: >
+          The fan downloads the image itself over Wi-Fi; BLE only starts the
+          update. Sequence, from static analysis of the vendor app, the image
+          strings and the IT-AF-SMT owner guide: (1) the app reads the fan's
+          version; (2) it compares that with the public catalog; (3) it sends
+          an Upgrade message carrying an image URL; (4) after the fan replies,
+          it sends the home Wi-Fi name and password over BLE; (5) the fan joins
+          Wi-Fi and downloads the image over HTTP; (6) the app polls the update
+          state about every 4 s. The guide says the hub reboots when the
+          download succeeds. The order matters: the URL goes first, the Wi-Fi
+          details second. The only version comparison seen is in the app.
+          Whether the fan checks the URL, refuses a downgrade or verifies a
+          signature is unknown. No update command or payload is declared here.
       dfu_mode:
         notes: "No update-mode name, address, advertised service or recovery console is established."
       recovery:
         interrupted: "unknown"
         notes: "Rollback and power-loss behavior are unverified."
       verification: "reported"
-      notes: "The public catalog and image hashes are preserved. OTA remains excluded from the bounded control profile."
+      notes: "The public catalog and image hashes are preserved. The update sequence is known only from static analysis and the owner guide, and was never run by this project. OTA remains excluded from the bounded control profile."
 
 local_access:
   status: "native"
   summary: "Stock firmware speaks local JSON over BLE after application PhoneID authorization; this catalogue identifies only until the dedicated stream/login handler exists."
   covers:
     - "Narrow ATTICFAN or company-plus-tticfan discovery without shared-UUID matching"
-    - "V1/V2 login, identity, work-state and parameter decoding"
+    - "V1/V2 login, identity, version, work-state, parameter and remaining-time decoding"
     - "Timer save/start sequencing, TH activation, complete thresholds and ordinary Idle for a future attended handler"
   not_covered:
     - "Generic consumer control before the dedicated handler exists"
@@ -750,6 +816,8 @@ remaining_unknowns:
   - "OS-level BLE security, simultaneous-central limits and a non-reset route for removing one stored PhoneID."
   - "Actual accepted timer and threshold bounds across every firmware/model; vendor and public-client ranges are not new device tests."
   - "Any FanType value other than reported TWO/THREE; all unknown values fail closed to LOW/HIGH only."
+  - "Firmware and wire dialect of the AFG SMT PRO-3.0 and AFR SMT models, none of which has a reported hardware test."
+  - "Whether the fan itself checks an update's URL, version or signature, and what an interrupted download leaves behind."
   - "Factory-reset existence/effect and every intentionally excluded operation."
 
 evidence:
@@ -765,9 +833,22 @@ evidence:
     pairing route, app-assisted Pair Mode, Bluetooth indicator meaning, timer
     versus smart-mode behavior, and humidity cutout-first/trigger-second
     semantics. The IT-AF-SMT specification sheet supplied the 20-140 F setting
-    range. A later public-catalog preservation pass established versioned
+    range, and prints FCC number 2APQIIT-AF-SMT; no FCC grant or exhibit is
+    held. The AFG SMT and AFR SMT owner guides supplied the further model names
+    and speed counts. A later public-catalog preservation pass established versioned
     firmware images and hashes, including 4.5. OTA transfer and installation
     remain outside this bounded profile; no executable update surface is added.
+  app_static_analysis: >
+    QuietCool Smart Control 2.0.28 for Android was read, not run against a fan.
+    It agrees with the public integration on the version and remaining-time
+    reads and on the guide-setup key in the parameter reply, and supplied the
+    firmware-update order, the default catalog entry and the model list.
+  firmware_image_review: >
+    The six preserved catalog images were parsed offline. All carry an ESP-IDF
+    application header for the ESP32 and a matching appended SHA-256, with no
+    bytes after it. Their strings include an HTTP client, router, server and
+    download states, and in-application update-partition writes; the control
+    flow was not traced.
   offline_verification: >
     tests/test_quietcool_smart_attic_fan_spec.py independently transcribes
     the published matcher, stream decoder, login/state normalizers, humidity

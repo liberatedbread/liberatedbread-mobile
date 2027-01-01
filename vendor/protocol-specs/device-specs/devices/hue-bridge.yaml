@@ -34,9 +34,10 @@ device:
     back to UPnP/SSDP device description XML.
 
     HTTPS / CLIP V2: current firmware also serves HTTPS on port 443 (the
-    _hue._tcp mDNS SRV record advertises 443; proper CA-issued certificates
-    since fw 1971060010). CLIP API v2 runs there: resources under
-    /clip/v2/resource/* with header "hue-application-key: <username>" (the
+    _hue._tcp mDNS SRV record advertises 443; certificates issued by
+    Signify's private CA, replacing self-signed ones, since fw 1971060010 —
+    not publicly trusted, see TLS below). CLIP API v2 runs there: resources
+    under /clip/v2/resource/* with header "hue-application-key: <username>" (the
     same POST /api pairing issues the key; generateclientkey:true adds an
     entertainment clientkey), plus a server-sent event stream at
     /eventstream/clip/v2 (HTTPS-only). Signify has announced plain-HTTP
@@ -54,6 +55,11 @@ device:
     silently; do not fall back to plain HTTP on a pin failure. The Bridge
     Pro (BSB003) is HTTPS-only, so this verification path is the only way
     to reach it at all.
+    The issuer is not always that CA: the BSB002 1978074000 firmware
+    installs a server-provisioned certificate if it has one, else a factory
+    one, else generates a self-signed leaf (C=NL, O=Philips Hue, CN = the
+    bridgeid). So do not require the root-bridge issuer; the CN check and
+    the per-bridge pin work for all three (reported, firmware analysis).
 
     N-UPNP DISCOVERY: https://discovery.meethue.com/ (no auth) returns
     internalipaddress, id, and port (443) of registered bridges — a third
@@ -61,7 +67,7 @@ device:
 
     HUE BRIDGE PRO (BSB003, Sept 2025): HTTPS-only (no port 80 at all) and
     no UPnP/SSDP — mDNS is the only local discovery; new MAC prefix C42996.
-    This spec's SSDP method and HTTP/80 assumptions are BSB002-only.
+    This spec's SSDP method and HTTP/80 assumptions do not apply to BSB003.
 
     SECURITY: CVE-2020-6007 (Check Point, 2020) — heap overflow on long
     Zigbee ZCL string during commissioning, RCE on bridge fw ≤ 1935144020,
@@ -74,8 +80,18 @@ device:
     FIRMWARE: public no-auth update API — GET
     https://firmware.meethue.com/v1/checkupdate?deviceTypeId=BSB002&version=<swversion>
     returns binaryUrl, fileSize, md5, and release notes (latest as of
-    2026-07-31: 1978074000, "1.78_SR2"). Binaries are signed/encrypted .fw2
-    containers; an md5-verified BSB002 1978074000 image is archived in the
+    2026-07-31: 1978074000, "1.78_SR2"). With version=1 it lists every hosted
+    BSB002 image: 01033989, 1947108030 and 1978074000. deviceTypeId BSB001 and
+    BSB003 returned an empty list when queried. Binaries are
+    signed/encrypted .fw2 containers: ASCII magic "BSB002", a u16
+    big-endian part count at offset 6, a u32 big-endian size in bytes at
+    offset 8 (the file length minus the 256-byte signature), then an
+    AES-256-CBC-encrypted gzip tarball holding a kernel and a root image,
+    an RSA-2048 public key (PEM), and a trailing 256-byte RSA-SHA256
+    signature over everything before it. The stock OS in 1978074000 is
+    OpenWrt 19.07.8 (mips_24kc). Replacement firmware is untested, not shown
+    to be impossible; the signed update path is the known obstacle.
+    An md5-verified BSB002 1978074000 image is archived in the
     verification research dir (research/hue-bridge/firmware/).
   identification:
     mac_prefixes:
@@ -106,6 +122,28 @@ device:
     # probe), but Signify has announced HTTP retirement on the gen-2 bridge,
     # and mDNS advertises 443 on current firmware — prefer the advertised
     # port and HTTPS/CLIP v2 for new clients.
+
+  # `modelid` from GET /api/config (or the mDNS TXT record) names the variant.
+  variants:
+    - model: "BSB001"
+      identification:
+        model_prefix: "BSB001"
+      notes: >
+        The round v1 bridge. No firmware updates or cloud service since 2020;
+        local control only (reported).
+    - model: "BSB002"
+      identification:
+        model_prefix: "BSB002"
+      notes: >
+        The square v2 bridge, and the only model this spec was tested on.
+        Serves HTTP on 80 and HTTPS on 443; found by mDNS and SSDP.
+    - model: "BSB003"
+      identification:
+        model_prefix: "BSB003"
+      notes: >
+        The 2025 Bridge Pro. HTTPS only (nothing on port 80) and mDNS only
+        (no SSDP, no description XML); MAC prefix C4:29:96; HomeKit through
+        Matter only (reported).
 
   discovery:
     # Third method (no schema fit): N-UPnP cloud discovery at
@@ -167,11 +205,15 @@ device:
         verified: true
         description: >
           Two things have to happen and neither is a choice: the bridge
-          reaches the LAN over Ethernet — it has no Wi-Fi radio and no
-          credential provisioning of its own — and then the client is
-          authorized by a physical button press, which is the only part
-          that is a protocol. A client that stops after the first phase
-          has a bridge it cannot talk to.
+          reaches the LAN over Ethernet — the BSB001 and BSB002 have no
+          Wi-Fi radio and no credential provisioning of their own — and then
+          the client is authorized by a physical button press, which is the
+          only part that is a protocol. A client that stops after the first
+          phase has a bridge it cannot talk to. The Bridge Pro (BSB003) does
+          have a 5 GHz Wi-Fi radio (reported: FCC ID 2AGBW9290035826X, model
+          9290035826, matched to BSB003 by product name and date), and the
+          vendor app has a BLE-assisted Wi-Fi onboarding flow for it. That
+          flow is not decoded here.
         stages:
           - type: "wired"
             name: "Get the bridge onto the LAN"
@@ -242,9 +284,16 @@ device:
         bridge reset is a much bigger event than a WiFi device reset.
       procedures:
         - name: "Recessed restore button"
+          hold_seconds: 5
+          basis: >
+            Hold time from Philips Hue's reset FAQ and two independent guides.
+            What the button does comes from three BSB002 firmware images (2016,
+            2021, 2026): the reset is triggered by the release, after a press
+            of at least 1 second, and starts 5 seconds later. Not run on
+            hardware by this project.
           indicator: "LEDs cycle and the bridge reboots."
           steps:
-            - action: "Press the recessed button on the underside of the bridge with a paperclip and hold until the LEDs cycle."
+            - action: "Press the recessed button on the underside of the bridge with a paperclip, hold for about 5 seconds, then release. The reset starts about 5 seconds after release, so do not keep holding while waiting for the LEDs."
               actor: "user"
             - action: "Wait for the bridge to reboot and re-acquire a DHCP lease."
               actor: "device"
@@ -336,6 +385,185 @@ evidence:
     mac: "00:17:88:aa:bb:cc"
     bridgeid: "001788FFFEAABBCC"
     protocol: "REST API on port 80"
+
+cloud:
+  required: false
+  vendor_service: "Philips Hue cloud (meethue.com)"
+  notes: >
+    Pairing and control in this spec are LAN-only. The egress list is NOT
+    complete: current firmware takes the address of its main cloud broker from
+    provisioning data, so that host name is not known. Blocking every name
+    below is therefore not proof that a bridge is cut off; use a firewall rule
+    on the bridge itself.
+  egress:
+    # --- Named in current BSB002 firmware (1978074000).
+    - host: "diagnostics.meethue.com"
+      contacted_by: "device"
+      roles: ["telemetry"]
+      ports:
+        - {port: 80, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. Diagnostic reports to the vendor
+          would stop.
+      verification: "reported"
+      basis: >
+        The report URL (plain http) is in the BSB002 1978074000 firmware
+        configuration. A third-party capture of a real bridge (IoT-23, CTU
+        Prague, 2018-10-25) shows the bridge posting reports and its full
+        configuration to it.
+      notes: >
+        Cleartext HTTP: anyone on the path can read what the bridge uploads.
+    - host: "provision.meethue.com"
+      contacted_by: "device"
+      roles: ["provisioning"]
+      ports:
+        - {port: 443, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. The bridge could probably not
+          obtain or renew its vendor cloud credentials.
+      verification: "reported"
+      basis: >
+        The production server URL (https) in the BSB002 1978074000 firmware's
+        provisioning scripts.
+    - host: "time.meethue.com"
+      contacted_by: "device"
+      roles: ["time"]
+      ports:
+        - {port: 443, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. The bridge would lose one of its
+          clock sources, which its schedules may depend on.
+      verification: "reported"
+      basis: >
+        The tlsdate time source in the BSB002 1978074000 firmware. The port is
+        tlsdate's default; the firmware sets no other.
+      notes: >
+        Time read from an HTTPS response, not NTP, so a LAN NTP server cannot
+        stand in for it.
+    # --- Legacy: seen only in 2017/2018 captures of older firmware.
+    - host: "dcp.dc1.philips.com"
+      contacted_by: "device"
+      roles: ["device_cloud"]
+      ports:
+        - {port: 80, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. On older firmware the vendor
+          cloud link would probably stop.
+      verification: "reported"
+      basis: >
+        A third-party capture of a real bridge (IoT-23, CTU Prague,
+        2018-10-25).
+      notes: >
+        Legacy: absent from the BSB002 1978074000 firmware.
+    - host: "dcp.cpp.philips.com"
+      contacted_by: "device"
+      roles: ["device_cloud"]
+      ports:
+        - {port: 80, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. On older firmware the vendor
+          cloud link would probably stop.
+      verification: "reported"
+      basis: >
+        Third-party setup captures of a real bridge (IoT Sentinel, Aalto
+        University, 2017).
+      notes: >
+        Legacy: absent from the BSB002 1978074000 firmware.
+    - host: "bridge.meethue.com"
+      contacted_by: "device"
+      roles: ["device_cloud"]
+      ports:
+        - {port: 80, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. On older firmware the vendor
+          cloud link would probably stop.
+      verification: "reported"
+      basis: >
+        Third-party setup captures of a real bridge (IoT Sentinel, Aalto
+        University, 2017).
+      notes: >
+        Legacy: absent from the BSB002 1978074000 firmware.
+    - host: "www.ecdinterface.philips.com"
+      contacted_by: "device"
+      roles: ["other"]
+      ports:
+        - {port: 80, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. On older firmware the vendor
+          portal and notification requests would fail.
+      verification: "reported"
+      basis: >
+        A third-party capture of a real bridge (IoT-23, CTU Prague,
+        2018-10-25), and the 2017 IoT Sentinel setup captures.
+      notes: >
+        Legacy: absent from the BSB002 1978074000 firmware. Served the
+        vendor's device portal and notification requests.
+    - host: "www2.meethue.com"
+      contacted_by: "device"
+      roles: ["other"]
+      ports:
+        - {port: 443, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. What would stop is not known.
+      verification: "reported"
+      basis: >
+        A third-party capture of a real bridge (IoT-23, CTU Prague,
+        2018-10-25): the bridge looks the name up and opens connections to the
+        addresses returned.
+      notes: >
+        Legacy: absent from the BSB002 1978074000 firmware. What the
+        connection is for is not established.
+    # --- The vendor app.
+    - host: "discovery.meethue.com"
+      contacted_by: "app"
+      roles: ["api"]
+      ports:
+        - {port: 443, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. Cloud-assisted bridge discovery
+          would stop; mDNS on the LAN does not use it.
+      verification: "reported"
+      basis: >
+        Read from the vendor app's strings (static analysis).
+      notes: >
+        The N-UPnP lookup described in device.notes.
+    - host: "firmware.meethue.com"
+      contacted_by: "app"
+      roles: ["firmware_check", "firmware_download"]
+      ports:
+        - {port: 443, protocol: "tcp"}
+      when_blocked:
+        impact: "unknown"
+        effect: >
+          Nobody has blocked it and watched. The app's update check would
+          fail. Not shown to stop a bridge from updating.
+      verification: "reported"
+      basis: >
+        Read from the vendor app's strings (static analysis). The update API's
+        replies give image URLs on the same host.
+      notes: >
+        The bridge probably downloads its images from here too, but that is
+        not shown: the name is in none of the three BSB002 firmware images
+        examined nor in either capture set, and 1978074000 is handed its
+        download URL by the cloud.
 
 payload_formats:
   V1Envelope:

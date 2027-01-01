@@ -61,15 +61,18 @@ third-party client ready to connect. After a measurement, **remove your
 finger**: the PO60 enters `SYNC` and tries to connect for approximately ten
 seconds. To transfer stored measurements later, hold the function button for
 five seconds while the PO60 is switched off until `SYNC` appears. The
-device's Bluetooth setting must be `ON` for either route.
+device's Bluetooth setting must be `ON` for either route: switch the PO60 on,
+hold the function button for five seconds to open the setting, press briefly to
+toggle `ON` / `OFF`, and hold for five seconds again to return. `OFF` shown
+after a measurement means Bluetooth is disabled.
 
 1. Scan for the exact name `PO60` and connect during the `SYNC` window.
 2. On first pairing, enter the random six-digit PIN shown on the **PO60
    display**, not a fixed PIN from the manual. Reuse a valid existing bond
    on later transfers.
 3. Enable notifications on the FF02 characteristic.
-4. Set the clock (command `0x83`); the device acks with `F3 00`.
-5. Query the stored-record count (`90 05 15`), then page the history log
+4. Set the clock (command `0x83`); the device acks with `F3 00 73`.
+5. Optionally query the stored-record count (`90 05 15`), then page the history log
    (see below) through its end marker. The PO60 transfers all stored
    measurements and switches off automatically.
 
@@ -79,7 +82,8 @@ write the time-set command, remain open.
 
 **Factory reset / memory clearing**: no owner-accessible procedure to clear
 the stored measurements is documented, and no reset procedure was found in
-either app or the examined manuals. The device holds measurement history plus
+the examined manuals. The current app declares a delete-records option but
+never sends it, and its effect is untested. The device holds measurement history plus
 BLE bonding state. Don't guess one — to move the device to a new phone,
 remove the old bond in the previous phone's OS Bluetooth settings and re-pair
 using the newly displayed PIN; measurement history survives.
@@ -95,12 +99,15 @@ base.
 
 | UUID | Name | Description |
 |------|------|-------------|
-| `0xFF12` | Pulse Oximeter service | The only application service |
+| `0xFF12` | Pulse Oximeter service | The only service the apps use |
 | `0xFF01` | Command | Client writes all commands here |
 | `0xFF02` | Response / data | Acks and measurement data, as notifications |
+| `0x180A` | Device Information | Standard identity strings; not used by the apps |
+| `0xFF00` | Second vendor service | One characteristic, `0xFF03`; purpose unknown, do not write |
 
-Full GATT discovery in the reviewed capture found no standard BLE Pulse
-Oximeter profile (0x1822 PLX), agreeing with both apps. No application-layer
+Full GATT discovery in the reviewed capture (one unit) found no standard BLE
+Pulse Oximeter profile (0x1822 PLX) and no battery service (0x180F). The
+captured app sent its commands as Write Without Response. No application-layer
 encryption was found: BLE bonding is the only protection, and all numeric
 fields are 7-bit-masked integers.
 
@@ -110,9 +117,10 @@ fields are 7-bit-masked integers.
 
 **Request** (write to FF01): `90 05 15`
 
-**Response** (notify on FF02): carries the number of stored measurement
-records. Exact length/offset of the count byte is **not yet pinned down**
-(open question).
+**Response** (notify on FF02): 7 bytes. Byte 0 is `0xE0`, the record count is
+the low 7 bits of byte 4 (byte 3 is its high part), and byte 6 is the 7-bit sum
+of bytes 0–5. This comes from the current app and has never been captured. The
+query is optional: the older app never sends it.
 
 #### Command: Set date/time
 
@@ -130,20 +138,27 @@ records. Exact length/offset of the count byte is **not yet pinned down**
 | 7–8 | 2 | `00 00` pad |
 | 9 | 1 | Checksum: (sum of bytes 0–8) & 0x7F |
 
-**Response**: ack `F3 00` on FF02. (The legacy app wrote placeholder
+**Response**: ack `F3 00 73` on FF02; the last byte is the 7-bit checksum. (The legacy app wrote placeholder
 `05 05 05` in the seconds/pad positions; the Pro app sends real seconds —
 send real time.)
 
 #### Command: Get measurements page
 
 **Request** (write to FF01): `99 pp CKS` — `pp` = `0x00` START / `0x01` NEXT;
-for this command the checksum is `(pp - 0x67) & 0x7F`, giving the observed
-wire bytes `99 00 19` and `99 01 1A`.
+for this command the checksum is `(pp - 0x67) & 0x7F`, giving the wire
+bytes `99 00 19` and `99 01 1A`.
+
+The current app also declares `0x02` (resend last page, `99 02 1B`), `0x7E`
+(save records, sent after the last page, `99 7E 17`) and `0x7F` (delete
+records, never sent, `99 7F 18`). Their effects are untested. Do not send
+`99 7F 18` to a unit whose readings matter: it may erase them.
 
 **Response** (notify on FF02): measurement records stream as 20-byte
 notification chunks; concatenate and slice into 24-byte records. The app
-issues `99 01 1A` every 12 records (page size 12 inferred, not confirmed)
-until the end-of-transfer record arrives, then disconnects ~3 s later.
+issues `99 01 1A` after every 10 records (12 notifications of 20 bytes; from
+both apps, not seen on hardware) until the end-of-transfer record arrives, then
+disconnects ~3 s later. The end-of-transfer record is itself a measurement:
+keep it.
 
 **Record layout** (24 bytes, after reassembly):
 
@@ -153,15 +168,15 @@ until the end-of-transfer record arrives, then disconnects ~3 s later.
 | 1 | 1 | Low nibble = record index; **high nibble `0x4` = end-of-transfer** |
 | 2–7 | 6 | Start time: year−2000, month, day, hour, minute, second |
 | 8–13 | 6 | End time, same layout |
-| 14 | 1 | Pulse-rate escape flags: bit 2 → +128 to PR max, bit 3 → PR min, bit 4 → PR avg |
-| 15–16 | 2 | Unknown |
+| 14 | 1 | Pulse-rate escape flags: bit 5 (`0x20`) → +128 to PR max, bit 4 (`0x10`) → PR min, bit 3 (`0x08`) → PR avg. Bits 0–2: top of the storage period |
+| 15–16 | 2 | Storage period, 7 bits per byte: `(b14 & 7) << 14 \| (b15 & 0x7F) << 7 \| (b16 & 0x7F)`; unit inferred to be seconds |
 | 17 | 1 | SpO2 max (%) |
 | 18 | 1 | SpO2 min (%) |
 | 19 | 1 | SpO2 avg (%) |
 | 20 | 1 | PR max (bpm) |
 | 21 | 1 | PR min (bpm) |
 | 22 | 1 | PR avg (bpm) |
-| 23 | 1 | Unknown |
+| 23 | 1 | Checksum: (sum of bytes 0–22) & 0x7F |
 
 All value fields are plain 7-bit integers; pulse-rate values ≥ 128 escape via
 the flag byte at offset 14.
@@ -196,15 +211,15 @@ trigger comes from the vendor/PLUX workflow, not from the capture.
 
 ## Open Questions (need hardware)
 
-- Does the PO60 expose a battery service alongside FF12? Full GATT discovery
-  in the reviewed capture found no PLX service, agreeing with the app analysis.
-- Exact format of the storage-info response to `90 05 15`, and the real page
-  size of the `99` command (12 records/page is inferred).
+- What is the second vendor service (`FF00` / `FF03`) for?
+- The storage-info response to `90 05 15` and paging past 10 records have not
+  been captured; both come from app analysis.
+- What do page options `0x02`, `0x7E` and `0x7F` actually do?
 - How reliably can a third-party central reuse the bond? Can an unbonded
   client write time-set?
 - Behavior of other firmware/app versions, including any live-streaming path.
 - FCC ID from the device label.
-- Record bytes 15, 16 and 23.
+- Unit of the storage period in record bytes 14–16 (inferred to be seconds).
 
 ## References
 

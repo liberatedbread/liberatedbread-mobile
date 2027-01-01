@@ -47,7 +47,7 @@ The authoritative specs are `device-specs/devices/leds2rave4-lunchbox-led.yaml`,
 
 ## Discovery and implementation guardrails
 
-- Known name prefixes: `SP1`, `LBXDRMSKIN_LED_`, `SpotLED_`, and `iledcolor-` for the
+- Known name prefixes: `SP107E`, `SP110E`, `LBXDRMSKIN_LED_`, `SpotLED_`, and `iledcolor-` for the
   separate target. Some SPOTLED advertisement samples omit FF20.
 - SPOTLED: enable FF21 notifications and await query replies; do not ATT-read them or
   write CCCD bytes to FF21. Finish requires type-4 status zero. Pause type 254 is not

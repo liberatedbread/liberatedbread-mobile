@@ -20,6 +20,8 @@
 #     Community threads (255768352, 256006237) for the shutdown timeline
 #   - Qardio Android app 2.5.1 dedicated-transport audit (2026-11-26) —
 #     scoped A100/A101 cross-check only; the concrete DFU payload is A200-only
+#   - QardioArm user manuals version 2.9.4 (2018, model A100) and 2.9.10
+#     (2019, model A100/A101) — later regulatory IDs and manufacturers
 
 device:
   name: "QardioArm (A100/A101) Wireless Blood Pressure Monitor"
@@ -253,8 +255,11 @@ device:
       notes: >
         The cuff is pairable whenever it is switched on, which is whenever
         it is unwrapped; there is no pairing button. The manual's "touch
-        your phone to the QardioArm" is proximity theatre for the first
-        connection — the cuff has no NFC and the bond is established over
+        your phone to the QardioArm" serves a proximity gate in the vendor
+        app: it connects to an original cuff it does not already remember
+        only when the scan shows RSSI of -50 dBm or stronger. That is app
+        policy, not a cuff requirement, and another client can connect from
+        normal range. The cuff has no NFC, and the bond is established over
         BLE when the app first subscribes.
     unpair:
       supported: true
@@ -319,7 +324,9 @@ services:
           CoreBluetooth's update-enable API, which picks whichever mechanism
           the characteristic declares. Both are listed because the evidence
           supports notify and the profile specifies indicate; which the cuff
-          actually declares still needs a dump. Records arrive while the cuff inflates and
+          actually declares still needs a dump. The vendor app is a second
+          client that writes CCCD 01 00 here (static analysis; it skips the
+          write if the descriptor is missing). Records arrive while the cuff inflates and
           deflates, not only at the end: a client keeps the last record whose
           systolic and diastolic both decode finite and above zero with
           systolic greater than diastolic, debounces 1.5 s after the last
@@ -437,7 +444,11 @@ services:
           write-with-response; which of the two properties the cuff
           actually declares has not been dumped. No reply or notification
           is documented on this characteristic — the response to a start is
-          the stream of 0x2a35 records. A write that fails with a
+          the stream of 0x2a35 records. The vendor app does try to enable
+          notifications here when the pairing status (712f6949 in service
+          0x180a) reads 0, but that shows app intent only: it skips
+          the step silently when there is no CCCD, and no reply format is
+          known, so notify is not declared. A write that fails with a
           pairing-class ATT error means the bond is broken (see
           device.pairing).
         commands:
@@ -479,7 +490,9 @@ services:
           The vendor manual says the app shows a low-battery symbol at about
           25 percent and refuses to measure when the cells are depleted;
           LibreArm draws the lines at 20 percent (low) and 10 percent
-          (blocks measurement). Four AAA alkaline cells; the manual says not
+          (blocks measurement). Static analysis of vendor app 2.5.1 instead
+          shows it marking an original cuff low at 67 percent or below; all
+          of these are client policy, not a wire-format rule. Four AAA alkaline cells; the manual says not
           to use rechargeables.
         format:
           - offset: 0
@@ -488,6 +501,52 @@ services:
             type: "uint8"
             unit: "%"
             device_class: "battery"
+
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information Service"
+    verification: "reported"
+    notes: >
+      Reported from static analysis of the vendor app, which reads these
+      three characteristics over the transport it uses for the original
+      cuff. No GATT dump confirms that an A100/A101 exposes them, and the
+      open clients never look, so tolerate their absence. Other Device
+      Information characteristics are not established for this model.
+    characteristics:
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number"
+        properties: ["read"]
+        verification: "reported"
+        notes: >
+          UTF-8 string. The vendor app compares it with the literal A100 to
+          recognise the original cuff. No value read from a cuff is on
+          record, and what an A101 returns is unknown.
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial Number"
+        properties: ["read"]
+        verification: "reported"
+        notes: "UTF-8 string. Unit-specific private identifier; do not log, publish or use it in examples."
+      - uuid: "712f6949-6ce1-4447-994c-d85e078f6bf5"
+        name: "Qardio pairing status"
+        properties: ["read"]
+        verification: "reported"
+        notes: >
+          One-byte vendor characteristic inside Device Information. The
+          vendor app reads it first after service discovery. On 0 it enables
+          0x2a35 updates, which is what starts bonding, and reads the status
+          again; on 2 it disconnects; on any other value it enables 0x2a35
+          updates and carries on. The labels are the app's. A read that
+          returns nothing is not value 0. The open clients work without
+          reading this byte.
+        format:
+          - offset: 0
+            length: 1
+            name: "pairing_status"
+            type: "uint8"
+            values:
+              0: "not_paired"
+              2: "needs_reset"
+              3: "paired"
+            notes: "Value 1 has no label in the app, which handles it like 3; its meaning is unknown."
 
 payload_formats:
   BloodPressureMeasurement:
@@ -532,7 +591,8 @@ payload_formats:
       - "Mantissa 0x07ff is NaN, 0x0800 NRes, 0x07fe +INF, 0x0802 -INF, 0x0801 reserved: no value, whatever the exponent."
       - "If flags bit0 is set the three pressures are kPa; multiply by 7.500617 for mmHg."
       - "Walk the tail from offset 7 in flag order: bit1 -> skip or decode 7 timestamp bytes; bit2 -> 2-byte SFLOAT pulse in bpm; bit3 -> 1 byte user ID; bit4 -> 2-byte LE status. Each must fit, and the walk must end exactly at the record's length."
-      - "A record is a result only when systolic and diastolic are both finite and > 0 and systolic > diastolic; anything else is an in-progress frame or a failed measurement and is not shown as a reading."
+      - "A record is a result only when systolic and diastolic are both finite and > 0 and systolic > diastolic, and the error-frame rule below does not apply; anything else is an in-progress frame or a failed measurement and is not shown as a reading."
+      - "A record whose DECODED systolic exceeds 1000 is a device error frame, never a reading, even when systolic > diastolic (reported: the vendor app sends such records to its error path). Test the decoded value, not the raw uint16: 0xf4b0 is a valid 120.0 although its raw value is above 1000. The app picks an error code from the diastolic, MAP and pulse fields; what the codes mean is not established."
       - "Worked: 04 78 00 50 00 5f 00 48 00 = mmHg, pulse present: systolic 120, diastolic 80, MAP 95, pulse 72."
       - "Worked (kPa): 05 a0 f0 6a f0 7f f0 48 00 = kPa, pulse present: 16.0 / 10.6 / 12.7 kPa (SFLOAT 0xf0a0 = 160 x 10^-1), i.e. 120.0 / 79.5 / 95.3 mmHg; pulse 72."
       - "Worked (all fields): 1e 78 00 50 00 5f 00 e9 07 0a 0b 08 1e 00 48 00 ff 04 00 = timestamp 2025-10-11 08:30:00, pulse 72, user 255, status 0x0004 (irregular pulse)."
@@ -652,9 +712,14 @@ protocol_details:
       0x01: "start measurement"
       0x02: "cancel measurement"
     notes: >
-      Only these two opcodes are known. The first byte f1 may be a command
-      class with other opcodes behind it; nobody has probed, and probing a
-      medical device's control characteristic blind is not recommended.
+      Only these two opcodes are established as normal commands. The first
+      byte f1 may be a command class with other opcodes behind it; nobody has
+      probed, and probing a medical device's control characteristic blind is
+      not recommended. The vendor app also contains a debug path that writes
+      to this characteristic and to a second one,
+      107efd5d-de10-4f30-8c1f-3730687fd3ef in service 0x1810. Neither use is
+      established on A100/A101, and the second characteristic is absent from
+      the A200 1.26.11 image, so no debug command is declared here.
   measurement_session:
     connect_timeout_s: 30
     run_watchdog_s: 180
@@ -683,7 +748,15 @@ protocol_details:
   hardware:
     fcc_id: "2ABF2-888ARM"
     ic: "11885A-888ARM00"
+    later_revision:
+      fcc_id: "2ABF2-888ARM-1"
+      ic: "11885A-888ARM01"
+      notes: >
+        Printed for model A100 in user manual v2.9.4 (2018); the IDs above
+        come from manual v2.4. No protocol or firmware difference between the
+        two is established.
     oem: "Ya Horng Electronic Co., Ltd., Tainan, Taiwan"
+    second_manufacturer: "Atten Electronic (Dongguan) Co., Ltd., China (Canada page of manual v2.9.4)"
     batteries: "4 x AAA alkaline (the manual excludes rechargeables)"
     measurement_range: "40-250 mmHg pressure; 40-200 bpm pulse; 1 mmHg / 1 bpm resolution (manual)"
     cuff_circumference_cm: "22-37"
@@ -732,6 +805,18 @@ evidence:
         "Resetting the pairing" pinhole procedure and green-light
         indicator, battery type and low-battery behaviour, measurement
         ranges, FCC/IC identifiers and the OEM.
+    - type: "vendor_documentation"
+      artifact: "QardioArm user manual, version 2.9.4, English section (Qardio, Inc. 2018)"
+      sha256: "efb5d6391cbc51dc8820a4364e909ebc59c3ab77f6f714742a6c165f888e213d"
+      description: >
+        Model A100. Source of the later FCC ID 2ABF2-888ARM-1 and IC
+        11885A-888ARM01, and of Atten Electronic (Dongguan) as manufacturer
+        on the page for Canada beside Ya Horng on the US and international
+        page. No protocol evidence.
+    - type: "vendor_documentation"
+      artifact: "QardioArm user manual, version 2.9.10, English (Qardio, Inc. 2019)"
+      sha256: "7a20edd44e742277eec4b9304dd49b87f314e0b0686d65d423f3124328c7e1c1"
+      description: "Names the model as A100/A101 in one manual. No protocol evidence."
     - type: "standard"
       url: "https://raw.githubusercontent.com/oesmith/gatt-xml/master/org.bluetooth.characteristic.blood_pressure_measurement.xml"
       description: >
@@ -746,6 +831,9 @@ evidence:
       description: >
         Scoped A100/A101 cross-check: the common transport uses the
         0x1810 / 0x2a35 pair and 583cb5b3 control UUID with f1 01 / f1 02.
+        Also the source of the Device Information reads, the pairing-status
+        labels, the notification CCCD writes, the RSSI gate, the 67 percent
+        battery threshold and the error-frame rule.
         No dedicated A100/A101 firmware-update activity, image or command was
         found. The concrete Secure DFU ZIP and its additional security/status
         behavior are explicitly QardioArm 2/A200-only and are not evidence for
@@ -782,7 +870,9 @@ evidence:
     mechanism remains unknown rather than disproved.
   open_questions: >
     Which flags the cuff actually sets in its 0x2a35 records (timestamp?
-    user ID? status?), and therefore where pulse sits; whether the
+    user ID? status?), and therefore where pulse sits (the vendor app's
+    fixed offsets hint at no timestamp or user ID, see remaining_unknowns);
+    what the error-frame codes mean; whether the
     characteristic is declared notify, indicate or both; whether the
     control characteristic is write, write-without-response or both; the
     exact ATT error the cuff returns on an unbonded measurement-update enable;
@@ -791,14 +881,14 @@ evidence:
     exists. The A200 image and package answer none of those A100/A101 questions.
 
 remaining_unknowns:
-  - "No raw 0x2a35 record from a QardioArm has been published, so which optional fields the cuff includes is unknown. Pulse rate is therefore documented in payload_formats with its flag-dependent offset and has no sensor entity; one captured record would let it be bound at a fixed offset."
+  - "No raw 0x2a35 record from a QardioArm has been published, so which optional fields the cuff includes is unknown. Pulse rate is therefore documented in payload_formats with its flag-dependent offset and has no sensor entity; one captured record would let it be bound at a fixed offset. A hint, not proof: the vendor app reads pulse at offset 7 when flag 0x04 is set and status at offset 9 when flag 0x10 is set, as raw little-endian uint16, and never handles a timestamp, user ID, unit flag or SFLOAT exponent. That suggests the cuff omits the first two and sends mmHg with exponent 0. The app also treats the presence of pulse as marking the final record. Keep the full flag walk, SFLOAT decode and completeness rule."
   - "Live advertisement properties and A101 naming. The app scanner uses exact QardioARM and the manual shows QardioARM / QardioArm; those are the only accepted names here, while the open clients themselves filter on 0x1810 and a live A100/A101 capture is still absent."
-  - "Whether the cuff exposes Blood Pressure Feature (0x2a49), Intermediate Cuff Pressure (0x2a36), Device Information (0x180a) or any DFU service: no GATT dump has been published and the open clients discover only 0x1810 and 0x180f."
+  - "Whether the cuff exposes Blood Pressure Feature (0x2a49), Intermediate Cuff Pressure (0x2a36) or any DFU service: no GATT dump has been published and the open clients discover only 0x1810 and 0x180f. Device Information (0x180a) is declared only from the vendor app's reads of model, serial and pairing status; its presence on a cuff, its live values and any other characteristics in it are unconfirmed."
   - "What an in-progress (inflating) record carries in its pressure fields — zeros, special values or rising partial values. The clients only establish that such records exist and fail the completeness rule."
   - "The pairing method in detail: Just Works is inferred from a code-free prompt and the ATT error pattern, not from a capture. LE legacy vs LE Secure Connections is unknown."
-  - "Whether the f1 command byte has opcodes beyond 01 and 02. Not probed, deliberately."
+  - "Whether the f1 command byte has opcodes beyond 01 and 02. Not probed, deliberately. The vendor app has a debug path using this characteristic and 107efd5d-de10-4f30-8c1f-3730687fd3ef; whether any A100/A101 firmware responds to it is unknown."
   - "Whether the pinhole clears anything beyond the bond. The manual documents nothing else stored on the cuff."
-  - "The hardware variant map. The manual is for the original QardioArm (FCC ID 2ABF2-888ARM; FDA K140067 names model A100); whether later colour variants or an A101 differ in firmware is unknown."
+  - "The hardware variant map. Manual v2.4 prints FCC ID 2ABF2-888ARM and v2.9.4 (2018) prints 2ABF2-888ARM-1, both for the original QardioArm (FDA K140067 names model A100), and v2.9.10 (2019) covers A100/A101 together; whether the two IDs, later colour variants or an A101 differ in firmware is unknown."
 
 helpful_urls:
   - title: "ptylr/LibreArm (iOS client, MIT)"

@@ -6,7 +6,10 @@
 # 160beab417a034e7ee07a65152c70213b16f9e2b, read for facts only, no code
 # copied; Hybridge (MIT, iOS client) at f4b07f9dd12e187ce7310ed34941d7a8e4424401
 # as an independent cross-check; Gadgetbridge's public Fossil device and
-# firmware pages. No watch, vendor app, account, key or capture was used.
+# firmware pages; WatchAuthenticator (public-source Android tool) and static
+# reading of the vendor Android app 5.1.20 for the handshake key-type byte,
+# status codes and vendor pairing. No watch, account, key or capture was used,
+# and the vendor app was never run.
 # Every key, random number, MAC and serial below is invented.
 
 device:
@@ -26,18 +29,21 @@ device:
         title: "Gadgetbridge: Fossil Hybrid firmware notes"
         covers: "Hardware revision prefixes per model, tested firmware versions, the firmware that invalidates the key, watch apps."
     notes: >
-      Fossil never published this protocol. Every wire fact here comes from two
+      Fossil never published this protocol. Unless marked otherwise, the wire facts here come from two
       open-source clients that read like independent implementations of the
       same behaviour: Gadgetbridge (Android, AGPL-3.0; facts derived, no code
       copied) and Hybridge (iOS, MIT), which follows Gadgetbridge closely and
       adds stricter checks that its author reports were confirmed on a real
-      Hybrid HR. Neither is vendor documentation.
+      Hybrid HR. Neither is vendor documentation. The handshake key-type byte,
+      the handshake status codes and protocol_details.vendor_pairing come from
+      static reading of the vendor's Android app (5.1.20) and, except for the
+      status codes, a third public-source client, WatchAuthenticator.
   testing:
     status: "untested"
     notes: >
       Nobody on this project has driven a watch from this document. No
-      hardware, vendor app, account, exported key, BLE capture or key service
-      was used. The synthetic vectors in protocol_details.test_vectors are
+      hardware, account, exported key, BLE capture or key service was used, and
+      the vendor app was only read statically, never run. The synthetic vectors in protocol_details.test_vectors are
       rebuilt by tests/test_fossil_hybrid_hr_spec.py from the rules stated
       here (pure-stdlib AES-128, CRC-32 and CRC-32C) with an invented key. They
       check internal consistency, not that a watch accepts the frames.
@@ -67,13 +73,25 @@ device:
       notes: "Citizen CZ Smart hybrid (Gen 2, JX1xxx 44 mm and JX2xxx 42.5 mm references); Gadgetbridge treats it as a Gen 6 Hybrid that pairs through Citizen's own app and account."
   companion_apps:
     - name: "Fossil Smartwatches"
+      package: "com.fossil.wearables.fossil"
       role: "primary"
-      platform: "cross_platform"
-      notes: "Vendor app for Fossil and Skagen hybrids. Its pairing provisions the per-watch key; package identifier not recorded here."
-    - name: "Citizen CZ Smart / Citizen Connected"
+      platform: "android"
+      notes: "Vendor app for Fossil-branded hybrids (5.1.20 reviewed). Its pairing negotiates the per-watch key with the watch (protocol_details.vendor_pairing). The iOS app has a different identifier."
+    - name: "Fossil Smartwatches"
+      package: "com.fossil.q"
+      role: "primary"
+      platform: "ios"
+      notes: "iOS edition of the vendor app for Fossil-branded hybrids; identifier from the App Store listing."
+    - name: "Skagen Smartwatches"
+      package: "com.skagen.connected"
       role: "variant"
       platform: "cross_platform"
-      notes: "Vendor app for the Citizen CZ hybrid; Gadgetbridge's page says an account is registered there first."
+      notes: "Vendor app for Skagen-branded hybrids. The Android package and the iOS bundle identifier are the same."
+    - name: "Citizen Connected"
+      package: "com.citizen.connected"
+      role: "variant"
+      platform: "cross_platform"
+      notes: "Vendor app for the Citizen CZ hybrid; Gadgetbridge's page says an account is registered there first. The identifier was read from the Android package (5.1.20); the iOS identifier is not recorded."
     - name: "Gadgetbridge"
       role: "alternative"
       platform: "android"
@@ -87,8 +105,10 @@ device:
     Fossil's e-ink hybrids: real hands over a round e-paper display, three
     buttons, and a phone-direct BLE protocol. Everything useful (time,
     configuration, activity history) needs an application-layer session
-    authenticated with a 16-byte AES-128 key unique to each watch. The vendor
-    app gets that key from the vendor cloud when it pairs the watch. Nothing
+    authenticated with a 16-byte AES-128 key unique to each watch. When the
+    vendor app pairs the watch, the vendor service supplies the values that
+    answer the watch's first challenge, and the phone and watch then negotiate
+    the key over BLE (protocol_details.vendor_pairing). Nothing
     in this spec can produce the key. The owner must already hold their own
     watch's key, exported from their own account (Gadgetbridge documents
     such a flow). With the key held, every operation below is local. No cloud
@@ -98,7 +118,7 @@ device:
     still trading and is restructuring, but it left the smartwatch business
     in 2024. Gadgetbridge quotes it as promising software updates "for the
     next few years". No key-service shutdown date has been announced, but the
-    one thing a new owner cannot do without Fossil (obtain the key) depends on
+    one thing a new owner has no demonstrated way to do without Fossil (obtain the key) depends on
     a service the company no longer has a product reason to run. That is
     the abandoned case, and it is why the owner should export the key now.
 
@@ -172,7 +192,7 @@ device:
       watches highly supported, but this project ran nothing. The only
       provisioning a third-party client does is hold the owner's 16-byte key.
       There is no Wi-Fi. The vendor app must have paired the watch at least
-      once, because that is when the vendor service provisions the key.
+      once, because the key is negotiated during that vendor-service-backed pairing.
       Gadgetbridge recommends updating the watch with the vendor app before
       switching, because later firmware moved functions into separately
       installed watch apps that third parties cannot redistribute.
@@ -188,7 +208,7 @@ device:
         issues_credentials:
           watch_key:
             user_entered: true
-            notes: "The owner's own watch key as 32 hex characters (16 bytes). Store it in a secret store. Never log, commit or share it."
+            notes: "The owner's own watch key as 32 hex characters (16 bytes). Store it in a secret store. Never log, commit or share it. A raw account or API value can instead be 32 bytes in base64: decode it, use the first 16 bytes as the AES key, and keep the full value. Export tools usually print the 32 hex characters already truncated."
         steps:
           - action: "Close the vendor app on any phone currently connected to the watch (do not unpair the watch there: Gadgetbridge's pairing guide says unpairing in the vendor app invalidates the key), then provide the watch's 16-byte key."
             actor: "user"
@@ -214,11 +234,11 @@ device:
           provider: "Fossil (or Citizen) account service"
           account_required: true
           local_alternative: "The ble_direct method: once exported, the key works entirely locally."
-          notes: "Availability not tested. Only the owner of the watch, using their own account, is in scope. This spec documents no account API."
+          notes: "The Fossil, Skagen and Citizen hosts answered TLS connections on 2026-11-11; login and key issuance were not tested. Only the owner of the watch, using their own account, is in scope. This spec documents no account API."
         steps:
           - action: "Pair the watch with the vendor app on the owner's own account, then export that watch's key with an owner-controlled tool, for example the flow Gadgetbridge documents for its users."
             actor: "user"
-            expect: "A 16-byte key (32 hex characters) held in the owner's secret store."
+            expect: "A 16-byte key (32 hex characters) held in the owner's secret store. If the export is the raw account value (32 bytes, base64), its first 16 bytes are the key; keep the full value too."
           - action: "Continue with the ble_direct method. No later session needs the cloud."
             actor: "client"
     factory_reset:
@@ -230,9 +250,9 @@ device:
         from the Q-hybrid command set) on 3dda0002. Gadgetbridge's Fossil
         pairing guide states that every factory reset invalidates the pairing
         key, as does unpairing the watch in the vendor app, and that a new key
-        must then be generated and obtained again. Keys are issued only by
-        Fossil's servers, whose current state this project has not verified,
-        so treat a reset as possibly one-way for third-party use. No physical button
+        must then be generated and obtained again. The only demonstrated way to
+        negotiate one is vendor pairing backed by Fossil's service, whose
+        current state this project has not verified, so treat a reset as possibly one-way for third-party use. No physical button
         procedure is documented in the sources reviewed.
       procedures:
         - name: "BLE factory-reset frame"
@@ -254,7 +274,7 @@ device:
     credentials:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device: ["The per-watch 16-byte AES-128 authentication key"]
-      issued_to_client: ["16-byte AES-128 watch key, owner-exported (never derivable from the watch over BLE)"]
+      issued_to_client: ["16-byte AES-128 watch key, owner-exported (negotiated over BLE at vendor pairing after a service-backed challenge; no command reads back an existing key)"]
       notes: "The key authenticates the owner's session and keys every encrypted file. It is a live secret. Examples use the invented key 0f1e2d3c4b5a69788796a5b4c3d2e1f0."
   pairing:
     required: true
@@ -466,7 +486,7 @@ services:
             locate: "both"
             verification: "reported"
           auth_start:
-            description: "Handshake step 1: 02 01 01 followed by a fresh random 8-byte phone number."
+            description: "Handshake step 1: 02 01, key type 01 (working key), then a fresh random 8-byte phone number."
             template: [0x02, 0x01, 0x01, "{phone_random}"]
             parameters:
               phone_random:
@@ -476,7 +496,7 @@ services:
                 description: "Fresh cryptographically random 8 bytes per handshake; kept for the file IV."
             verification: "reported"
           auth_reply:
-            description: "Handshake step 2: 02 02 01 followed by AES-128 (one block, ECB-equivalent) of phone_random || watch_random under the watch key."
+            description: "Handshake step 2: 02 02, key type 01 (working key), then AES-128 (one block, ECB-equivalent) of phone_random || watch_random under the watch key."
             template: [0x02, 0x02, 0x01, "{response_block}"]
             parameters:
               response_block:
@@ -614,21 +634,68 @@ protocol_details:
     reply_matching: "One request in flight. Gadgetbridge times a request out after five minutes; Hybridge uses per-request idle timeouts (30 s, 90 s for firmware)."
   authentication:
     algorithm: "AES-128 single block under the 16-byte watch key. The clients call CBC with an all-zero IV on one 16-byte block, which is identical to ECB."
+    key_type:
+      position: "Byte 2 of both outbound frames (02 01 and 02 02), and byte 3 of the watch's challenge."
+      values:
+        0: "pre-shared key; used only in vendor pairing (vendor_pairing), and the client never holds this key"
+        1: "working key: the first 16 bytes of the negotiated secret, i.e. the owner's watch key. Always use this one."
+        2: "byte-reversed form of the working key; defined by the vendor app, no use seen"
+      verification: "reported"
     steps:
       - "Phone generates phone_random (8 random bytes) and writes 02 01 01 || phone_random to 3dda0005."
-      - "Watch notifies on 3dda0005 a frame whose byte 1 is 01. Bytes 4-19 are C = AES-encrypt(key, watch_random || phone_random). The clients read nothing else from bytes 0, 2 or 3. Keep that loose inbound framing: byte 0 = 0x02 is valid, and no 02… prefix check may be added."
+      - "Watch notifies on 3dda0005 a frame whose byte 1 is 01. Bytes 4-19 are C = AES-encrypt(key, watch_random || phone_random). The full layout is 03 01 <status> <key type> <C>, with status 0 (status_codes) and key type 01 for a working-key handshake; the vendor app rejects a different key type. Gadgetbridge and Hybridge read nothing from bytes 0, 2 or 3. Keep that loose inbound framing: byte 0 = 0x02 is valid, and no 02… prefix check may be added."
       - "Decrypt C. The first 8 bytes are watch_random. The last 8 MUST equal phone_random. Hybridge rejects a mismatch as a wrong key, while Gadgetbridge does not check."
       - "Write 02 02 01 || AES-encrypt(key, phone_random || watch_random) to 3dda0005 (the halves swapped)."
-      - "Watch notifies a frame with byte 1 = 02 and byte 2 = result code. Require at least 3 bytes, byte 1 = 0x02 and byte 2 = 0 before accepting authentication; reject every nonzero value 0x01-0xff. Byte 0 and any trailing bytes stay uninterpreted. Keep phone_random and watch_random for this session's file IV."
+      - "Watch notifies a frame with byte 1 = 02 and byte 2 = handshake status (status_codes). Require at least 3 bytes, byte 1 = 0x02 and byte 2 = 0 before accepting authentication; reject every nonzero value 0x01-0xff. Byte 0 and any trailing bytes stay uninterpreted. Keep phone_random and watch_random for this session's file IV."
     result_validation:
       min_length: 3
       type_offset: 1
       type_value: 0x02
       result_offset: 2
       success_value: 0
-      nonzero_results: "Reject every value 0x01-0xff, including values not listed in result_codes."
+      nonzero_results: "Reject every value 0x01-0xff, including values not listed in status_codes."
       framing: "Do not inspect byte 0; accept trailing bytes. Challenge parsing likewise requires only byte 1 = 0x01 and the ciphertext at bytes 4-19, so byte 0 = 0x02 remains valid."
+    status_codes:
+      0: "success"
+      1: "wrong length"
+      2: "random-number generation failed"
+      3: "key unavailable"
+      4: "encryption failed"
+      5: "decryption failed"
+      6: "invalid key type"
+      7: "random numbers do not match"
+      8: "wrong state"
+      9: "key could not be stored"
+      10: "wrong key operation"
+      11: "not supported"
+      12: "public-key generation failed"
+      13: "secret generation failed"
+      14: "invalid input"
+      15: "no key set"
+      16: "request could not be sent"
+    status_codes_note: "The handshake's own table, read from the vendor app (reported). It is NOT the file layer's result_codes: 5 here means the watch could not decrypt the frame, not a failed file verification. Every nonzero status is a failure."
     failure: "A non-zero result, a missing reply or a phone-random mismatch means a wrong or stale key. Do not retry in a loop; ask the owner for the current key."
+  vendor_pairing:
+    verification: "reported"
+    summary: >
+      How the vendor app negotiates a new working key, on 3dda0005. From static
+      reading of the vendor Android app (5.1.20) and the public-source
+      WatchAuthenticator, which agree on the frames. This is an explanation of
+      where the key comes from, NOT a client recipe. Phase A needs two values that WatchAuthenticator
+      fetches from the vendor service (that the vendor app gets them the same
+      way is inferred), the key-agreement function is not identified, and no
+      server-free route is demonstrated.
+    service_challenge:
+      - "Phone writes 02 01 00 || 8 service-supplied bytes (key type 00, pre-shared key)."
+      - "Watch notifies 03 01 <status> 00 || 16-byte challenge. The phone passes the challenge to the vendor service."
+      - "Phone writes 02 02 00 || 16 service-supplied bytes."
+      - "Watch notifies 03 02 <status>; continue only on status 0."
+    key_exchange:
+      - "Phone writes 02 03 || its 32-byte public key."
+      - "Watch notifies 03 03 <status> || its 32-byte public key (offset 3)."
+      - "Each side computes the shared secret. Its first 16 bytes are the working key; the vendor app keeps the untruncated secret."
+      - "The ordinary handshake (authentication, key type 01) then runs with the new key."
+    unknowns: "The curve and key-agreement function (native code, not analysed), and whether a reset watch accepts the key exchange without the service challenge."
   encrypted_files:
     cipher: "AES-128-CTR, key = watch key, no padding, 128-bit big-endian counter block."
     iv: "16 bytes: [0..1] 00 00; [2..7] phone_random[0..5] with byte 7 then incremented by 1 (mod 256); [8] 00; [9..15] watch_random[0..6]."
@@ -773,8 +840,8 @@ protocol_details:
       phone_random_hex: "1122334455667788"
       watch_random_hex: "a1b2c3d4e5f60718"
       auth_start_hex: "0201011122334455667788"
-      watch_challenge_hex: "03010000024b8839a3c7fd02e98f60c4daf7d31b"
-      watch_challenge_note: "Bytes 0, 2 and 3 (03 .. 00 00) are illustrative; clients read only byte 1 and bytes 4-19."
+      watch_challenge_hex: "03010001024b8839a3c7fd02e98f60c4daf7d31b"
+      watch_challenge_note: "Byte 2 is status 0 and byte 3 is key type 01 (working key). Gadgetbridge and Hybridge read only byte 1 and bytes 4-19."
       auth_reply_hex: "020201bf3674f81c0d438ae41088b7c743e2bf"
       result_success_hex: "030200"
       file_iv_hex: "000011223344556700a1b2c3d4e5f607"
@@ -841,7 +908,18 @@ evidence:
     per-packet upload encryption, the download step search, the file
     container and the result codes. It contributes the hardware-confirmed
     64-wrap of the sequence byte, the status check on put-open, and the
-    stale-reply rule.
+    stale-reply rule. WatchAuthenticator (dakhnod, commit
+    3126ce12f3d598a128e4f0a87b286f19a369de23) supplied the vendor-pairing
+    frames and the meaning of the key-type byte. It can export an existing key
+    or negotiate a new one, but its source disables TLS certificate-chain
+    checking and logs the account password and the fetched key. It also does
+    not upload a key it negotiates, so the account's copy may differ from the
+    watch's key afterwards.
+  vendor_app_review: >
+    The vendor's Android app (com.fossil.wearables.fossil 5.1.20, build 30790)
+    was read statically and never run. It supplied the key-type values, the
+    challenge layout, the handshake status codes and the key-exchange frames,
+    and it agrees with WatchAuthenticator where both cover the same frame.
   documentation_review: >
     Gadgetbridge's Fossil device page (supported models, key requirement,
     market exit) and its Fossil Hybrid firmware page (hardware prefixes per
@@ -850,7 +928,8 @@ evidence:
   open_questions:
     - "A scrubbed GATT dump of each hardware revision (DN1.0, IV0.0, VA0.0, WA0.0, Citizen) with characteristic properties and descriptors."
     - "Advertisement contents per model: whether 3dda0001 is always in the advertisement, and the Skagen and Citizen local names."
-    - "Bytes 0, 2 and 3 of the handshake challenge frame and bytes 4-7 of the transfer-complete frame."
+    - "Bytes 4-7 of the transfer-complete frame."
+    - "Does a reset watch accept a public-key exchange (02 03) without the preceding service-backed challenge?"
     - "Which handles the watch refuses before authentication (result 140) and which plain puts work without a session."
     - "How the download IV step relates to MTU or packet size, rather than being searched for."
     - "Beyond the key (which the reset invalidates), what the BLE factory reset clears, and whether the watch can be re-provisioned afterwards without the vendor key service."
@@ -872,8 +951,9 @@ evidence:
 remaining_unknowns:
   - "Every wire fact is client-derived (reported). Nothing was driven against a watch by this project."
   - "Characteristic properties (write vs write-without-response) per characteristic. The values above follow how the clients write, not a GATT dump."
-  - "Whether the key service still issues keys, and for how long (unverified by this project). No shutdown date is known."
-  - "Unmapped bytes in the handshake challenge and transfer-complete frames."
+  - "Whether the key service still issues keys, and for how long (unverified by this project). No shutdown date is known. The vendor hosts answered TLS connections on 2026-11-11, but login and key issuance were not tested. A bounded search found no replacement key server."
+  - "Unmapped bytes 4-7 in the transfer-complete frame."
+  - "The key-agreement function used in vendor pairing, and whether any server-free pairing route exists."
   - "Authentication requirements per file handle for plain puts."
   - "The download IV step's derivation, and whether a client can predict it instead of searching for it."
   - "Physical reset procedure and unbonding. (A factory reset is documented to invalidate the key.)"

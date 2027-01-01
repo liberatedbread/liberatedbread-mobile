@@ -264,7 +264,8 @@ services:
               4: "color_count"
               5: "channel_mask"
               6: "packet_index"
-              7: "RGB triples, up to four colors in first packet; additional colors use second 20-byte packet"
+              7: "RGB triples in bytes 7-18, up to four colors in first packet, unused bytes 0x00; additional colors use second 20-byte packet"
+              19: "flags. Home modes: 0x20 = change flag set, 0x00 = clear (seen in a vendor log of a live session, dated 2023-03-03). Magic modes, reported from the app: 0x20 + (length << 2) + (pattern << 1) + direction, where direction is 0 = clockwise, 1 = counter-clockwise; the same value goes in both packets"
             parameters:
               mode:
                 type: "uint8"
@@ -280,15 +281,18 @@ services:
                 max: 8
               channel_mask:
                 type: "uint8"
-                allowed: [0x01, 0x02, 0x04, 0x08, 0x07]
-                labels: ["Channel 1", "Channel 2", "Channel 3", "Channel 4", "Channels 1-3"]
-                description: "Bit mask of the channels this packet addresses. Same set as set_power minus 0x0F, which the vendor app does not send on this command."
+                allowed: [0x01, 0x02, 0x04, 0x08, 0x07, 0x0F]
+                labels: ["Channel 1", "Channel 2", "Channel 3", "Channel 4", "Channels 1-3", "All channels"]
+                description: "Bit mask of the channels this packet addresses. Same set as set_power. A vendor log of a live session with a V3.3 controller (device type 3) carries 0x0F in every one of these packets."
               packet_index:
                 type: "uint8"
                 min: 0
                 max: 1
               rgb_triples_padded:
                 type: "bytes"
+                min_length: 3
+                max_length: 13
+                description: "Up to four RGB triples (12 bytes), zero-filled to byte 18. A 13th byte lands on byte 19, the flags in packet_layout; leave it out and padding sends 0x00."
       - uuid: "00001002-0000-1000-8000-00805f9b34fb"
         name: "State Notify"
         properties: ["read", "notify"]
@@ -300,6 +304,10 @@ services:
       - uuid: "00001003-0000-1000-8000-00805f9b34fb"
         name: "Characteristic 3"
         properties: ["read", "notify"]
+        notes: >
+          Purpose unknown, and read/notify are unverified: nothing in the app
+          uses either. The BLE library bundled with the app can write a name
+          string here, but the app never calls it.
       - uuid: "00001004-0000-1000-8000-00805f9b34fb"
         name: "Read"
         properties: ["read", "notify"]

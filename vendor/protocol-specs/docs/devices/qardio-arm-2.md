@@ -100,6 +100,11 @@ is not an A200 1.26.11 control surface. No Intermediate Cuff Pressure `0x2a36`
 or Record Access Control Point `0x2a52` is registered, so the spec invents no
 intermediate-pressure stream or history download.
 
+The image targets an nRF52832-class chip (inferred) with nRF5 SDK 15.0.0 and is
+based at `0x26000`. It requests a 15 ms connection interval, zero latency and a
+4 s supervision timeout, and asks for an ATT MTU of 247. These are requests, not
+negotiated values.
+
 ## Documentary commands and exact A200 responses
 
 Writes go to `583cb5b3-875d-40ed-9098-c39eb0c1983d` only after the applicable

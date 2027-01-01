@@ -1146,7 +1146,7 @@ ENTITYLESS_CONTROL_SURFACES = {
                                       "file path, so there is nothing to bind to "
                                       "a button.",
     "chromecast-castv2": "CASTV2 is a TLS protobuf session, not a request per "
-                         "command; the five commands are the vocabulary, and "
+                         "command; the commands are the vocabulary, and "
                          "what binds them is a session a renderer cannot open "
                          "yet.",
     "logitech-harmony-hub": "The local WebSocket envelope is unconfirmed "
@@ -1171,7 +1171,7 @@ ENTITYLESS_CONTROL_SURFACES = {
                          "outside both transports this catalogue's consumers "
                          "speak.",
     "squeezebox-slimproto": "SlimProto is a persistent binary TCP session; "
-                            "the four commands name CLI verbs that ride it.",
+                            "the commands are CLI verbs sent to the server.",
     "vevor-vt256-thermal-imager": "Its fifteen commands ride the vendor's own "
                                   "TCP session beside the MJPEG stream; the "
                                   "stream is bindable through `camera:`, the "
@@ -3868,11 +3868,13 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
         "govee-home-apk-v7.5.30", "docs/router-setup.md",
     }),
     # MikroTik RouterOS's own default.
-    "192.168.88.1": frozenset({"docs/router-setup.md"}),
+    "192.168.88.1": frozenset({"docs/router-setup.md", "mikrotik-routeros"}),
     # VEVOR VT256 thermal imager's fixed AP address.
     "192.168.1.10": frozenset({"vevor-vt256-thermal-imager"}),
     # Dericam/Wanscam-family static factory-default IP.
     "192.168.1.188": frozenset({"dericam"}),
+    # Hikvision's documented factory-default camera address.
+    "192.168.1.64": frozenset({"hikvision-isapi-camera"}),
     # Novatek dashcam AP default (INNOVV K-series web UI).
     "192.168.1.254": frozenset({"innovv-k7-capture-plan"}),
     # ESP-style SoftAP default (SP108E, LED Space, BanlanX, ESPHome fallback…).
@@ -3880,7 +3882,7 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
         "banlanx-sp6xxe", "govee-rgbic-light", "led-shop-sp108e", "led-space",
         "autobaba-led-backpack", "flowtoys-props", "esphome-device",
         "govee-home-apk-v7.5.30", "docs/AUTODETECTION.md", "neurio-w1-hem",
-        "flame-boss-controllers",
+        "flame-boss-controllers", "ecoflow-ble", "picobrew-picostill",
     }),
     # The Tank Utility propane monitor's set-up network.
     "192.168.14.1": frozenset({"tank-utility-monitor"}),
@@ -3893,7 +3895,9 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     "192.168.8.1": frozenset({"valetudo", "docs/devices/june-oven-lan-recon.md"}),
     # Aqara hub setup-AP HTTPS default (from the Aqara Home 4.2.1 app binary; the
     # address is the app's built-in default, the path is a placeholder).
-    "192.168.5.1": frozenset({"aqara-hub"}),
+    "192.168.5.1": frozenset({"aqara-hub", "valetudo"}),
+    # Another of Valetudo's upstream-documented provisioning-AP addresses.
+    "10.201.126.1": frozenset({"valetudo"}),
     # Rachio Gen 2 / Rabbit Air setup AP gateway; Schlage BR400 bridge softAP;
     # the iKamand's setup AP.
     "192.168.10.1": frozenset({

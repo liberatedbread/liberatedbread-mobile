@@ -43,9 +43,9 @@ device:
     normal troubleshooting or update step.
 
     After the exact branch is installed, the Wyze app enables RTSP per camera,
-    creates per-camera credentials and generates the complete URL. Consume
-    that full URL as an opaque value. This spec deliberately invents no RTSP
-    path, port, stream name or credential format beyond the vendor article.
+    prompts the owner to choose per-camera credentials and generates the
+    complete URL. Consume that full URL as an opaque value. This spec
+    deliberately invents no RTSP path, port, stream name or credential format beyond the vendor article.
     identify_only reflects this project's missing video player, not the
     documented feed's availability to an external RTSP client.
   variants:
@@ -332,8 +332,8 @@ features:
       image:
         signing: "unknown"
         source: "public_url"
-        format: "Official ZIP containing one raw binary; exact archive/inner filenames and SHA-256 values are in device.variants."
-        notes: "Only the three official RTSP archives declared here. No firmware bytes or substitute images are included in this specification."
+        format: "Official ZIP containing one raw binary; exact archive/inner filenames and SHA-256 values are in device.variants. Each binary is a legacy uImage named jz_fw whose header and data CRC32 fields are both valid, holding two plaintext SquashFS filesystems. Cam v2 and Pan v1: 11,075,648 bytes, SquashFS at 0x200040 and 0x550040, no trailer. Standalone Cam v3: 9,703,552 bytes, SquashFS at 0x1F0040 and 0x5C0040, plus an unexplained 64-byte trailer after the uImage payload."
+        notes: "Only the three official RTSP archives declared here. No firmware bytes or substitute images are included in this specification. The CRC32 fields are integrity checks; whether the camera also checks a signature is unknown."
       enter:
         how: "button"
         notes: "Insert the prepared microSD while unpowered, hold Setup during power application, and release at the variant-specific blue/purple indicator."
@@ -341,7 +341,28 @@ features:
         notes: "Cam v2/Pan v1 show the documented lighter/yellowish solid blue; standalone Cam v3 shows solid purple. No network control surface is claimed during flashing."
       recovery:
         interrupted: "unknown"
-        notes: "Interrupted-flash recovery was not established. Do not treat this advanced route as risk-free or as ordinary troubleshooting."
+        notes: >
+          Interrupted-flash recovery was not established. Do not treat this
+          advanced route as risk-free or as ordinary troubleshooting.
+
+          Wyze publishes stock images for the same three cameras. Flashing one
+          from microSD is the likely way back from the RTSP branch, but no
+          return was tested. ZIP SHA-256 values:
+
+          Cam v2 4.9.9.3006, https://download.wyzecam.com/firmware/v2/demo_4.9.9.3006.bin.zip
+          (f76692384ea024cc10716e49bdd907d5c1d2d1e846cd912391071dfb8605d04e).
+
+          Standalone Cam v3 4.36.17.21, https://download.wyzecam.com/firmware/v3/demo_wcv3_4.36.17.21.bin.zip
+          (c1fe7c6f33eabb7396f29849ccd08ed36e498a143c9edab5840c6874ff7f67ff).
+
+          Pan v1 4.10.9.3006, https://download.wyzecam.com/firmware/pan/demo_4.10.9.3006.bin.zip
+          (29c7a0bc029be163ff404e48e6dbb33dc3e9d2c7918b2a14bf001ba699ba48a5).
+
+          Limits from Wyze's release notes: Cam v2 stock builds older than
+          4.9.5.115 can break newer cameras (whether RTSP 4.28.4.49 is affected
+          is not stated); a Cam v3 taken back to 4.36.9.139 or below needs a
+          factory reset; the Cam v2 and Pan v1 images above need Wyze app 2.48
+          or later.
       verification: "reported"
       notes: "Wyze manual-flash and legacy RTSP articles. Exact archive and inner hashes were independently checked, not flash behavior."
 
@@ -436,7 +457,9 @@ evidence:
 remaining_unknowns:
   - "No exact supported camera was flashed or streamed by this project."
   - "The app-generated URL's path and port are intentionally unspecified and must be taken from the app, not guessed."
-  - "Interrupted microSD flashing and downgrade/return-to-stock behavior were not tested."
+  - "Interrupted microSD flashing was not tested. Nor was returning from the RTSP branch to stock; the official stock images and their documented limits are in features[].dfu.recovery.notes."
+  - "Whether Wyze's warning that Cam v2 stock firmware older than 4.9.5.115 can break newer cameras also applies to RTSP 4.28.4.49."
+  - "The purpose of the 64-byte trailer on the standalone Cam v3 image, and whether any of these cameras verifies a firmware signature."
   - "Concurrent streams, Cam Plus behavior and old-URL revocation timing require hardware verification."
 
 helpful_urls:

@@ -1,19 +1,22 @@
 # Enphase Envoy
 
 > **Status**: Local discovery and production endpoints documented
-> **Protocol**: WiFi (mDNS + HTTP REST on port 80)
+> **Protocol**: WiFi (mDNS + REST over HTTPS 443 on firmware 7+; plain HTTP on port 80 before that)
 > **Manufacturer**: Enphase Energy
 > **Manufacturer Status**: Active
 
 ## Overview
 
-Enphase Envoy gateways provide local solar production telemetry over HTTP.
-Newer firmware may require token authentication for some endpoints, but mDNS
-still provides a stable serial number for discovery and identity.
+Enphase Envoy gateways provide local solar production telemetry.
+Firmware 7 and later requires a token for most endpoints, but mDNS still
+provides a stable serial number for discovery and identity.
 
 ## Discovery
 
-Browse `_enphase-envoy._tcp.local.` on port 80. TXT `serialnum` is the stable
+Browse `_enphase-envoy._tcp.local.`. The answer may advertise port 80, but
+firmware 7 and later serves the API over HTTPS on 443 with a self-signed
+certificate, and port 80 was closed on the D8.3.5427 gateway tested here. Use
+port 80 only for firmware before 7. TXT `serialnum` is the stable
 identity; TXT `protovers` reports the protocol/firmware version.
 
 Use:
@@ -23,7 +26,8 @@ python scripts/enphase_discover.py --timeout 5
 ```
 
 The discovery script resolves the mDNS service and probes `/production.json`
-to confirm the local REST endpoint.
+to confirm the local REST endpoint. It uses plain HTTP on the advertised port,
+so the probe fails on gateways that have closed port 80; discovery still works.
 
 ## Local API
 

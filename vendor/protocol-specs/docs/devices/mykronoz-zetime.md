@@ -44,8 +44,19 @@ write. Address characteristics by UUID, not old numeric handles.
 | `00008003-0000-1000-8000-00805f9b34fb` | Answers to watch requests; formats unresolved |
 | `00008004-0000-1000-8000-00805f9b34fb` | Spontaneous music/find-phone/call requests |
 
-**Factory reset:** unknown. The documented upper+lower-button route enters
-analog calibration; it is not asserted to erase settings or history.
+**Factory reset:** the vendor manual gives two routes, neither run by this
+project: hold the upper and lower buttons together for 10 seconds, or open
+Settings > Reset on the watch. The button route **erases all data stored on the
+watch**; the menu route restores default settings. Whether either clears a
+pairing is not stated.
+
+**Calibrating the hands:** use Settings > Calibration on the watch. Gadgetbridge
+describes a calibration sequence that long-presses the same upper and lower
+buttons, so following it could wipe the watch.
+
+**Vendor app prompts:** the vendor's own setup asks for confirmation on the phone
+and then on the watch. The open client needs neither. If the watch is absent from
+scans, also check that Bluetooth is enabled in its Settings > General menu.
 
 **Rebinding:** no account unbind or reset is needed. Disconnect the old client,
 optionally forget its convenience entry, then rediscover and read serial/info.
@@ -101,4 +112,5 @@ archived app are not permission to flash ZeTime.
 - [Gadgetbridge ZeTime model/setup notes](https://gadgetbridge.org/gadgets/wearables/mykronoz/)
 - [ZeTimeConnect implementation](https://github.com/BretzelCoder/ZeTimeConnect/tree/22f34c8948e48200904a36bd19d414fdf6bbbd76)
 
-No model-specific vendor manual was established, so no manual link is offered.
+The vendor's ZeTime user manual is an exhibit of the FCC filing for
+FCC ID 2AA7D-ZET1. It covers both the Regular (44 mm) and Petite (39 mm) sizes.

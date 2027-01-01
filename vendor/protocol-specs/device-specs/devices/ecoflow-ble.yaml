@@ -22,15 +22,18 @@
 #     reproduced byte for byte by this spec's rules.
 #   - npike/ha-ecoflow-ble (Apache-2.0) at commit
 #     0726ed4b20abfdb1b5da38df06f79fe66d6dbfe3: advertisement parsing only.
+#   - EcoFlow for Android 6.16.8.24 (com.ecoflow): static analysis of its
+#     Wi-Fi module update flow only (features, firmware_update). It was not
+#     run, and nothing about the BLE session was taken from it.
 #
 # ef-ble-reverse and ha-ef-ble say their schemas came from decompiling the
 # vendor app. Field meanings below are restated by role in this project's own
 # words; no vendor message, field, class or method name is used, and the
 # vendor's 65,280-byte key table is described but not reproduced.
 #
-# No EcoFlow hardware, vendor app, account, capture or key was used. Every
-# serial, user ID, key, private scalar, random number and MAC below is
-# invented.
+# No EcoFlow hardware, account, capture or key was used, and the vendor app was
+# read but never run. Every serial, user ID, key, private scalar, random number
+# and MAC below is invented.
 
 device:
   name: "EcoFlow portable power stations (BLE)"
@@ -56,8 +59,9 @@ device:
     status: "untested"
     notes: >
       Nobody on this project has driven an EcoFlow unit from this document.
-      No hardware, vendor app, account, user ID, capture or key table was
-      used. tests/test_ecoflow_ble_spec.py rebuilds every example in
+      No hardware, account, user ID, capture or key table was used. The vendor
+      app was read statically, for the firmware_update feature only, and never
+      run. tests/test_ecoflow_ble_spec.py rebuilds every example in
       protocol_details.test_vectors from the stated rules with a
       pure-standard-library AES-128, secp160r1 arithmetic and CRCs, using
       invented keys and one invented key-table entry. The six plain Delta 2
@@ -82,7 +86,8 @@ device:
     - name: "EcoFlow"
       role: "primary"
       platform: "cross_platform"
-      notes: "Vendor app. It requires an account sign-in even to use Bluetooth, and binding a unit to that account is what makes the account's user ID the unit's BLE credential. Package identifier not recorded here."
+      package: "com.ecoflow"
+      notes: "Vendor app. It requires an account sign-in even to use Bluetooth, and binding a unit to that account is what makes the account's user ID the unit's BLE credential. `package` is the Android identifier; the iOS bundle is com.ef.EcoFlow (App Store ID 1506693140)."
     - name: "ha-ef-ble (EcoFlow BLE, unofficial)"
       role: "alternative"
       platform: "other"
@@ -648,22 +653,58 @@ payload_formats:
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["unknown"]
+      mechanisms: ["custom", "unknown"]
+      transport: "wifi_softap"
       image:
         signing: "unknown"
         algorithm: "unknown"
-        source: "unknown"
-        notes: "The vendor app delivers firmware updates. None of the reviewed clients implements or describes the update path, the transport (BLE or the unit's own Wi-Fi) or the image format."
+        source: "vendor_cloud"
+        notes: >
+          Wi-Fi module only. The app normally downloads a pair of images that
+          the vendor cloud offers for the unit's serial. It also bundles a
+          V0.3.6 pair, used only on a forced-update path. The bundled images
+          are ESP8266-style application images, one linked for each of two
+          update slots, with a valid XOR checksum byte and an appended SHA-256
+          of everything before it. No signature was found in them, but what
+          the module checks before it accepts an image is untested, so signing
+          stays unknown.
       enter:
         how: "unknown"
-        notes: "No command that enters an update mode is documented."
+        notes: "For the Wi-Fi module the app sends command 1 on the TCP socket described in this block's notes and waits for reply 7. How the phone gets the module to raise its access point is not established, and no BLE command that enters an update mode is documented."
       dfu_mode:
         advertisement_flag: "Unknown. No update-mode advertisement is documented."
       recovery:
         interrupted: "unknown"
         notes: "Not documented. ha-ef-ble warns that firmware updates may change the BLE protocol and break third-party clients, so an owner relying on this path should delay updates."
-      verification: "hypothesis"
-      notes: "Recorded so a consumer never wanders into an update path: none is documented, and the vendor app is the only known source of images."
+      verification: "reported"
+      notes: >
+        Recorded so a consumer never wanders into an update path; do not send
+        any of this from a generic client. `custom` is a Wi-Fi module update
+        flow found by static analysis of the vendor Android app 6.16.8.24.
+        `unknown` is everything else: main-controller, battery and inverter
+        firmware. Which retail models contain this Wi-Fi module is not
+        established, so treat this as a path in the app, not a fact about any
+        one unit.
+
+
+        The phone joins the module's own access point and opens plain TCP to
+        192.168.4.1 port 6093 (no TLS or login seen in the app). A request is
+        F1 F1 | command u8 | data length u8 | chunk index u32 big-endian |
+        data | checksum u8 | 7E. The checksum is the low 8 bits of command +
+        data length + the four index bytes + every data byte; F1 F1 is not
+        included. A request without data has length 0 and index 0. The app
+        reads a reply as F1 F1 | code u8 | data length u8 | data, with no
+        index, ending at 7E.
+
+
+        Commands: 5 query slot, 1 enter update, 2 image chunk (240 bytes),
+        9 last chunk (the remainder), 3 finish. Replies: 6 slot, 7 update
+        entered, 8 send the next chunk, 10 last chunk received, 0x20 receive
+        error. Order: 5, wait for 6; 1, wait for 7; then chunks from index 0,
+        each after the previous reply 8; 9, wait for 10; 3. A slot reply whose
+        first data byte is 1 selects the second image and any other value the
+        first. Whether that byte names the running slot or the target slot is
+        not established.
 
 cloud:
   required: false
@@ -694,7 +735,7 @@ protocol_details:
         0: "Handshake command or reply, body in the clear."
         1: "Session data: the body is an AES-128-CBC encrypted inner packet."
       byte_3: "Always 01 from the clients; its meaning is not established."
-      reassembly: "Notifications can split or join frames. Buffer, find 5A 5A, wait for 6 + length bytes, check the CRC, and on a bad CRC skip two bytes and rescan. Ignore type-0 frames once the session is up."
+      reassembly: "Notifications can split or join frames. Buffer, find 5A 5A, wait for 6 + length bytes, check the CRC, and on a bad CRC skip two bytes and rescan. When no 5A 5A is found, keep a trailing single 5A: it may be the first half of a marker split across two notifications. ha-ef-ble v1.3.1 discards it, in both the handshake and the session, and loses that frame (reproduced with synthetic data only). Ignore type-0 frames once the session is up."
     inner_packet:
       layout: "AA | version | payload length u16 LE | CRC-8 of bytes 0-3 | product byte | seq u32 | 2 bytes | src | dst | [dsrc | ddst, version 3 and 0x13 only] | cmd_set | cmd_id | payload | CRC-16/ARC u16 LE over all earlier bytes."
       versions:
@@ -873,7 +914,9 @@ protocol_details:
     EcoFlow's other BLE products (Smart Home Panel 2 HD31, Smart Home Panel 3
     HR6x, PowerStream HW51, STREAM BK…, WAVE 2 KT21, WAVE 3 AC71, Smart
     Generator, PowerPulse C…, alternator charger F37x), which are out of scope
-    here. First-generation RIVER and DELTA units (two-letter prefixes such as
+    here. So is the DELTA Pro Ultra X (P101, local name EF-P10…): its settings
+    packets use source 0x21 rather than 0x20, so never send it the generic V3
+    command rows. First-generation RIVER and DELTA units (two-letter prefixes such as
     R7, D5, DA) use an older V1 protocol nobody has documented for BLE.
   command_index:
     v2_auth_status_request: {version: 0x02, src: 0x21, dst: 0x35, cmd_set: 0x35, cmd_id: 0x89, payload_hex: "", payload: "v2", exclude_models: ["DELTA Pro (V2, auth address 0x32)"]}
@@ -1146,7 +1189,8 @@ evidence:
     - "The settings-write acknowledgement format."
     - "Whether a unit accepts more than one central, and what happens to the vendor app's session when a second client connects."
     - "What clears the account binding, and whether a reset unit can be re-bound without the vendor service."
-    - "The firmware update path and its image format."
+    - "Which retail models contain the Wi-Fi module that the app's update flow targets, and what that module checks before accepting an image."
+    - "The update path and image format for main-controller, battery and inverter firmware."
   artifacts:
     - type: "source_review"
       artifact: "rabits/ef-ble-reverse 9fdc35654c3c89f3382af6a2c81bf568734a678f"
@@ -1157,6 +1201,10 @@ evidence:
       url: "https://github.com/rabits/ha-ef-ble/tree/4c410ec00f33d3c7d030e63543d411231fab1b6f"
       description: "Apache-2.0 Home Assistant integration. Read for facts; not run."
     - type: "source_review"
+      artifact: "rabits/ha-ef-ble v1.3.1 491302bae299b4edbad1c0a4b3b2293f5f2a7cf7"
+      url: "https://github.com/rabits/ha-ef-ble/tree/491302bae299b4edbad1c0a4b3b2293f5f2a7cf7"
+      description: "Later release, used for the split-marker reassembly defect and the DELTA Pro Ultra X exclusion; the other facts here were read at 4c410ec0. On 2026-11-01 its 212 offline library tests and 153 synthetic framing and handshake checks passed, two of which deliberately reproduce that defect. No hardware was involved."
+    - type: "source_review"
       artifact: "lollokara/ESP32-Ecoflow-BLE de3fc47711a35bf53cd8a9e4cb9be440b7ce2107"
       url: "https://github.com/lollokara/ESP32-Ecoflow-BLE/tree/de3fc47711a35bf53cd8a9e4cb9be440b7ce2107"
       description: "GPL-3.0 ESP32 port. Independent check of the handshake; not built."
@@ -1164,6 +1212,16 @@ evidence:
       artifact: "anton-ptashnik/ecoflow-api-py dd425d2d904d9cee01cf3af55c91a22d3560f94a"
       url: "https://github.com/anton-ptashnik/ecoflow-api-py/tree/dd425d2d904d9cee01cf3af55c91a22d3560f94a"
       description: "MIT plaintext DELTA 2 client; its frames are this spec's independent CRC check."
+    - type: "static_analysis"
+      artifact: "com.ecoflow 6.16.8.24 (versionCode 11022), base APK"
+      sha256: "a1b6a5ba701f3572a5ed5119a6f27a52158a6ce1823f49d7b2deac47d2fc9cd0"
+      obtained_via: "third-party APK mirror, 2026-09"
+      description: "The Wi-Fi module update flow and its two bundled V0.3.6 images, whose checksum and SHA-256 were recomputed. The decompile is incomplete, so finding no link from the module to a retail model proves little. Not run."
+    - type: "fcc_filing"
+      artifact: "FCC IDs 2A2P9-EFSR8258 (Bluetooth module, granted 2023-04-13), 2A2P9-ESP-M2 (WiFi module, 2021-08-24), 2A2P9-EFSD006 (WiFi/Bluetooth module, 2026-06-18) and 2A2P9-EFTT5PG1 (Power Station, 2026-07-20), EcoFlow Inc."
+      url: "https://fccid.co/fcc/2A2P9-EFSR8258"
+      obtained_via: "fccid.co, 2026-09-26"
+      description: "Grant listings only. None names a retail model, so which units carry which radio is not established."
 
 remaining_unknowns:
   - "Every wire fact is client-derived (reported). Nothing was driven against a unit by this project."
@@ -1173,7 +1231,7 @@ remaining_unknowns:
   - "V3 field meanings beyond those listed, and the DELTA Pro Ultra's own messages."
   - "AC charging power and other settings beyond on/off and limits."
   - "Factory reset and unbinding over BLE."
-  - "Firmware update path."
+  - "Firmware updates: which models have the Wi-Fi module the app can update, what that module checks, and the whole path for main-controller, battery and inverter firmware."
   - "Everything in evidence.open_questions."
 
 helpful_urls:

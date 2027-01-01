@@ -21,6 +21,9 @@ display pushes control 15 times a second, and neither side waits for the other. 
     (OSF) replaces the stock controller firmware outright — adding FOC commutation, a wider
     voltage range and configurable assist. For this device the interesting work is not
     recovering the protocol; it is giving a phone or hub a way onto that serial link.
+    The DIY nRF52840 `TSDZ2_wireless` board does that for motors running OSF; its BLE
+    protocol (reported, not captured) is in the spec under
+    `protocol_details.wireless_bridge`.
 
 ## Hardware
 
@@ -57,7 +60,7 @@ display pushes control 15 times a second, and neither side waits for the other. 
 | 3 | 1 | Torque sensor tara | zero/reference value |
 | 4 | 1 | Torque sensor value | current reading |
 | 5 | 1 | Error code | `0x08` = undervoltage |
-| 6 | 2 | Speed | 16-bit, low byte first |
+| 6 | 2 | Speed | 16-bit, low byte first. Wheel-rotation **period** in ~2.04 ms units, not a speed: it falls as the bike speeds up, and standstill reads `0x0707` |
 | 8 | 1 | Checksum | 8-bit sum of bytes 0–7 |
 
 **Battery level encoding**: `0x00` red blinking · `0x01`–`0x09` red through green ·
@@ -91,8 +94,8 @@ display pushes control 15 times a second, and neither side waits for the other. 
 
 `reported` throughout — the packet layouts are documented by community work
 (`hurzhurz/tsdz2`) and corroborated by multiple independent OSF forks, but nothing here has
-been captured from a physical unit by us. Bytes 2 and 4 of the display packet are
-undocumented even in the sources; treat them as unknown rather than assuming zero.
+been captured from a physical unit by us. Upstream lists byte 2 of the display packet as
+unused and byte 4 as unknown; treat byte 4 as unknown rather than assuming zero.
 
 ## Stock firmware vs OSF
 
@@ -110,12 +113,12 @@ field tables, and the entities bind to decoded fields via `state_field`
 (e.g. `motor_status.speed`) since there is no GATT characteristic to point at.
 
 `display_control` is marked `writes: true` and `advanced` — correctly, because in stream
-style a control packet writes by existing at all. The two undocumented display bytes are
-recorded as `hypothesis` fields rather than silently omitted.
+style a control packet writes by existing at all. The unused and unknown display bytes are
+recorded as fields rather than silently omitted.
 
 ## Tools Used
 
-- [ ] USB-TTL serial adapter (3.3 V) on the brown/orange harness lines
+- [ ] USB-TTL serial adapter with **5 V** logic levels (the lines are 5 V; a 3.3 V-only adapter can be damaged) on the brown/orange harness lines
 - [ ] Logic analyser or `socat` capture to verify checksums against live traffic
 - [ ] ST-Link (STM8 flashing) if working with OSF rather than the stock firmware
 

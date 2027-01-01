@@ -30,8 +30,10 @@ device:
     2.4 GHz RF bulbs (RGB, dual-white, RGBW, RGBW/WW-CW): WiFi -> UART ->
     MCU -> SPI -> PL1176/LT8900-class transceiver. Two LAN generations exist.
     LEGACY (v1-v5, the unit this spec was verified against): control is a
-    3-byte command datagram `<cmd> 0x00 0x55` on port 8899 (UDP per the
-    published docs; TCP 8899 also listens on the observed unit). V6 ("iBox",
+    3-byte command datagram `<cmd> 0x00 0x55` on port 8899 since bridge v3.0
+    (UDP per the published docs; TCP 8899 also listens on the observed unit).
+    v1/v2 bridges used UDP 50000, and the port is configurable, so try 50000
+    on an old bridge that ignores 8899. V6 ("iBox",
     2016+): control moves to UDP 5987 behind a session handshake with a
     checksummed 22-byte frame; the v6 layout is included under
     limitlessled_protocol.v6 for completeness but the observed bridge does not
@@ -120,15 +122,25 @@ device:
       The bridge must be joined to the home WiFi before LAN control works.
       Public v6 docs describe joining the bridge's own setup AP and driving a
       web UI at 10.10.100.254 (default login admin/admin) to switch the
-      module from AP to STA mode and hand over the router SSID/passphrase;
-      the same High-Flying module web UI pattern applies to the legacy units.
+      module from AP to STA mode and hand over the router SSID/passphrase.
+      On legacy units the web UI depends on the generation: v3 serves it at
+      /home.html, the vendor disabled it on v4.0, and the v5 admin tool offers
+      to open it again. The live unit here answered 401 on `/`; its exact
+      version is not known. Where there is no web UI, use the AT-command
+      method on UDP 48899.
       Bulbs are paired to the bridge AFTER it is on the LAN: send a zone's ON
-      command within ~3 s of powering the bulb (public docs; the v6 docs call
-      this the link command 0x3D). Not hardware-verified by this project.
+      command within 2 s of powering the bulb. The 3 s window belongs to v6,
+      which has its own link command (0x3D). From the public docs; not
+      hardware-verified by this project.
     methods:
       - type: "softap_http"
+        name: "Setup AP and the bridge's web page (not v4.0)"
+        role: "primary"
         verified: false
         description: >
+          For bridges that serve the module web UI: v3 at /home.html, v5 per
+          its admin tool, and v6. Published notes say it is disabled on v4.0;
+          use the AT-command method there.
           Join the bridge's setup AP (a milight/HF-module-named open network),
           browse to http://10.10.100.254 (default credentials admin/admin per
           the published docs), set Work Mode to STA, pick the home network,
@@ -153,7 +165,7 @@ device:
           - action: "Join the setup AP from the provisioning client."
             actor: "user"
             expect: "Client receives an address on the setup subnet."
-          - action: "Open http://10.10.100.254, log in (admin/admin), set Work Mode = STA, choose the home SSID, enter its passphrase, save and restart."
+          - action: "Open http://10.10.100.254 (v3: http://10.10.100.254/home.html), log in (admin/admin), set Work Mode = STA, choose the home SSID, enter its passphrase, save and restart."
             actor: "user"
             request:
               protocol: "http"
@@ -167,13 +179,102 @@ device:
               message: "Broadcast 'HF-A11ASSISTHREAD' (and/or 'Link_Wi-Fi') to UDP 48899"
             expect: "A CSV reply `ip,mac,module` from the bridge."
             timeout_seconds: 5
+      - type: "softap_udp"
+        name: "Setup AP and AT commands on UDP 48899 (no web page needed)"
+        role: "alternative"
+        verified: false
+        description: >
+          The vendor documents this for the v4.0 bridge, whose web UI is
+          disabled. The Wi-Fi module takes ASCII AT commands as UDP datagrams
+          on 48899, the same port as discovery: hello, `+ok`, SSID, key,
+          station mode, restart. End each command with one CR (0x0D). The
+          published source is inconsistent: its command listing shows CR, its
+          prose says CRLF, and one sample ends a command with LF. The listing
+          also puts a CR after `+ok`, while the prose sends it bare.
+          The passphrase is sent in the clear. Reported from the published
+          developer documentation; not tried on hardware.
+        softap:
+          ssid_prefix: "milight"
+          ssid_examples: ["milight", "HF-LPB130"]
+          open_network: true
+          gateway_ip: "10.10.100.254"
+          port: 48899
+        steps:
+          - action: "Power the bridge, wait for its setup AP, and join it."
+            actor: "user"
+            timeout_seconds: 60
+            expect: "Client receives an address on the setup subnet."
+          - action: "Send the hello and read the bridge's address from the reply."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "ASCII 'Link_Wi-Fi', no line ending, to port 48899 on the setup subnet's broadcast address (last octet 255)"
+            expect: "A CSV reply `ip,mac,`."
+            timeout_seconds: 1
+            notes: >
+              The observed unit ignores Link_Wi-Fi in discovery and answers
+              only HF-A11ASSISTHREAD. Trying that string as the hello on such
+              a unit is an inference, not documented for this bridge.
+          - action: "Enter command mode."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "+ok<CR>, unicast to the address from the hello reply, port 48899"
+            notes: "No reply to this one is documented."
+          - action: "Optional: list the networks the bridge can see. Skip it if the SSID is known."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "AT+WSCAN<CR>"
+            expect: "`+ok=` followed by the detected networks (list format not documented)."
+          - action: "Send the home network name, wait for +ok, then send the security settings and passphrase."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "Two datagrams: AT+WSSSID=<ssid><CR>, then AT+WSKEY=WPA2PSK,AES,<passphrase><CR>"
+              arguments:
+                - name: "ssid"
+                  type: "string"
+                  required: true
+                  role: "ssid"
+                  description: "Home network name (2.4 GHz), in AT+WSSSID. Escaping of special characters is not documented."
+                - name: "passphrase"
+                  type: "string"
+                  required: true
+                  role: "passphrase"
+                  description: "Wi-Fi passphrase, last value of AT+WSKEY, in the clear. Only the WPA2PSK,AES form is documented for this bridge."
+            expect: "+ok after each datagram."
+          - action: "Switch the module to station mode."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "AT+WMODE=STA<CR>"
+            expect: "+ok"
+          - action: "Restart the module."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "AT+Z<CR>"
+            expect: "+ok, then the setup AP disappears and the bridge joins the home network."
+            timeout_seconds: 60
+            notes: >
+              AT+Q<CR> leaves command mode. The published listing puts it after
+              AT+Z, but AT+Z has already restarted the module, so it is not a
+              required last step. Use it to back out without restarting.
+          - action: "Rediscover the bridge on the home LAN."
+            actor: "client"
+            request:
+              protocol: "udp"
+              message: "Broadcast 'HF-A11ASSISTHREAD' (and/or 'Link_Wi-Fi') to UDP 48899"
+            expect: "A CSV reply `ip,mac,module` from the bridge."
+            timeout_seconds: 5
     factory_reset:
       confidence: "low"
       effect: "Returns the bridge's WiFi module to AP mode (clears the home-network credentials); paired-bulb links are stored per-zone and survive in typical reports."
       procedures:
         - name: "Module reset via web UI or RST pad"
           steps:
-            - action: "From the module web UI (10.10.100.254 on the setup AP), use the management/restore page, or hold the hardware reset button if the unit exposes one."
+            - action: "From the module web UI (10.10.100.254 on the setup AP), use the management/restore page, or hold the hardware reset button if the unit exposes one. A v4.0 bridge has no web UI (v3 serves it at /home.html), so only the button applies there."
               actor: "user"
             - action: "Wait for the setup AP to reappear."
               actor: "device"
@@ -186,7 +287,8 @@ device:
         but reaching it requires joining the setup AP — which the module only
         hosts while it cannot see its configured network. If the old network
         is simply renamed/off, power-cycle the bridge and it falls back to AP
-        mode; reprovision from there.
+        mode; reprovision from there. A v4.0 bridge has the web UI disabled;
+        use the AT commands on UDP 48899 there (setup methods).
     credentials:
       wifi_passphrase_protection: "plaintext"
       stored_on_device:
@@ -195,7 +297,8 @@ device:
       notes: >
         Provisioning sends the router passphrase in plaintext HTTP posts to the
         module web UI (Basic-auth protected only after the default
-        admin/admin is changed). Post-setup LAN control is completely
+        admin/admin is changed), or in a plaintext AT+WSKEY datagram on UDP
+        48899. Post-setup LAN control is completely
         unauthenticated — anything on the LAN that can reach port 8899 (or
         5987 on v6) can drive every paired light.
 
@@ -216,8 +319,9 @@ device:
       so the no-auth claim rests on the published docs and
       python-ledcontroller. The module web UI's admin/admin login guards
       only Wi-Fi setup, not control. Linking bulbs to the bridge is a
-      different pairing: send a zone's ON command within about 3 seconds of
-      powering the bulb (setup notes).
+      different pairing: send a zone's ON command within 2 seconds of
+      powering the bulb (3 seconds and a separate link command on v6; setup
+      notes).
 
 protocol_handler: "limitlessled_legacy_8899"
 
@@ -234,8 +338,10 @@ protocol_details:
       description: >
         Every legacy (v1-v5) command is exactly 3 bytes: the command byte, the
         argument byte (0x00 for all commands except brightness and colour), and
-        the constant terminator 0x55. Send to UDP 8899 (TCP 8899 also accepts
-        them on the observed unit). Repeat safe commands ~3 times with a
+        the constant terminator 0x55. Send to UDP 8899 from bridge v3.0 on
+        (TCP 8899 also accepts connections on the observed unit); v1/v2 used
+        UDP 50000, and the port is configurable. Bridge 3.0 also accepts the
+        frame without the 0x55, but always send it: v2 needs it. Repeat safe commands ~3 times with a
         >=100 ms pause between sends — the bridge-to-bulb RF hop drops packets
         and there is no acknowledgement, so retries-with-pacing is the
         documented reliability strategy (python-ledcontroller defaults).
@@ -244,7 +350,13 @@ protocol_details:
         RGBW bulbs (the most common pairing). Zone = the group paired in the
         vendor app; "all" addresses every paired group. Night mode per the
         published docs: send OFF, then ~100 ms later send OFF|0x80 (e.g. zone 1:
-        46 00 55 then C6 00 55).
+        46 00 55 then C6 00 55). The docs' command table marks RGBW night mode
+        "not implemented" on bridge 3.0, while a November 2014 entry gives the
+        same sequence as working, so support may vary.
+        White is two frames as well: send the zone's ON, wait 100 ms, then send
+        the byte listed here (ON|0x80). All: 42 then C2; zones 1-4: 45/C5,
+        47/C7, 49/C9, 4B/CB. The all_white, zone_to_white and nightmode entries
+        below are only the second frame.
       all_on: "42 00 55"
       all_off: "41 00 55"
       all_white: "C2 00 55"
@@ -276,6 +388,10 @@ protocol_details:
       notes: >
         Dual-white (warm/cool white) bulbs use a different command page.
         Brightness and color-temperature are relative steps, not absolute.
+        Full brightness and night mode are two frames, 100 ms apart, and the
+        entries below are only the second. Full brightness is ON then ON|0x80
+        (all 35/B5; zones 1-4 38/B8, 3D/BD, 37/B7, 32/B2). Night mode is OFF
+        then OFF|0x80 (all 39/B9; zones 1-4 3B/BB, 33/B3, 3A/BA, 36/B6).
       all_on: "35 00 55"
       all_off: "39 00 55"
       all_full_brightness: "B5 00 55"
@@ -288,12 +404,33 @@ protocol_details:
       zone_off: ["3B 00 55", "33 00 55", "3A 00 55", "36 00 55"]
       zone_full_brightness: ["B8 00 55", "BD 00 55", "B7 00 55", "B2 00 55"]
       zone_nightmode: ["BB 00 55", "B3 00 55", "BA 00 55", "B6 00 55"]
+    rgb_commands:
+      notes: >
+        Older colour-only RGB bulbs (no longer sold from January 2014). There
+        is a single zone, so no per-group bytes. Brightness and mode are
+        relative steps. Link a bulb by sending 25 00 55 within 2 s of powering
+        it on. The hue wheel is not tabulated for these bulbs.
+      verification: "reported"
+      all_off: "21 00 55"
+      all_on: "22 00 55"
+      brightness_up: "23 00 55"
+      brightness_down: "24 00 55"
+      disco_faster: "25 00 55"
+      disco_slower: "26 00 55"
+      mode_next: "27 00 55"
+      mode_previous: "28 00 55"
+      set_color: "20 <hue> 55 — hue 0x00-0xFF"
     pairing:
       notes: >
         Bulbs pair to a bridge zone by powering the bulb and sending that zone's
-        ON command within ~3 s (the bulb flashes to confirm). Unlink a zone by
-        powering the bulb and sending zone ON five times within the same 3 s
-        window. FAQ-level public docs; not hardware-verified by this project.
+        ON command within 2 s (the bulb flashes to confirm); 3 s is the v6
+        window. To unlink, press and hold the group's ON button within 2 s of
+        powering the bulb, which clears it from all of its groups. The docs
+        describe a button hold and publish no datagram for it. An earlier
+        version of this spec said to send zone ON five times: five presses
+        within 3 s is the procedure in a later MiBoxer LED controller manual,
+        not in the legacy bridge docs. Public docs; not hardware-verified by
+        this project.
     v6:
       notes: >
         The v6 ("iBox") generation — included so a consumer can recognize and
@@ -322,8 +459,8 @@ protocol_details:
         verification: "reported"
         basis: "v6 side: published LimitlessLED v6 documents, not seen here. Legacy side: measured, the bridge here stayed silent on 5987 and 8899."
       keepalive: "D0 00 00 00 02 <wb1> <wb2> every ~5 s; reply D8 00 00 00 07 <mac:6> 01"
-      rgbw_ww_cw_command_page: "31 00 00 08 <op> <arg> 00 00 00 (op 04 arg 01=on/02=off/05=night, 05 64=white, 01 hue x4, 02 saturation 00-64, 03 brightness 00-64, 05 kelvin 00-64, 06 mode 01-09); link 3D 00 00 08 00..., unlink 3E ..."
-      bridge_lamp_command_page: "31 00 00 00 ... (iBox's own built-in LED)"
+      rgbw_ww_cw_command_page: "31 00 00 08 <op> <arg> 00 00 00 (op 04 arg 01=on/02=off/03=mode faster/04=mode slower/05=night, 05 64=white, 01 hue x4 (FF red, D9 lavender, BA blue, 85 aqua, 7A green, 54 lime, 3B yellow, 1E orange), 02 saturation 00-64, 03 brightness 00-64, 05 kelvin 00-64, 06 mode 01-09); link 3D 00 00 08 00..., unlink 3E ...; bytes 2-3 of the command are a password, default 00 00"
+      bridge_lamp_command_page: "31 00 00 00 <op> <arg> 00 00 00, zone 01 — iBox's own built-in LED (op 03 arg 01=mode slower/02=mode faster/03=on/04=off/05=white (ignored while the lamp is off), 04 mode 01-09, 01 hue x4 (same hues as the bulb page), 02 brightness 00-64). Not the bulb page's opcodes: 02 is brightness here, saturation there"
 
 payload_formats:
   legacy_command:
@@ -331,8 +468,8 @@ payload_formats:
       The universal legacy 3-byte frame sent to UDP/TCP 8899. All command
       tables under limitlessled_protocol use this frame.
     fields:
-      - {name: command, offset: 0, bytes: 1, description: "Command byte; see rgbw_commands / dual_white_commands."}
-      - {name: argument, offset: 1, bytes: 1, description: "0x00 except: brightness level (0x02-0x1B) for 0x4E, hue (0x00-0xFF) for 0x40."}
+      - {name: command, offset: 0, bytes: 1, description: "Command byte; see rgbw_commands / dual_white_commands / rgb_commands."}
+      - {name: argument, offset: 1, bytes: 1, description: "0x00 except: brightness level (0x02-0x1B) for 0x4E, hue (0x00-0xFF) for 0x40 (RGBW) and 0x20 (RGB)."}
       - {name: terminator, offset: 2, bytes: 1, description: "Always 0x55."}
 
 evidence:
@@ -362,7 +499,9 @@ http_endpoints:
     description: >
       High-Flying module web UI. Verified to return 401 with Basic realm
       "USER LOGIN"; published default credentials are admin/admin (not tried
-      against the user's bridge). Configuration UI only — light control is
+      against the user's bridge). Which path serves it depends on the
+      generation: v3 documents /home.html, v4.0 has the web UI disabled, and
+      the v5 admin tool offers to open it. Configuration UI only — light control is
       the byte protocol on 8899.
 
 commands:
@@ -413,6 +552,18 @@ commands:
         description: "Colour wheel starting at violet: 0x00 violet, 0x10 royal blue, 0x60 green, 0xB0 red, 0xF0 lavender."
     notes: "Send a zone ON first; hue applies to the most-recently-addressed zone(s)."
     verification: "reported"
+  white:
+    description: "Switch an RGBW zone (or all zones) to white — a two-frame sequence: send ON then, 100 ms later, ON|0x80."
+    transport: "udp"
+    action: "legacy_command"
+    frames:
+      - command: "0x42 (all) or 0x45/0x47/0x49/0x4B (zone 1-4)"
+        argument: 0
+        delay_after_ms: 100
+      - command: "0xC2 (all) or 0xC5/0xC7/0xC9/0xCB (zone 1-4)"
+        argument: 0
+    notes: "Same frame rules as night_mode. Example zone 1: 45 00 55 then, 100 ms later, C5 00 55 (0x45|0x80)."
+    verification: "reported"
   night_mode:
     description: "Very dim white — a two-frame sequence: send OFF then, ~100 ms later, OFF|0x80."
     transport: "udp"
@@ -423,7 +574,7 @@ commands:
         delay_after_ms: 100
       - command: "0xC1 (all) or 0xC6/0xC8/0xCA/0xCC (zone 1-4)"
         argument: 0
-    notes: "Each frame renders exactly like a single legacy_command's arguments (<cmd> 00 55 to port 8899); delay_after_ms is the pause before the NEXT frame. Example zone 1 RGBW: 46 00 55 then, 100 ms later, C6 00 55 (0x46|0x80)."
+    notes: "Each frame renders exactly like a single legacy_command's arguments (<cmd> 00 55 to port 8899); delay_after_ms is the pause before the NEXT frame. Example zone 1 RGBW: 46 00 55 then, 100 ms later, C6 00 55 (0x46|0x80). The published docs mark this as not implemented on bridge 3.0, while a November 2014 entry gives it as working; support may vary."
     verification: "reported"
 
 entities:

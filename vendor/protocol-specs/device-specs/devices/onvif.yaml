@@ -4,6 +4,8 @@
 #
 # Sources (all public; clean-room — derived facts only):
 #   - onvif-python (PyPI), valkka-examples ONVIF docs, smartrtsp ONVIF guide.
+#   - ONVIF Core, Media, Media2, Streaming, Recording Control, Recording
+#     Search and Replay Control specifications (onvif.org).
 #
 # This is a REFERENCE spec: it documents the open ONVIF standard that IP-camera
 # device specs (Reolink, Amcrest/Dahua, Hikvision, generic cameras) cite for
@@ -35,20 +37,49 @@ device:
     WSDL SERVICE NAMESPACES:
       Device Management  http://www.onvif.org/ver10/device/wsdl
       Media              http://www.onvif.org/ver10/media/wsdl
+      Media2             http://www.onvif.org/ver20/media/wsdl
       PTZ                http://www.onvif.org/ver20/ptz/wsdl
       Imaging            http://www.onvif.org/ver20/imaging/wsdl
       Events             http://www.onvif.org/ver10/events/wsdl
+      Recording Control  http://www.onvif.org/ver10/recording/wsdl
+      Recording Search   http://www.onvif.org/ver10/search/wsdl
+      Replay             http://www.onvif.org/ver10/replay/wsdl
 
     KEY SOAP OPERATIONS: GetDeviceInformation, GetServices / GetCapabilities,
     GetProfiles, GetStreamUri, GetSnapshotUri.
 
-    GETTING A STREAM: call the media service GetStreamUri(ProfileToken=<token>,
-    StreamSetup={Stream: RTP-Unicast, Transport: {Protocol: RTSP}}) where the
+    GETTING A STREAM: on the original (ver10) Media service, call
+    GetStreamUri(ProfileToken=<token>, StreamSetup={Stream: RTP-Unicast, Transport: {Protocol: RTSP}}) where the
     profile token comes from GetProfiles. The device returns a device-specific
     RTSP URL (e.g. rtsp://<ip>:554/Streaming/Channels/101). ONVIF defines the
     MECHANISM (GetStreamUri), not a fixed URI — read the URI the device reports.
 
-    AUTH: WS-UsernameToken with Digest is the standard for ONVIF devices.
+    GETTING A STREAM (Media2): the ver20 service has its own GetStreamUri with
+    different arguments and no StreamSetup: GetStreamUri(Protocol=<string>,
+    ProfileToken=<token>), which returns Uri. Protocol is one of RtspUnicast
+    (RTP over UDP), RtspMulticast, RTSP (RTP over TCP), RtspsUnicast and
+    RtspsMulticast (SRTP over UDP), or RtspOverHttp (RTSP and RTP tunnelled
+    over HTTP or HTTPS).
+
+    OTHER TRANSPORTS: besides RTSP on its default TCP port 554, ONVIF defines
+    RTSP over HTTP/HTTPS and, where the device signals support, RTSPS with
+    SRTP, RTSP over WebSocket, and an audio backchannel requested with the RTSP
+    header "Require: www.onvif.org/ver20/backchannel".
+
+    RECORDINGS: on Recording Search, FindRecordings starts a search and
+    GetRecordingSearchResults fetches its results; Replay's GetReplayUri then
+    takes a recording token and a StreamSetup and returns an RTSP URI.
+
+    AUTH: try HTTP Digest first. The current Core Specification requires it for
+    services over HTTP/HTTPS (RFC 2617, MD5 by default; SHA-256 per RFC 7616 is
+    optional). The exceptions are legacy devices using WS-UsernameToken, TLS
+    client authorization and, over HTTPS only, JWT. The reply to a request
+    without credentials shows which scheme to use: a device that supports Digest
+    returns HTTP 401; one that supports only WS-UsernameToken returns HTTP 400
+    with a ter:NotAuthorized SOAP fault. Do not send both kinds of credentials
+    at once. A UsernameToken must carry both a nonce and a creation timestamp
+    or the device rejects it. (An earlier version of this file called
+    WS-UsernameToken the ONVIF standard; it is the legacy exception.)
 
     PROFILES: S (basic live streaming/PTZ), T (advanced video, H.265, HTTPS,
     metadata), G (edge storage/recording/playback), A (access-control config),
@@ -61,13 +92,32 @@ device:
       - url: "https://www.onvif.org/specs/srv/media/ONVIF-Media-Service-Spec.pdf"
         title: "ONVIF — Media Service Specification"
         covers: "GetProfiles / GetStreamUri and the media-service operations."
+      - url: "https://www.onvif.org/specs/core/ONVIF-Core-Specification.pdf"
+        title: "ONVIF — Core Specification"
+        covers: "WS-Discovery (envelope, types, scopes, discovery modes) and HTTP authentication."
+      - url: "https://www.onvif.org/specs/srv/media/ONVIF-Media2-Service-Spec.pdf"
+        title: "ONVIF — Media2 Service Specification"
+        covers: "The ver20 GetStreamUri and its Protocol values."
+      - url: "https://www.onvif.org/specs/stream/ONVIF-Streaming-Spec.pdf"
+        title: "ONVIF — Streaming Specification"
+        covers: "RTSP/RTP transports, the default RTSP port and the audio backchannel."
+      - url: "https://www.onvif.org/specs/srv/rec/ONVIF-RecordingControl-Service-Spec.pdf"
+        title: "ONVIF — Recording Control Service Specification"
+        covers: "The recording service namespace."
+      - url: "https://www.onvif.org/specs/srv/rsrch/ONVIF-RecordingSearch-Service-Spec.pdf"
+        title: "ONVIF — Recording Search Service Specification"
+        covers: "FindRecordings / GetRecordingSearchResults."
+      - url: "https://www.onvif.org/specs/srv/replay/ONVIF-ReplayControl-Service-Spec.pdf"
+        title: "ONVIF — Replay Control Service Specification"
+        covers: "GetReplayUri."
       - url: "https://pypi.org/project/onvif-python/"
         title: "onvif-python (client)"
         covers: "WS-Discovery address/port, the WSDL namespaces, the key operation names and the digest auth."
     notes: >
       Published open standard maintained by the ONVIF forum. The facts here are
-      from the onvif-python client documentation and the ONVIF media-service
-      spec; nothing was reverse-engineered.
+      from the onvif-python client documentation and the ONVIF Core, Media,
+      Media2, Streaming, Recording Control, Recording Search and Replay Control
+      specifications; nothing was reverse-engineered.
 
   identification:
     default_port: 80
@@ -79,8 +129,9 @@ device:
 
   discovery:
     methods:
-      # WS-Discovery, declared as the platform catch-all: every ONVIF Profile
-      # S/T device answers this Probe, so a ProbeMatch alone proves "an ONVIF
+      # WS-Discovery, declared as the platform catch-all: ONVIF devices in
+      # discoverable mode (the default) are expected to answer this Probe, and
+      # a ProbeMatch alone proves "an ONVIF
       # camera", not which one. A vendor spec that can narrow the Scopes
       # declares its own ws_discovery method with `scope_match`; one that
       # cannot (the three in this catalogue today) leaves discovery to this
@@ -99,7 +150,9 @@ device:
             display:
               source: "probematch:scope:onvif://www.onvif.org/name/"
         notes: >
-          A SOAP-over-UDP Probe (WS-Discovery 1.1 envelope, d:Types
+          A SOAP-over-UDP Probe (WS-Discovery April 2005 envelope,
+          xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery", not the
+          later OASIS 1.1 namespace; d:Types
           dn:NetworkVideoTransmitter with xmlns:dn=
           "http://www.onvif.org/ver10/network/wsdl") multicast to
           239.255.255.250:3702; each device unicasts a ProbeMatch carrying
@@ -108,7 +161,18 @@ device:
           .../hardware/<model>, .../location/..., .../Profile/Streaming) and
           d:XAddrs (the device-service URL, usually
           http://<ip>/onvif/device_service). Then GetProfiles + GetStreamUri
-          on the media service yield the RTSP URL (device.notes). Facts from
+          on the media service yield the RTSP URL (device.notes).
+          The Core Specification requires a device to declare tds:Device
+          (xmlns:tds="http://www.onvif.org/ver10/device/wsdl") in d:Types and
+          does not name dn:NetworkVideoTransmitter, so a client that finds
+          nothing can send a separate Probe for tds:Device; do not put both
+          types in one Probe, which asks for devices that match both. Silence
+          does not prove there is no camera: a device may be set to
+          non-discoverable mode or not implement discovery at all, and then
+          never answers. A discoverable one also multicasts Hello when it joins
+          the network. Scopes always include at least one Profile, hardware and
+          name entry; location, MacAddress (of the network interface) and
+          SerialNumber entries are optional. Facts from
           the onvif-python client and the ONVIF Core Specification; not
           replayed by this project.
     identity:

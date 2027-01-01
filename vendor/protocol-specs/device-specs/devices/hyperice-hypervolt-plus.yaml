@@ -48,6 +48,11 @@ device:
     Hyperice X) use different UUID bases and Nordic DFU and are NOT covered
     here.
 
+    FCC ID 2AWQY-54020: Hyperice, Inc., "HYPERVOLT PLUS BT", granted
+    2020-06-29, 2402-2480 MHz; its test report names model 54020 001-00. An
+    earlier version of this spec expected the grantee code 2AY3Y, which is
+    wrong for the Hypervolt line.
+
     Open questions (need hardware):
     1. Does the secure characteristic's seed read back 00 00 00 on a fresh
        unit (making the password write unnecessary), or a random seed per
@@ -57,8 +62,6 @@ device:
     3. The containing GATT service UUID for the two custom characteristics is
        not pinned in the app (it matches characteristics by UUID only) — the
        service UUID recorded below is an inference, not an observation.
-    4. The Hypervolt Plus-specific FCC ID (grantee code for Hyperice is
-       2AY3Y, per sibling products' filings).
   identification:
     local_name_prefix: "HV+;"
     manufacturer_data:
@@ -93,7 +96,10 @@ device:
     confidence: "low"
     notes: >
       Nothing to provision — no network, no account, no cloud. The gun works
-      standalone from its physical speed button; BLE adds app control. The one
+      standalone from its physical speed button; BLE adds app control. Slide
+      the ON/OFF power switch at the base of the battery handle to ON before
+      trying to connect. The manual names a Bluetooth connection indicator on
+      the gun but does not document what its states look like. The one
       complication is the per-connection handshake on the "secure"
       characteristic: after connecting, read the 3-byte seed from
       31CB4570-..., and unless the seed is 00 00 00 (in which case nothing is
@@ -148,8 +154,9 @@ device:
       applicable: false
       confidence: medium
       effect: >
-        No reset, and nothing that would need one. The device has a single
-        button that cycles power and speed; Hyperice state plainly that there
+        No reset, and nothing that would need one. The device has an ON/OFF
+        power switch at the base of the battery handle, plus one speed button
+        that steps through levels 1-3 and then off; Hyperice state plainly that there
         is no reset button. It holds no credentials, no network membership and
         no pairing secret — the Bluetooth link exists so the app can drive
         speed presets, and everything else lives in the app.
@@ -193,9 +200,11 @@ device:
     - model: "Hypervolt Plus"
       identification:
         local_name_prefix: "HV+;"
+        fcc_id: "2AWQY-54020"
     - model: "Hypervolt 2"
       identification:
         local_name_prefix: "HV2;"
+        fcc_id: "2AWQY-HV2001"
     - model: "Hypervolt 2 Pro"
       identification:
         local_name_prefix: "HV2P;"
@@ -280,8 +289,15 @@ services:
           type 1) set the percussion level; notifications report the current
           level back to the app, parsed as one integer byte. Whether the
           notification echoes the commanded speed or a force-sensor pressure
-          band is unverified (open question). Level range expected 0-3 on the
-          Hypervolt Plus (off + its 3 hardware speeds) — unverified.
+          band is unverified (open question). The gun does have a built-in
+          pressure sensor with its own three indicators, separate from the
+          speed indicators, and the app labels the notified value a pressure
+          level — but it writes the commanded level to this same
+          characteristic, so the label does not settle the question. Level
+          range expected 0-3 on the Hypervolt Plus (off + its 3 hardware
+          speeds) — unverified. The vendor manual gives the hardware speeds as
+          level 1 = 30 Hz, level 2 = 40 Hz, level 3 = 53 Hz; that bytes 1-3
+          select them in that order is expected, not wire-verified.
         commands:
           stop:
             description: "Stop the motor / reset the level to 0."
@@ -291,7 +307,8 @@ services:
             description: >
               Set the percussion level (single byte, written without
               response). Hypervolt Plus hardware has 3 speeds, so expect
-              0-3 (0 = off); the upper bound is unverified and other family
+              0-3 (0 = off, 1 = 30 Hz, 2 = 40 Hz, 3 = 53 Hz per the vendor
+              manual); the upper bound is unverified and other family
               variants (e.g. Vyper rollers) may accept a wider range.
             verification: "reported"
             template: ["{level}"]
@@ -339,8 +356,8 @@ entities:
     commands:
       set_value: "set_level"
     notes: >
-      0 = off, 1-3 = the gun's three hardware speeds (expected range, not
-      wire-verified). State arrives via notifications on the same
+      0 = off, 1-3 = the gun's three hardware speeds, 30 / 40 / 53 Hz per the
+      vendor manual (expected range and mapping, not wire-verified). State arrives via notifications on the same
       characteristic; whether it echoes the commanded speed or a pressure
       band is an open question.
 
@@ -436,7 +453,7 @@ helpful_urls:
     url: "https://www.manualslib.com/manual/2175242/Hyperice-Hypervolt-Plus.html"
     kind: "manual"
     description: >
-      Vendor manual for the Hypervolt Plus. It documents a single power/speed button and no reset control, which is the basis for this spec's `applicable: false`.
+      Vendor manual for the Hypervolt Plus. It documents an ON/OFF power switch at the base of the handle, a separate speed button and no reset control, which is the basis for this spec's `applicable: false`.
 evidence:
   artifacts:
     - type: "static_analysis"
@@ -457,4 +474,20 @@ evidence:
     - type: "web_lookup"
       url: "https://device.report/hyperice"
       description: "Hypervolt Plus model number 54020 001-00."
+      verification: "reported"
+    - type: "fcc_filing"
+      artifact: "FCC IDs 2AWQY-54020 (HYPERVOLT PLUS BT, granted 2020-06-29) and 2AWQY-HV2001 (Hypervolt 2, granted 2023-05-09), Hyperice, Inc."
+      url: "https://fccid.co/fcc/2AWQY-54020"
+      description: >
+        Label exhibit prints the FCC ID and the test report names model
+        54020 001-00. Both grants cover 2402-2480 MHz. No separate grant was
+        found for the Hypervolt 2 Pro.
+      verification: "reported"
+    - type: "vendor_documentation"
+      artifact: "Hypervolt Plus operating instructions, all-languages edition"
+      url: "https://hyperice.zendesk.com/hc/article_attachments/1260803757969"
+      description: >
+        Source of the power switch and speed button layout, the speed,
+        pressure sensor and Bluetooth connection indicators, and the level
+        frequencies (30 / 40 / 53 Hz).
       verification: "reported"

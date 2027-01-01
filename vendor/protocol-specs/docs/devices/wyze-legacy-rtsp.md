@@ -41,7 +41,23 @@ The app/account is required to enable RTSP and mint the per-camera credentials. 
 4. Wait three to four minutes for the flash/reboot and status-light changes. Remove the card before normal use.
 5. Confirm the app now reports the table's exact `installed_version`; standalone Cam v3 should report `4.61.0.3` after flashing archive `4.61.0.1`. Follow the app-enable steps above; flashing alone neither enables RTSP nor creates credentials.
 
-Interrupted-flash recovery and downgrade behavior were not tested. Do not substitute another model's image or another RTSP version.
+Interrupted-flash recovery was not tested. Do not substitute another model's image or another RTSP version.
+
+### Going back to stock firmware
+
+Wyze publishes stock images for the same three cameras. Flashing one from microSD is the likely way back, but this project has not tested a return from the RTSP branch.
+
+| Product | Stock image | ZIP SHA-256 |
+|---|---|---|
+| Cam v2 | [4.9.9.3006](https://download.wyzecam.com/firmware/v2/demo_4.9.9.3006.bin.zip) | `f76692384ea024cc10716e49bdd907d5c1d2d1e846cd912391071dfb8605d04e` |
+| Standalone Cam v3 | [4.36.17.21](https://download.wyzecam.com/firmware/v3/demo_wcv3_4.36.17.21.bin.zip) | `c1fe7c6f33eabb7396f29849ccd08ed36e498a143c9edab5840c6874ff7f67ff` |
+| Cam Pan v1 | [4.10.9.3006](https://download.wyzecam.com/firmware/pan/demo_4.10.9.3006.bin.zip) | `29c7a0bc029be163ff404e48e6dbb33dc3e9d2c7918b2a14bf001ba699ba48a5` |
+
+Wyze's release notes give these limits:
+
+- **Cam v2:** stock builds older than `4.9.5.115` can break newer cameras. Whether the RTSP image `4.28.4.49` is affected is not stated.
+- **Cam v3:** going back to `4.36.9.139` or below needs a factory reset.
+- **Cam v2 and Pan v1:** the images above need Wyze app 2.48 or later.
 
 ## Pairing and credentials
 

@@ -38,7 +38,7 @@ session for live streaming and record download (xiaomi-s400-live).
 |----------|-------|
 | Setup required | Yes — one-time pairing to Xiaomi Home |
 | Method | `ble_direct` after cloud pairing |
-| Setup AP / advertised name | `Xiaomi Scale S400 XXXX` / `XMTZC14HM` / `XMTZC*` (firmware-dependent) |
+| Setup AP / advertised name | `Xiaomi Scale S400 XXXX` / `XMTZC14HM` / `XMTZC*` (firmware-dependent; only the first form has been seen in a capture) |
 | Passphrase protection | not_applicable (BLE bindkey + 12-byte login token instead) |
 | Confidence | high (multiple independent implementations) |
 
@@ -80,7 +80,8 @@ a MiBeacon object header):
 
 Two packets per weighing: one with weight + heart rate + one impedance band,
 a second with weight = 0 and the other band; aggregate within ~10 s.
-`mass==0 && hr==0 && impedance==0` is an idle/stepped-off reset. Sources
+`mass==0 && hr==0 && impedance==0` is an idle/stepped-off reset, and so is a
+`0xFE95` advertisement that carries no object. Sources
 **disagree** on which band is the 50 kHz (low) vs 250 kHz (high) reading —
 openScale/lswiderski vs xiaomi-ble assign them oppositely; treat band
 labelling as medium confidence.
@@ -91,10 +92,12 @@ Auth service `0xFE95` GATT characteristics:
 
 | UUID | Name | Description |
 |------|------|-------------|
+| `00000004-…-00805f9b34fb` | — | firmware version, ASCII, readable before login |
 | `00000010-…-00805f9b34fb` | UPNP | auth command opcodes (0xA2/0x15/0x24/0x13) + result codes |
 | `00000019-…-00805f9b34fb` | AVDTP | framed random-key/device-info exchange |
 | `0000001a-…-00805f9b34fb` | VEND1A | app→device encrypted (post-login) |
-| `0000001b-…-00805f9b34fb` | CMTP | device→app encrypted measurement stream |
+| `0000001b-…-00805f9b34fb` | CMTP | device→app encrypted measurement stream; the client writes its acks here too |
+| `0000001c-…-00805f9b34fb` | VEND1C | info query, works before login |
 
 Login: exchange 16-byte randoms on AVDTP, derive
 `dev_key/app_key/dev_iv/app_iv` via HKDF-SHA256(token,
@@ -103,6 +106,10 @@ success = `21 00 00 00` on UPNP. Post-login CMTP parcels decrypt to an `0xA0`
 marker followed by ASCII CSV: live frames `weight_x10,stable` (~0.3 s
 cadence); final 32-field frames carry weight, both impedances, device unix
 timestamp, and on-scale profile id — the effective history/record download.
+
+The scale may send a parcel as a header plus numbered frames, or whole in one
+`00 00 02 <type>` notification; a client should accept both. The spec has the
+framing, the post-login cipher and the rest of the GATT table.
 
 Body composition metrics are computed **client-side** from weight, impedance,
 and user profile (sex/age/height); they are estimates, not medical

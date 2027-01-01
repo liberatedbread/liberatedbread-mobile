@@ -786,7 +786,17 @@ features:
       image:
         signing: "unknown"
         source: "vendor_cloud"
-        notes: "The app fetches images from the vendor's CDN; the fetch path is not recovered."
+        format: "Raw Telink firmware image (KNLT magic at byte offset 8); seen on the image bundled in the app, vendor-cloud images not examined"
+        notes: >
+          App 4.4.1 ships an update catalogue that maps a source SW revision
+          to a target revision, with a public vendor-cloud image link and a
+          checksum for each; the entries are in
+          `protocol_details.firmware_catalogue`. The links were not fetched.
+          The app also bundles one image, PEACH2 F.REV.B for H.REV.A (61,876
+          bytes, SHA-256
+          82690f007cec629fe9fe62f5402433b37a86e56a0c7de4f5ca564efdefbae8fd).
+          That is a different hardware revision from the tested F.REV.K unit
+          (H.REV.C): never offer it to one.
       enter:
         how: "unknown"
         notes: >
@@ -805,7 +815,8 @@ features:
       verification: "hypothesis"
       notes: >
         App-derived, and thin: no transfer flow was traced, and whether app
-        4.4.1 can OTA a Peach at all is unconfirmed. Mechanism is left
+        4.4.1 can OTA a Peach at all is unconfirmed (a catalogue entry shows
+        an image exists, not that the app sends it). Mechanism is left
         unknown rather than ti_oad because other vendors reuse these UUIDs
         over different stacks.
 
@@ -884,6 +895,18 @@ protocol_details:
         meaning: "Set T-Sonic motor level 3; subsequent 18-byte read-back began 01."
       - command: "0a c4 14 0d 21 02 1c 14 14"
         meaning: "Set the F.REV.I–K level-1 cooling profile (see cooling_profiles)."
+      - command: "0a c4 28 0d 21 02 1c 14 14"
+        response: "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+        meaning: "Set the F.REV.I–K level-2 cooling profile."
+      - command: "0a c4 3c 0d 21 02 1c 14 14"
+        response: "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+        meaning: "Set the F.REV.I–K level-3 cooling profile."
+      - command: "0a c4 50 0d 21 02 1c 14 14"
+        response: "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+        meaning: "Set the F.REV.I–K level-4 cooling profile."
+      - command: "0a c4 64 0d 21 02 1c 14 14"
+        response: "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+        meaning: "Set the F.REV.I–K level-5 cooling profile."
       - command: "0a d0 01"
         response: "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
         meaning: "Select Basic removal mode."
@@ -919,9 +942,41 @@ protocol_details:
         - command: "0a 01 02"
           response_prefix: "01"
           meaning: "T-Sonic level lowered from 5 to 2; 0B01 then read 02."
+  firmware_catalogue:
+    verification: "reported"
+    description: >
+      Peach entries of the update catalogue bundled in app 4.4.1. Every entry
+      is labelled Telink. The checksum is 128-bit hex of the length of an
+      MD5; the algorithm is not stated and no image was fetched to test it.
+      The bundled F.REV.B image's MD5 is not the F.REV.B checksum below, so
+      if the field is an MD5 those two images differ. PEACH2 F.REV.L and
+      PEACH2GO F.REV.D carry the same checksum. The entries' upgrade flags
+      are not decoded.
+    entries:
+      - from: ["PEACH2 F.REV.A"]
+        to: "PEACH2 F.REV.B"
+        hardware_revision: "PEACH2 H.REV.A"
+        checksum: "4d13c8cbcc926187a9534b0f57ed6451"
+      - from: ["PEACH2 F.REV.C", "PEACH2 F.REV.D"]
+        to: "PEACH2 F.REV.E"
+        hardware_revision: "PEACH2 H.REV.B"
+        checksum: "2898e80da05813002b39bfb51e768488"
+      - from: ["PEACH2 F.REV.J", "PEACH2 F.REV.K"]
+        to: "PEACH2 F.REV.L"
+        hardware_revision: "PEACH2 H.REV.C"
+        checksum: "2c23cf8e335535b28817c94ac43b8229"
+        note: "Image dated 2024-03-11 by its file name."
+      - from: ["PEACH2GO F.REV.B", "PEACH2GO F.REV.C"]
+        to: "PEACH2GO F.REV.D"
+        hardware_revision: "PEACH2GO H.REV.A"
+        checksum: "2c23cf8e335535b28817c94ac43b8229"
+      - from: ["PEACH2ProMAX F.REV.B", "PEACH2ProMAX F.REV.C"]
+        to: "PEACH2ProMAX F.REV.D"
+        hardware_revision: "PEACH2ProMAX H.REV.A"
+        checksum: "d22cc6c467bff08684600ad2f242fa1f"
   cooling_profiles:
     verification: "reported"
-    verification_note: "Table taken from the stock app's bundled per-model settings config. The F.REV.I–K level-0, level-1 and level-5 rows match bytes seen on hardware (capture and replay); the rest are app-derived."
+    verification_note: "Table taken from the stock app's bundled per-model settings config. All six F.REV.I–K rows match bytes seen on hardware (every level was written in the capture and acknowledged; levels 0 and 5 were also read back, in the capture and the replay respectively); the other tables are app-derived."
     description: >
       The stock app's cooling control maps levels 0–5 to fixed seven-byte
       0AC4 profiles chosen by SW revision (2A28). Older firmware uses the
@@ -1066,7 +1121,7 @@ remaining_unknowns:
   - "Units and conversion formulas for body/head NTC (0A18/0A19), accelerometer axes/units (0A0C), the vibrator-setting vocabulary (0A0D), the unknown 0A44/0A09 streams, and the accepted 0AB1 A5 write."
   - "Old-dialect behavior, Duo-specific mode/cooling paths and SW-revision suffix edge cases beyond the one confirmed new-dialect F.REV.K unit; Duo Pro was not captured."
   - "Whether the stock app's downgrade-to-Basic actually fires on connect, and whether other firmware revisions, the Pro MAX or the Duo also accept Pro without entitlement. Only one F.REV.K unit was tested."
-  - "OTA entry, image fetch/transfer, update-mode identity and recovery. The captured 0A08 is read + notify, so the earlier write-trigger hypothesis is not valid for this unit."
+  - "OTA entry, image transfer, update-mode identity and recovery; the algorithm of the update catalogue's checksum, and whether the app actually performs the listed updates. The captured 0A08 is read + notify, so the earlier write-trigger hypothesis is not valid for this unit."
   - "Whether the peripheral accepts only one central at a time; short sequential connections do not establish a general exclusivity rule. Also why the first BlueZ connect attempt so often drops during service discovery."
   - "Whether any model exposes a remote-fire command. None was identified in the reviewed app flows or this capture, which is a scoped negative result, not proof of absence."
   - "FOREO Bear 2 (microcurrent, same app) appears to share the activation + subscription pattern per code structure — follow-up target if a unit is acquired"

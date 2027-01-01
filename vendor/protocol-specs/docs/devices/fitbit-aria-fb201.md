@@ -41,6 +41,15 @@ receiver.
 The manual documents setup and Wi-Fi re-entry, not the binary protocol. Aria 2
 FB202 owners must not use this document.
 
+Community projects report protocol v3 working on firmware 35 (helvetic) and 39
+(aria-spoof). Only firmware 37 is confirmed by captures, and it is the only
+version this profile accepts.
+
+The captured unit's MAC starts `20:F8:5E` (a Delta Electronics block shared with
+other products), and its DHCP hostname is `GainSpan` plus the last three MAC
+bytes in lowercase hex. GainSpan is the Wi-Fi module's vendor, so neither signal
+identifies an Aria.
+
 ## Security boundary
 
 There is no TLS and no server authentication. During the community-reported
@@ -101,6 +110,11 @@ user_id:u32 | fat1_raw:u32 | covariance_raw:u32 | fat2_raw:u32
 Community code interprets weight as grams (divide by 1000 for kilograms). No
 nonzero record was observed in the captures, so record ordering, impedance and
 fat-field scaling, and guest behavior are not independently confirmed here.
+
+helvetic reports the newest record first, then up to 16 others oldest first.
+Use each record's timestamp rather than its position, and do not enforce 16 as
+a limit. Readings that could not be uploaded are reported to be kept and sent
+with a later upload, so one upload can carry old readings from several people.
 
 ## Checksum and response
 
@@ -166,6 +180,12 @@ also described by the vendor manual:
    URL/cookie encoding and do not log secrets.
 5. The scale joins the home network and initiates register, validate and upload
    through the DNS-selected receiver.
+
+The vendor's own onboarding is reported to start at
+`https://www.fitbit.com/scale/setup/start` and redirect to
+`http://1.scale.www.fitbit.com/scale/setup`, a name the scale intercepts on its
+setup network so that it receives the account `token` cookie. The local request
+above supplies that cookie directly.
 
 The setup AP is open and the request is cleartext. This flow was not replayed by
 this project.

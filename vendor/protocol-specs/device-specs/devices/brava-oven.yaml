@@ -18,7 +18,7 @@ device:
     status: untested
     notes: >
       Everything comes from static analysis of the vendor app and live HTTPS
-      probes of the vendor cloud (2026-08-18). No hardware has been driven
+      probes of the vendor cloud (2026-08-18 and 2026-12-27). No hardware has been driven
       from this spec; no capture of a linked account session exists.
   protocol: "wifi"
   type: "smart-oven"
@@ -47,6 +47,9 @@ device:
     Model family: original Brava Oven (metal door), Brava Glass (glass door);
     "Brava Pro" appears in 2024-era marketing. One FCC filing covers the
     family.
+    Google Play still listed the Android app (1.20.8) on 2026-12-27. The
+    iPhone app was not found in the US, Canadian, UK or Australian App Store
+    that day; other regions were not checked.
 
   safety_advisory:
     severity: "warning"
@@ -288,6 +291,9 @@ protocol_details:
     link: "The oven pairs with the probe over Bluetooth, from its own touchscreen. The phone is not involved, and the pairing is kept."
     introduced: "Oven software update of August 2023. The wired probe still works."
     model: "PM891, a version of the Grandex MeatStick PM890 family (FCC 2AHDSPM890-01)."
+    package_label:
+      sku: "TS00W-00"
+      canada_ic: "27999-PM89001"
     docks: "One runs on two AA batteries; a later one is charged by cable."
     direct_reading: >
       MeatStick probes broadcast their temperature, and an open-source reader
@@ -298,14 +304,57 @@ protocol_details:
     verification: "reported"
     how_it_works: >
       The app fetches the settings address, follows cohortIndex to the version
-      list, and compares it with the versions the oven reports. It only shows
-      a prompt; the oven does the download.
+      list, and compares it with the versions the oven reports in
+      ota.config.current of its status reply (see
+      protocols.devicenet_socketio.status). It only shows a prompt; the oven
+      does the download.
+    cohort_selection: >
+      The version list holds a set of named cohorts, most with a "group" list
+      of oven IDs. The app removes "oven:" from the oven's actor ID and uses
+      the cohort whose group contains the result, or "default" if none does.
     settings_url: "https://prefs.brava.com/settings/default"
     version_list_url: "https://update.bravacontent.com/ota/oven/prod.json"
     default_rootfs: "BravaOS_1.1"
     default_release_id: 1572
+    default_packages:
+      note: "Package names and versions in the default cohort on 2026-12-27."
+      vision: "c6abd32"
+      radarconf: "4767314"
+      radarimg: "a4debdd"
+      core: "76dec1a"
+      bambino: "9e5aae5"
+      cookdata: "6be9f90"
+      ovenui-resources: "bb5fa47"
+      fluent-bit: "516503f"
+      ovenui: "2d1c08e"
+      devicenet: "38c7240"
     privacy: "The version list also contains other owners' oven IDs. Do not republish it."
     missing: "No download address, signature rule or offline installer is known."
+  oven_software:
+    verification: "reported"
+    source: >
+      The appliance licence notices Brava published on its open-source
+      compliance page (shop.brava.com). Nearly all are dated 2018, so they
+      describe an early release, not the current one.
+    components:
+      linux: "3.10.104"
+      systemd: "234"
+      qt: "5.9.2 (including the WebSockets and serial port modules)"
+      nodejs: "8.9.1"
+      socket_io_client: "2.1.1"
+      engine_io_client: "3.2.1"
+      openssl: "1.0.2m"
+      wpa_supplicant: "2.6"
+      opencv: "3.3.0"
+    limits: >
+      These are licence notices, not a look at the oven's files. They do not
+      show what release 1572 contains, which program talks to DeviceNet, or
+      whether a debug port can be reached. No Bluetooth software (BlueZ) is
+      listed, but the notices predate the wireless probe.
+    devicenet_inference: >
+      The listed clients are newer than the Socket.IO 1.7.2 / Engine.IO 1.8.2
+      in the phone app, so the oven's own connection may differ in detail.
+      That is an inference; no oven connection has been observed.
   public_recipes:
     verification: "confirmed"
     index_url: "https://packages.bravacontent.com/recipe-index/index-6be9f90.json"
@@ -327,6 +376,7 @@ protocol_details:
       transports: ["websocket"]
       upgrade: false
       reconnection_at_library_layer: false
+      connect_timeout_ms: 10000
       endpoint: "wss://devicenet.brava.com/devicenet/"
       path: "/devicenet/"
       query:
@@ -354,6 +404,7 @@ protocol_details:
       hello_payload:
         fields: ["agent", "features", "profile", "protocolVersion", "version"]
         mobile:
+          agent: "com.brava.companion-android; 1.0.0"
           features: ["ACK"]
           profile: "mobile"
           protocolVersion: "1.0.0"
@@ -423,6 +474,87 @@ protocol_details:
           "<env>.event.backend.auth.actors_unlinked.<aid>": "backend event observed by the account-scoped client"
           "<env>.event.backend.prefs.preference_updated.<aid>": "backend prefs sync"
           "<env>.event.cms.publisher.custom_cook_updated.<aid>": "content sync"
+      status:
+        verification: "reported"
+        request:
+          topic: "status.request.<aid>"
+          payload_fields: ["topic"]
+          note: "Publish the topic alone; there are no other request fields."
+        reply: "The awaited reply to the request carries the status in its payload object."
+        payload_fields_read_by_app:
+          "cook.procedureMeta": ["id", "name"]
+          "cook.recipeV2": ["id", "display_name", "name"]
+          "cook.recipeV3": ["id", "name", "display_name", "recipe_type"]
+          "cook.cookSignature": ["id", "type"]
+          "ota.config.current": ["rootfs", "packages"]
+        name_preference: "display_name before name for recipeV2; name before display_name for recipeV3."
+        exhaustive_schema: false
+        offline_rule: "The app shows the oven as offline after an error or no reply within 20 s (20000 ms)."
+      telemetry:
+        verification: "reported"
+        request:
+          topic: "telemetry.request.<aid>"
+          mode: "full"
+          rate: "oncepersecond"
+          accepted: "The app treats a reply with code 200 as accepted, and anything else as an error."
+        data_topic: "telemetry.data.full.oncepersecond.<aid>"
+        fields_read_by_app:
+          "sample.bc.state": "Cook state; 'paused' is the only value the app compares here"
+          "sample.bc.prevStep": "Previous step; '?' is a placeholder value"
+          "sample.mon.systemMode": "The app compares this with 'active' (cooking) and 'armed'; other values are unknown"
+          "sample.probe.probeTemp": "Temperature-probe reading; type and unit unknown"
+          "timers.additionalContext": "Optional object; the app reads its sentFromRemote and reason fields"
+          "timers.cook": "Optional cook timer object"
+          "timers.cook.useCelsius": "The app reads this as true or false; nothing shows that it sets the unit of probeTemp"
+        exhaustive_schema: false
+        paused_rule: "Paused when sample.bc.state is 'paused' and sample.bc.prevStep is not '?'."
+        waiting_reasons:
+          values: ["door open", "TempSensor required"]
+          field: "timers.additionalContext.reason"
+          condition: "The app acts on these only when timers.additionalContext.sentFromRemote is true."
+        app_default_cook_timer:
+          note: >
+            The values the app resets its own timer to. This is not an observed
+            oven message; the oven may send other fields, types or units.
+          key: "recipe"
+          mode: "estimate"
+          min: 0
+          max: 0
+          value: 0
+          state: "inactive"
+          isPreheating: false
+          stepProgress: 0
+          progress: 0
+          stepIndex: 0
+      camera:
+        verification: "reported"
+        request:
+          topic: "camera.request.<aid>"
+          transferMode: "chunked"
+          repeat_interval_ms: 60000
+          note: >
+            The app repeats the request every 60 s while it is polling the
+            camera. That is not the frame rate. It also defines a "framed"
+            mode but does not request it here.
+        data_topic: "camera.data.<aid>"
+        message_fields:
+          id: "Message ID, returned as requestId in the acknowledgement"
+          topic: "Topic, returned in the acknowledgement"
+          frameNumber: "Which picture this part belongs to"
+          chunks: "Number of parts in the picture"
+          chunk: "Position of this part, used for sorting; the first index is unknown"
+          data: "Binary part of the picture"
+        acknowledge: "Send ACK {code: 200, topic, requestId: <message id>} for every message, not once per picture."
+        reassembly:
+          - "Group messages by frameNumber."
+          - "Wait until the number of parts received equals chunks."
+          - "Sort the parts by chunk, ascending."
+          - "Join the data bytes in that order."
+        image_format: "The app displays the joined bytes as JPEG. No picture was captured to confirm it."
+        app_quirk: >
+          The app checks for completeness only when a second or later part
+          arrives, so it would never show a picture sent as a single part. A
+          replacement server should send at least two parts.
       remote_control:
         documentary_only: true
         executable: false
@@ -449,18 +581,23 @@ protocol_details:
           "enqueueCombo": "{comboId, userSelections, loadCook}"
           "enqueuePreset": "{presetId, userSelections, loadCook}"
           "enqueueRecipeV3": "{recipeV3Id, userSelections, loadCook}"
-          "enqueueManualMode": "{manualMode, loadCook}"
+          "enqueueManualMode": "{manualMode, <mode-specific options>, loadCook}"
           "enqueueMultiStep": "{multiStepId, loadCook}"
           "enqueueCustomCookV3": "{v3CustomCookId, userSelections, loadCook}"
         notes: >
-          *AllOvens variants broadcast to every oven on the account. Cook types
+          The *AllOvens variants send one publish to each linked oven that is
+          connected and whose systemMode is not 'active'. They are not a
+          broadcast to every oven on the account. An action listed here is only
+          defined in the app; that does not show an oven accepts it remotely.
+          In enqueueManualMode the options sit beside manualMode, not in a
+          nested object. Cook types
           seen in the bundle: reheat, bake, sear, fry, dehydrate, warm,
           touchup_toast, touchup_sear, touchup_doneness, multi_step, unknown.
       unknowns:
-        - "Exact JSON schemas of telemetry frames, status responses and camera chunks (frame codec, resolution, fps)"
+        - "Oven-side telemetry and status schemas, including field types and units"
+        - "Camera resolution, frame rate and maximum chunk size"
         - "Oven DeviceNet token(s), actor selection and additional authentication checks"
         - "Exact server-side QR approval/link state transitions, xToken TTL and single-use behavior"
-        - "Whether the camera feed also flows through a separate AWS API Gateway relay (cookvideo-prod, us-east-2) distinct from camera.data.*"
         - "Oven-side TLS posture (certificate pinning or not) — decides the DNS-redirect rescue"
     rest_api:
       description: >
@@ -538,7 +675,7 @@ cloud:
     - "https://prefs.brava.com (preferences; QA: qa-prefs.brava.com)"
     - "https://update.bravacontent.com (oven software version list)"
     - "https://packages.bravacontent.com (public recipe index)"
-    - "https://c0gw88ez6k.execute-api.us-east-2.amazonaws.com/default/cookvideo-prod (cook-camera video relay, AWS API Gateway)"
+    - "https://c0gw88ez6k.execute-api.us-east-2.amazonaws.com/default/cookvideo-prod (timelapse video of past cooks, ?sn=<oven actor ID>&cook_id=<cook ID>; not the live camera; never requested in this research)"
   auth:
     type: "other"
     endpoint: "/auth/mobile/token"
@@ -638,6 +775,10 @@ local_access:
     an experiment, not an established recovery: it must reproduce EIO3 at
     /devicenet/, application auth/ACK/topics and the link roster, and both
     oven token-to-actor binding and oven TLS trust are still unknown.
+    The Android app has no certificate pins of its own. On Android 7 and later
+    it trusts only the system's certificate authorities; on Android 6 it also
+    trusts ones the user installed. This comes from the app's settings and
+    says nothing about what the oven trusts.
   covers:
     - "manual cooking started on the oven's own touchscreen (vendor-documented; exact offline coverage needs hardware confirmation)"
   not_covered:
@@ -699,11 +840,21 @@ evidence:
         devicenet.brava.com (separate /devicenet/socket.io/ EIO4 polling
         handshake), prefs.brava.com (200, body 'bravaprefs'), www.brava.com
         (302). This probe did not observe the mobile client's EIO3 path.
+    - type: "live_probe"
+      description: >
+        2026-12-27 HTTPS probes from one network, without an account.
+        api-94063.brava.com answered 404 on / and 200 for a public recipe
+        detail; prefs.brava.com and the update.bravacontent.com version list
+        answered 200; devicenet.brava.com and www.brava.com answered 503.
+        These show only what the servers returned that day.
     - type: "vendor_notice"
       url: "https://support.brava.com/"
       description: "Brava ceased normal business operations effective 2026-03-06; services may be limited or discontinued at any time."
     - type: "fcc_filing"
       url: "https://fccid.io/2AOGABRAVAONE"
+    - type: "fcc_filing"
+      url: "https://fccid.io/2AHDSPM890-01"
+      description: "Grandex PM890-01, granted 2024-06-05, 2402-2480 MHz. The FCC ID on the Brava wireless probe's package label."
     - type: "public_reporting"
       description: >
         Third-party press (bangid.com, April 2026) on the post-shutdown state
@@ -716,8 +867,8 @@ remaining_unknowns:
   - "Whether Brava's wireless probe can be read directly, and which Bluetooth radio the oven has"
   - "Whether devicenet.brava.com is gone for good (503 on 2026-12-27)"
   - "Which cook programs, if any, are cached on-device and work fully offline from the touchscreen"
-  - "Exact JSON schemas of telemetry.data.full.* frames, status responses and camera chunks"
+  - "Oven-side telemetry and status schemas, including field types and units"
+  - "Camera resolution, frame rate and maximum chunk size"
   - "Server-side QR approval/link transitions, xToken TTL/single-use semantics and oven-visible result"
   - "Whether any undocumented oven-side LAN listener or local interface exists; the reviewed app merely exposes none"
   - "Wi-Fi module/chip identity and any debug UART (FCC internal photos not yet reviewed)"
-  - "Whether the AWS cookvideo-prod relay is a separate video path from camera.data.* chunks"

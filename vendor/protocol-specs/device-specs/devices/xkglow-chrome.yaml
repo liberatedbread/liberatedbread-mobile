@@ -122,13 +122,21 @@ device:
             actor: "client"
     factory_reset:
       confidence: "low"
-      effect: "No credential state. Power-cycle drops the current connection."
+      effect: "No credential state. A power cycle only drops the current connection; the touch-button hold returns the controller to factory mode."
       procedures:
         - name: "Power cycle"
           steps:
             - action: "Disconnect power for a few seconds and reconnect."
               actor: "user"
               expect: "Device advertises again and accepts new connections."
+        - name: "Touch-button factory reset"
+          verified: false
+          basis: "XKGlow controller user manual filed with the FCC (2AIKCXK-CHROME), page 1; not replayed by this project."
+          hold_seconds: 6
+          steps:
+            - action: "Hold the controller's touch button for more than 6 seconds. The lights turn off at about 3 seconds; keep holding."
+              actor: "user"
+              expect: "The controller returns to factory mode. The manual does not say what is erased or what confirms it."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false

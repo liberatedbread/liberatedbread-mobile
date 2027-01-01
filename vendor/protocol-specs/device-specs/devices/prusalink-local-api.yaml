@@ -4,6 +4,8 @@
 #
 # Sources (all public; vendor-documented):
 #   - prusa3d/Prusa-Link-Web (spec/openapi.yaml) — the official OpenAPI spec.
+#   - prusa3d/Prusa-Link-Web (spec/openapi-legacy.yaml) — the older /api surface.
+#   - prusa3d/Prusa-Link (README.md) — the host software for the MK2.5/MK3 family.
 
 device:
   name: "PrusaLink (Prusa MK4 / MK3.9 / XL / Mini)"
@@ -13,7 +15,10 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. The endpoints and auth are
-      from Prusa's own PrusaLink OpenAPI spec.
+      from Prusa's own OpenAPI documents: /api/v1 and HTTP Digest from the
+      current one, the X-Api-Key header from the legacy one. The current one is
+      labelled a 1.0.0 draft and does not say which printers implement which
+      path. The `maker` username is not in either document's security scheme.
   protocol: "wifi"
   category: "printer"
   pictogram: "3d-printer"
@@ -23,20 +28,40 @@ device:
     published OpenAPI spec. Local HTTP on the printer's LAN IP, no cloud. AUTH is
     HTTP Digest (username `maker` + the printer's password/PIN) and/or an
     X-Api-Key header. A legacy OctoPrint-compatible /api/ surface exists for older
-    clients.
+    clients. Prusa's /api/v1 document lists HTTP Digest only; X-Api-Key is
+    declared in its legacy /api document, so if the key is refused on /api/v1,
+    use Digest.
+
+    SCOPE: this spec is about the server built into the printer. PrusaLink also
+    exists as separate host software, typically on a Raspberry Pi, for the MK2.5,
+    MK2.5S, MK3, MK3S and MK3S+. It uses the same web interface project, but its
+    listening port is configurable (for example 8080, optionally with port 80
+    redirected to it), and the two are not documented as having identical APIs.
 
     ENDPOINTS:
       GET  /api/version                    API + firmware version
       GET  /api/v1/info                     device info
       GET  /api/v1/status                   real-time printer/job/transfer/storage/
                                             camera telemetry
-      GET  /api/v1/job                      current job
+      GET  /api/v1/job                      current job (204 when there is none)
       PUT  /api/v1/job/{id}/pause | /resume | /continue
       DELETE /api/v1/job/{id}               stop
       PUT  /api/v1/files/{storage}/{path}   upload G-code
+      GET  /api/v1/files/{storage}/{path}   file or folder metadata
       POST /api/v1/files/{storage}/{path}   start a print of an uploaded file
       HEAD /api/v1/files/{storage}/{path}   check presence
       DELETE /api/v1/files/{storage}/{path} remove
+      GET  /api/v1/storage                  available storages
+      GET  /api/v1/transfer                 current transfer (204 when none)
+      DELETE /api/v1/transfer/{id}          stop a transfer
+
+    HEAD on a file answers 200 with the headers Read-Only and Currently-Printed
+    (booleans), or 401/404/409.
+
+    STORAGE AND PATH VALUES: the vendor's examples start with a slash (storage
+    "/local", path "/examples/part.gcode"), and /api/v1/storage returns `path` in
+    that form. Strip the leading slash before filling {storage} and {path}, or
+    the URL gets a doubled one.
 
   openness:
     status: "documented_api"
@@ -45,7 +70,10 @@ device:
     upstream_docs:
       - url: "https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi.yaml"
         title: "PrusaLink — OpenAPI spec"
-        covers: "The /api/v1 endpoints, the auth (Digest maker + X-Api-Key), and the OctoPrint-compatible layer."
+        covers: "The /api/v1 endpoints and HTTP Digest auth. Does not list X-Api-Key or the OctoPrint-compatible layer."
+      - url: "https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi-legacy.yaml"
+        title: "PrusaLink — legacy OpenAPI spec"
+        covers: "The OctoPrint-compatible /api surface and the X-API-Key header."
     notes: >
       Vendor-provided and documented (open OpenAPI spec; the firmware itself is
       GPL). Upstream is authoritative.
@@ -159,8 +187,13 @@ device:
         There are no per-client credentials to revoke. Owners report being
         able to have the printer generate a new password, which would lock out
         every client at once, but the menu entry was not confirmed here; a
-        factory reset is known to reissue it (see setup.factory_reset). There
-        is no way to set your own username or password on the printer.
+        factory reset is known to reissue it (see setup.factory_reset). The
+        printer's own menu has no way to set your own username or password.
+        Prusa's legacy API document does list two routes, without saying which
+        models implement them: GET /api/settings/apikey regenerates the API
+        key, and POST /api/settings can change the username and password. The
+        first is a GET with a side effect, so never probe it: it would lock
+        out every client using the old key.
     enter_pairing_mode:
       required: true
       procedures:
@@ -196,23 +229,154 @@ http_endpoints:
   - method: "GET"
     path: "/api/version"
     name: "API + firmware version"
-    description: "PrusaLink API version and firmware — the identity check."
+    description: >
+      PrusaLink API version and firmware — the identity check. Also says whether
+      the /api/v1 upload routes work, in `capabilities`.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - { name: "api", type: "string" }
+        - { name: "version", type: "string" }
+        - { name: "printer", type: "string" }
+        - { name: "text", type: "string" }
+        - { name: "firmware", type: "string" }
+        - { name: "sdk", type: "string", description: "Optional." }
+        - name: "capabilities"
+          type: "object"
+          description: "Optional. A missing object or a missing key means unsupported."
+        - name: "capabilities.upload-by-put"
+          type: "boolean"
+          description: >
+            True means PUT and HEAD on /api/v1/files/{storage}/{path} and GET
+            /api/v1/storage work. Default false. Without it a client may try the
+            legacy upload instead: POST /api/files/{storage} as
+            multipart/form-data.
+  - method: "GET"
+    path: "/api/v1/info"
+    name: "Printer info"
+    description: "Printer identity and fixed settings. No field is marked as guaranteed."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - { name: "name", type: "string" }
+        - { name: "location", type: "string" }
+        - { name: "serial", type: "string" }
+        - { name: "hostname", type: "string" }
+        - { name: "nozzle_diameter", type: "number", description: "No unit stated here; the file metadata gives nozzle diameter in millimetres." }
+        - { name: "min_extrusion_temp", type: "integer", description: "No unit stated." }
+        - { name: "mmu", type: "boolean" }
+        - { name: "farm_mode", type: "boolean" }
+        - { name: "sd_ready", type: "boolean" }
+        - { name: "active_camera", type: "boolean" }
+        - { name: "network_error_chime", type: "boolean" }
+        - { name: "port", type: "string" }
   - method: "GET"
     path: "/api/v1/status"
     name: "Status"
-    description: "Real-time printer/job/transfer/storage/camera telemetry (Digest or X-Api-Key)."
+    description: >
+      Real-time printer/job/transfer/storage/camera telemetry (Digest or
+      X-Api-Key). Only `printer`, and `printer.state` inside it, is guaranteed;
+      treat every other object as possibly missing. The document states no
+      unit for the temperatures, axes, flow, speed or fans.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - { name: "printer.state", type: "string", description: "IDLE, BUSY, PRINTING, PAUSED, FINISHED, STOPPED, ERROR, ATTENTION or READY." }
+        - { name: "printer.temp_nozzle", type: "number", unit: "C", description: "Unit inferred: the same document gives file temperatures in Celsius." }
+        - { name: "printer.target_nozzle", type: "number", unit: "C", description: "Unit inferred, as for temp_nozzle." }
+        - { name: "printer.temp_bed", type: "number", unit: "C", description: "Unit inferred, as for temp_nozzle." }
+        - { name: "printer.target_bed", type: "number", unit: "C", description: "Unit inferred, as for temp_nozzle." }
+        - { name: "printer.axis_x", type: "number", description: "Present only when the printer is not moving. No unit stated." }
+        - { name: "printer.axis_y", type: "number", description: "Present only when the printer is not moving. No unit stated." }
+        - { name: "printer.axis_z", type: "number", description: "No unit stated." }
+        - { name: "printer.flow", type: "integer", description: "No unit stated." }
+        - { name: "printer.speed", type: "integer", description: "No unit stated." }
+        - { name: "printer.fan_hotend", type: "integer", description: "No unit stated." }
+        - { name: "printer.fan_print", type: "integer", description: "No unit stated." }
+        - { name: "job.id", type: "integer" }
+        - { name: "job.progress", type: "number", unit: "%" }
+        - { name: "job.time_remaining", type: "integer", unit: "s" }
+        - { name: "job.time_printing", type: "integer", unit: "s" }
   - method: "GET"
     path: "/api/v1/job"
     name: "Current job"
-    description: "The current print job (progress, file, times)."
+    description: "The current print job (progress, file, times). 204 with no body when there is no job."
+  - method: "DELETE"
+    path: "/api/v1/job/{id}"
+    name: "Stop job"
+    description: "Stop the job with this id. 204 on success; 401, 404 or 409 on error."
   - method: "PUT"
     path: "/api/v1/job/{id}/pause"
     name: "Pause job"
-    description: "Pause the current job (also /resume, /continue; DELETE /api/v1/job/{id} stops)."
+    description: "Pause the job with this id. 204 on success; 401, 404 or 409 on error."
+  - method: "PUT"
+    path: "/api/v1/job/{id}/resume"
+    name: "Resume job"
+    description: "Resume the job with this id. 204 on success; 401, 404 or 409 on error."
+  - method: "PUT"
+    path: "/api/v1/job/{id}/continue"
+    name: "Continue job"
+    description: "Continue the job after a timelapse capture; not the undo of a pause. 204 on success; 401, 404 or 409 on error."
+  - method: "GET"
+    path: "/api/v1/storage"
+    name: "Storages"
+    description: "Every available storage. Check `capabilities.upload-by-put` in /api/version first."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - { name: "storage_list[].type", type: "string", description: "LOCAL, SDCARD or USB." }
+        - { name: "storage_list[].path", type: "string", description: "Value for {storage}, given with a leading slash (example /local)." }
+        - { name: "storage_list[].available", type: "boolean" }
+        - { name: "storage_list[].name", type: "string", description: "Optional. Follows the Accept-Language request header." }
+        - { name: "storage_list[].read_only", type: "boolean", description: "Optional." }
+        - { name: "storage_list[].free_space", type: "integer", description: "Optional. Bytes." }
+        - { name: "storage_list[].total_space", type: "integer", description: "Optional. Bytes." }
+  - method: "GET"
+    path: "/api/v1/transfer"
+    name: "Current transfer"
+    description: "The file transfer in progress. 204 with no body when there is none."
+  - method: "DELETE"
+    path: "/api/v1/transfer/{id}"
+    name: "Stop transfer"
+    description: "Stop the transfer with this id (integer, `transfer.id` in /api/v1/status). 204 on success; 401, 404 or 409 on error."
+  - method: "GET"
+    path: "/api/v1/files/{storage}/{path}"
+    name: "File or folder metadata"
+    description: >
+      Metadata for a file, or for a folder with its `children`. `type` is
+      PRINT_FILE, FIRMWARE, FILE or FOLDER; `m_timestamp` is in seconds and
+      `size` is given for files only. Send Accept: application/json; the
+      documented default is text/plain.
   - method: "PUT"
     path: "/api/v1/files/{storage}/{path}"
     name: "Upload G-code"
-    description: "Upload a G-code file to the named storage; POST the same path starts a print of it."
+    description: >
+      Upload a G-code file to the named storage. The body is the raw file, not
+      multipart. Send Content-Length (bytes) and Content-Type
+      (application/octet-stream by default). Two optional request headers are
+      flags written as the strings ?1 (yes) and ?0 (no, the default), as in RFC
+      8941: Print-After-Upload starts the print when the upload finishes, and
+      Overwrite replaces an existing file. They are headers, not query
+      parameters. 201 on success; 401, 404 or 409 on error. POST the same path
+      starts a print of it.
+    request_body:
+      content_type: "application/octet-stream"
+  - method: "POST"
+    path: "/api/v1/files/{storage}/{path}"
+    name: "Start print"
+    description: "Print a file already on the printer, if no job is running. Any body is ignored. 204 on success; 401, 404 or 409 on error."
+  - method: "DELETE"
+    path: "/api/v1/files/{storage}/{path}"
+    name: "Delete file"
+    description: >
+      Delete a file or folder. The optional request header Force (?1 yes, ?0 no,
+      the default) allows deleting a folder that is not empty. 204 on success;
+      401, 404 or 409 on error, 409 including a file that is being printed.
+    advanced: true
+    advanced_reason: >
+      Permanently deletes the file, or a whole folder with everything in it when
+      Force is ?1. There is no documented undo; keep a copy of the G-code so you
+      can upload it again.
 
 commands:
   pause:
@@ -224,6 +388,7 @@ commands:
       id:
         type: "integer"
         description: "Current job id (from GET /api/v1/job)."
+    notes: "204 on success; 401, 404 or 409 on error."
     verification: "reported"
   resume:
     description: "Resume the current job."
@@ -234,23 +399,148 @@ commands:
       id:
         type: "integer"
         description: "Current job id."
+    notes: "204 on success; 401, 404 or 409 on error."
+    verification: "reported"
+  stop:
+    description: "Stop the current job. To halt it and carry on later, use pause instead."
+    transport: "http"
+    method: "DELETE"
+    path: "/api/v1/job/{id}"
+    parameters:
+      id:
+        type: "integer"
+        required: true
+        description: "Current job id (from GET /api/v1/job)."
+    notes: "204 on success; 401, 404 or 409 on error."
+    verification: "reported"
+  continue:
+    description: "Continue the job after a timelapse capture. To undo a pause, use resume."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/job/{id}/continue"
+    parameters:
+      id:
+        type: "integer"
+        required: true
+        description: "Current job id (from GET /api/v1/job)."
+    notes: "204 on success; 401, 404 or 409 on error."
+    verification: "reported"
+  start_print:
+    description: "Print a file already on the printer. Works only when no job is running."
+    transport: "http"
+    method: "POST"
+    path: "/api/v1/files/{storage}/{path}"
+    parameters:
+      storage:
+        type: "string"
+        required: true
+        description: "Storage path from GET /api/v1/storage without its leading slash, for example local."
+      path:
+        type: "string"
+        required: true
+        description: "Path of the file inside the storage, without a leading slash."
+    notes: "Send no body; one would be ignored. 204 on success; 401, 404 or 409 on error."
+    verification: "reported"
+  delete_file:
+    description: "Delete a file or folder from the printer's storage."
+    transport: "http"
+    method: "DELETE"
+    path: "/api/v1/files/{storage}/{path}"
+    headers:
+      Force: "{force}"
+    parameters:
+      storage:
+        type: "string"
+        required: true
+        description: "Storage path from GET /api/v1/storage without its leading slash, for example local."
+      path:
+        type: "string"
+        required: true
+        description: "Path of the file inside the storage, without a leading slash."
+      force:
+        type: "string"
+        enum: ["?0", "?1"]
+        default: "?0"
+        description: "?1 allows deleting a folder that is not empty; ?0 does not."
+    advanced: true
+    advanced_reason: >
+      Permanently deletes the file, or a whole folder with everything in it when
+      Force is ?1. There is no documented undo; keep a copy of the G-code so you
+      can upload it again.
+    notes: "204 on success; 401, 404 or 409 on error, 409 including a file that is being printed."
     verification: "reported"
 
 entities:
   - platform: "sensor"
     name: "Printer State"
+    state_command: "Status"
     state_endpoint: "/api/v1/status"
-    notes: "printer.state from /api/v1/status."
+    state_mapping:
+      value: "printer.state"
+      states: ["IDLE", "BUSY", "PRINTING", "PAUSED", "FINISHED", "STOPPED", "ERROR", "ATTENTION", "READY"]
+    notes: >
+      printer.state from /api/v1/status, the only reading there that is always
+      present. Every other sensor can be missing from a reply.
   - platform: "sensor"
     name: "Job Progress"
     unit: "%"
+    state_command: "Status"
     state_endpoint: "/api/v1/status"
+    state_mapping: { value: "job.progress" }
     notes: "job.progress from /api/v1/status."
+  - platform: "sensor"
+    name: "Nozzle Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "Status"
+    state_endpoint: "/api/v1/status"
+    state_mapping: { value: "printer.temp_nozzle" }
+    notes: "Optional. Celsius is inferred: the vendor document states no unit for this field."
+  - platform: "sensor"
+    name: "Nozzle Target Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "Status"
+    state_endpoint: "/api/v1/status"
+    state_mapping: { value: "printer.target_nozzle" }
+    notes: "Optional. Celsius is inferred: the vendor document states no unit for this field."
+  - platform: "sensor"
+    name: "Bed Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "Status"
+    state_endpoint: "/api/v1/status"
+    state_mapping: { value: "printer.temp_bed" }
+    notes: "Optional. Celsius is inferred: the vendor document states no unit for this field."
+  - platform: "sensor"
+    name: "Bed Target Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "Status"
+    state_endpoint: "/api/v1/status"
+    state_mapping: { value: "printer.target_bed" }
+    notes: "Optional. Celsius is inferred: the vendor document states no unit for this field."
+  - platform: "sensor"
+    name: "Job Time Remaining"
+    device_class: "duration"
+    unit: "s"
+    state_command: "Status"
+    state_endpoint: "/api/v1/status"
+    state_mapping: { value: "job.time_remaining" }
+    notes: "Optional; whole seconds."
+  - platform: "sensor"
+    name: "Job Time Printing"
+    device_class: "duration"
+    unit: "s"
+    state_command: "Status"
+    state_endpoint: "/api/v1/status"
+    state_mapping: { value: "job.time_printing" }
+    notes: "Optional; whole seconds."
 
 helpful_urls:
   - title: "PrusaLink — OpenAPI spec"
     url: "https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi.yaml"
-    description: "The official /api/v1 endpoints, auth, and OctoPrint-compatible layer."
+    description: "The official /api/v1 endpoints and HTTP Digest auth. The X-Api-Key header and the OctoPrint-compatible layer are in the legacy document instead."
   - title: "Original Prusa MK4 handbook"
     url: "https://www.manualslib.com/manual/3029382/Prusa-Research-Original-Prusa-Mk4.html"
     kind: "manual"

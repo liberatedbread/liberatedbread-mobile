@@ -278,7 +278,7 @@ services:
     notes: >
       Present in live discovery, but not used by the analyzed LOY SPACE
       display path. A public DCloud profile calls this family SBH OTA;
-      BanlanX research describes authenticated/ELS control on other firmware.
+      other specs here document the same UUIDs as the PhyPlus SHB OTA set.
       Other LOY SPACE panel research also leaves this channel unused. Those
       are possible roles on other hardware, not evidence of this backpack's
       role. Do not send display, authentication or firmware commands here.
@@ -411,7 +411,7 @@ remaining_unknowns:
   - "Exact controller revision, official-app initialization and maximum MTU, complete accepted brightness range, rotation/playback/deletion behavior, and status-code meanings beyond success 0."
   - "The official richer TLV/BMP resource dialect, maximum raw-GIF size, special telecontrol-record meanings, and color-channel/orientation behavior on other firmware. Static and animated raw GIFs are confirmed only on the tested 64x64 unit."
   - "Whether a password is configured, and the authentication flow when one is. The pwd capability token alone does not answer this."
-  - "The 5833ff service is shared with unrelated products and is not an AUTOBABA identifier. SBH OTA and authenticated/ELS roles are described on other hardware, but this backpack's role, commands, accepted images and recovery path are unknown."
+  - "The 5833ff service is shared with unrelated products and is not an AUTOBABA identifier. The PhyPlus SHB OTA role is described on other hardware, but this backpack's role, commands, accepted images and recovery path are unknown."
   - "Accelerometer or vehicle-trigger support is unproven: the unit reported remote but not car_linkage, and only remote-button mappings were captured."
 
 helpful_urls:

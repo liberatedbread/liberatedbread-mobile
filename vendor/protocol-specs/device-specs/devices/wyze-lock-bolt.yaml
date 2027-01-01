@@ -16,8 +16,10 @@ device:
       L1/L2 framing, encrypted status and legacy challenge-response come from
       the reviewed vendor protocol codec, cross-checked against the pinned
       public local integrations. Public implementation success is reported
-      evidence, not a hardware run by this project. ID2 firmware selection is
-      unresolved and no ID2 actuation is offered.
+      evidence, not a hardware run by this project. The ID2 frame layout and
+      the version rule the vendor app uses to pick it are known from static
+      analysis only; whether a given lock accepts legacy or ID2 is untested and
+      no ID2 actuation is offered.
   protocol: "ble"
   transport: "ble-gatt"
   category: "lock"
@@ -51,14 +53,17 @@ device:
     Consumer integration is identify_only and manual-selection-only. Nordic
     UART Service (NUS) is a shared byte transport, never Wyze identity. A scan
     must not select this spec from NUS, an unknown name or manufacturer data.
-    The owner selects WLCKB1 explicitly, supplies that lock's exported address
-    and credentials, and a dedicated handler validates encrypted status before
-    any write. There are no generic entities or executable command bindings.
+    The owner selects WLCKB1 explicitly, confirms that lock's address, supplies
+    its exported credentials, and a dedicated handler validates encrypted status
+    before any write. There are no generic entities or executable command bindings.
 
-    Once the owner has exported the cloud device UUID, 32-character BLE token,
-    numeric BLE key id and lock address, later operation is local BLE without
-    cloud access. The UUID's last 16 ASCII characters decrypt state/door/
-    battery. The token's last 16 ASCII characters are the legacy operate key.
+    Once the owner has exported the cloud device UUID, the operate key and the
+    numeric BLE key id, and has found the lock's BLE address, later operation is
+    local BLE without cloud access. The UUID's last 16 ASCII characters decrypt
+    state/door/battery. The operate key is the last 16 ASCII characters of the
+    32-character BLE token; the public helper prints only that half. It does not
+    print a BLE address: what the public library calls the lock's "mac" is the
+    cloud UUID. Find the address with a separate BLE scan the owner confirms.
     These are account-bound per-lock secrets: keep them out of logs, docs,
     diagnostics and shell history. Initial provisioning/export still requires
     the vendor cloud; no offline credential-issuance path is claimed.
@@ -92,7 +97,7 @@ device:
     identity:
       stable_keys: ["owner_supplied_device_uuid", "owner_supplied_address"]
       display: "manual WLCKB1 selection"
-      notes: "The account UUID is secret credential material and is never logged; retain it in a secret store. Re-resolve a changed BLE address through the owner record rather than guessing from a scan."
+      notes: "The account UUID is secret credential material and is never logged; retain it in a secret store. The public export helper does not print a BLE address, and the \"mac\" in its library is this UUID. Take the address from a scan the owner confirms at the lock, and accept it only after encrypted status validates; never pick an address from a scan automatically."
     static_ip_required: false
   setup:
     required: true
@@ -100,8 +105,9 @@ device:
     notes: >
       First-time provisioning needs the Wyze app, Internet access and the
       account-backed device record. Official setup uses the physical P button
-      under the batteries. A replacement client needs the four exported values
-      above. After that, cloud-free local BLE works until credentials are
+      under the batteries. A replacement client needs the exported
+      UUID, operate key and BLE key id, plus the BLE address found separately.
+      After that, cloud-free local BLE works until credentials are
       rotated/revoked; actual longevity on current firmware is unverified.
     methods:
       - type: "cloud_account"
@@ -115,16 +121,19 @@ device:
           not something this project ran or reproduces.
         cloud:
           provider: "Wyze account/device service"
-          local_alternative: "No offline first-time credential issuance is known. Later sessions need only the cached per-lock UUID, token, BLE key id and address."
+          local_alternative: "No offline first-time credential issuance is known. Later legacy sessions need only the cached per-lock UUID, operate key, BLE key id and BLE address."
         steps:
           - action: "Install v1 WLCKB1 with four AA batteries, enable Bluetooth and Internet access, and stay within about 16 feet of the lock."
             actor: "user"
           - action: "In the Wyze app select the v1 Lock Bolt, then press and hold the round P button under the batteries until release produces three beeps and a white flashing keypad."
             actor: "user"
             expect: "The app connects and completes initial v1 setup; do not confuse this with the Wi-Fi-capable v2."
-          - action: "Through an owner-authorized account export, privately record the device UUID, BLE token, numeric BLE key id and lock address in a secret store; never paste them into shared logs."
+          - action: "Through an owner-authorized account export, privately record the device UUID, the 16-character operate key (last half of the BLE token) and the numeric BLE key id in a secret store; never paste them into shared logs."
             actor: "user"
-            expect: "All four values are available offline. The UUID/token suffixes are not printed or committed."
+            expect: "All three values are available offline and are not committed. The export contains no BLE address; a value labelled mac there is the device UUID."
+          - action: "Stand at the lock, scan for nearby BLE devices and confirm which address belongs to it. Treat the choice as provisional until the encrypted status in the next step validates."
+            actor: "user"
+            expect: "One BLE address, confirmed by the owner. NUS or a name alone does not prove it is this lock."
           - action: "Manually select WLCKB1, connect and subscribe to UART/state, read Device Information, and require a 16-byte encrypted status block to decrypt with zero padding and ASCII loock at bytes 11..15."
             actor: "client"
             expect: "Read-only status and battery validate. Stop on another model, bad marker/padding or an ID2-only dialect; do not send actuation."
@@ -135,17 +144,19 @@ device:
               - "The selected device may not be the provisioned v1, or the exported UUID/address may belong to another lock."
           - symptom: "The legacy command is not accepted."
             causes:
-              - "Current firmware may require the unresolved ID2 path. Do not retry with guessed CCM parameters or replay the legacy command; capture owner-authorized read-only traffic first."
+              - "The lock may require ID2, which the vendor app uses at protocol version 0.0.0.7 and above. Do not improvise an ID2 frame or replay the legacy command; capture owner-authorized read-only traffic first."
           - symptom: "The lock cannot be found after migration."
             causes:
-              - "Close the other central, use an active Bluetooth proxy if range is poor, and re-check the owner-supplied address rather than identifying every NUS advertiser."
+              - "Close the other central, use an active Bluetooth proxy if range is poor, and re-check the owner-confirmed address rather than identifying every NUS advertiser."
     factory_reset:
       applicable: true
       confidence: "medium"
       effect: >
         Returns the lock to new-device setup. Treat stored users/settings and
-        previously exported client credentials as no longer usable; exact key
-        rotation is not established. Re-provision and export fresh values.
+        previously exported client credentials as no longer usable. Reissuing
+        the BLE token is a cloud operation; the app can then deliver the new key
+        to the lock over BLE. Whether the lock then rejects the old key is
+        unverified. Re-provision and export fresh values.
       description: >
         Official v1 factory reset is Delete Device in the Wyze app while in BLE
         range, confirmed by a short series of beeps. Removing/reinserting one
@@ -186,14 +197,22 @@ device:
         - "Owner access codes, fingerprints and settings, managed outside this spec"
       issued_to_client:
         - "Device UUID: state/door/battery AES key is its last 16 ASCII characters"
-        - "32-character BLE token: legacy operate key is its last 16 ASCII characters"
+        - "16-character operate key: the last 16 ASCII characters of the 32-character BLE token (the public helper prints only this half)"
         - "Numeric BLE key id, encoded uint16 big-endian under legacy L2 key 0x05"
-        - "BLE address used to locate the provisioned lock"
       notes: >
-        v1 has no Wi-Fi. The four exported values are live owner secrets or
-        secret-associated locators; no real value appears in this spec. The
-        public helper requires the owner's account and developer API
-        credentials, but its endpoints and output are deliberately not copied.
+        v1 has no Wi-Fi. The exported values are live owner secrets; no real
+        value appears in this spec. The public helper requires the owner's
+        account and developer API credentials, but its endpoints and output are
+        deliberately not copied. It does not print the BLE address, which is
+        found separately by a scan, or the lock serial. ID2 frames also carry
+        the lock serial, so this export is enough for legacy operation but not
+        a complete set of ID2 inputs. The Device Information serial (0x2A25) may
+        supply it; that is untested.
+
+        The token arrives from the cloud wrapped and the client unwraps it. The
+        app's lock code generates no key material of its own. The cloud also
+        issues other transport secrets for each lock; they are neither the
+        operate key nor the state key.
   pairing:
     required: true
     confidence: "medium"
@@ -226,7 +245,10 @@ device:
     notes: >
       Pairing is application-layer provisioning, not an established OS BLE bond.
       Later sessions use the exported secrets and challenge-response; no PIN or
-      bond flow is asserted for a replacement client.
+      bond flow is asserted for a replacement client. First-time binding needs
+      the cloud. If the lock answers with L2 header nibble 7, the phone also
+      relays cloud data to the lock and polls the cloud until it reports the
+      key issued. Whether that exchange could be emulated offline is unknown.
 
 initialization:
   - characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
@@ -306,7 +328,7 @@ protocol_details:
       service_uuid: "0000180f-0000-1000-8000-00805f9b34fb"
       values: "0..100 percent; 0xFF unknown/invalid"
       verification: "reported"
-    parent_service_note: "The lock/door custom-characteristic parent service is not asserted from the reviewed evidence; address characteristics by UUID rather than inventing a parent."
+    parent_service_note: "The vendor app looks up lock state, door state, lock log and connection type under service 00002500-0000-6b63-6f6c-2e6b636f6f6c. That code is shared by several lock models and the service was not observed on a WLCKB1, so address characteristics by UUID and do not require this parent."
     encrypted_block:
       length_bytes: 16
       cipher: "AES-128-ECB, no padding, exactly one block"
@@ -385,11 +407,40 @@ protocol_details:
       - "The public client expects challenge ACK flags 0x48 / sequence 1, then device data flags 0x40."
       - "ACK each device data frame with flags 0x08 and its sequence. Command ACK may be absent on some firmware; a command 0x04 result is the alternative, not a reason to resend."
       - "Wait for encrypted state notification. Treat absent notification as a later read-back requirement, never as permission to send the operation again."
+  unanalysed_characteristics:
+    verification: "reported"
+    notes: "UUIDs from the vendor app's shared lock code. Presence on WLCKB1 and payload formats are unknown; do not write to them."
+    entries:
+      - {uuid: "00002230-0000-6b63-6f6c-2e6b636f6f6c", service_uuid: "00002500-0000-6b63-6f6c-2e6b636f6f6c", role: "lock log; the app subscribes"}
+      - {uuid: "00002250-0000-6b63-6f6c-2e6b636f6f6c", service_uuid: "00002500-0000-6b63-6f6c-2e6b636f6f6c", role: "connection type; the app writes"}
+      - {uuid: "00000002-0000-6b63-6f6c-2e6b636f6f6c", service_uuid: "00004000-0000-6b63-6f6c-2e6b636f6f6c", role: "history service; the app writes"}
+      - {uuid: "00000003-0000-6b63-6f6c-2e6b636f6f6c", service_uuid: "00004000-0000-6b63-6f6c-2e6b636f6f6c", role: "history service; the app subscribes"}
   id2_unresolved:
     status: "documentary only; not implemented and not a fallback"
+    verification: "reported"
     header: "version_flags 0x70; two-byte TLV keys"
-    reported_algorithm: "Fold challenge[0:8] XOR challenge[8:16] into an 8-byte AES-CCM nonce, encrypt the same operation marker with the legacy operate-key suffix, and carry plaintext marker under key 0x0111 before CCM protection."
-    unknowns: "Accepted firmware, exact CCM tag/parameters and complete field ordering are not capture-confirmed. Do not construct or send an ID2 operation from this outline."
+    selection: "The vendor app sends legacy when the lock's protocol version, as reported by the cloud, is absent or below 0.0.0.7, and ID2 at 0.0.0.7 or above. This is what the app sends, not proof of what a lock accepts."
+    record_separately: "Protocol version and the received L2 header nibble are two different values: the version selects the actuation codec, while a received nibble 7 selects two-byte TLV parsing and the cloud-relayed binding flow. Log both; do not infer one from the other."
+    reported_algorithm: "Fold challenge[0:8] XOR challenge[8:16] into an 8-byte nonce, then encrypt the inner TLVs with AES-128-CCM under the same operate key as legacy (last 16 ASCII characters of the BLE token), 4-byte tag, no associated data."
+    inner_plaintext:
+      fields:
+        - {key: "0x0111", length: 16, value: "Operation marker, the same bytes as legacy: byte0=0x01 unlock or 0x02 lock, bytes1..10 zero, bytes11..15 ASCII loock"}
+        - {key: "0x00AD", length: 1}
+        - {key: "0x00F4", length: 1}
+        - {key: "0x00F7", length: 1, value_hex: "01"}
+      notes: "The app builds these from an unordered map, so no inner order is asserted."
+    frame:
+      l2_header_hex: "04 70"
+      tlv_syntax: "key uint16 BE | length uint16 BE | value"
+      fields_in_order:
+        - {key: "0x0102", length: 8, value: "Folded nonce"}
+        - {key: "0x0104", length: 2, value_hex: "03 02"}
+        - {key: "0x0023", length: "variable", value: "Lock serial number, ASCII"}
+        - {key: "0x0005", length: 2, value: "Numeric BLE key id, uint16 big-endian"}
+        - {key: "0x0008", length: "variable", value: "CCM ciphertext without the tag"}
+        - {key: "0x0105", length: 4, value: "CCM tag"}
+    additional_input: "The lock serial number, which the public export helper does not print. Device Information 0x2A25 may supply it; untested."
+    unknowns: "All of this is static analysis of the vendor app; none of it is capture-confirmed. Lock-side acceptance by firmware, the inner TLV order and whether 0x2A25 matches the serial the app uses are open. Do not construct or send an ID2 operation from this outline."
   status_test_vectors:
     provenance: "Newly encrypted with invented device UUID suffix and timestamps. No owner values or captures."
     device_uuid: "YD_BT1.0123456789abcdef0123456789abcdef"
@@ -448,10 +499,14 @@ cloud:
     verification: "reported"
   failure_mode: >
     First-time provisioning and fresh credential export stop without the vendor
-    service. A replacement client that already holds all four values performs
-    status and legacy challenge-response locally over BLE without further cloud
-    contact. Firmware download and credential rotation/reissue remain cloud
-    dependent; acceptance after rotation or on ID2-only firmware is unknown.
+    service. A replacement client that already holds the UUID, operate key, BLE
+    key id and BLE address performs status and legacy challenge-response locally
+    over BLE without further cloud contact. Firmware download remains cloud
+    dependent. So does token reissue: the cloud issues the new key, which the app
+    can then deliver to the lock over BLE. Binding a lock that answers with L2
+    header nibble 7 also needs the phone to relay cloud data to the lock and poll
+    the cloud for issuance. Acceptance of an old key after reissue, or of legacy
+    commands on ID2-only firmware, is unknown.
   notes: "The v1 lock itself has no Wi-Fi/LAN path. The service dependency is bootstrap, not a claim that every later BLE session is cloud-routed."
 
 local_access:
@@ -466,6 +521,7 @@ local_access:
     - "Automatic discovery from NUS or any other advertisement-only signal"
     - "Generic lock entities, one-tap actions, unattended actuation or timed-out replay"
     - "ID2/CCM actuation, current-firmware negotiation, owner credential issuance"
+    - "First-time binding, including the cloud data relay and issuance polling used when the lock answers with L2 header nibble 7"
     - "Separate keypad, older Wyze Lock, v2, gateway, access-code/fingerprint management and OTA delivery"
 
 payload_formats:
@@ -502,11 +558,13 @@ helpful_urls:
     description: "Delete Device reset in Bluetooth range and the warning against power-cycling during pairing."
 
 remaining_unknowns:
-  - "Which current v1 firmware accepts legacy ECB+XOR actuation versus requiring ID2/CCM; no capture resolves negotiation."
-  - "Complete ID2 field ordering and CCM tag/parameters; no ID2 command is implemented."
+  - "Which current v1 firmware accepts legacy ECB+XOR actuation versus requiring ID2/CCM. The vendor app switches at protocol version 0.0.0.7, but lock acceptance is unverified; a capture should record protocol version and received header nibble separately."
+  - "Whether a real lock accepts the ID2 frame recovered by static analysis, its inner TLV order, and whether Device Information 0x2A25 supplies the serial it needs; no ID2 command is implemented."
+  - "Whether the cloud-relayed binding of a lock answering with header nibble 7 can be emulated offline."
   - "Exact advertised local names and any safe pre-connect model discriminator; NUS remains excluded."
-  - "Credential rotation/revocation behavior, long-term offline acceptance and BLE central/bond limits."
-  - "Door-state value mapping beyond the 0xFF sentinel and custom lock/door parent-service identity."
+  - "Whether the lock rejects an old key once the cloud reissues the token, long-term offline acceptance and BLE central/bond limits."
+  - "Door-state value mapping beyond the 0xFF sentinel, and whether WLCKB1 exposes the 00002500-0000-6b63-6f6c-2e6b636f6f6c parent service the app looks up."
+  - "Presence on WLCKB1 and payloads of the lock log (0x2230), connection type (0x2250) and history service (0x4000); see protocol_details.unanalysed_characteristics."
   - "OTA image, signature/rollback policy, bootloader identity and interrupted-update recovery."
 
 evidence:
@@ -515,6 +573,11 @@ evidence:
     encrypted status layout, legacy challenge-response and the existence of an
     ID2 path. Descriptions here name protocol roles only; no internal app
     symbols, source paths, account endpoints or real credentials are included.
+    A key-provenance review of the same app version on 2026-12-02 added where
+    the credentials come from, the ID2 frame fields and the version rule. It
+    included a second decompilation pass over the bind and receive code, which
+    the first pass had not recovered. That pass showed that the received header
+    nibble, not the protocol version, starts the cloud-relayed binding flow.
   public_implementations: >
     willdatrill2007/Wyze-Lock-Bolt-Local at
     1f128cbea748c17a17a52e76457314ac366aaf1b supplied the final independent

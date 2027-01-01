@@ -26,7 +26,9 @@ device:
     API — the Solar API V1 — for telemetry. It is read-only and, notably,
     unauthenticated: the API answers regardless of the user/admin password. On
     GEN24 the API has an enable/disable switch (enable it in the inverter web
-    UI); older platforms answer by default.
+    UI, Communication > Solar API); older platforms answer by default. New
+    GEN24 devices with bundle version 1.14.1 or higher ship with the API off;
+    a device updated to that version keeps it on.
 
     NEGOTIATION: GET /solar_api/GetAPIVersion.cgi returns
     {"APIVersion":1,"BaseURL":"/solar_api/v1/","CompatibilityRange":"1.5-9"}.
@@ -37,11 +39,17 @@ device:
     GetArchiveData.cgi for history. Requests use Scope=System|Device,
     DeviceId=<Solar Net address>, DataCollection= (e.g. CommonInverterData).
     Responses are JSON with a common Head (status codes, timestamps) and a Body.
+    Not every endpoint works on every platform; http_endpoints says which.
+
+    RATE LIMITS (vendor guidance): at most 2 realtime requests in parallel,
+    with 4 s between consecutive calls. Archive requests (GetArchiveData.cgi)
+    go one at a time, 120 s apart.
 
     TRANSPORT: HTTP on Datamanager and older GEN24 (< 1.35); GEN24 >= 1.35 adds
     HTTPS with a Fronius-generated (untrusted) certificate, and redirects
     requests from non-private IPs to HTTPS while allowing plain HTTP from RFC1918
-    ranges. GEN24 reports null for several legacy DAY_ENERGY-style values.
+    ranges. GEN24 / Tauro / Verto always report null for DAY_ENERGY and
+    YEAR_ENERGY; TOTAL_ENERGY works there from version 1.14.
 
   openness:
     status: "documented_api"
@@ -71,10 +79,15 @@ device:
               - source: "http:/solar_api/GetAPIVersion.cgi#APIVersion"
                 key: "api_version"
             display:
-              source: "http:/solar_api/GetLoggerInfo#UniqueID"
+              source: "http:/solar_api/v1/GetLoggerInfo.cgi#UniqueID"
         notes: >
           Confirm a Fronius device with GET /solar_api/GetAPIVersion.cgi (returns
-          APIVersion + BaseURL); GetLoggerInfo carries a unique id.
+          APIVersion + BaseURL); /solar_api/v1/GetLoggerInfo.cgi carries the
+          logger's unique id. On GEN24 / Tauro / Verto that request returns an
+          error. The fallback there is the per-inverter UniqueID from
+          /solar_api/v1/GetInverterInfo.cgi, which identifies the inverter, not
+          a logger; that response is keyed by inverter index and can list
+          several inverters.
     identity:
       stable_keys: ["logger_unique_id"]
       display: "logger_unique_id"
@@ -85,15 +98,15 @@ device:
     confidence: "low"
     notes: >
       The datalogger/inverter joins the LAN via its own web UI / setup AP. On
-      GEN24 the Solar API must be enabled in the inverter web UI (Site
-      Communication). No account is needed for local reads.
+      GEN24 the Solar API must be enabled in the inverter web UI
+      (Communication > Solar API). No account is needed for local reads.
     methods:
       - type: "device_ui"
         verified: false
         description: >
           Join the inverter/datalogger to the network via its web UI, and on
-          GEN24 enable the Solar API in the inverter's Site Communication
-          settings. The API then answers under /solar_api/v1/ with no auth.
+          GEN24 enable the Solar API in the inverter's web UI under
+          Communication > Solar API. The API then answers under /solar_api/v1/ with no auth.
         steps:
           - action: "Network the inverter/datalogger via its own web UI."
             actor: "user"
@@ -106,8 +119,8 @@ device:
       effect: >
         A datalogger reset returns it to setup. The Solar API stores no user
         credential — it is unauthenticated — so nothing of ours is lost. What
-        IS lost is the API itself: on a device running bundle version 1.14.1
-        or higher, a factory reset leaves the Solar API DEACTIVATED by
+        IS lost, on GEN24, is the API itself: on a device running bundle
+        version 1.14.1 or higher, a factory reset leaves the Solar API DEACTIVATED by
         default, and it has to be switched back on before any of this spec
         works again.
       description: >
@@ -115,8 +128,10 @@ device:
         datalogger and the API manual does not repeat it — but the consequence
         above is the part worth knowing before anyone resets one of these to
         fix something else. An updated device keeps the API enabled; a reset
-        one does not, and the symptom is a datalogger that is plainly on the
-        network and answers nothing.
+        one does not, and the symptom is an inverter that is plainly on the
+        network and answers Solar API requests with an HTTP 404 error and the
+        message "Solar API disabled by customer config". The manual describes
+        the enable/disable switch as a GEN24-only feature.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -140,10 +155,11 @@ device:
       required: false
       notes: >
         There is no pairing mode and no button. The one thing a person may
-        have to do is switch the Solar API on in the inverter's web UI — on
-        GEN24 / Tauro / Verto, and on any datalogger that has been factory
-        reset on bundle 1.14.1 or later, where it comes up deactivated (see
-        the device_ui setup method's second step and setup.factory_reset).
+        have to do is switch the Solar API on in the inverter's web UI.
+        The manual describes that switch as a GEN24-only feature; it comes up
+        off on new devices with bundle 1.14.1 or higher, and after a factory
+        reset on such a bundle (see the device_ui setup method's second step
+        and setup.factory_reset).
         That is a persistent setting, not a pairing window: once it is on,
         every client on the LAN is answered.
     notes: >
@@ -151,12 +167,16 @@ device:
       answers plain GETs regardless of the web UI's user and admin
       passwords, which protect only the configuration pages. Fronius's own
       Solar API documentation is the basis. The failure that looks like a
-      pairing problem is the disabled API — a datalogger that is plainly on
-      the network but answers nothing under /solar_api/ — and the fix is the
+      pairing problem is the disabled API — an inverter that is plainly on
+      the network but answers Solar API requests with an HTTP 404 error and the
+      message "Solar API disabled by customer config" — and the fix is the
       enable switch above, not a credential. No vendor cloud is involved, so
       its loss changes nothing here. The API is read-only; control (power
       limits, battery) lives on the inverter's separate Modbus TCP
-      interface, which this spec does not cover.
+      interface, which this spec does not cover. Fronius documents that
+      interface in its own "Modbus TCP & RTU" operating instructions: document
+      42,0410,2049 for the Datamanager and 42,0410,2649 for GEN24 / Tauro /
+      Verto.
 
 http_endpoints:
   - method: "GET"
@@ -178,7 +198,8 @@ http_endpoints:
     description: >
       Live inverter data. Query Scope=System (aggregate) or Scope=Device with
       DeviceId + DataCollection=CommonInverterData (PAC, current DAY/YEAR/TOTAL
-      energy, etc.).
+      energy, etc.). On GEN24 / Tauro / Verto, Scope=System does not combine
+      several inverters on the network; query each inverter at its own address.
   - method: "GET"
     path: "/solar_api/v1/GetPowerFlowRealtimeData.fcgi"
     name: "Power flow"
@@ -186,15 +207,91 @@ http_endpoints:
   - method: "GET"
     path: "/solar_api/v1/GetMeterRealtimeData.cgi"
     name: "Meter realtime data"
-    description: "Smart-meter readings when a Fronius Smart Meter is installed."
+    description: >
+      Smart-meter readings when a Fronius Smart Meter is installed. Query
+      Scope=System, or Scope=Device with DeviceId. The manual lists it for
+      GEN24 / Tauro / Verto only as "planned in 1.13".
   - method: "GET"
     path: "/solar_api/v1/GetStorageRealtimeData.cgi"
     name: "Storage realtime data"
-    description: "Battery storage state when present."
+    description: >
+      Battery storage state when present. Available on Symo Hybrid, and on
+      GEN24 / Tauro / Verto from version 1.13; not available on non-hybrid
+      Datamanager systems.
+  - method: "GET"
+    path: "/solar_api/v1/GetInverterInfo.cgi"
+    name: "Inverter info"
+    description: >
+      Information about each inverter, keyed by inverter index. Takes no
+      parameters. Available on all platforms.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "UniqueID"
+          type: "string"
+          description: "Unique ID of the inverter (e.g. its serial number), at Body.Data.<inverter index>.UniqueID."
+  - method: "GET"
+    path: "/solar_api/v1/GetActiveDeviceInfo.cgi"
+    name: "Active device info"
+    description: >
+      Which devices are currently online, including device classes other than
+      inverters. Select the class with DeviceClass (e.g. Inverter, Storage,
+      Ohmpilot). Available on all platforms.
+  - method: "GET"
+    path: "/solar_api/v1/GetLoggerInfo.cgi"
+    name: "Logger info"
+    description: >
+      Information about the logging device that provides the API. Returns an
+      error on GEN24 / Tauro / Verto.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "UniqueID"
+          type: "string"
+          description: "Unique ID of the logging device."
+  - method: "GET"
+    path: "/solar_api/v1/GetLoggerLEDInfo.cgi"
+    name: "Logger LED info"
+    description: >
+      Color and state of each LED on the logging device. Returns an error on
+      GEN24 / Tauro / Verto.
+  - method: "GET"
+    path: "/solar_api/v1/GetSensorRealtimeData.cgi"
+    name: "Sensor card realtime data"
+    description: >
+      Sensor-card channels. Query Scope=System, or Scope=Device with DeviceId;
+      DataCollection=NowSensorData or MinMaxSensorData. Returns an error on
+      GEN24 / Tauro / Verto; of no use on Symo Hybrid, which cannot connect to
+      sensor cards.
+  - method: "GET"
+    path: "/solar_api/v1/GetStringRealtimeData.cgi"
+    name: "String Control realtime data"
+    description: >
+      String Control channel currents. Query Scope=System, or Scope=Device with
+      DeviceId; DataCollection=NowStringControlData, LastErrorStringControlData
+      or CurrentSumStringControlData (the last also takes
+      TimePeriod=Day|Year|Total). String Control hardware does not exist for
+      GEN24 / Tauro / Verto, and Symo Hybrid cannot connect to it.
+  - method: "GET"
+    path: "/solar_api/v1/GetOhmPilotRealtimeData.cgi"
+    name: "Ohmpilot realtime data"
+    description: >
+      Ohmpilot readings when one is installed. Query Scope=System, or
+      Scope=Device with DeviceId. On GEN24 / Tauro / Verto from version 1.13.
+  - method: "GET"
+    path: "/solar_api/v1/GetArchiveData.cgi"
+    name: "Archive data"
+    description: >
+      Logged history. Scope (System or Device), StartDate, EndDate and Channel
+      are mandatory, and Channel may be repeated; Scope=Device also takes
+      DeviceClass and DeviceId. Never available on GEN24 / Tauro / Verto. Send
+      one request at a time, 120 s apart.
 
 commands:
   read_inverter:
-    description: "Read aggregate inverter realtime data (Scope=System)."
+    description: >
+      Read aggregate inverter realtime data (Scope=System). On GEN24 / Tauro /
+      Verto this does not combine several inverters; send it to each one.
     transport: "http"
     method: "GET"
     path: "/solar_api/v1/GetInverterRealtimeData.cgi?Scope=System"
@@ -218,7 +315,7 @@ entities:
     device_class: "energy"
     unit: "Wh"
     state_endpoint: "/solar_api/v1/GetInverterRealtimeData.cgi"
-    notes: "DAY_ENERGY from CommonInverterData (null on some GEN24 firmware)."
+    notes: "DAY_ENERGY from CommonInverterData (always null on GEN24 / Tauro / Verto)."
 
 helpful_urls:
   - title: "Fronius — Solar API (JSON) documentation"

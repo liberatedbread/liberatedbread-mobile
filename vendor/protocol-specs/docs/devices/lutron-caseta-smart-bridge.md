@@ -8,7 +8,8 @@
 ## Overview
 
 Lutron Caseta Smart Bridge 2 exposes multiple local services. LEAP on port
-8081 is the modern local control protocol. LAP on port 8083 is deprecated.
+8081 is the modern local control protocol. LAP on port 8083 is the
+pairing-only channel; it does not carry control.
 `_lutron._tcp.local.` exposes stable bridge metadata such as `MACADDR`,
 `CODEVER`, `SYSTYPE`, and `DEVCLASS`.
 
@@ -28,7 +29,7 @@ hostname as a fallback.
 | Service | Port | Description |
 |---|---:|---|
 | `_leap._tcp.local.` | 8081 | Modern control: newline-delimited JSON over TLS |
-| `_lap._tcp.local.` | 8083 | Deprecated local protocol (also hosts cert pairing) |
+| `_lap._tcp.local.` | 8083 | Certificate pairing only; does not carry control |
 | `_lutron._tcp.local.` | 22 | Identity TXT records; the SRV port is the bridge's SSH, not LEAP |
 | `_hap._tcp.local.` | 4548 | HomeKit accessory service |
 

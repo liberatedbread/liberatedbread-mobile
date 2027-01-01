@@ -2,18 +2,18 @@
 
 > **Status**: Complete
 > **Protocol**: BLE
-> **Manufacturer**: iDotMatrix
-> **Manufacturer Status**: Unsupported
+> **Manufacturer**: Shenzhen Heaton Technology (app publisher and OEM; sold as iDotMatrix)
+> **Manufacturer Status**: Active
 
 ## Overview
 
-Small RGB pixel displays in 16x16 or 32x32 sizes. Supports static images, GIF animations, text, clock, countdown, and graffiti (pixel-by-pixel drawing). Cloud content library is optional.
+Small RGB pixel displays, in sizes including 16x16, 32x32 and 64x64. Supports static images, GIF animations, text, clock, countdown, and graffiti (pixel-by-pixel drawing). Cloud content library is optional.
 
 ## Hardware
 
 | Property | Value |
 |----------|-------|
-| Display | 16x16 or 32x32 RGB LED matrix |
+| Display | RGB LED matrix; the app knows eight sizes from 8x32 to 64x64 |
 | Chipset | Unknown |
 | Radio | BLE |
 | FCC ID | Not documented |
@@ -30,8 +30,10 @@ Post-connect public GATT captures list primary service
 | `0000fa02-0000-1000-8000-00805f9b34fb` | Write Data | Write, write without response |
 | `0000fa03-0000-1000-8000-00805f9b34fb` | Notify/Ack Data | Notify only |
 
-Advertisements contain flags and the local name prefix `"IDM-"`; they do not
-advertise `0x00FA`. Scan by IDM name, then discover the primary service after
+The advertisement contains flags and the local name prefix `"IDM-"`. The scan
+response contains manufacturer data under company id `0x5254` with payload prefix
+`00 70`, followed by the screen type, firmware version, vendor id and product id.
+Neither lists `0x00FA`. Scan by IDM name, then discover the primary service after
 connecting. The `0xFEE9` service and its library-default characteristics are
 negative evidence from unused app configuration, not an alternative transport
 observed on this hardware.
@@ -49,12 +51,30 @@ Variable-length byte arrays written to characteristic `0xFA02`.
 | Flip Screen | `05 00 06 80 VV` | 0=normal, 1=rotated 180 |
 | Set Speed | `05 00 03 01 VV` | Animation speed (no visible effect on a tested 32x32 panel) |
 | DIY Mode | `05 00 04 01 VV` | 1=enter and clear, 3=enter without clearing, 0=leave, 2=leave and keep the picture |
-| Set Time | `0B 00 01 80 YY MM DD WW HH mm SS` | Set clock |
-| Set Password | `08 00 04 02 01 HH MM LL` | 6-digit password |
+| Set Time | `0B 00 01 80 YY MM DD WW HH mm SS` | Set clock: year minus 2000, weekday Monday=1 to Sunday=7 |
+| Clock | `08 00 06 01 VV RR GG BB` | Face 0-7, plus `80` to show the date, plus `40` for 24-hour |
+| Countdown | `07 00 08 80 VV mm SS` | 0=off, 1=start, 2=pause, 3=resume |
+| Chronograph | `05 00 09 80 VV` | 0=reset, 1=start, 2=pause, 3=continue |
+| Scoreboard | `08 00 0A 80 AA AA BB BB` | Two scores, 0-999, little-endian |
+| Effect | `LL 00 03 02 TT 5A NN RR GG BB ...` | Style 0-6, speed, 2-7 colours; length is 7 + 3 x colours |
+| Stop Music Sync | `06 00 00 02 00 00` | Stop the music animation |
+| Set Password | `08 00 04 02 EE HH MM LL` | EE 1=set or change, 0=remove; three two-digit numbers, 0-99 each |
+| Verify Password | `07 00 05 02 HH MM LL` | Sent after connecting to a panel that has a password |
 | Draw Pixel | `0A 00 05 01 MM RR GG BB XX YY` | Mode, RGB888 and zero-based x/y |
 
 A public capture proves the one-pixel graffiti command
 `0a 00 05 01 00 ff 00 00 1f 1f`: mode 0, red `(255,0,0)`, at `(31,31)`.
+
+The password is optional. Owners who forgot theirs report being locked out with no
+hardware reset, and whether a locked panel accepts the reset command is not known.
+
+### Device information
+
+A captured 32x32 panel answers Set Time on `0xFA03` with nine bytes,
+`09 00 01 80 04 0a 01 03 00`: firmware 4.10, screen on, screen type 3, no password.
+Screen types, height x width: 1=16x16, 2=8x32, 3=32x32, 4=64x64, 6=24x48, 7=16x32,
+11=16x64, 12=16x48. The five-byte replies described below use the same characteristic,
+so check the first byte.
 
 ### Raw RGB frames
 

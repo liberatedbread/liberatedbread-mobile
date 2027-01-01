@@ -455,6 +455,30 @@ entities:
     state_mapping: {value: "steps"}
     notes: "Current advertised count, mainly while screen is on; not reliable end-of-day history or sleep tracking."
 
+client_hosted_services:
+  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
+    name: "Current Time Service (on the companion)"
+    requirement: "optional"
+    link: "client_connects"
+    characteristics:
+      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
+        name: "Current Time"
+        properties: ["read"]
+        notes: "The watch reads the 10-byte value laid out in protocol_details.cts."
+    verification: "reported"
+    notes: "A companion can write the watch's own Current Time instead; see protocol_details.ble_roles."
+  - uuid: "00001811-0000-1000-8000-00805f9b34fb"
+    name: "Alert Notification Service (on the companion)"
+    requirement: "optional"
+    link: "client_connects"
+    characteristics:
+      - uuid: "00002a46-0000-1000-8000-00805f9b34fb"
+        name: "New Alert"
+        properties: ["notify"]
+        notes: "The watch subscribes; the companion sends the value laid out in protocol_details.ans."
+    verification: "reported"
+    notes: "A companion can write the watch's own New Alert instead; see protocol_details.ble_roles."
+
 protocol_details:
   firmware_scope:
     supported: ["1.16.0"]

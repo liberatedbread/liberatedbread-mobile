@@ -29,7 +29,7 @@ The first `obs` element must contain 18 values:
 | 0 | Epoch | Seconds |
 | 1–3 | Wind lull / average / gust | m/s |
 | 4 | Wind direction | Degrees |
-| 5 | Wind sample interval | Seconds; 3/6/60/300 maps to power-save modes 0/1/2/3 |
+| 5 | Wind sample interval | Seconds; before Tempest firmware 175, 3/6/60/300 maps to power-save modes 0/1/2/3. From 175 on, sampling is 3, 6 or 15 s by wind speed below about 2.65 V, so check `firmware_revision` first |
 | 6 | Station pressure | mbar, not sea-level-adjusted pressure |
 | 7 | Air temperature | °C |
 | 8 | Relative humidity | % |

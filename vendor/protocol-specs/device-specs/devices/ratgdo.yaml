@@ -28,7 +28,8 @@ device:
       (see ADDRESSING below). Discovery (_esphomelib._tcp) will be exercised by
       the app's existing mDNS meta-query sweep; the project_name TXT matcher
       that separates a ratgdo from every other ESPHome node is read from the
-      published board configs, not yet from a live TXT dump.
+      published board configs and is present in every ESPHome release image
+      checked (v1129 to v1691), but not yet from a live TXT dump.
   protocol: "wifi"
   category: "other"
   pictogram: "garage-door"
@@ -41,7 +42,9 @@ device:
     wall-control terminals; it speaks the opener's Security+ 1.0/2.0 wire
     protocol (see chamberlain-garage-opener-secplus.yaml for that side) and
     exposes local, cloud-free control on the home network. This spec targets
-    the mainstream ESPHome ratgdo firmware.
+    the mainstream ESPHome ratgdo firmware. The boards can also run the
+    project's separate MQTT or HomeKit firmware; neither advertises
+    _esphomelib._tcp, so this spec does not find or drive a board running one.
 
     NOT EVERY ESPHome NODE IS A ratgdo. ratgdo is one product built on ESPHome,
     and _esphomelib._tcp is the service type of the PLATFORM: a bedroom
@@ -58,6 +61,21 @@ device:
     project_name, which has not been observed here — so this matcher does not
     claim it, and a blaQ on stock firmware falls to the generic ESPHome spec
     until somebody dumps its TXT records.
+
+    BOARD FAMILIES. ESPHome release v1691 publishes 27 project names, and the
+    name tells a client which entities to expect (read from the release images,
+    reported):
+      * v2board: 3 builds, Security+ 2.0 only, no protocol token in the name.
+      * v25board: 6 builds, Security+ 2.0 and 1.0.
+      * v25iboard, v32board, v32disco: 6 builds each — Security+ 2.0, 1.0 and
+        dry contact, each also as an `_enc` build.
+    `secplusv1` marks Security+ 1.0 and `drycontact` marks dry contact. A name
+    with neither is Security+ 2.0: do not require a `secplus2` token, because
+    the v2board names and the 2.0 encoder builds (`ratgdo.v32board_enc`) carry
+    none. `_enc` means a door-position ENCODER, not API encryption. The
+    v32disco (parking-assist) builds add `Vehicle detected` / `Vehicle
+    arriving` / `Vehicle leaving`, `Vehicle distance actual` / `Vehicle
+    distance target` and a beeper.
 
     Two interchangeable local transports, both no-cloud, no-broker:
     1. WEB SERVER (HTTP :80) — enabled by default in ratgdo's config. A plain
@@ -126,9 +144,28 @@ device:
     `Opening duration`, `Closing duration`, `Rolling code counter`,
     `Client ID`; switch `Learn` (pairing mode). The phone app's core four:
     the cover, the light, the remote lock-out, and the read-only sensors.
+    That is the Security+ 2.0 set; the two caveats below say what other builds
+    lack. Every build also has a button `Safe mode boot`, which reboots into
+    ESPHome's recovery mode, so do not offer it as a routine control. The
+    non-encoder Security+ builds also name `Dry contact open`, `Dry contact
+    close` and `Dry contact light` (trigger inputs); those names are in the
+    release images, but whether the web server exposes them is unconfirmed.
 
     GENERATION CAVEAT: on Security+ 1.0 openers the door has no stop/position
     (the opener does not support it) — expose stop/position only for Sec+ 2.0.
+    Security+ 1.0 builds (`secplusv1` in project_name) also have no `Openings`,
+    `Paired Devices`, `Learn`, `Query openings` or `Motor`, and no `Rolling
+    code counter` on recent releases (present through v1635, gone by v1660).
+
+    DRY-CONTACT CAVEAT: a build with `drycontact` in project_name has only the
+    door cover, `Obstruction`, `Opening duration`, `Closing duration`,
+    `Restart`, `Safe mode boot`, `Toggle door` and `Firmware Version`. It has
+    no `Light`, `Lock remotes`, `Motion`, `Motor`, `Button`, `Openings`,
+    `Paired Devices`, `Learn`, `Sync`, `Query status`, `Query openings`,
+    `Client ID` or `Rolling code counter`, so hide the light, lock, motion and
+    openings controls there. The non-encoder dry-contact builds add `Open limit
+    switch` and `Close limit switch`. Whether stop and position work on a
+    dry-contact build is not established.
 
     SAFETY: this opens/closes a heavy motorised door. Confirm door commands
     before sending; gate them on the reported door state and surface obstruction.
@@ -149,8 +186,10 @@ device:
           ESPHome publishes the firmware's `esphome: project: name:` as the
           project_name TXT record. Every published ratgdo board config sets it
           to `ratgdo.<board>` — v25iboard_secplus2, v32board_secplus2,
-          v2board_esp8266_d1_mini_lite — so the prefix matches the family and
-          nothing else on the platform.
+          v2board_esp8266_d1_mini_lite, v25board_esp32_secplusv1,
+          v32disco_drycontact, v32board_enc — so the prefix matches the family
+          and nothing else on the platform. The rest of the value says which
+          entities the build has; see BOARD FAMILIES in device.notes.
     default_port: 80
 
   discovery:
@@ -190,56 +229,80 @@ device:
       Two-part setup. HARDWARE: wire the ratgdo board to the opener's
       wall-control terminals (see chamberlain-garage-opener-secplus.yaml); no
       learn-button press is needed for the wired link. NETWORK: the board
-      is an ESPHome device — on first boot it hosts a Wi-Fi provisioning AP (or
-      is flashed with credentials); once on the LAN it advertises
+      is an ESPHome device — it takes Wi-Fi credentials over Improv or, on
+      some boards, from its own setup AP (or is flashed with them; which path
+      a board has is under methods); once on the LAN it advertises
       _esphomelib._tcp and answers the web server on :80 and the native API on
       :6053. Confidence medium: standard ESPHome flows, not yet run here.
       Discriminate plaintext vs Noise-encrypted native API by the presence of
       the mDNS `api_encryption` TXT key; the web server has no such gate.
     methods:
       - type: "softap_http"
+        name: "Setup AP or Improv over USB serial"
+        role: "primary"
         verified: false
         description: >
-          ESPHome captive-portal / improv provisioning to join Wi-Fi, then
-          local HTTP/native-API control. (ratgdo images are flashed via the
+          Join the board to Wi-Fi, then use local HTTP/native-API control.
+          Which provisioning path exists depends on the board (read from the
+          v1691 release images). Improv over USB serial is in every build. The
+          captive-portal Wi-Fi form on the board's own AP is in all v25iboard
+          and v32board builds and in the Security+ 2.0 v32disco builds. The
+          v2board and v25board builds, and the Security+ 1.0 and dry-contact
+          v32disco builds, have no such form: their AP serves the normal web
+          interface, so use Improv there. (ratgdo images are flashed via the
           web installer at ratgdo.github.io or Konnected's installer.)
         ble:
           pairing_required: false
         steps:
           - action: "Flash ratgdo ESPHome firmware and wire the board to the opener terminals. No learn-button press is needed; the board syncs its rolling code on boot."
             actor: user
-          - action: "Join the board to Wi-Fi (ESPHome AP/improv, or flashed credentials)."
+          - action: "Join the board to Wi-Fi: Improv over USB serial on any board, the setup AP's Wi-Fi form on the boards that have one, or credentials flashed with the firmware."
             actor: user
           - action: "Discover it via _esphomelib._tcp mDNS; read the project_name TXT to confirm it is a ratgdo (vs any other ESPHome device, which the same service type also finds)."
             actor: client
             expect: "TXT project_name starts `ratgdo.`; the web server answers GET /cover/Door (older firmware: /cover/door) with the door state."
+      - type: "ble_provisioning"
+        name: "Improv over BLE (ESP32 boards only)"
+        role: "alternative"
+        verified: false
+        description: >
+          The ESP32 builds also include Improv over BLE: the board advertises
+          the Improv Wi-Fi service (00467768-6228-2272-4663-277478268000) and
+          takes credentials over GATT. The ESP8266 builds, including every
+          v25iboard, do not have it. Read from the v1691 release images, not
+          run here.
+        ble:
+          pairing_required: false
     factory_reset:
       applicable: true
-      confidence: medium
+      confidence: low
       effect: >
         Clears everything held in non-volatile storage: WiFi credentials,
         globals, counters and saved state, with no way back. A board that was
         onboarded through the captive portal comes back offline and has to be
-        re-provisioned from its own access point, in radio range.
+        re-provisioned on site by one of the setup methods above.
       description: >
         The reset here belongs to ESPHome rather than to a vendor, which is
         the advantage of open firmware and also the catch: what exists on a
-        given board is whatever its YAML declares. The stock ratgdo firmware
-        exposes it as a button entity; a build can also wire up the
-        factory_reset component's power-cycle trigger, which fires after a
-        configured number of rapid power cycles.
+        given board is whatever its YAML declares. No published ratgdo
+        ESPHome release image (v1129 to v1691) contains a factory-reset entity
+        or the factory_reset component's power-cycle trigger, so either exists
+        only if the owner's own build adds it. (An earlier version of this
+        spec said stock firmware exposes a reset button; it does not.) Stock
+        builds offer a `Safe mode boot` button, which is a recovery boot and
+        not a reset.
 
         Worth being clear with a user before they press it: this is not a
         reboot. The door opener itself keeps its own rolling-code pairing —
         that lives in the opener, not in ratgdo — but every setting on the
         board is gone.
       procedures:
-        - name: "Factory reset entity exposed by the firmware"
+        - name: "Factory reset entity, where the owner's build adds one"
           verified: false
           basis: >
-            ESPHome's factory_reset button and switch components, which the
-            ratgdo firmware builds on. Depends on the board's configuration
-            rather than on fixed hardware.
+            ESPHome's documented factory_reset button and switch components.
+            Stock ratgdo builds declare neither; the entity is there only if
+            the owner's own configuration adds it.
           power_state: "on"
           glyph: "generic/on-screen-menu.svg"
           steps:
@@ -251,7 +314,7 @@ device:
           basis: >
             ESPHome's factory_reset component, whose power-cycle trigger takes
             a configurable cycle count and maximum delay. Only present if the
-            board's YAML declares it.
+            board's YAML declares it, which stock ratgdo builds do not.
           power_state: "on"
           glyph: "generic/power-cycle.svg"
           steps:
@@ -306,7 +369,10 @@ device:
       and SSE endpoints and the plaintext native API answer any client on the
       LAN — and that surface includes the Learn switch (which opens the
       opener's radio-remote enrolment window from the network) and an API
-      service that wipes paired remotes from the opener. An owner who builds
+      service that wipes paired remotes from the opener, both on Security+ 2.0
+      builds only. On every stock build the web server also accepts firmware uploads
+      at `/update`, so with no web_server auth any client on the LAN can
+      replace the firmware. An owner who builds
       their own firmware can add web_server auth (the app must then send it)
       or an `api: encryption: key:` (Noise; see the `api_encryption` TXT
       key). There is nothing to revoke short of changing those values and
@@ -323,6 +389,28 @@ local_access:
     - "Open / close / stop / toggle the door"
     - "Garage light on/off; remote lock-out"
     - "Door position/state, obstruction, motion, motor, wall-button status"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["http_upload"]
+      transport: "http"
+      endpoint: "Web OTA Upload"
+      image:
+        source: "public_url"
+        format: "The ESPHome `.ota.bin` for this exact board and opener protocol."
+        notes: >
+          Published on the esphome-ratgdo releases page
+          (https://github.com/ratgdo/esphome-ratgdo/releases). An owner can
+          also build their own.
+      enter:
+        how: "in_place"
+        notes: "The running firmware's web server receives the image itself."
+      verification: "reported"
+      notes: >
+        The web-server OTA platform and the `/update` path are in all 27 v1691
+        release images; the upload behaviour is from ESPHome's web_server
+        documentation. Not exercised by this project.
 
 http_endpoints:
   # ESPHome web_server (port 80), enabled by default on ratgdo. Unauthenticated
@@ -366,6 +454,17 @@ http_endpoints:
     path: "/events"
     name: "State Event Stream (SSE)"
     description: "text/event-stream; emits 'state' events carrying the same per-entity JSON as the REST GETs — the push channel for door/obstruction/motion changes without polling. Also 'ping' and 'log' events. Every entity's current state is sent on connect, which is also how a client learns which addressing form this firmware uses (an `id` containing '/' is the name form; 2026.1.3-2026.7 firmware carries the new form in `name_id` beside a legacy `id`, and on 2026.7 the URL is name-only while `id` is still legacy — read `name_id` first)."
+  - method: "POST"
+    path: "/update"
+    name: "Web OTA Upload"
+    description: "Firmware upload to ESPHome's web-server OTA platform, present in all 27 stock builds of release v1691. Unauthenticated unless the owner added web_server auth, so any client on the LAN can use it. Not exercised by this project."
+    status: "unverified"
+    advanced: true
+    advanced_reason: >
+      Replaces the board's firmware. A build for the wrong board or opener
+      protocol can leave the door uncontrollable or the board off the network
+      until it is reflashed over USB. Match the image to the board's
+      project_name first, and have USB access to the board as the way back.
 
 commands:
   # One invocation each, so an entity's role map can name one. `http_endpoints`
@@ -498,7 +597,8 @@ entities:
       The light reply's `state` field is the string "ON" or "OFF" (the same
       state-string convention the binary_sensor example in device.notes
       shows), per the ESPHome Web Server API doc — reported, not yet read
-      from hardware.
+      from hardware. Not present on dry-contact builds (`drycontact` in
+      project_name).
   - platform: "switch"
     name: "Lock Remotes"
     commands:
@@ -515,7 +615,8 @@ entities:
       this schema's entity vocabulary has no lock platform. On = the opener
       ignores its RF remotes. The lock reply's `state` field carries the
       lock-domain state string, LOCKED or UNLOCKED, per the ESPHome Web
-      Server API doc — reported, not yet read from hardware.
+      Server API doc — reported, not yet read from hardware. Not present on
+      dry-contact builds (`drycontact` in project_name).
   - platform: "binary_sensor"
     name: "Obstruction"
     device_class: "problem"
@@ -534,13 +635,14 @@ entities:
     state_topic_fallback: "/binary_sensor/motion"
     state_mapping:
       value: "value"
+    notes: "Not present on dry-contact builds (`drycontact` in project_name)."
   - platform: "sensor"
     name: "Openings"
     state_topic: "/sensor/Openings"
     state_topic_fallback: "/sensor/openings"
     state_mapping:
       value: "value"
-    notes: "Cumulative door-open counter (entity name 'Openings'); the reply's numeric `value` field carries the count."
+    notes: "Cumulative door-open counter (entity name 'Openings'); the reply's numeric `value` field carries the count. Security+ 2.0 builds only: not present on Security+ 1.0 (`secplusv1` in project_name) or dry-contact (`drycontact`) builds."
 
 helpful_urls:
   - url: "https://github.com/ratgdo/esphome-ratgdo"

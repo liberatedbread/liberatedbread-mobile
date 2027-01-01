@@ -10,8 +10,8 @@
 - transport(s): Bluetooth (BLE); SoftAP Wi-Fi provisioning on dual-mode models;
   vendor cloud (app.ledhue.com) for remote/Alexa control and OTA checks
 - local-only viability: high for the BLE command path — the plaintext framing is
-  fully mapped by the open-source UniLED integration and needs no cloud; the new
-  authenticated "ELS" channel on recent firmware is not yet mapped
+  fully mapped by the open-source UniLED integration and needs no cloud; the
+  app also has a connect-time authentication feature whose transport is not located
 
 ## Product family
 One app drives a whole controller family, and the framing differs by generation.
@@ -48,12 +48,12 @@ manufacturer-data advertisement map to these models (table in the device spec).
 - OTA exists over BLE (custom, not Nordic DFU — no chip-vendor SDK libs in the
   app). Firmware check endpoint: `https://app.ledhue.com/spiot/device/check-update`;
   the .bin download URL is returned by that API (pattern not recovered).
-- **NEW in app 3.3.2:** four 128-bit vendor characteristics
-  `5833ff01..04-9b8b-5191-6142-22a4536ef123` with an authenticated channel
-  ("ELS", endpoint `https://app.ledhue.com/spiot/els/v1`) carrying a
-  seqAuth/clientAuth/serverAuth handshake vocabulary and encrypted session data.
-  Not present in UniLED; algorithm and message format unmapped. MEDIUM
-  confidence, static-analysis only.
+- App 3.3.2 contains `5833ff01..04-9b8b-5191-6142-22a4536ef123`, the PhyPlus SHB
+  OTA set (service, command, notify, data); not established on this hardware.
+- Separately, app 3.3.2 has strings for a connect-time auth handshake, encrypted
+  session data and `https://app.ledhue.com/spiot/els/v1`. Not present in UniLED;
+  GATT location, algorithm and message format unmapped. LOW confidence,
+  static-analysis only.
 - Dual-mode models (SP64xE) provision Wi-Fi via an ESP-style SoftAP at
   192.168.4.1 (2.4 GHz only), driven from the app's network-config flow.
 - Cloud relay: `https://app.ledhue.com/spiot` (app check-update, manuals, Alexa
@@ -74,14 +74,14 @@ manufacturer-data advertisement map to these models (table in the device spec).
 - Owned devices only. Legacy firmware accepts unbonded plaintext writes from any
   central in range — a privacy/annoyance consideration for the owner, not an
   attack surface to tool against.
-- The ELS channel suggests the vendor is moving to authenticated sessions on new
-  firmware; do not assume plaintext 0x53 writes keep working on future firmware —
+- The app's authentication strings suggest the vendor may be moving to
+  authenticated sessions on new firmware; do not assume plaintext 0x53 writes keep working on future firmware —
   capture before relying on it.
 - OTA: reference the vendor's public check-update endpoint only; never commit
   firmware binaries.
 
 ## Remaining experiments
-1) **ELS channel (highest priority)** — HCI snoop or blutter Dart decompile of a
+1) **Connect-time authentication (highest priority)** — HCI snoop or blutter Dart decompile of a
    first-pairing session on recent SP63xE/SP64xE firmware: handshake format,
    cipher, and whether plaintext 0x53 framing still works as a fallback (and in
    what order the app attempts the two).
@@ -89,8 +89,8 @@ manufacturer-data advertisement map to these models (table in the device spec).
    SP630E (everything here is community-sourced, not captured by us).
 3) Confirm the manufacturer-data discovery signal (`[model_id, 0x10]`) against a
    real advertisement; confirm whether local names follow the model number.
-4) Resolve the roles of `0000ff12/ff14/ff15` and of each `5833ff0x`
-   characteristic (write vs notify vs OTA).
+4) Resolve the roles of `0000ff12/ff14/ff15` and check whether any
+   SP6xxE exposes the `5833ff01` OTA service.
 5) Capture the firmware .bin URL returned by `/spiot/device/check-update` and
    document the OTA write flow.
 6) Document the SoftAP provisioning exchange (192.168.4.1) for SP64xE dual-mode

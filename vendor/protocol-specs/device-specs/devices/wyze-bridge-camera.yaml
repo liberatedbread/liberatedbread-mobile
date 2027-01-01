@@ -82,9 +82,19 @@ device:
     - model: "WVOD1"
       products: ["Wyze Cam Outdoor v1"]
       verification: "reported"
+      notes: >
+        Paired through a base station. When the cloud record marks a parent
+        device (main_device_dtls), the bridge authenticates with the parent's
+        secret and MAC (parent_device_enr, parent_device_mac) instead of the
+        camera's own. The choice follows that flag, not the model code.
     - model: "HL_WCO2"
       products: ["Wyze Cam Outdoor v2"]
       verification: "reported"
+      notes: >
+        Paired through a base station. When the cloud record marks a parent
+        device (main_device_dtls), the bridge authenticates with the parent's
+        secret and MAC (parent_device_enr, parent_device_mac) instead of the
+        camera's own. The choice follows that flag, not the model code.
     - model: "WYZEDB3"
       products: ["Wyze Cam Doorbell v1"]
       verification: "reported"
@@ -144,7 +154,7 @@ device:
           same account's email/password and developer API Key/ID, then consume
           streams on the bridge host. There is no account-free alternative.
         cloud:
-          provider: "Wyze cloud and Wyze developer API"
+          provider: "Wyze cloud and Wyze developer API. The pinned bridge logs in at auth-prod.api.wyze.com and reads the device list from api.wyzecam.com."
           local_alternative: >
             Partial only: LAN mode keeps the upstream media on the LAN when it
             succeeds, and every re-served endpoint is on the bridge host. Wyze
@@ -324,6 +334,42 @@ camera:
       auth: "WB_AUTH/WB_API or STREAM_AUTH; see protocol_details.bridge_authentication"
       notes: "Actual MediaMTX HLS playlist path on the bridge/NVR host."
 
+features:
+  - type: "firmware_update"
+    variants: ["WYZEC1-JZ", "WYZE_CAKP2JFUS", "WYZECP1_JEF"]
+    dfu:
+      mechanisms: ["custom"]
+      image:
+        signing: "unknown"
+        source: "public_url"
+        format: "ZIP holding one firmware binary: a legacy uImage named jz_fw. The Cam v3 binary ends with an unexplained 64-byte trailer."
+        notes: "Wyze links unauthenticated stock images from its release notes, https://support.wyze.com/hc/en-us/articles/360024852172-Release-Notes-Firmware. WYZE_CAKP2JFUS here means standalone Cam v3 only, not Floodlight v1."
+      enter:
+        how: "button"
+        notes: "microSD route: put the binary at the card root (demo.bin for Cam v2/Pan v1, demo_wcv3.bin for standalone Cam v3), hold Setup while applying power, and release at solid light blue (v2/Pan v1) or purple (v3). Wyze's articles give these steps for its RTSP and webcam images."
+      recovery:
+        interrupted: "unknown"
+        notes: "Wyze says Cam v2 firmware older than 4.9.5.115 can break newer cameras, and a Cam v3 taken back to 4.36.9.139 or below needs a factory reset."
+      verification: "reported"
+      notes: "The bridge itself does not update firmware. No camera was flashed by this project."
+  - type: "firmware_update"
+    variants: ["WYZEC1", "HL_CAM3P", "HL_CAM4", "HL_PAN2", "HL_PAN3", "WVOD1", "HL_WCO2"]
+    dfu:
+      mechanisms: ["unknown"]
+      image:
+        signing: "unknown"
+        source: "public_url"
+        format: "ZIP archives; the containers differ by model. Strings inside the images point to Ingenic T41 for Cam v4, a T31-class chip for Pan v3 and a T40-class chip for v3 Pro. These are image strings, not chip markings."
+        notes: "Wyze links unauthenticated stock images from its release notes, https://support.wyze.com/hc/en-us/articles/360024852172-Release-Notes-Firmware."
+      enter:
+        how: "unknown"
+        notes: "No microSD procedure for these models is established here. Do not assume the Cam v2/v3/Pan v1 filename, button or light sequence applies."
+      recovery:
+        interrupted: "unknown"
+        notes: "OpenIPC reports that Pan v3 has secure boot enabled and does not support it."
+      verification: "reported"
+      notes: "No camera was flashed by this project."
+
 protocol_details:
   source_revision: "bf893749b748f142199c9bce14fac44f8a661d6e"
   verification: "reported"
@@ -439,6 +485,7 @@ remaining_unknowns:
   - "No supported camera was streamed through the bridge by this project."
   - "The duration and failure mode of operation during an extended cloud outage are not established."
   - "Additional WebRTC/ICE and host/network behavior and per-model substream support remain unknown; the six NO_WEBRTC model exclusions are known, not unknown."
+  - "Whether any camera verifies a firmware signature, what an interrupted flash leaves behind, and how to load the published images on models other than Cam v2, Pan v1 and standalone Cam v3."
   - "Reset procedures for every non-v1/v2/v3/Pan-v1 bridge variant are deliberately not established here."
 
 helpful_urls:

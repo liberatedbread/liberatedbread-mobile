@@ -386,7 +386,7 @@ def _merge_parsed(device: WemoDevice, parsed: WemoDevice) -> None:
 def _fetch_description(device: WemoDevice, probe_ports: bool) -> None:
     """Fetch and parse the device description, updating *device* in place.
 
-    Tries the SSDP ``LOCATION`` URL first. Wemo ports move across 49152-49159
+    Tries the SSDP ``LOCATION`` URL first. Wemo ports move across 49151-49159
     after a power cycle, so when the advertised location is stale and
     *probe_ports* is set, the known port list is probed for ``/setup.xml``.
     """

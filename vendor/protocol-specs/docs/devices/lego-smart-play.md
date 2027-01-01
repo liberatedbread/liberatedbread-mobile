@@ -57,10 +57,10 @@ analysis found no register or notification that reports a tag.
 | Model Number | SMART Brick. Device Information reports manufacturer `LEGO`, model `Smart Brick`. It ships with a SMART Charger in the All-in-One sets (Star Wars 75421, 75423, 75427; Pokémon 72164, 72167) |
 | Chipset | EM Microelectronic EM9305 BLE 5.4 SoC running the Arm Cordio stack, plus a custom LEGO mixed-signal ASIC for the coils, sensors, LEDs and sound (upstream, from teardown photos) |
 | Radio | BLE only. It uses an LE random address that rotates often. The real MAC (OUI `9c:9a:c0`, LEGO System A/S) is in register `0x84` |
-| Power | Rechargeable battery. It charges wirelessly on the SMART Charger, which takes up to two bricks. The charger's LED shows red, yellow or green for the battery level |
+| Power | Rechargeable battery. It charges wirelessly on the SMART Charger, which takes up to two bricks. About 2 hours from low to full. The brick itself lights red, yellow or green for its battery level on, or as it is lifted off, the charger |
 | Buttons | None. The brick wakes when shaken (LEGO's getting-started page) |
 | Firmware seen | `2.29.2` in upstream's capture |
-| FCC ID | `NPI106929` ("Smart brick", LEGO System A/S, granted 2025-12-10). Our manuals pass found this grant on fccid.co. We could not re-fetch the page while writing this, so treat the ID as unconfirmed |
+| FCC ID | `NPI106929` ("Smart brick", LEGO System A/S, granted 2025-12-10). LEGO's building instructions 6643702 print this ID and IC `3072A-106929`. The grant's name and date come from fccid.co, a page we could not re-fetch |
 
 ## Initial Setup
 
@@ -128,8 +128,8 @@ app and LEGO's backend (ownership proof is signature-gated), not a BLE one.
 
 **Entering pairing mode**: here this means connectable mode, which is the
 [one rule](#initial-setup) above: start the brick on the charger. The brick
-shows no sign that it is connectable. The charger's LED shows the battery
-level.
+shows no sign that it is connectable. The red, yellow or green light it
+shows at the charger is its battery level.
 
 **Unpairing**: unknown. The stock WDX register set has a delete-bonds
 register (`0x07`), but nobody has shown that LEGO implements it. Forgetting
@@ -391,6 +391,7 @@ never interrupt an update in progress. The spec records this as a
   `wdxs_dc.c`, `wdxs_main.c`, `svc_wdxs.c`)
 - [x] Bluetooth SIG assigned numbers and the IEEE OUI registry
 - [x] LEGO's SMART Play web pages (archived copies)
+- [x] LEGO building instructions 6643702 (PDF)
 - [ ] A connection to a real brick started on the charger: handshake,
   `0x20` and `0x84` reads. **Still needed**
 - [ ] A capture showing whether the `03 02 …` frame recurs when connection
@@ -399,7 +400,8 @@ never interrupt an update in progress. The spec records this as a
 ## References
 
 - [LEGO: Tips for getting started with SMART Play sets (archived)](https://web.archive.org/web/20260406021009/https://www.lego.com/en-us/smart-play/getting-started).
-  LEGO publishes no PDF manual for the brick.
+  We found no standalone PDF manual for the brick. A set's building
+  instructions show how to wake it, check its battery and charge it.
 - [node-smartplay](https://github.com/nathankellenicki/node-smartplay):
   - [PROTOCOL.md](https://github.com/nathankellenicki/node-smartplay/blob/main/research/notes/PROTOCOL.md)
   - [FILE_TRANSFER.md](https://github.com/nathankellenicki/node-smartplay/blob/main/research/notes/FILE_TRANSFER.md)

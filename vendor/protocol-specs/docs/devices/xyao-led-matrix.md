@@ -2,7 +2,7 @@
 
 > **Status**: Research (not tested by this project)
 > **Protocol**: BLE
-> **Manufacturer**: Unknown; uses the XYAO LED app by Smadom
+> **Manufacturer**: Unconfirmed; likely GuangDong Xingyao Photoelectric Technology, which publishes the XYAO LED app
 > **Manufacturer Status**: Active (the app is still offered)
 
 ## Overview
@@ -32,8 +32,21 @@ time, so close the phone app first.
 2. Subscribe to AE02.
 3. Write your recorded handshake to AE01. A message starting `88 ff 00 05` means it worked.
 
-**Factory reset**: none is known. **Rebinding**: disconnect the old client and connect the
-new one.
+**Connection password**: the owner can set an optional 4-digit password in the vendor app, and
+setting it to `0000` clears it. The app will not connect with the wrong one. How it is sent is
+not known, and replaying a handshake has not been checked on a panel with a password set.
+
+**Factory reset**: switch the panel's power on and off 5 times, leaving it on for no more than
+10 seconds each time. The vendor app gives this for a forgotten password; we have not tried it.
+It restores factory settings and clears the password; what else it clears is not recorded.
+
+**Rebinding**: disconnect the old client and connect the new one.
+
+## Firmware updates
+
+The vendor app can update the panel over Bluetooth with the JieLi update library, using the same
+AE01 and AE02 characteristics as ordinary commands. The app warns that an interrupted update may
+leave the panel unable to start. The update packets and image format are not recorded here.
 
 ## Protocol summary
 
@@ -71,7 +84,9 @@ under `protocol_details.image_upload`.
 ## Open questions
 
 - How the handshake token is worked out, and whether one panel's handshake works on another.
-- Other panel sizes, firmware updates and who makes it.
+- How the connection password is sent, and whether it affects the handshake token.
+- The firmware image format, where images come from and which versions exist.
+- Other panel sizes, and whether the app's publisher also makes the panel.
 
 ## References
 

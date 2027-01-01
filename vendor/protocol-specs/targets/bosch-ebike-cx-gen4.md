@@ -2,8 +2,9 @@
 
 ## Target metadata
 - target_id: bosch-ebike-cx-gen4
-- app package_id(s): Bosch **eBike Flow** (consumer app); dealer diagnostic tooling is
-  separate and not publicly distributed. Package IDs not yet captured.
+- app package_id(s): Bosch **eBike Connect**, `com.bosch.ebike` (consumer app;
+  eBike Flow is for the newer smart system only); dealer diagnostic tooling is separate and
+  not publicly distributed.
 - device class: e-bike mid-drive motor, display and battery on a shared CAN bus
 - transport(s): CAN, 500 kbit/s
 - local-only viability: **low today, high value.** No BLE or serial link to scan; getting on

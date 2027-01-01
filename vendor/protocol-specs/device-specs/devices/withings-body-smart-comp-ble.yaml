@@ -368,6 +368,7 @@ protocol_details:
       STORED_MEASURE_META_EXTEND: 299
       FACTORY_STATE: 300
       APP_PROBE_OS_VERSION: 2344
+      STORED_MEASURE_DATA_POSITION: 2451
     probe:
       request: "PROBE with APP_PROBE {os:u8=1, app:u8=1, version:u32 BE} and APP_PROBE_OS_VERSION {value:u16 BE=34}. Use app version 202609240 for the BLE profile."
       challenge_reply: "Normal mode answers command 296 with PROBE_CHALLENGE {length-prefixed exact MAC string, length-prefixed 16-byte challenge}. Setup mode instead answers PROBE with PROBE_REPLY; do not read the store in that unauthenticated state."
@@ -402,8 +403,9 @@ protocol_details:
       stored_data:
         layout: "value:int32 BE | type:u16 BE | exponent:int16 BE (exactly 8 bytes)."
         scaling: "Decimal mathematical value = value * 10^exponent. Preserve decimal precision and the raw triple. Example 72345e-3 = 72.345 kg for type 1; 215e-1 = 21.5% for type 6."
-        extras: "META_EXTEND 299, position/algorithm parameters and unknown objects attach to the current record where documented; otherwise preserve their type/raw value without inventing a measurement."
+        extras: "META_EXTEND 299, position (2451, see data_position) and algorithm parameters and unknown objects attach to the current record where documented; otherwise preserve their type/raw value without inventing a measurement."
         meta_extend: "META_EXTEND 299 is one byte, an algorithm marker. On a Body+ it is reported as 0 for a weight-only reading and 3 when impedance was measured. On WBS13 the ESP32 reader saw 0 on every record, guest and full-composition alike, so it does not tell the two apart there; use the presence of composition types instead."
+        data_position: "Object 2451 is one unsigned byte, a body position, and belongs to the DATA object immediately before it. From static analysis of the vendor app, which reads 2 right arm, 3 left arm, 10 left leg, 11 right leg and 12 torso and defines no other value there; openwithings' probe tool also decodes it as a one-byte position. No report records which values WBS13 or WBS12 send. Keep the raw byte with its DATA triple."
       deduplication:
         group_key: "(time, attributed_user)"
         attributed_user: "First nonzero ID in the valid user_ids, or 0 for guest/unknown (empty or all-zero valid IDs). Retain user_ids and attrib for display/attribution; uid is not required as a stable identity key."
@@ -425,15 +427,15 @@ protocol_details:
         170: {name: "visceral_fat", unit: "dimensionless index"}
         226: {name: "basal_metabolic_rate", unit: "kcal", notes: "Unit spelling from the public implementation; not converted to kcal/day."}
         227: {name: "metabolic_age", unit: "years"}
-      unknown_types: "Preserve {raw_value, type, exponent} without a unit or friendly name. Types 177, 178, 189, 201, 202, 203 and 207 and TLV 2451 arrive from both models (two independent WBS13 reports and the WBS12 report). internal_types records what one firmware study says they are on WBS13; they stay unpublished either way."
+      unknown_types: "Preserve {raw_value, type, exponent} without a unit or friendly name. Types 177, 178, 189, 201, 202, 203 and 207 and TLV 2451 arrive from both models (two independent WBS13 reports and the WBS12 report). internal_types records what the types are reported to be on WBS13, and stored_data.data_position what 2451 is; keep all of them raw and unpublished either way."
       internal_types:
-        basis: "YourOwnWeigh's analysis of WBS13 stock firmware 1311, from the firmware's own measurement record and upload path. Not from a capture, not confirmed on WBS12, and not this project's work. The ESP32 reader independently saw values in the 370-500 range on 177, 178 and 189, which fits ohms."
+        basis: "YourOwnWeigh's analysis of WBS13 stock firmware 1311, from the firmware's own measurement record and upload path. Not from a capture, not confirmed on WBS12, and not this project's work. The frequency of each phase type (201-203) comes from static analysis of the vendor app's measurement table instead, which gives the magnitudes the same frequencies as the firmware study. The ESP32 reader independently saw values in the 370-500 range on 177, 178 and 189, which fits ohms."
         189: {name: "impedance_magnitude_6k25hz", unit: "ohm", exponent: 0}
         177: {name: "impedance_magnitude_50khz", unit: "ohm", exponent: 0}
         178: {name: "impedance_magnitude_250khz", unit: "ohm", exponent: 0, notes: "Uploaded but not used by the fat regression."}
-        201: {name: "impedance_phase", unit: "mrad", exponent: -3, notes: "201-203 are the three measured phases; which frequency each belongs to is not stated."}
-        202: {name: "impedance_phase", unit: "mrad", exponent: -3}
-        203: {name: "impedance_phase", unit: "mrad", exponent: -3}
+        201: {name: "impedance_phase_6k25hz", unit: "rad", exponent: -3, notes: "201-203 are the three measured phases. The raw integer is in milliradians, so value * 10^exponent is already radians; do not scale it again."}
+        202: {name: "impedance_phase_50khz", unit: "rad", exponent: -3}
+        203: {name: "impedance_phase_250khz", unit: "rad", exponent: -3}
         207: {name: "body_composition_status", unit: "flags", notes: "Combined status of the composition calculations; the firmware withholds composition outputs when bits 0x11 are set."}
         use: "Raw diagnostics only. They are inputs to the scale's own calculation, whose results it already sends as types 5, 8, 76, 77, 88, 170, 226 and 227; do not recompute composition from them or show them as health values. Body+ is reported to use a different set (16, 78, 79, 80, 86) for the same purpose, so the numbers do not carry across models."
       store: "SYNC_OK does not mark or remove anything: every session returns the whole store until something deletes it, which the vendor app does after uploading (action 2). Whoever reaches the scale first after a weigh-in gets the records, so a phone in range can empty the store before a local reader connects. Capacity is unmeasured on these models; a Body+ is reported to keep up to 16 weigh-ins. Do not rely on list order for 'latest': take the largest time."
@@ -532,7 +534,7 @@ protocol_details:
       request: "TLV 309 = account_id:u32 BE | kl:str, then TLV 310 = advertise_key:str, each str with its one-byte length. Both values come from the owner's association record, where the second sits beside kl."
       reply: "Echo."
       effect: "Stores the association key the scale will demand in every later challenge."
-      evidence: "openwithings on Body+, in a setup-mode session, to give a scale back its kl after a battery change wiped it. A BLE protocol study captured the same command in the vendor app's Body Smart setup. No independent client has sent it to a WBS13 or WBS12."
+      evidence: "openwithings on Body+, in a setup-mode session, to give a scale back its kl after a battery change wiped it. A BLE protocol study captured the same command in the vendor app's Body Smart setup. No independent client has sent it to a WBS13 or WBS12. openwithings' probe tool also has a path that writes an owner-chosen 32-character ASCII string as both kl and the advertise key, with an arbitrary account_id, on a reset scale. Its header says it was assembled without a scale and not checked on hardware, and no success is recorded on any model, so only restoring the existing kl has a success report."
       advanced: true
       advanced_reason: "Replaces the key every reader must prove knowledge of. Write anything other than the account's own kl and the vendor app and every other reader stop authenticating until it is put back. Keep the account's kl and advertise key before sending; recovery is this same command with those values, from a setup-mode session."
     scale_session:
@@ -553,7 +555,7 @@ protocol_details:
     not_layout_known:
       units: "Command 274 sets display units. Its only published layout is from a different product (a six-byte TLV 281: operation, status, category, unit code), and the vendor app sends it during sync. Not established for these scales."
       wifi_join: "Wi-Fi scan and credential commands exist and the vendor app uses them. No layout in the public work read here."
-      firmware: "Body Smart 1311 has a BLE firmware transfer (start 0x0401, acknowledgements 0x0402, completion 0x0403) that the study characterises and YourOwnWeigh uses to install its patched firmware. The transfer's data layout is not reproduced here; YourOwnWeigh is the working implementation and documents its two-slot recovery behaviour. A bad write can leave Bluetooth unusable and need a serial cable to recover."
+      firmware: "Body Smart 1311 has a BLE firmware transfer (start 0x0401, acknowledgements 0x0402, completion 0x0403) that the study characterises and YourOwnWeigh uses to install its patched firmware. The transfer's data layout is not reproduced here; YourOwnWeigh is the working implementation and documents its two-slot recovery behaviour. Its analysis of 1311 also finds a second, chunked transfer (0x0967 image information, 0x0968 chunk request) with a SHA-1 integrity check, which it does not use. The vendor app has an optional signed-update step ahead of the transfer (0x09C1 asks for a device random, 0x09C2 sends an Ed25519 signature and SHA-512) and skips it on a device that reports it unsupported; which models implement it is unknown. A bad write can leave Bluetooth unusable and need a serial cable to recover."
       factory_reset: "No message is known. The on-scale Reset menu is the documented way."
   entity_coverage: >
     No generic entities are declared. A WPP characteristic is a stateful
@@ -593,14 +595,16 @@ evidence:
     other products of the family. (5) openwithings, for Body+ WBS05 only:
     the clock, META_EXTEND, store size and battery-change behaviour quoted
     above are Body+ observations offered as the likely shape, not WBS13 or
-    WBS12 facts. Where two sources disagree the text says so in place.
+    WBS12 facts. (6) the vendor's Android app 8.5.0, by static analysis: the
+    frequency of phase types 201-203, the body position in TLV 2451 and the
+    optional signed-update step. Where two sources disagree the text says so in place.
   documentation_review: >
     The retained 100-page FCC exhibit for Withings Body Comp and Body Smart
     passed local PDF inspection in the source research. The separate vendor-
     hosted Body Smart guide also resolved as a PDF during this spec pass.
     Neither manual is evidence for WPP bytes.
   open_questions:
-    - "More WBS12 units/firmware, and whether WBS12's 177/178/189/201-203/207 mean what the WBS13 firmware study says. TLV 2451 is undecoded on both."
+    - "More WBS12 units/firmware, and whether WBS12's 177/178/189/201-203/207 mean what the WBS13 firmware study says. Which body positions either model sends in TLV 2451 is unrecorded."
     - "Wi-Fi mode: one ESP32 project reports a bonded WBS13 advertising after a weigh-in while still uploading over Wi-Fi; withings-local could only test an unbonded one, which did not. Needs a second scale, and any WBS12."
     - "Whether the WBS13 BLE address really changes on reboot, and whether that is why a battery change costs the bond. The ESP32 reader reports the rotation; withings-local reports re-pairing after a battery change; nobody has tied the two together."
     - "What a battery change costs beyond the bond. A Body+ is reported to forget kl and its users as well; on WBS13 only the lost pairing is reported."
@@ -635,7 +639,7 @@ evidence:
       description: "Owner-product reference for both products; returned HTTP 200 application/pdf in this pass."
 
 remaining_unknowns:
-  - "WBS12 coverage beyond one community scale and the meaning of its unresolved measurement types and TLV 2451."
+  - "WBS12 coverage beyond one community scale and the meaning of its unresolved measurement types. Which body positions WBS13 and WBS12 send in TLV 2451 is unrecorded."
   - "Exact firmware matrix for both models; firmware 1311 is an observed version, not a minimum or allowlist."
   - "Whether every WBS13 firmware accepts the reported non-deleting SYNC_OK behavior; never copy it to WBS12."
   - "Factory-reset retention of stored measurements and every battery-loss re-pairing case."

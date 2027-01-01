@@ -10,7 +10,8 @@ device:
     status: untested
     notes: >
       No HYDRAO unit was connected by this project. The GATT table comes from
-      static analysis of the vendor app (1.7.3); byte layouts come from three
+      static analysis of the vendor app (1.7.3), as do the history, control
+      and firmware-update layouts; the measurement layouts come from three
       public community sources that did drive hardware (the adizanni/hydrao
       Home Assistant integration, tested by its author on an Aloe; the
       kamaradclimber/hydrao-dump capture dissector; and a Jeedom BLEA device
@@ -47,6 +48,16 @@ device:
         needed for anything in this spec; it only added cloud history and
         sharing on top of the same GATT reads. Its maintainer is in
         liquidation.
+    - name: "Hydrao Eco"
+      package: "com.hydrao.offlineB2c"
+      role: "alternative"
+      platform: "android"
+      notes: >
+        A later, separate app. Version 0.7.3 (code 32) was inspected only for
+        its strings: it carries the advertised name HYDRAO_SHOWER, the 180f
+        service and most of the characteristic UUIDs below, including ca31
+        and ca32, which app 1.7.3 lacks. That shows which device it targets
+        and gives no byte layout.
   notes: >
     Turbine-powered BLE shower head: there is no battery, so the radio is only
     alive while water flows through it. It lights an LED ring whose colour
@@ -57,7 +68,10 @@ device:
 
     COMPANY STATUS: Smart & Blue SAS (SIREN 814 127 148, Grenoble commercial
     court) entered receivership on 2025-07-02 and was converted to judicial
-    liquidation on 2026-06-02. The app and cloud have no maintainer.
+    liquidation on 2026-06-02. A separate app, Hydrao Eco, was still being
+    released on 2026-05-26 (iOS 0.7.6), shortly before the liquidation order.
+    Who maintains it now, and whether it or the cloud has a future, is not
+    established.
 
     POWER / CONNECTION MODEL: open the tap and the head boots and advertises
     as HYDRAO_SHOWER; close it and the link drops within seconds. A client
@@ -95,7 +109,9 @@ device:
             The vendor app filters on the exact name HYDRAO_SHOWER; the Home
             Assistant integration and the Jeedom module both match the looser
             prefix HYDRAO, which this spec follows so sibling models are not
-            missed. Whether 0x180f appears in the advertisement (rather than
+            missed. Four firmware images shipped in the app (2016-2018) carry
+            HYDRAO_SHOWER behind AD type 0x09, so it is their Complete Local
+            Name. Whether 0x180f appears in the advertisement (rather than
             only in the GATT table) is not established, so do not require it
             in a scan filter. It is also deliberately absent from
             device.identification.service_uuids: 0x180f is the SIG Battery
@@ -146,12 +162,13 @@ device:
       confidence: "low"
       effect: >
         No physical reset is documented and the head has no buttons. The app's
-        attribute table contains two reset-related write characteristics (ca1f,
-        ca25) whose payloads and effect are unknown.
+        attribute table contains two reset-related write characteristics: ca1f, which
+        it writes only to restart the head into update mode, and ca25, which
+        it never writes and whose payload and effect are unknown.
       description: >
         No reset procedure is established. Do not write ca1f or ca25 looking
-        for one: they may clear the stored shower history or the calibration,
-        neither of which can be restored without the defunct app.
+        for one: whether either clears the stored shower history or the
+        calibration is not established, and no way to restore them is known.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -196,8 +213,9 @@ services:
     notes: >
       Vendor data service. Property sets are as declared in the app's
       attribute table unless a characteristic's notes say otherwise. ca31 is
-      referenced (unused) by the kamaradclimber client and is not in the app
-      table; it is left out here because nothing about it is established.
+      referenced (unused) by the kamaradclimber client and by the newer Hydrao
+      Eco app, and is not in app 1.7.3's table; it is left out here because
+      neither its role nor its layout is established.
     characteristics:
       - uuid: "0000ca1c-0000-1000-8000-00805f9b34fb"
         name: "Volumes"
@@ -208,6 +226,9 @@ services:
           gatttool read returned 6a 00 04 00 = 106 L over the last N showers,
           4 L this shower. The kamaradclimber MQTT script decodes only the low
           byte of each half, which is a bug above 255 L; read both bytes.
+          App 1.7.3 also accepts an older 2-byte value: it takes byte 1 alone
+          (uint8) as the total in litres and derives the current shower by
+          subtracting the previous total. Check the length before decoding.
           Notification support comes from the app table only; every public
           client polls.
         format:
@@ -233,7 +254,8 @@ services:
         notes: >
           4 bytes: current water temperature then the running average for this
           shower, both uint16 LE in half-degree steps (raw / 2 = °C). Not in
-          app 1.7.3's attribute table; read by UUID in the Home Assistant
+          app 1.7.3's attribute table, though the newer Hydrao Eco app lists
+          the UUID; read by UUID in the Home Assistant
           integration and ESPHome example, which were tested on an Aloe. The
           Wireshark dissector splits handle 0x001a into two uint16 fields and
           divides each by 100, but its author only called the first field
@@ -283,10 +305,9 @@ services:
         properties: ["read", "write"]
         notes: >
           16 bytes: four 4-byte entries, each [volume litres uint8][red][green]
-          [blue]. The layout and the write are reported from the Jeedom module
-          and forum, which addressed ATT handle 0x0020; that this handle is
-          ca1d is inferred (the app names ca1d its threshold characteristic and
-          no other characteristic has this shape). Public example:
+          [blue]. App 1.7.3 reads and writes ca1d with exactly this layout. The
+          Jeedom module and forum report the same layout and a working write
+          at ATT handle 0x0020. Public example:
           08 00 ff 00 10 00 00 ff 18 ff 00 ff 20 ff 00 00 = 8 L green, 16 L
           blue, 24 L magenta, 32 L red. Always read-modify-write the full 16
           bytes; the community client never wrote a partial value. Whether
@@ -359,7 +380,9 @@ services:
           ASCII date code, e.g. 32 30 31 38 31 31 31 38 = "20181118". Read on
           handle 0x000e in the community captures. Placed in this service by
           the app's attribute table rather than in a Device Information
-          service.
+          service. The four firmware images shipped in the app each contain
+          their own date code (20160126, 20160920, 20170201, 20180413) in this
+          form.
         format:
           - offset: 0
             length: 8
@@ -370,8 +393,8 @@ services:
         name: "Hardware Version"
         properties: ["read"]
         notes: >
-          uint16 LE; 08 00 = 8 on Aloe units. The community read it on handle
-          0x0032; the pairing with ca24 is inferred from the app's role name.
+          uint16 LE; 08 00 = 8 on Aloe units. The app decodes ca24 this way;
+          the community read the same value on handle 0x0032.
         format:
           - offset: 0
             length: 2
@@ -385,8 +408,8 @@ services:
         notes: >
           12 bytes rendered by the community as three little-endian 32-bit
           words in hex joined by hyphens (each 4-byte group byte-reversed).
-          The vendor app's cloud keyed the unit by this value. Read on handle
-          0x0010 in the community captures; the pairing with ca28 is inferred.
+          The vendor app renders ca28 the same way and its cloud keyed the
+          unit by this value. Read on handle 0x0010 in the community captures.
         format:
           - offset: 0
             length: 12
@@ -396,85 +419,167 @@ services:
       - uuid: "0000ca27-0000-1000-8000-00805f9b34fb"
         name: "Turbine Voltage"
         properties: ["read"]
-        notes: "Named for the turbine (generator) voltage in the app; encoding and scale unknown."
+        notes: "Named for the turbine (generator) voltage in the app; encoding and scale unknown; app 1.7.3 never reads it."
       - uuid: "0000ca30-0000-1000-8000-00805f9b34fb"
         name: "Calibration"
         properties: ["read", "write"]
         notes: >
-          Flow-meter calibration per the app's role name. Format unknown. Do
-          not write it: a wrong value silently corrupts every volume reading
-          and there is no vendor tool left to restore it.
+          Flow-meter calibration per the app's role name. The app writes a
+          uint16 LE, always 1180 (9c 04), and only when ca24 reads hardware
+          version 5. The unit and the factory values of other versions are
+          unknown. Do not write it: a wrong value silently corrupts every
+          volume reading and no way to restore it is established.
       - uuid: "0000ca21-0000-1000-8000-00805f9b34fb"
         name: "History Index Range"
         properties: ["read"]
-        notes: "Oldest and newest stored-shower index per the app's role name; encoding unknown."
+        notes: >
+          4 bytes: index of the oldest then of the newest stored shower, both
+          uint16 LE, as the app parses them. Not exercised on hardware.
+        format:
+          - offset: 0
+            length: 2
+            name: "oldest_shower_index"
+            type: "uint16"
+            endianness: "little"
+          - offset: 2
+            length: 2
+            name: "newest_shower_index"
+            type: "uint16"
+            endianness: "little"
       - uuid: "0000ca22-0000-1000-8000-00805f9b34fb"
         name: "History Request"
         properties: ["write"]
-        notes: "Selects which stored shower ca23 returns, per the app's role name; payload unknown."
+        notes: >
+          Selects which stored shower ca23 returns: the app writes the index
+          as 2 bytes, uint16 LE (index 300 = 2c 01), and reads ca23 once the
+          write completes. No command is declared because nobody has
+          replayed it.
       - uuid: "0000ca23-0000-1000-8000-00805f9b34fb"
         name: "History Record"
         properties: ["read"]
-        notes: "One stored shower record; layout unknown. See remaining_unknowns."
+        notes: >
+          The stored shower selected through ca22: its index, then its volume
+          in litres, both uint16 LE. Compare the index with the one requested;
+          on a mismatch the app reads ca23 again, then repeats the ca22
+          request once, then skips that index. The app parses only these first
+          4 bytes, so a longer record would carry fields nobody has decoded.
+          Not exercised on hardware.
+        format:
+          - offset: 0
+            length: 2
+            name: "shower_index"
+            type: "uint16"
+            endianness: "little"
+          - offset: 2
+            length: 2
+            name: "shower_volume"
+            type: "uint16"
+            endianness: "little"
+            unit: "L"
       - uuid: "0000ca20-0000-1000-8000-00805f9b34fb"
         name: "End Shower"
         properties: ["write"]
-        notes: "The app's 'shower finished' signal; payload and effect unknown. Not needed to read data."
+        notes: >
+          The app's 'shower finished' signal, written as one byte 01. What the
+          head does on receiving it was not observed. Not needed to read data.
       - uuid: "0000ca1e-0000-1000-8000-00805f9b34fb"
         name: "Firmware Update Request"
-        properties: ["write"]
+        properties: ["read", "write"]
         notes: >
-          The app writes here to ask the head to enter its OTA mode (it then
-          advertises as OTAServiceMgr). Payload unknown. Part of the update
-          path, not a control.
+          The app reads this characteristic, then writes one byte 00 to ask
+          for OTA mode, and on success writes one byte 00 to ca1f. The head
+          then advertises as OTAServiceMgr. Part of the update path, not a
+          control.
       - uuid: "0000ca1f-0000-1000-8000-00805f9b34fb"
         name: "Reset Request"
         properties: ["write"]
-        notes: "Reset-related per the app's role name; payload and what it clears are unknown. Do not probe."
+        notes: >
+          The app writes one byte 00 here only after the ca1e update request,
+          then disconnects and scans again, so it acts as a restart. Whether
+          it also clears anything is unknown. Do not probe.
       - uuid: "0000ca25-0000-1000-8000-00805f9b34fb"
         name: "Reset"
         properties: ["write"]
-        notes: "Second reset-related characteristic in the app table; payload and effect unknown. Do not probe."
+        notes: "Second reset-related characteristic in the app table, never written by app 1.7.3; payload and effect unknown. Do not probe."
 
   - uuid: "8a97f7c0-8506-11e3-baa7-0800200c9a66"
-    name: "OTA Update Service (CSR uEnergy family)"
+    name: "OTA Update Service"
     notes: >
-      Firmware-update path, listed read-only. The same UUID family appears in
-      emazinglights-spectra, where it is attributed to the Qualcomm CSR101x
-      OTA service (MEDIUM). Characteristics and roles below are from the
-      app's attribute table; no update was exercised.
+      Firmware-update path, listed read-only. The same UUIDs appear in
+      emazinglights-spectra, whose CSR attribution an earlier version of this
+      spec borrowed. It does not fit here: the images the app sends over this
+      service are Arm Cortex-M applications, not CSR uEnergy ones. Where the
+      OTA stack comes from is not established. Roles and layouts below are
+      from the app; no update was exercised.
     characteristics:
       - uuid: "122e8cc0-8508-11e3-baa7-0800200c9a66"
         name: "OTA Current Image"
         properties: ["read"]
-        notes: "App-declared properties; unverified."
+        notes: >
+          8 bytes: lower then upper bound of the flash range free for the
+          image, both uint32 LE addresses. App-declared; unverified.
+        format:
+          - offset: 0
+            length: 4
+            name: "flash_lower_bound"
+            type: "uint32"
+            endianness: "little"
+          - offset: 4
+            length: 4
+            name: "flash_upper_bound"
+            type: "uint32"
+            endianness: "little"
       - uuid: "210f99f0-8508-11e3-baa7-0800200c9a66"
         name: "OTA New Image"
-        properties: ["write"]
-        notes: "App-declared properties; unverified."
+        properties: ["read", "write"]
+        notes: >
+          9-byte image header: [03][image size uint32 LE][base address uint32
+          LE]. For the 19588-byte 20160126 image at 0x08003000 that is
+          03 84 4c 00 00 00 30 00 08. The app reads the characteristic back
+          after writing it, then enables notifications on 2bdc5760.
+          App-declared; unverified.
       - uuid: "2691aa80-8508-11e3-baa7-0800200c9a66"
         name: "OTA New Image Transfer Unit"
         properties: ["write"]
-        notes: "Image data blocks. App-declared properties; unverified."
+        notes: >
+          One 20-byte block per write: [XOR of the other 19 bytes][16 image
+          bytes][01][block index uint16 LE, from 0]. A short final block is
+          padded with 00. App-declared; unverified.
       - uuid: "2bdc5760-8508-11e3-baa7-0800200c9a66"
         name: "OTA Expected Transfer Unit"
         properties: ["notify"]
-        notes: "Flow control for the block stream. App-declared properties; unverified."
+        notes: >
+          Flow control for the block stream; the app looks at the first 4
+          bytes. All zero starts the transfer at block 0. Otherwise the byte
+          at offset 2 is a status: 0f checksum error, 3c flash verify failure,
+          ff flash write failure, f0 sequence error. The app resends the same
+          block on any of these and sends the next block on any other value.
+          The meaning of the other bytes is not established. App-declared;
+          unverified.
 
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["csr_ota"]
+      mechanisms: ["vendor_ble"]
       transport: "ble"
       image:
         signing: "unknown"
-        source: "vendor_cloud"
-        notes: "Images were delivered through the vendor app; with the company liquidated, no image source is known to remain."
+        source: "bundled_in_app"
+        format: "Intel HEX, Cortex-M application linked at 0x08003000"
+        notes: >
+          Four images ship inside app 1.7.3: 20160126, 20160920, 20170201 and
+          20180413 (hashes under evidence). The app's updater sends only
+          20160126 and treats any revision from that date on as up to date;
+          the other three are not referenced. Which model or hardware version
+          each fits is not established. The later revisions reported by the
+          community (20181118, 20200403, 20210427) are not bundled. The app
+          sends no signature; whether the bootloader checks one is unknown.
       enter:
         how: "unknown"
         notes: >
-          The app writes to ca1e to ask the head to switch to OTA mode, but
-          the payload is unknown, so no entry command is declared.
+          The app reads ca1e, writes one byte 00 to it, then writes one byte
+          00 to ca1f, disconnects and scans for the update-mode name. Nobody
+          has replayed this, so no entry command is declared.
       dfu_mode:
         local_names: ["OTAServiceMgr"]
         notes: "Name from the vendor app's scanner filter. A head showing this name is mid-update, not a new device."
@@ -484,8 +589,13 @@ features:
         notes: "Power is lost whenever the water stops, so an interrupted update is a realistic hazard; behaviour afterwards is unknown."
       verification: "reported"
       notes: >
-        Mechanism rests on the UUID-family attribution shared with
-        emazinglights-spectra (MEDIUM). Nothing here was exercised.
+        A block protocol over the OTA service, read from the app: read the
+        flash bounds (122e8cc0), write the image header (210f99f0), enable
+        notifications (2bdc5760), then send 20-byte blocks (2691aa80); the
+        layouts are in each characteristic's notes. The bundled images start
+        with Arm Cortex-M vector tables, which rules out the CSR uEnergy
+        mechanism this spec named earlier. The stack's origin is not
+        established. Nothing here was exercised.
 
 entities:
   - platform: "sensor"
@@ -541,15 +651,17 @@ protocol_details:
     notes: >
       ATT handles seen in public captures and gatttool reads (Aloe units,
       firmware 2018-2021). Handles are not guaranteed stable across firmware;
-      resolve by UUID where the UUID is known.
+      resolve by UUID where the UUID is known. A reported uuid_link means the
+      app's layout for that UUID matches what the community read at the
+      handle; no GATT enumeration has tied the two directly.
     entries:
       - { handle: "0x000e", role: "firmware_revision", uuid: "00002a26-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
-      - { handle: "0x0010", role: "device_id", uuid: "0000ca28-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
+      - { handle: "0x0010", role: "device_id", uuid: "0000ca28-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
       - { handle: "0x0012", role: "volumes", uuid: "0000ca1c-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
       - { handle: "0x001a", role: "temperature", uuid: "0000ca32-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
       - { handle: "0x001e", role: "water_flow", uuid: null, uuid_link: "unknown" }
-      - { handle: "0x0020", role: "led_thresholds", uuid: "0000ca1d-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
-      - { handle: "0x0032", role: "hardware_version", uuid: "0000ca24-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
+      - { handle: "0x0020", role: "led_thresholds", uuid: "0000ca1d-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
+      - { handle: "0x0032", role: "hardware_version", uuid: "0000ca24-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
   water_flow_candidate:
     verification: "hypothesis"
     handle: "0x001e"
@@ -639,17 +751,19 @@ protocol_details:
       evidence: "Invented bytes, rendered per the community rule; identifies no unit"
       verification: "hypothesis"
   excluded_surfaces:
-    - "History download (ca21/ca22/ca23): record format unknown"
-    - "Calibration (ca30), reset (ca1f/ca25) and end-of-shower (ca20) writes"
-    - "Firmware update (ca1e and the OTA service)"
+    - "History download (ca21/ca22/ca23): layouts are reported from the app, but no command is declared until someone replays it"
+    - "Calibration (ca30), reset (ca1f/ca25) and end-of-shower (ca20) writes: known payloads are in the characteristic notes only"
+    - "Firmware update (ca1e and the OTA service): sequence described, no command declared"
     - "The HYDRAO Connect gateway and the vendor cloud REST API"
 
 evidence:
   app_static_analysis: >
     The HYDRAO Android app 1.7.3 was analysed statically for its GATT
-    attribute table, advertising-name filters and the role of each
-    characteristic. No byte layouts beyond names and properties were taken
-    from it.
+    attribute table, advertising-name filters, the role of each
+    characteristic, and the layouts it parses or writes: volumes, thresholds,
+    hardware version, device id, history, end-of-shower, calibration and the
+    firmware-update framing. The four firmware images it ships were examined
+    without running them.
   documentation_review: >
     Reviewed on 2026-12-06: adizanni/hydrao (README with ESPHome example,
     integration parser, manifest), kamaradclimber/hydrao-dump (README, MQTT
@@ -661,7 +775,22 @@ evidence:
       artifact: "com.smartandblue.hydrao 1.7.3"
       sha256: "6c74dc2cb623e5aa45fe8db7b37591d274a453e362f4c312322d0a15140a97c3"
       obtained_via: "Third-party APK mirror (APKPure via apkeep), 2026-08"
-      description: "GATT attribute table, name filters HYDRAO_SHOWER / OTAServiceMgr."
+      description: "GATT attribute table, name filters HYDRAO_SHOWER / OTAServiceMgr, history and update framing."
+    - type: "static_analysis"
+      artifact: "Firmware images 20160126, 20160920, 20170201 and 20180413 (Intel HEX)"
+      obtained_via: "Shipped as assets inside com.smartandblue.hydrao 1.7.3"
+      description: >
+        Each is an Arm Cortex-M application at 0x08003000 containing its own
+        date code and the complete local name HYDRAO_SHOWER. SHA-256:
+        20160126 b4a18adf9c70019bcf6dadcb3eb0e759cecc82235a12c3c8628df26d3e559b2d;
+        20160920 dd9cf040ec04ee97bd967291b7740c27aeb0aa7812d69488a7236e916c366282;
+        20170201 cedbd0d4791defab855a4107803c1d0ac1053d66c0cd9791cf8182fd3b34cd6f;
+        20180413 2582227bc3f4c97e605db93ea5ec88f1e2a3d7a9ae15fe79af4d94f2fe3a23f4.
+        The images are not in this repository.
+    - type: "static_analysis"
+      artifact: "com.hydrao.offlineB2c 0.7.3 (Hydrao Eco)"
+      sha256: "850d3b14ae13f7fd883a98a1a743a3180def338b880286498b50ee6f2c60c663"
+      description: "Manifest and library strings only: HYDRAO_SHOWER, 180f, ca31 and ca32 among others."
     - type: "public_implementation"
       artifact: "adizanni/hydrao (Home Assistant custom integration, parser 0.5.3)"
       url: "https://github.com/adizanni/hydrao"
@@ -679,21 +808,23 @@ evidence:
       url: "https://www.societe.com/societe/smart-and-blue-814127148.html"
       description: "Receivership 2025-07-02, liquidation 2026-06-02."
   open_questions: >
-    History record layout; payloads of ca1e/ca1f/ca20/ca25; ca27 and ca30
-    encodings; flow characteristic UUID; duration counter wrap; threshold
+    Whether history records carry more than index and volume; device-side
+    effects of ca1f and ca20; the ca25 payload; ca27 encoding and ca30 unit;
+    origin of the OTA stack; flow characteristic UUID; duration counter wrap; threshold
     persistence and ordering rules; behaviour of First and older models.
 
 remaining_unknowns:
-  - "History: the encodings of ca21 (index range), the ca22 request and the ca23 record are unknown. No public client downloads history; a capture of the app syncing after several showers is needed."
-  - "Handle-to-UUID mapping for thresholds (0x0020→ca1d), temperature (0x001a→ca32), hardware version (0x0032→ca24) and device id (0x0010→ca28) is inferred. One GATT enumeration of a live unit would settle all four."
-  - "Water flow: the dissector's handle 0x001e (uint16 LE / 100 L/min) has no established UUID; ca31 is a guess."
-  - "ca32 is absent from app 1.7.3's table, so it was added by firmware the app did not model or enumerated generically; whether First-generation firmware has it is unknown."
+  - "History: the ca21 range, ca22 request and ca23 index/volume layouts come from the app alone. Whether ca23 carries more than 4 bytes, and whether the exchange works as described on current firmware, needs a capture or a live read."
+  - "Handle-to-UUID mapping: temperature (0x001a→ca32) is inferred; thresholds (0x0020→ca1d), hardware version (0x0032→ca24) and device id (0x0010→ca28) rest on matching layouts. One GATT enumeration of a live unit would settle all four."
+  - "Water flow: the dissector's handle 0x001e (uint16 LE / 100 L/min) has no established UUID; ca31 is a guess. The newer Hydrao Eco app references ca31, but its role there was not analysed."
+  - "ca32 is absent from app 1.7.3's table but listed by the newer Hydrao Eco app, so later firmware probably added it; whether First-generation firmware has it is unknown."
   - "Shower duration: whether ca26 is wall time or turbine rotations at a nominal rate, and what happens after 65535 ticks (~21.8 min)."
   - "Threshold writes: whether volumes must be ascending, whether the value survives power loss, and whether the head validates colours."
-  - "Payloads and effects of ca1e (OTA request), ca1f and ca25 (reset), ca20 (end shower); encodings of ca27 (turbine voltage) and ca30 (calibration)."
+  - "What the head does on ca20 (end shower) and ca1f (restart), and whether ca1f clears anything; the ca25 (reset) payload and effect; the ca27 (turbine voltage) encoding; the ca30 (calibration) unit and per-version values."
+  - "Firmware update: where the OTA stack comes from, whether the bootloader verifies images, and which models each bundled image fits."
   - "Rolling-total window N: where it is configured (app-side only, or a characteristic) and its default."
   - "Whether 0x180f is advertised, the BLE address type, and whether a second central can connect concurrently."
-  - "Whether anything was sold in the liquidation (brand, app, cloud) that could resume support."
+  - "Whether anything was sold in the liquidation (brand, app, cloud) that could resume support, and who now stands behind the Hydrao Eco app."
 
 helpful_urls:
   - title: "HYDRAO Aloe quick start guide (ManualsLib)"

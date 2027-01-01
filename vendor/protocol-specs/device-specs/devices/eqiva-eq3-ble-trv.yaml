@@ -5,6 +5,10 @@
 # Sources (all public; clean-room — derived facts only):
 #   - Heckie75/eQ-3-radiator-thermostat — the byte-level API markdown.
 #   - rytilahti/python-eq3bt (MIT) — the GATT characteristic UUIDs + pairing.
+#   - Static analysis of the vendor Android app de.eq3.ble.android 1.5.4 and
+#     the valve firmware bundled in it — service UUIDs, remaining commands,
+#     passkey pairing, firmware update.
+#   - The vendor's CC-RT-BLE, CC-RT-BLE-EQ and CC-RT-M-BLE-EQ manuals.
 
 device:
   name: "eQ-3 Eqiva Bluetooth Radiator Thermostat (CC-RT-BLE)"
@@ -16,41 +20,59 @@ device:
       Not driven against hardware by this project. The command/response byte
       tables are from Heckie75/eQ-3-radiator-thermostat; the GATT write/notify
       characteristic UUIDs and the FW-1.20+ pairing note are from
-      rytilahti/python-eq3bt.
+      rytilahti/python-eq3bt. The service UUIDs, passkey pairing, preset,
+      offset, window-open, schedule and vacation layouts, and the firmware
+      update are from static analysis of the vendor Android app
+      de.eq3.ble.android 1.5.4 and the valve firmware bundled in it.
   protocol: "ble"
   category: "climate"
   notes: >
     The Eqiva eQ-3 Bluetooth radiator valve (CC-RT-BLE) is a hugely common
     European smart TRV. It has no radio but BLE, so control is entirely local:
     commands are written to a vendor GATT characteristic and status arrives on a
-    notify characteristic. Firmware 1.20+ may require a one-time BLE pairing
-    (hold the wheel until "Pair" shows).
+    notify characteristic. Newer firmware may require a one-time BLE pairing
+    (hold the wheel until "PAIR" shows, then enter the 6-digit code from the
+    valve's display on the phone). The vendor's manuals also use the model
+    names CC-RT-BLE-EQ and CC-RT-M-BLE-EQ; the M variant advertises as
+    "CC-RT-M-BLE".
 
-    GATT: write commands to characteristic 3fa4585a-ce4a-3bad-db4b-b8df8179ea09
+    GATT: in service 3e135142-654f-9090-134a-a6ff5bb77046, write commands to
+    characteristic 3fa4585a-ce4a-3bad-db4b-b8df8179ea09
     (handle 0x0411); status notifications on d0e8434d-cd29-0996-af41-6c90f4e0eb2a
     (handle 0x0421). The product name "CC-RT-BLE" is at handle 0x0321, vendor
     "eq-3" at handle 0x0311.
 
     COMMANDS (first byte = opcode):
-      00                        read serial
+      00                        system info: serial, main firmware version
       03 yy mm dd hh mm ss      request status + sync clock
-      40 00 / 40 40 / 40 a3     mode: auto / manual / vacation
+      40 00 / 40 40             mode: auto / manual
+      40 <0x80|temp*2> <day> <yy> <half-hours> <month>
+                                vacation until that date and time
       41 <target*2>             set target temperature (value = °C × 2)
       43 / 44                   comfort preset / eco preset
       45 01 / 45 00             boost on / boost off
       80 01 / 80 00             lock / unlock the buttons
-      11 ...                    configure comfort/eco presets
+      11 <comfort*2> <eco*2>    configure the presets (comfort first)
       13 <(offset+3.5)*2>       set temperature-sensor offset
-      14 <temp>                 window-open detection config
+      14 <temp*2> <minutes/5>   window-open temperature and duration
+      10 <day> <14 bytes>       write a day's schedule
       20 <day 00-06>            read a day's schedule (00=Sat..06=Fri)
       f0                        factory reset
     Temperatures throughout are one byte = °C × 2 (decode as byte / 2).
+    A bare "40 a3", listed elsewhere as the vacation command, is only the first
+    two bytes of that frame (0x80 | 17.5 °C × 2); the end date must follow.
 
-    STATUS NOTIFICATION (zero-based offsets): byte 0 is 0x02, byte 1 is 0x01,
-    byte 2 is the mode bitfield (manual 0x01, vacation 0x02, boost 0x04, ...),
+    A schedule (written with 10, returned in a 21 frame) is up to 7 pairs of
+    <temp*2> <end time in 10-minute units from midnight>. The last used pair
+    ends at 144 (24:00); on a write the unused pairs are zero.
+
+    STATUS NOTIFICATION (zero-based offsets): byte 0 is 0x02, the low nibble of
+    byte 1 is 1, byte 2 is the mode bitfield (manual 0x01, vacation 0x02,
+    boost 0x04, ...),
     byte 3 is valve %, byte 4 is 0x04 and byte 5 is target temp (value/2 °C).
-    Bytes 6-9 carry optional vacation data and bytes 10-14 optional
-    comfort/eco/window config; older firmware or inactive vacation mode can
+    Bytes 6-9 carry optional vacation data and bytes 10-14 the optional
+    window-open, comfort, eco and offset settings (layout in the notify
+    characteristic's notes); older firmware or inactive vacation mode can
     shorten the frame. The source document presents these as one-based bytes
     1-15; the structured characteristic format below uses zero-based offsets.
 
@@ -65,10 +87,13 @@ device:
         covers: "The full byte-level command/response tables and the status notification layout."
     notes: >
       No vendor API; the protocol was reverse-engineered. Heckie75 documents the
-      byte tables and python-eq3bt (bleak/bluepy/gattlib) implements them.
+      byte tables and python-eq3bt (bleak/bluepy/gattlib) implements them. The
+      rest comes from static analysis of the vendor Android app
+      de.eq3.ble.android 1.5.4 and its bundled valve firmware.
 
   identification:
-    local_name_prefix: "CC-RT-BLE"
+    local_name_prefixes: ["CC-RT-BLE", "CC-RT-M-BLE"]
+    service_uuids: ["3e135142-654f-9090-134a-a6ff5bb77046"]
 
   discovery:
     methods:
@@ -76,10 +101,18 @@ device:
         ble:
           local_name:
             match: "prefix"
-            value: "CC-RT-BLE"
+            values: ["CC-RT-BLE", "CC-RT-M-BLE"]
+          service_uuids: ["3e135142-654f-9090-134a-a6ff5bb77046"]
         notes: >
           The device advertises with the product name at GATT handle 0x0321
-          reading "CC-RT-BLE"; scan by that name prefix.
+          reading "CC-RT-BLE" or, on the M variant, "CC-RT-M-BLE". The vendor
+          app filters its scan on the service UUID and accepts exactly those
+          two names. It also reads the serial from the advertisement while
+          teaching in: AD type 0xFF holding one non-zero marker byte, then 10
+          ASCII characters of which the first three are letters. Whether the
+          serial is advertised at other times is unknown. The two bytes where a
+          company ID would sit are that marker and the first serial letter, so
+          do not match on a company ID.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -89,23 +122,31 @@ device:
     required: false
     confidence: "high"
     notes: >
-      Nothing to provision beyond an optional one-time BLE pairing on firmware
-      1.20+ (hold the wheel until the device shows "Pair"). Older firmware
-      connects without bonding. High confidence: two independent implementations
+      Nothing to provision beyond an optional one-time BLE pairing on newer
+      firmware (python-eq3bt says 1.20+): hold the wheel until the device shows
+      "PAIR", then enter the 6-digit code it displays. Older firmware needs no
+      code. Bluetooth can be switched off on the valve, and then nothing finds
+      it: hold Mode/Menu for at least 3 seconds, select "bLE" with the wheel and
+      set it to "On". High confidence: two independent implementations
       (Heckie75 docs + python-eq3bt) agree on the GATT surface.
     methods:
       - type: "ble_direct"
         verified: false
         description: >
-          Scan for the "CC-RT-BLE" name, connect, subscribe to the notify
-          characteristic, and write commands to the command characteristic.
-          Pair first (hold the wheel until "Pair") on firmware 1.20+.
+          Scan for the "CC-RT-BLE" or "CC-RT-M-BLE" name, connect, subscribe to
+          the notify characteristic, and write commands to the command
+          characteristic. On newer firmware pair first: hold the wheel until
+          "PAIR", then enter the 6-digit code the valve shows.
         ble:
           pairing_required: false
+          pin_source: "Device screen (6 digits); newer firmware only."
         steps:
-          - action: "Scan for CC-RT-BLE and connect."
+          - action: "Scan for CC-RT-BLE or CC-RT-M-BLE and connect."
             actor: "client"
-          - action: "On firmware 1.20+, pair (hold the thermostat wheel until 'Pair' appears)."
+          - action: "On newer firmware, hold the thermostat wheel until 'PAIR' appears."
+            actor: "user"
+            expect: "The display then shows a 6-digit code."
+          - action: "Enter the 6-digit code from the valve's display on the phone when it asks. Older firmware has no code; skip this."
             actor: "user"
           - action: "Subscribe to the notify characteristic, then send 03 yy mm dd hh mm ss to sync the clock and read status."
             actor: "client"
@@ -124,6 +165,19 @@ device:
             - action: "Write 0xf0 to the command characteristic."
               actor: "client"
               expect: "The thermostat returns to factory defaults."
+        - name: "Restore factory settings from the valve's menu (rES)"
+          verified: false
+          basis: "The vendor's CC-RT-BLE, CC-RT-BLE-EQ and CC-RT-M-BLE-EQ operating manuals, section 13.2.7; not replayed by this project."
+          steps:
+            - action: "Hold the Mode/Menu button for at least 3 seconds."
+              actor: "user"
+              expect: "The setup menu opens, showing \"Pro\"."
+            - action: "Turn the wheel to \"rES\" and press the wheel briefly."
+              actor: "user"
+              expect: "The display shows \"COnF\"."
+            - action: "Press the wheel briefly again to confirm."
+              actor: "user"
+              expect: "All settings are lost and the factory defaults return."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -137,14 +191,25 @@ device:
         - "Schedule, comfort/eco presets, sensor offset"
       issued_to_client: []
       notes: >
-        Standard BLE pairing on newer firmware; no application-layer credential.
-        There is no Wi-Fi.
+        Standard BLE passkey pairing on newer firmware, with a 6-digit code the
+        valve displays; older firmware uses no code. No application-layer
+        credential. There is no Wi-Fi.
 
   pairing:
-    required: false
-    confidence: "medium"
-    security_mode: "just_works"
+    required: "unknown"
+    confidence: "low"
+    security_mode: "passkey_entry"
     bonding: "optional"
+    pin:
+      source: "device_screen"
+      length: 6
+      notes: >
+        Shown on the valve after the wheel is held to "PAIR", and typed on the
+        phone. Newer firmware only; older valves bond without a code. On those
+        the vendor app asks for a 4-digit code of its own, computed from the
+        advertised serial (ASCII bytes s0..s9) as the digits (s3^s7)%10,
+        (s4^s8)%10, (s5^s9)%10, ((s0-0x41)^(s6-0x30))%10. The app checks it
+        locally and never sends it, so other clients can ignore it.
     exclusivity:
       single_connection: true
       single_bond: false
@@ -154,37 +219,51 @@ device:
         adding a controller does not cost the household its phone app.
     enter_pairing_mode:
       required: true
-      indicator: "The valve's display shows \"Pair\"."
+      indicator: "The valve's display shows \"PAIR\", then a 6-digit code."
       notes: >
-        Firmware 1.20+ only. Older firmware connects with no pairing step at
+        Newer firmware only (1.20+ per python-eq3bt). Older firmware connects with no pairing step at
         all, so a client must handle both and should not treat a valve that
         never asks as a failure.
       procedures:
-        - name: "Hold the valve wheel until the display shows \"Pair\""
+        - name: "Hold the valve wheel until the display shows \"PAIR\""
           glyph: "generic/hold-button.svg"
           verified: false
           basis: >
             rytilahti/python-eq3bt, which documents the firmware 1.20+ pairing
-            requirement alongside the GATT characteristic UUIDs used here. Not
+            requirement alongside the GATT characteristic UUIDs used here, and
+            the vendor app's own instructions for the 6-digit code. Not
             replayed against a valve.
           power_state: "on"
-          indicator: "Display shows \"Pair\"."
+          indicator: "Display shows \"PAIR\", then a 6-digit code."
           steps:
             - action: "Hold the wheel on the valve head."
               actor: "user"
-            - action: "Release when the display shows \"Pair\", then connect."
+            - action: "Release when the display shows \"PAIR\", then connect."
+              actor: "user"
+              expect: "The display shows a 6-digit code."
+            - action: "Enter the 6-digit code on the phone."
               actor: "user"
     notes: >
-      A firmware split rather than a device property: everything below 1.20
-      connects and is controlled with no pairing whatsoever, and 1.20+ may ask
-      for a one-time pairing first. The link-layer key, where one exists, is
+      These values describe newer firmware, where pairing uses the displayed
+      passkey but nothing shows whether control is refused without it. Older
+      firmware does not require pairing, and a phone that bonds anyway does so
+      without a code. A firmware split rather than a device property: per python-eq3bt,
+      everything below 1.20 connects and is controlled with no pairing
+      whatsoever, and 1.20+ may ask for a one-time pairing first. The vendor app
+      decides by the Bluetooth chip's own version instead, read from
+      characteristic 347f7608-2e2d-47eb-913b-75d4edc4de3b (service
+      9e5d1e47-5c13-43a0-8635-82ad38a1386f; byte 2 major, byte 3 minor): below
+      4.4 it asks the phone to bond without a code, and from 4.4 it expects the
+      6-digit passkey. How chip version 4.4 relates to firmware 1.20 is unknown,
+      as is whether any firmware refuses control without a bond. The link-layer key, where one exists, is
       the only thing stored — the schedule, presets and sensor offset are
       device configuration and survive any pairing change.
 services:
-  - uuid: "3fa4585a-ce4a-3bad-db4b-b8df8179ea09"
-    name: "eQ-3 command characteristic"
+  - uuid: "3e135142-654f-9090-134a-a6ff5bb77046"
+    name: "eQ-3 thermostat service"
     notes: >
-      Write commands here (handle 0x0411). Status notifications come back on
+      Write commands to 3fa4585a-ce4a-3bad-db4b-b8df8179ea09 (handle 0x0411),
+      which is a characteristic of this service, not a service itself. Status notifications come back on
       d0e8434d-cd29-0996-af41-6c90f4e0eb2a (handle 0x0421). Temperatures are
       one byte = °C × 2.
     characteristics:
@@ -265,6 +344,120 @@ services:
             encoding: "bytes"
             verification: "reported"
             value: [0x80, 0x00]
+          activate_comfort:
+            description: "Switch to the stored comfort temperature: 43."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x43]
+          activate_eco:
+            description: "Switch to the stored eco (reduced) temperature: 44."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x44]
+          set_presets:
+            description: "Store both preset temperatures: 11 <comfort*2> <eco*2>. Comfort comes first (e.g. 21.0 / 17.0 °C -> 11 2a 22)."
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x11, "{comfort_raw}", "{eco_raw}"]
+            parameters:
+              comfort_raw:
+                type: "uint8"
+                min: 10
+                max: 59
+                description: "Comfort temperature, °C × 2 (5.0-29.5 °C)."
+              eco_raw:
+                type: "uint8"
+                min: 10
+                max: 59
+                description: "Eco temperature, °C × 2 (5.0-29.5 °C)."
+          set_temperature_offset:
+            description: "Set the temperature-sensor offset: 13 <offset*2 + 7> (e.g. -2.0 °C -> 13 03)."
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x13, "{raw}"]
+            parameters:
+              raw:
+                type: "uint8"
+                min: 0
+                max: 14
+                description: "Offset in °C × 2, plus 7: 0 is -3.5 °C, 7 is no offset, 14 is +3.5 °C."
+          set_window_open:
+            description: "Configure the open-window function: 14 <temp*2> <minutes/5> (e.g. 12.0 °C for 15 minutes -> 14 18 03)."
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x14, "{temperature_raw}", "{duration_raw}"]
+            parameters:
+              temperature_raw:
+                type: "uint8"
+                min: 10
+                max: 59
+                description: "Temperature held while a window is open, °C × 2 (5.0-29.5 °C)."
+              duration_raw:
+                type: "uint8"
+                min: 0
+                max: 12
+                description: "Duration in units of 5 minutes (0-60 minutes); 0 disables the function."
+          set_vacation:
+            description: >
+              Hold a temperature until a date and time: 40 <0x80 | temp*2>
+              <day of month> <year - 2000> <half-hours since midnight> <month>.
+              Example: 17.5 °C until 2026-12-31 14:30 is 40 a3 1f 1a 1d 0c.
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x40, "{temperature_raw}", "{day}", "{year}", "{half_hours}", "{month}"]
+            parameters:
+              temperature_raw:
+                type: "uint8"
+                min: 138
+                max: 187
+                description: "0x80 plus °C × 2 (5.0-29.5 °C), e.g. 17.5 °C -> 0x80 + 35 = 163."
+              day:
+                type: "uint8"
+                min: 1
+                max: 31
+                description: "End day of the month."
+              year:
+                type: "uint8"
+                min: 0
+                max: 99
+                description: "End year minus 2000."
+              half_hours:
+                type: "uint8"
+                min: 0
+                max: 47
+                description: "End time in half-hours since midnight: hour × 2, plus 1 for half past."
+              month:
+                type: "uint8"
+                min: 1
+                max: 12
+                description: "End month."
+          read_schedule:
+            description: "Read one day's schedule: 20 <day>. The reply is a 21 frame on the notify characteristic."
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x20, "{day}"]
+            parameters:
+              day:
+                type: "uint8"
+                min: 0
+                max: 6
+                description: "0 = Saturday, 1 = Sunday, 2 = Monday ... 6 = Friday."
+          read_system_info:
+            description: "Read system information: 00. The reply is a 01 frame on the notify characteristic; its byte 1 is the main firmware version."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x00]
+          factory_reset:
+            description: "Restore factory defaults: f0."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0xF0]
+            advanced: true
+            advanced_reason: >
+              Erases the schedule, presets, offset and all other settings, with
+              no undo. Read each day's schedule and note the presets first so
+              you can enter them again; the valve may also need to be paired
+              again.
       - uuid: "d0e8434d-cd29-0996-af41-6c90f4e0eb2a"
         name: "Status notify"
         properties: ["notify"]
@@ -273,6 +466,25 @@ services:
           bytes 1-6 when using one-based labels: mode is byte 3 there and
           target temperature byte 6. Vacation and preset bytes are optional by
           firmware/mode and are not included in the always-present prefix.
+
+
+          Several frame families share this characteristic. Check byte 0, and
+          for 02 also the low nibble of byte 1, before decoding with the format
+          below:
+          01 = system info, byte 1 the main firmware version;
+          02 with low nibble 1 = status;
+          02 with low nibble 2 = schedule write accepted, byte 2 the day;
+          04 = the valve asks for the time, answer with sync_and_status (03 ...);
+          21 <day> <pairs> = schedule, in <temp*2> <end time / 10 min> pairs;
+          a0 / a1 = firmware update replies (see features).
+
+
+          When a status frame is longer than 11 bytes the vendor app also reads:
+          6 = vacation end day, 7 = year - 2000, 8 = half-hours since midnight,
+          9 = month; 10 = window-open temperature × 2; 11 low nibble =
+          window-open duration in 5-minute units; 12 = comfort × 2; 13 = eco × 2;
+          14 low nibble = offset, as (n - 7) / 2 °C. It masks each temperature,
+          including byte 5, with 0x3f before halving.
         format:
           - offset: 0
             length: 1
@@ -285,7 +497,7 @@ services:
             name: "status_marker"
             type: "uint8"
             role: "framing"
-            notes: "0x01 for device status."
+            notes: "Low nibble 1 for device status. Low nibble 2 is a schedule-write acknowledgement, which this format does not describe."
           - offset: 2
             length: 1
             name: "mode"
@@ -309,6 +521,68 @@ services:
             scale: 0.5
             unit: "temperature_c"
             notes: "Raw half-degrees Celsius; special values raw 9=off and raw 60=on."
+  - uuid: "9e5d1e47-5c13-43a0-8635-82ad38a1386f"
+    name: "Bluetooth chip update service"
+    notes: >
+      Part of the firmware-update path (see features). Only the version read
+      below is useful to an ordinary client.
+    characteristics:
+      - uuid: "347f7608-2e2d-47eb-913b-75d4edc4de3b"
+        name: "Bluetooth chip version"
+        properties: ["read"]
+        notes: >
+          At least 4 bytes; the meaning of bytes 0 and 1 is not established. The
+          vendor app uses passkey pairing from version 4.4 and code-less bonding
+          below it. From the app and its bundled firmware, not read off a valve.
+        format:
+          - offset: 2
+            length: 1
+            name: "chip_version_major"
+            type: "uint8"
+          - offset: 3
+            length: 1
+            name: "chip_version_minor"
+            type: "uint8"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "bundled_in_app"
+        notes: >
+          The app carries two images for each of the two hardware types (told
+          apart by advertised name): main firmware, offered below version 148,
+          and Bluetooth chip firmware, offered below 4.6. No signature step is
+          visible on the client side; whether the valve checks one is unknown.
+      enter:
+        how: "unknown"
+        notes: >
+          Main firmware starts with a0 on the ordinary command characteristic;
+          whether the valve then reboots into a bootloader is not established.
+          The bytes are described in notes and deliberately not declared as a
+          command, because an update has not been run by this project.
+      services: ["9e5d1e47-5c13-43a0-8635-82ad38a1386f"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        From static analysis of the vendor app, not run against a valve.
+        Main firmware travels over the ordinary command and notify
+        characteristics. Write a0; the valve replies a0 11. Each frame of the
+        image is then sent as 16-byte writes a1 <seq> <14 bytes>, zero-padded,
+        with seq starting at 0 in every frame. Replies: a1 11 <seq> acknowledges
+        that packet (it is the packet just sent, not the next one wanted), a1 22
+        asks for the next frame, a1 33 asks for the current frame again, a1 44
+        means done.
+        The Bluetooth chip image uses the update service: control
+        e3dd50bf-f7a7-4e99-838e-570a086c666b (write, notify) and data
+        92e86c7a-d961-4091-b74f-2409e72efe36. Control writes are 01 <image size,
+        uint16 little-endian>, then 02, then the image in data writes of up to
+        20 bytes, then 03 <CRC-32 of the image, uint32 little-endian>. The app
+        tells the user to pair the valve again afterwards.
 
 entities:
   - platform: "climate"
@@ -329,9 +603,11 @@ helpful_urls:
     url: "https://www.eq-3.com/downloads/download/eqiva/bda/CC-RT-M-BLE-EQ_UM_E_eqiva_180508.pdf"
     kind: "manual"
     description: >
-      English manual from eQ-3's own download server, for the CC-RT-M-BLE-EQ. Covers the wheel-hold that this spec's firmware 1.20+ pairing procedure uses.
+      English manual from eQ-3's own download server, for the CC-RT-M-BLE-EQ. Covers installation, the
+      Bluetooth on/off menu (bLE) and the menu factory reset (rES). It does not
+      describe the wheel-hold pairing.
   - title: "eQ-3 CC-RT-N operating manual"
     url: "https://www.manualslib.com/manual/947780/Eq-3-Cc-Rt-N.html"
     kind: "manual"
     description: >
-      A sibling model's manual, useful where the CC-RT-BLE's own is only available in German.
+      Manual for a sibling model, the CC-RT-N.

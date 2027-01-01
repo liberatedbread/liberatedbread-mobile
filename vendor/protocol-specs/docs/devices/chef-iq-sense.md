@@ -7,14 +7,16 @@
 
 ## Overview
 
-Smart thermometer hub (CQ60) with wireless probes. Uses BLE for probe communication and Wi-Fi provisioning; Wi-Fi connects to AWS IoT cloud via MQTT. The Android app is React Native with Hermes bytecode (v96), decompiled via `hermes-dec` to extract full protocol logic. Five BLE UUID families support thermometer probes, system configuration, Wi-Fi provisioning, user identity, and OTA firmware updates. Temperatures are IEEE 754 single-precision floats; the app applies **no unit conversion** in the BLE decode path, so the wire unit is whatever the writable Temperature Unit characteristic (`9C6FFFC0`) is set to.
+Smart thermometer hub (CQ60) with wireless probes. Uses BLE for probe communication and Wi-Fi provisioning; Wi-Fi connects to AWS IoT cloud via MQTT. The Android app is React Native with Hermes bytecode (v96), decompiled via `hermes-dec` to extract full protocol logic. Five BLE UUID families support thermometer probes, system configuration, Wi-Fi provisioning, user identity, and file transfer. Temperatures are IEEE 754 single-precision floats; the app applies **no unit conversion** in the BLE decode path, so the wire unit is whatever the writable Temperature Unit characteristic (`9C6FFFC0`) is set to.
 
 ## Hardware
 
 | Property | Value |
 |----------|-------|
-| Models | CQ60 hub (HVIN `CQ60-3B-HUB`, "CHEF HUB3-V2"); probes CQ60-QPR-01/02/03 ("CHEF PROBE-V2") and newer CQ60-PRC-01/02/03/04 |
-| Chipset | ESP32-WROVER-E |
+| Hub models | V1: `CQ60-1-HUB`; V2: `CQ60-1B-HUB`, `CQ60-2B-HUB`, `CQ60-3B-HUB` ("CHEF HUB3-V2"); V3: `CQ60-1C-HUB` to `CQ60-4C-HUB` and `CQ60-1D-HUB` to `CQ60-4D-HUB`. The digit is the hub's form, not its probe limit |
+| Probe models | CQ60-PR-01 to -05 (first generation), CQ60-QPR-01/02/03 ("CHEF PROBE-V2") and newer CQ60-PRC-01/02/03/04 |
+| Chipset | ESP32-WROVER-E (module manual: ESP32-D0WD-V3 core, 8 MB PSRAM) |
+| Power | Rechargeable hub, charged over USB |
 | Radio | BLE + Wi-Fi |
 | FCC ID | Hub: 2AC7Z-ESP32WROVERE (Espressif modular approval); probes: 2A2YP-CQ60QPROBE (earlier v1 grant 2A2YP-CQ60PROBE; ISED IC 27740-CQ60QPROBE) |
 | Components | TS5A3159 analog switches, TCA9534 I2C port expander, NS4168 speaker |
@@ -63,6 +65,10 @@ simultaneous hub/oven monitoring. The iQ Cooker accepts a Sense probe except
 - **Device name**: exactly `"CQ60"` (scan uses `exactAdvertisingName` filter)
 - **Scan mode**: LOW_LATENCY (mode 2), 5-second window, 2000ms delay between cycles
 - **Manufacturer data**: AD type `0xFF`, manufacturer ID `0x05CD`
+- **Hub payload** (from the app's parser, not checked on hardware; offsets after
+  the company ID): `[0:4]` ASCII model code, `[4:20]` device id, `[20]` flags
+  (bit 0 registered, 1 onboarding, 2 pairing disabled, 3 deferred-Wi-Fi
+  onboarding). The spec lists the model codes.
 
 ### BLE Services Overview
 
@@ -72,7 +78,7 @@ simultaneous hub/oven monitoring. The iQ Cooker accepts a Sense probe except
 | B (`9C6F`) | `9c6f00fc-0420-41c1-bd98-7a015c45dc5a` | System/Config |
 | C (`8A71`) | `8a7100fe-babe-b7ae-074f-86d0c0b50089` | Wi-Fi Provisioning |
 | D (`6AC4`) | `6ac400fb-5bc3-4e99-acb8-f85d442b9ae4` | User/Identity |
-| E (`F640`) | `f64000fd-6f49-4b5b-9bf8-76b3775d4d01` | FTP/File Transfer (OTA) |
+| E (`F640`) | `f64000fd-6f49-4b5b-9bf8-76b3775d4d01` | FTP/File Transfer |
 
 ### Family A: Thermometer/Probe (`048A`)
 
@@ -120,7 +126,7 @@ simultaneous hub/oven monitoring. The iQ Cooker accepts a Sense probe except
 
 | UUID | Name | Properties | Data Type |
 |------|------|------------|-----------|
-| `9C6FF050` | Cloud Status | read, notify | SignedInt32 |
+| `9C6FF050` | Cloud Status | read, notify | SignedInt32 (the app reads > 0 as connected, <= 0 as not) |
 | `9C6FF051` | Battery Status | read, notify | UnsignedChar (0 = discharging, 1 = charging) |
 | `9C6FF052` | Battery Level | read, notify | SignedInt16 (raw value is the level, 0-100 %) |
 | `9C6FF054` | Mute | read, write, notify | Boolean |
@@ -181,7 +187,11 @@ All Family C characteristics are UTF-8 strings carrying JSON. To join a network 
 | `6AC4FFB1` | Cognito ID | read, write |
 | `6AC4FFB2` | Notification Key | read, write |
 
-### Family E: FTP/OTA (`F640`)
+### Family E: FTP/File Transfer (`F640`)
+
+The app uses this service for the hub's configuration and server-certificate
+files, and warns that its configuration transfer is followed by a factory reset.
+It is not shown to carry firmware.
 
 | UUID | Name | Properties |
 |------|------|------------|
@@ -196,7 +206,7 @@ All Family C characteristics are UTF-8 strings carrying JSON. To join a network 
 | 1 | FileReadStart | Begin reading a file from device |
 | 2 | FileReadTransfer | Continue reading file data |
 | 3 | FileReadEnd | Complete file read |
-| 4 | FileWriteStart | Begin writing a file (OTA) |
+| 4 | FileWriteStart | Begin writing a file |
 | 5 | FileWriteTransfer | Continue writing file data |
 | 6 | FileWriteEnd | Complete file write |
 
@@ -311,7 +321,7 @@ Probe data notifications (`048AF000`) use a Tag-Length-Value binary encoding. Ea
 | GraphQL | `https://graph.chefiq.com/graphql` |
 | IoT MQTT | `iot.chefiq.com` (mqttv3) |
 | Media | `https://media.chefiq.com`; service APIs `https://{service}-api.chefiq.com/v1`; deep links `link.chefiq.com` |
-| Firmware update check | `GET /check-for-updates` on the REST API with `x-api-key` header (key embedded in the app) and query params `model_number`, `manifest_version`, `generation`, `hw_version`, `esp_version`, `msp_version`; the OTA image URL is then pushed to the hub over MQTT (`ota` config key, `ota_server_url`) |
+| Firmware update check | `GET /check-for-updates` on the REST API with `x-api-key` header (key embedded in the app) and query params `model_number`, `manifest_version`, `generation`, `hw_version`, `esp_version`, `msp_version`; the app then publishes the V2 cloud command `ota-update` with the chosen update manifest, and the hub is inferred to download the image itself |
 | Auth | AWS Cognito User Pools (`us-east-1`) |
 | Cognito Pool | `us-east-1:f95270e2-a024-41dc-bf5e-2d5df159f259` (public client-side identity-pool id, not a secret; present in both the Hermes bundle and the APK's `res/values/strings.xml`) |
 | Certificate pinning | None |

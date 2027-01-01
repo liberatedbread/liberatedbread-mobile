@@ -26,22 +26,28 @@ The machine-readable spec is
 from the stated rules.
 
 !!! note "Out of scope: the Wi-Fi path"
-    Cync Wi-Fi ("Direct Connect") products also have the BLE radio and join
-    the same mesh, and that BLE side **is** covered here. Their Wi-Fi path is
-    not covered. It talks TLS to the Cync cloud, and replacing it locally
-    needs a LAN server that impersonates the cloud and a DNS override (see
-    [cync-lan](https://github.com/baudneo/cync-lan)). That needs its own
-    spec.
+    The older Cync Wi-Fi ("Direct Connect") products pair a Telink radio with
+    a Wi-Fi chip, and that BLE side **is** covered here. Newer single-chip
+    Wi-Fi products may not be: the vendor app marks nearly all of them as
+    Bluetooth SIG mesh, and nobody has established whether they join the
+    Telink mesh.
+
+    The Wi-Fi path is not covered. It talks TLS to the Cync cloud (the vendor
+    app is configured with `cm.gelighting.com`, TCP port 23779), and replacing
+    it locally needs a LAN server that impersonates the cloud and a DNS
+    override (see [cync-lan](https://github.com/baudneo/cync-lan)). That needs
+    its own spec.
 
 ## Hardware
 
 | Property | Value |
 |----------|-------|
-| Models | C by GE / Cync Bluetooth bulbs (soft white, tunable white, full colour), plugs, in-wall switches; Cync Wi-Fi products on their BLE side |
-| Chipset | Telink (OUI `A4:C1:38` seen on bulbs; not on every node) |
+| Models | C by GE / Cync Bluetooth bulbs (soft white, tunable white, full colour), plugs, in-wall switches; older two-chip Cync Wi-Fi products on their BLE side |
+| Chipset | As the vendor app declares it, not a teardown. Bluetooth-only: Telink TLSR8269 or TLSR8258. Two-chip Wi-Fi: one of those plus Realtek RTL8711AM, RTL8710BX or RTL8720. Newer single-chip Wi-Fi: Realtek RTL8720CM or ESP32-C3. C-Reach and Sol: Telink TLSR8267 plus MediaTek MT7688AN |
+| Address prefix | `A4:C1:38` (Telink) seen on bulbs; not on every node |
 | Radio | BLE 4.x, Telink proprietary mesh |
 | Category | `light` |
-| Companion app | Cync (`com.ge.cbyge`), formerly C by GE |
+| Companion app | Cync (Android `com.ge.cbyge`, iOS `com.ge.cbyge1`), formerly C by GE |
 
 ## Initial Setup
 
@@ -272,11 +278,29 @@ colour-temperature, RGB, group and broadcast commands, and one decrypted
 
 ## Firmware update
 
-The Cync app pushes firmware, and no source describes how. The Telink mesh
-service has an OTA characteristic, `…1913`. The AwoX client writes images to
-it, but nobody has shown that Cync uses it. The spec marks the mechanism,
-signing and entry as unknown. A control client must never write `…1913` or
-send opcode `0xc6`.
+This comes from a static reading of the Cync Android app. No update was run
+or captured here.
+
+For Bluetooth-only products, the app logs in to the node and writes the image
+to `…1913` without response, while the node keeps running:
+
+| Packet | Bytes |
+|---|---|
+| Data | index (uint16 little-endian, from 0), 16 image bytes, CRC-16 (little-endian) |
+| End | index = number of data packets, no data, CRC-16 |
+
+The CRC covers everything before it (reflected polynomial `0xa001`, initial
+value `0xffff`). A short last chunk is padded with `00`; the AwoX client uses
+the same framing but pads with `ff`. Wi-Fi products are updated another way,
+which is not described here.
+
+The app gets the image address, size and MD5 from Cync's cloud. The reply has
+no signature field, and the app checks only the size of the download. Whether
+the node checks more is unknown.
+
+A control client must never write `…1913` or send opcode `0xc6`. No stock image
+is available to restore a node, and no replacement firmware is known to work on
+any Cync board.
 
 ## Sources
 
@@ -294,8 +318,8 @@ All facts were derived from these sources. No code was copied.
   notification MAC check, set-mesh records and OTA packets.
 - [vpaeder/telinkpp](https://github.com/vpaeder/telinkpp) (GPL-3.0, facts
   only): service UUID, group and connected-node addressing, generic opcodes.
-- Cync Android app 6.20.0.54634, static reading: advertisement layout and
-  default login.
+- Cync Android app 6.20.0.54634, static reading: advertisement layout,
+  default login, chips per device type and firmware packets.
 - [Cync factory reset instructions](https://cyncsupport.gelighting.com/factory-reset-your-device).
 
 ## Open questions
@@ -306,5 +330,7 @@ All facts were derived from these sources. No code was copied.
 - What Cync's group ids are, and whether `0xffff` and `0x0000` behave as they
   do on generic Telink meshes.
 - Whether a reset bulb takes the app's default login.
-- How firmware is delivered.
+- Whether a node verifies a firmware image beyond the packet CRC, and what it
+  does after an interrupted transfer.
+- Whether the newer single-chip Wi-Fi products join or relay the Telink mesh.
 - Which opcodes sensors, fans, multi-element switches and scenes use.

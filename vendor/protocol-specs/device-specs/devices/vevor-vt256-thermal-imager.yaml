@@ -20,26 +20,33 @@ device:
   type: "thermal-imager"
   transport: "tcp"
   notes: >
-    The Vevor VT256 is a rebadge of the Hti-Xintai HT-W01 phone thermal
-    imager (256x192 VOx microbolometer, <=25 Hz, -20..550 C, with a 640x480
-    visible camera and picture-in-picture fusion). The rebadge chain is
-    documented in the research dossier: Vevor's own product page QR decodes
-    to Hti's app-download page, Vevor's FAQ tells buyers to search for the
-    "W01" app and says the phone connects over Wi-Fi, and the Vevor-branded
-    manual (covering YXP160 / YXP256 / VT256) is titled "VEVOR HT-W01", and
-    the app it points at is Hti's own — htimeter is Xintai.
+    WARNING - a unit labelled VT256 probably does not speak this protocol.
+    This spec describes the Hti-Xintai HT-W01, a Wi-Fi phone thermal imager
+    (256x192 VOx microbolometer, <=25 Hz, -20..550 C, with a 640x480 visible
+    camera and picture-in-picture fusion), and its "W01" companion app. The
+    vendor manual for the YXP160 / YXP256 / VT256 describes something else: a
+    module that plugs into the phone's USB Type-C port (or Lightning, VT256
+    only), needs OTG enabled on Android, and has no Wi-Fi. Its feature set
+    does not match the W01 app either (different temperature ranges, Kelvin,
+    temperature alarms, watermarks), and the W01 app contains no USB camera
+    support. If your imager has a plug on it, this is not its spec.
+
+    Correction: earlier versions of this spec called the VT256 a rebadge of
+    the HT-W01, on the strength of an app QR code on a Vevor product page.
+    That page names its product as model HT-203U with a Type-C interface, and
+    the QR leads to the OEM's general app list, not to the W01 app. It shows
+    that Vevor resells Hti hardware, not that the VT256 is an HT-W01; which
+    OEM model the VT256 really is has not been established. That a
+    Vevor-branded Wi-Fi unit exists at all rests only on Vevor's support FAQ
+    and retailer or manual-site listings read during research, with no saved
+    document or hardware behind it.
 
     Do NOT conflate this with the Infiray/Xinfrared P2 Pro family (Topdon
     TC001 et al.), despite the identical 256x192 headline spec: the P2 Pro is
     a USB UVC device with a vendor command channel and has mature FOSS
     drivers; the HT-W01 is a Wi-Fi access point streaming RTSP H.264 plus a
     proprietary TCP command channel and UDP thermal-data channel. None of the
-    P2 Pro tooling applies. One Vevor US marketing page describes a "Type-C
-    plug + 8-pin adapter, plug and play" model, which conflicts with the
-    Wi-Fi design; all VT256-branded manual evidence points to the Wi-Fi
-    HT-W01, and the USB-C wording is treated here as sloppy marketplace copy
-    (Hti separately sells USB UVC modules such as the HT-203U). Residual
-    ambiguity flagged.
+    P2 Pro tooling applies to the HT-W01.
 
     Network topology is unusual for this registry and drives everything
     below: the CAMERA is the Wi-Fi access point (SSID HT-W01-*, WPA
@@ -51,8 +58,8 @@ device:
     reverse_engineered: true
     notes: >
       Nothing is published. All protocol facts come from static analysis of
-      the OEM's "W01" companion app (the one Vevor's own product page links
-      via QR). Derived facts only; no vendor text reproduced.
+      the OEM's "W01" companion app, taken from the OEM's own download
+      page. Derived facts only; no vendor text reproduced.
 
   identification:
     ssid_prefix: "HT-W01-"
@@ -82,12 +89,15 @@ device:
 
   setup:
     required: false
-    confidence: "medium"
+    confidence: "low"
     notes: >
       No provisioning exists: the camera never joins another network. "Setup"
-      is the client joining the camera's own access point, per the
-      Vevor-branded HT-W01 manual and Vevor's support FAQ (Wi-Fi connection,
-      SSID HT-W01-*, passphrase 12345678). Not replayed by this project.
+      is the client joining the camera's own access point. The SSID prefix
+      HT-W01-* and the passphrase 12345678 come from web listings and Vevor's
+      support FAQ and are unverified: neither was found in the companion app,
+      and the YXP160 / YXP256 / VT256 manual mentions no Wi-Fi at all. The
+      fixed address 192.168.1.10 is from the app. Not replayed by this
+      project.
     methods:
       - type: "none"
         verified: false
@@ -118,9 +128,8 @@ device:
         emissivity, distance, image adjustments, Wi-Fi channel), and a
         RestartDevice ACTION (0x02) which reboots the camera. Whether
         ResetConfig also restores the AP SSID/passphrase, and whether any
-        hardware-button reset exists on the VT256 body, is unknown — the
-        manual text available to this research did not yield a button
-        procedure.
+        hardware-button reset exists on the HT-W01 body, is unknown — no
+        HT-W01 manual was available to this research.
       procedures:
         - name: "Software config reset over the command channel"
           steps:
@@ -144,8 +153,8 @@ device:
       stored_on_device: []
       issued_to_client: []
       notes: >
-        The camera's own AP passphrase is the published constant 12345678,
-        shared by every unit — there is no per-device secret and nothing is
+        The camera's own AP passphrase is reported in web listings as the
+        constant 12345678 on every unit (unverified) — there is no per-device secret and nothing is
         provisioned. The command channel, RTSP stream and UDP thermal channel
         are all unauthenticated: anyone joined to the camera's AP has full
         control. Treat physical radio range as the entire access control
@@ -179,24 +188,22 @@ device:
   variants:
     - model: "VT256"
       name: "Vevor VT256 Thermal Imager"
-      identification:
-        ssid_prefix: "HT-W01-"
       characteristics:
-        - "Vevor-branded rebadge; product-page QR resolves to Hti's app page, FAQ names the 'W01' app."
+        - "USB module per the vendor manual (Type-C for Android, Lightning for iOS; 256x192); this protocol is not expected to apply. See device.notes."
     - model: "HT-W01"
       name: "Hti-Xintai HT-W01 Wi-Fi Thermal Imaging Camera"
       identification:
         ssid_prefix: "HT-W01-"
       characteristics:
-        - "The OEM original the VT256 rebadges; same companion app, same Wi-Fi AP design."
+        - "The model this protocol belongs to: Wi-Fi access point in the camera, driven by the OEM's 'W01' companion app."
     - model: "YXP256"
       name: "Vevor YXP256 (manual family)"
       characteristics:
-        - "Covered by the same Vevor HT-W01 manual (YXP160 / YXP256 / VT256) per device.report and manuals.plus listings; expected identical protocol, unverified."
+        - "USB Type-C module per the vendor manual (Android only; 256x192); this protocol is not expected to apply."
     - model: "YXP160"
       name: "Vevor YXP160 (manual family)"
       characteristics:
-        - "Same manual family as YXP256; 160-class detector variant, protocol expected identical, unverified."
+        - "USB Type-C module per the vendor manual (Android only; 160x120); this protocol is not expected to apply."
 
 protocol_handler: "ht_w01_command"
 
@@ -227,9 +234,12 @@ protocol_details:
         notes: >
           Raw thermal image frames and temperature frames. The app binds locally
           on UDP 8090 with a 49163-byte receive buffer. Frame delimiting is by
-          marker pairs (see udp_thermal_stream); the per-pixel element size and
-          datagram packing were not fully recovered (49152 = 256x192 pixels is
-          suggestive of one byte per pixel plus framing, unverified).
+          marker pairs; each 256x192 frame is two bytes per pixel, split
+          across two 49163-byte datagrams (see udp_thermal_stream for the
+          layout and the temperature conversion). On opening the socket the
+          app sends the 23 ASCII bytes "Android Client Prepared", with no
+          terminator, to port 8888; whether the camera needs it before it
+          streams is unknown, so send it.
     framing: >
       Fixed 25-byte overhead per frame: [0xFB][length:4 LE][cmdType:1]
       [reserved:17][dataUnit:N][CRC16:2]. Byte 0 is the magic 0xFB. Bytes 1-4
@@ -245,6 +255,13 @@ protocol_details:
       the app reads a 5-byte header and derives the body length as
       le32(bytes[1..4]) - 2, so replies follow the same envelope.
 
+      In a reply, byte 5 is the command type, byte 6 is the status (0x00 =
+      success, see status_codes), byte 23 echoes the parameter or action id,
+      and the value starts at byte 24 and runs up to the 2-byte CRC. The
+      heartbeat reply is the exception: it echoes no id and carries battery
+      state at bytes 23 and 24 (see command_types 0x31). All offsets count
+      from the 0xFB magic as byte 0.
+
       Building a SET_PARAM frame from the worked examples: the value bytes sit
       at offset 24 onwards, immediately after the 1-byte parameter id at offset
       23. Substituting a value means rewriting those bytes, re-deriving the
@@ -257,7 +274,7 @@ protocol_details:
       the byte and emit a stale CRC the camera rejects. The examples are
       therefore exact frames for the value each one names; construct the others.
     command_types:
-      "0x31": "HEART_BEAT — keep-alive; data unit is a single incrementing counter byte (starts at 1). Send cadence not recovered (unverified)."
+      "0x31": "HEART_BEAT — keep-alive; data unit is a single incrementing counter byte (starts at 1). The app's default cadence is one per 1000 ms. The reply carries battery state, offsets counted over the whole frame: byte 23 is the level (0 empty, 1 low, 2 half, 3 reduced - between half and full, 4 full; the app hides its indicator for anything else) and byte 24 is charging (0 not charging, 1 charging, 2 fully charged)."
       "0x33": "GET_PARAM — data unit is the 1-byte parameter id (palette/range/emissivity/...)."
       "0x34": "SET_PARAM — data unit is [paramId, value...]; value is 1 byte for most parameters, 2-byte LE for distance."
       "0x35": "ACTION — data unit is [actionId, value...]; value is 0x00 for plain actions, 2-byte LE temperature for the factory-mode calibration actions."
@@ -272,14 +289,14 @@ protocol_details:
       "0x03": "measuring range (1 byte: 0 = Large 120..550 C, 1 = Small -20..120 C)"
       "0x04": "emissivity (1 byte = emissivity x 100; set 0.95 as 95)"
       "0x06": "reflect temperature — marked deprecated in the app source"
-      "0x08": "distance (2-byte LE)"
+      "0x08": "distance (2-byte LE, metres x 100; app range 0.25..30.00 m)"
       "0x09": "brightness (1 byte)"
       "0x0A": "contrast (1 byte)"
       "0x0B": "TNR — marked deprecated in the app source (superseded by SNR per the deprecation note)"
       "0x0C": "SNR (1 byte)"
       "0x0D": "DE — detail enhancement (1 byte)"
       "0x0F": "boot-5-minutes flag (GET only in app code; semantics not recovered)"
-      "0x10": "version info (GET only; reply layout not recovered)"
+      "0x10": "version info (GET only; the reply is UTF-8 text from byte 24 up to the 2-byte CRC)"
       "0x11": "Wi-Fi channel (1 byte: 0 = automatic, 1..8 = channel; the app's GET sends a 2-byte data unit [0x11, current] — quirk preserved here)"
     palette_values:
       1: "white hot"
@@ -302,9 +319,22 @@ protocol_details:
       frames open with FB FC and close with FC FB; temperature frames open
       with FB FE and close with FE FB. The thermal matrix is 256x192
       (49152 pixels); the visible sensor behind the RTSP fusion feed is
-      640x480. Element width, temperature scaling and datagram packing are
-      NOT recovered — the first hardware capture should dump frames between
-      markers and establish them.
+      640x480.
+
+      Each datagram is 49163 bytes, the same for both frame types: bytes 0-1
+      opening marker, bytes 2-3 not read by the app (meaning unknown), bytes
+      4-7 frame number (compared for equality only, so its endianness is not
+      established), byte 8 part index (1 or 2), bytes 9-49160 payload (49152
+      bytes), bytes 49161-49162 closing marker. A frame is part 1 followed by
+      part 2 of the same type with the same frame number: 98304 bytes =
+      256 x 192 x 2.
+
+      Temperature frames: one unsigned 16-bit little-endian value per pixel,
+      degrees C = raw / 64 - 273.15 (raw 0x4910, on the wire 10 49, is
+      19.10 C). Thermal image frames are not sensor counts: they are packed
+      YUV 4:2:2 picture data, 2 bytes per pixel, whose component order (YUYV,
+      UYVY, ...) is not established. All of this is read from the app and has
+      not been checked against a capture.
 
 # A stub access surface so the schema's "document at least one access
 # surface" rule stays satisfied alongside the camera block; control is the
@@ -335,12 +365,15 @@ commands:
       increments per heartbeat (starts at 1). The frame below is the first
       heartbeat; subsequent sends increment the byte at offset 23 and
       recompute length-independent fields (length is unchanged) and the CRC.
-      The app's send cadence was not recovered.
+      The app's default is one heartbeat per 1000 ms. The reply reports
+      battery state: byte 23 of the frame is the level (0 empty, 1 low,
+      2 half, 3 reduced - between half and full, 4 full) and byte 24 is
+      charging (0 not charging, 1 charging, 2 fully charged).
     body: "fb 17 00 00 00 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 bf 85"
     body_encoding: "hex"
     verification: "reported"
   get_version_info:
-    description: "Read camera version information (param 0x10). Reply layout not recovered."
+    description: "Read camera version information (param 0x10). The reply is UTF-8 text from byte 24 up to the 2-byte CRC."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 b0 2b"
     body_encoding: "hex"
     verification: "reported"
@@ -387,15 +420,15 @@ commands:
     body_encoding: "hex"
     verification: "reported"
   get_distance:
-    description: "Read the target-distance parameter (param 0x08), used in temperature compensation."
+    description: "Read the target-distance parameter (param 0x08), used in temperature compensation. The reply value is 2 bytes little-endian at byte 24, metres x 100."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 89 b8"
     body_encoding: "hex"
     verification: "reported"
   set_distance:
     description: >
-      Set the target distance (param 0x08, 2-byte little-endian value). The
-      frame below sets 100 (the unit — metres, decimetres — was not
-      recovered; check against the app's UI labels before exposing).
+      Set the target distance (param 0x08, 2-byte little-endian value, metres
+      x 100). The frame below sets 1.00 m (100 = 0x0064). The app offers
+      0.25 to 30.00 m, i.e. raw 25 to 3000.
     body: "fb 19 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 64 00 10 d9"
     body_encoding: "hex"
     verification: "reported"
@@ -472,7 +505,7 @@ local_access:
     - "live composite video (RTSP H.264, playable in stock VLC/FFmpeg)"
     - "palette, measuring range, emissivity, distance, brightness/contrast/SNR/DE (TCP 8080)"
     - "shutter/FFC refresh, config reset, reboot (TCP 8080 ACTIONs)"
-    - "raw thermal + temperature frames (UDP 8888; pixel format unrecovered)"
+    - "raw thermal + temperature frames (UDP 8888; temperatures decodable per pixel, image frames packed YUV 4:2:2 with component order not established)"
     - "AP Wi-Fi channel selection (TCP 8080)"
   not_covered:
     - "firmware updates — no OTA/update URL exists anywhere in the app; the device appears non-upgradable from the app (Hti's site offers apps and PC tools only)"
@@ -491,13 +524,13 @@ helpful_urls:
     description: "OEM hardware specifications: 256x192 VOx detector, 8-14 um, <=25 Hz, -20..550 C, 640x480 visible camera."
   - title: "Hti app download page (htimeter.m.icoc.me)"
     url: "https://htimeter.m.icoc.me/h-col-103.html"
-    description: "Official source of the \"W01\" companion app — the page Vevor's own product QR decodes to; also lists sibling Hti apps (HT-203U, HT-301, Thermal View, IRImageTools)."
+    description: "Official source of the \"W01\" companion app — a general list of the OEM's apps, also reached from the QR on a Vevor HT-203U product page; also lists sibling Hti apps (HT-203U, HT-301, Thermal View, IRImageTools)."
   - title: "Vevor support FAQ for the VT256 SKU"
     url: "https://www.vevor.com/goods/faq/inquiry?goodSn=KDSRCXY2561956M8NV0"
-    description: "Rebadge evidence: answers name the 'W01' app, the Wi-Fi connection model and the HT-W01 manual."
-  - title: "manuals.plus — VEVOR HT-W01 manual (covers YXP160/YXP256/VT256)"
+    description: "Answers name the 'W01' app, a Wi-Fi connection and an HT-W01 manual, as read during research (no copy kept). Conflicts with the VT256 manual, which describes a USB module."
+  - title: "manuals.plus — listing for a VEVOR HT-W01 manual"
     url: "https://manuals.plus/asin/B0FV77VZP9"
-    description: "The Vevor-branded manual documenting the HT-W01-* SSID and 12345678 passphrase."
+    description: "Third-party listing that files the YXP160/YXP256/VT256 manual under the HT-W01 name. The manual itself describes a USB plug-in module and mentions no Wi-Fi, SSID or passphrase."
   - title: "LeoDJ/P2Pro-Viewer (Infiray P2 Pro — NOT this device)"
     url: "https://github.com/LeoDJ/P2Pro-Viewer"
     description: "The mature FOSS driver for the other 256x192 phone thermal camera; linked to make the non-applicability explicit."
@@ -509,13 +542,14 @@ helpful_urls:
     url: "https://images.thdstatic.com/catalog/pdfImages/17/1784eaf5-4373-4d67-a32b-4466c2a6e9f0.pdf"
     kind: "manual"
     description: >
-      Retailer-hosted copy of the vendor manual covering all three models in this family.
+      Retailer-hosted copy of the vendor manual covering all three models in this family. It
+      describes a USB plug-in module, not the Wi-Fi HT-W01 this spec covers.
 evidence:
   artifacts:
     - type: "static_analysis"
       artifact: "com.htimeter.w01 v1.1.4 (versionCode 101004, built 2024-09-04) — store name 'W01' / 'HT-W01'"
       sha256: "219010668b155e5bd125cd7e0c17376ecc8b58d21256b3669c38adfb7183e477"
-      obtained_via: "the OEM's own download page — the page Vevor's product QR decodes to, 2026-08"
+      obtained_via: "the OEM's own download page, 2026-08"
       description: >
         Static analysis of the OEM's "W01" companion app (2026-08) — the source
         of every protocol fact in this spec. Its W01 configuration gave the
@@ -531,10 +565,22 @@ evidence:
         Network/storage permissions only; no cloud endpoints anywhere in it.
         Example frames in `commands` were generated by re-implementing the
         framing code in a scratch script, so they are internally consistent
-        with the app but unverified against hardware.
+        with the app but unverified against hardware. A later version, 1.1.5,
+        exists (store reviews mention it from 2025-05) and was not analysed.
     - type: "vendor_documentation"
       url: "https://manuals.plus/asin/B0FV77VZP9"
-      notes: "Vevor-branded 'HT-W01 Thermal Imager Camera' manual (YXP160/YXP256/VT256): AP SSID HT-W01-*, passphrase 12345678, Wi-Fi connection model. sha256 48b4b1c1f09baa40c63d3e29ba70806a54aa583bcb7d6cee8a712d8e97e7ba6e for the Vevor product-page PDF the app QR was decoded from."
+      notes: "Third-party listing that files the YXP160/YXP256/VT256 manual under the name 'VEVOR HT-W01'. Not evidence for the Wi-Fi design: the manual itself describes a USB module."
+    - type: "vendor_documentation"
+      artifact: "VEVOR mobile phone thermal imager user manual, models YXP160 / YXP256 / VT256"
+      sha256: "fc7bd0aa9a504e219014a2e2686d65d1bd13361a7882ddbb2b3d6679f6870b4e"
+      notes: "Describes a USB plug-in module: Type-C interface, Lightning for the VT256 on iOS, OTG to be enabled on Android. No Wi-Fi, SSID, passphrase or HT-W01 name appears in it."
+    - type: "vendor_documentation"
+      artifact: "Saved Vevor product page (PDF) for a phone thermal imager, item model HT-203U"
+      sha256: "48b4b1c1f09baa40c63d3e29ba70806a54aa583bcb7d6cee8a712d8e97e7ba6e"
+      notes: "States item model HT-203U and interface Type-C; names neither the VT256 nor the HT-W01. Its app QR leads to the OEM's general download page."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2AVBO-HTW1"
+      notes: "Dongguan Xintai Instrument, 'Thermal Imager Camera', digital transmission system, 2412-2462 MHz, granted 2024-01-24; no public exhibits. The match to the HT-W01 is inferred from the ID suffix, maker and band, and is unverified. It says nothing about the VT256."
     - type: "vendor_documentation"
       url: "https://hti-instrument.com/products/ht-w01-wifi-thermal-imaging-camera-256-192"
       notes: "OEM hardware specifications (detector class, ranges, visible camera)."

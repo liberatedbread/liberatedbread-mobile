@@ -18,7 +18,7 @@ device:
   category: "switch"
   type: "button-pusher"
   integration: "identify_only"
-  aliases: ["Fingerbot", "Fingerbot Plus", "ADFB0301", "Tuya BLE Fingerbot"]
+  aliases: ["Fingerbot", "Fingerbot Plus", "ADFB0301", "ADFB0302", "ADFB0201", "ADFB0202", "ADFBB531", "AFFBB511", "Tuya BLE Fingerbot"]
   safety_advisory:
     severity: "warning"
     summary: "A Fingerbot moves a real arm and can operate whatever button or switch it is mounted on."
@@ -29,8 +29,9 @@ device:
       cause harm. This spec is identify_only because a dedicated encrypted
       session handler is required; it does not offer unattended actuation.
   notes: >
-    This entry covers only the three reported protocol-3 product IDs and DP
-    layouts below. It does not infer support from a generic Fingerbot name or
+    This entry covers only the fourteen reported protocol-3 product IDs and
+    five DP layouts below: thirteen from the vendor app's own product table
+    plus ltak7e1p, which only community sources list. It does not infer support from a generic Fingerbot name or
     the generic A201 + 0x07D0 Tuya advertisement. Manual product-ID/GATT
     confirmation is required; A201 is documentary platform evidence only.
     The protocol-3 GATT layout is service 0x1910, write 0x2B11 and
@@ -38,6 +39,12 @@ device:
     layout and GATT layout remains reported until a device-info/GATT dump is
     collected. Other Tuya protocol generations and other button-pushers are
     deliberately outside this entry.
+
+    The 2025 FCC sample (FCC ID 2A2X5-ADFBB531, model ADFB0301) is built on a
+    Beken BK3432 Bluetooth SoC with a 16 MHz crystal, runs on a CR2 cell and
+    declares hardware 1.0 / software 2.9. Its filing says ADFB0302, ADFB0201,
+    ADFB0202, ADFBB531 and AFFBB511 differ only in name. Nothing there names a
+    Tuya product ID, and the chip in older units is not established.
 
     A stock unit must first be bound in the vendor app. Local control then
     needs its device ID and cloud-issued local key. The first six local-key
@@ -70,15 +77,18 @@ device:
       No automatic product identity is declared. A201 service data with company
       0x07D0 is generic Tuya-platform evidence shared with the soil tester and
       many other products, so it lives only in protocol_details. Manually
-      select this spec and confirm one of the three product IDs plus the
-      protocol-3 GATT layout before any session or actuation.
+      select this spec and confirm one of the listed product IDs plus the
+      protocol-3 GATT layout before any session or actuation. The A201 payload
+      can carry the plain product ID, which is a useful hint while choosing;
+      see protocol_details.tuya_ble_v3.advertisement for the bytes.
   discovery:
     none: >
       Manual selection is required until a product-specific matcher exists.
       A201 service data and company 0x07D0 identify only the Tuya platform,
       not an Adaprox Fingerbot. Do not auto-select this spec for another Tuya
-      product. Confirm product ID and the expected 0x1910/0x2B11/0x2B10 GATT
-      layout before use.
+      product. When the A201 payload starts with type byte 0 the product ID
+      follows it in plain ASCII; compare that with the listed variants. Confirm
+      product ID and the expected 0x1910/0x2B11/0x2B10 GATT layout before use.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -142,6 +152,7 @@ device:
           - symptom: "Discovery finds the unit but service 0x1910 is absent."
             causes:
               - "The unit is not the protocol-3 profile covered here; stop rather than substituting another Tuya GATT layout."
+              - "A unit exposing service 0xFD50 with write 00000001-0000-1001-8001-00805f9b07d0 and notify 00000002-0000-1001-8001-00805f9b07d0 speaks Tuya BLE protocol 4. Its DP writes use function 0x0027 with a different record layout, which this spec does not cover."
           - symptom: "Writes are ignored or notifications cannot be decrypted."
             causes:
               - "The wrong local key, security flag, session random, CRC byte order or fragment reassembly was used."
@@ -162,12 +173,16 @@ device:
             - action: "Remove/reset the Fingerbot from its device settings in the vendor app; do not actuate the arm."
               actor: "user"
               expect: "The unit returns to pairing-mode advertisement and the old local session stops authenticating."
-        - name: "Physical reset sequence"
+        - name: "Hold the reset button (ADFB0301 manual)"
           verified: false
-          basis: "No model-specific physical reset sequence was established; this is an explicit gap, not a recommended hold time."
+          basis: "ADFB0301 user manual filed under FCC ID 2A2X5-ADFBB531 (2025). Not tried by this project, and not established for older or USB-C units."
+          description: "ADFB0301 only. The manual describes this as the reset needed before pairing with an app account; it does not say what happens to stored schedules or to an existing cloud binding."
+          hold_seconds: 5
+          indicator: "The blue light starts flashing; the unit is then in pairing mode."
           steps:
-            - action: "Do not infer a button hold from another Fingerbot or Tuya product; use the vendor-app route or consult the exact model guide."
+            - action: "Press and hold the reset button for 5 seconds, until the blue light starts flashing."
               actor: "user"
+              expect: "The blue light flashes and the unit is in pairing mode."
     rejoin:
       in_place_supported: false
       requires_factory_reset: true
@@ -185,8 +200,8 @@ device:
         - "Per-connection login/session keys derived locally, never reusable captured keys"
       notes: >
         The local key is a password equivalent. Do not log it, PAIR payloads,
-        device_random-derived session keys, real MAC addresses or owner account
-        data. The vector below uses an invented key only.
+        device_random-derived session keys, the 32-byte auth key in the
+        device-info reply, real MAC addresses or owner account data. The vector below uses an invented key only.
   pairing:
     required: true
     confidence: "medium"
@@ -202,7 +217,7 @@ device:
       notes: "Single connection is reported platform behavior, not project-verified model behavior. single_bond refers to the one vendor binding, not an OS Bluetooth bond."
     enter_pairing_mode:
       required: true
-      notes: "A factory-fresh/reset unit advertises for binding. For an already-bound unit the established route is vendor-app unbind/reset; no universal physical hold is asserted."
+      notes: "A factory-fresh/reset unit advertises for binding. For an already-bound unit use vendor-app unbind/reset. The ADFB0301 manual also gives a physical route: hold the reset button for 5 seconds until the blue light flashes. That hold is not asserted for other models."
     unpair:
       supported: false
       requires_factory_reset: true
@@ -212,15 +227,59 @@ device:
     - model: "Fingerbot original (ltak7e1p)"
       identification:
         product_id: "ltak7e1p"
-      notes: "Reported original Fingerbot product. Uses layout original_tenths below; confirm with a device-info/DP dump."
+      notes: "Reported original Fingerbot product, known from community sources only: the vendor app's product table does not list it. Uses layout original_tenths below; confirm with a device-info/DP dump."
     - model: "Adaprox Fingerbot USB-C (y6kttvd6)"
       identification:
         product_id: "y6kttvd6"
       notes: "Reported Adaprox built-in-battery/USB-C product. Uses layout adaprox_low_schedule below; this schedule association still needs a dump."
+    - model: "Adaprox Fingerbot (cboqjxan)"
+      identification:
+        product_id: "cboqjxan"
+      notes: "Listed in the vendor app's product table with the same datapoints as y6kttvd6. Uses layout adaprox_low_schedule below."
+    - model: "Adaprox Fingerbot (yrnk7mnn)"
+      identification:
+        product_id: "yrnk7mnn"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_tenths below."
+    - model: "Adaprox Fingerbot (0kwnjypz)"
+      identification:
+        product_id: "0kwnjypz"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_tenths below."
+    - model: "Adaprox Fingerbot (1ncfaxuy)"
+      identification:
+        product_id: "1ncfaxuy"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_tenths below."
+    - model: "Adaprox Fingerbot (d0lu1tmp)"
+      identification:
+        product_id: "d0lu1tmp"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_tenths below."
+    - model: "Adaprox Fingerbot (5xhbk964)"
+      identification:
+        product_id: "5xhbk964"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_seconds below. The hold-time scale is disputed for this product; read the layout notes before writing DP10."
+    - model: "Adaprox Fingerbot (ycgwjtmb)"
+      identification:
+        product_id: "ycgwjtmb"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_seconds below."
+    - model: "Adaprox Fingerbot (nvr2rocq)"
+      identification:
+        product_id: "nvr2rocq"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_seconds below. The hold-time scale is disputed for this product; read the layout notes before writing DP10."
+    - model: "Adaprox Fingerbot (01l4zn6x)"
+      identification:
+        product_id: "01l4zn6x"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_seconds below."
+    - model: "Adaprox Fingerbot (bnt7wajf)"
+      identification:
+        product_id: "bnt7wajf"
+      notes: "Listed in the vendor app's product table. Uses layout high_schedule_seconds below. The hold-time scale is disputed for this product; read the layout notes before writing DP10."
     - model: "Adaprox Fingerbot Plus (blliqpsj)"
       identification:
         product_id: "blliqpsj"
-      notes: "Reported ADFB0301 Plus product. Uses layout plus_seconds below, including whole-second sustain time and DP121 loop support."
+      notes: "Reported Plus product. Uses layout plus_seconds below, including whole-second sustain time and DP121 loop support. No source links this product ID to a printed model number such as ADFB0301."
+    - model: "Adaprox Fingerbot Plus (neq16kgd)"
+      identification:
+        product_id: "neq16kgd"
+      notes: "Same datapoints as blliqpsj in the vendor app's product table; community descriptors also call it Plus. Uses layout plus_seconds below."
 
 protocol_handler: "tuya_ble"
 
@@ -262,9 +321,9 @@ services:
             description: "Query current DPs with function 0x0002; decode reports on 0x2B10 without triggering the arm."
             verification: "reported"
           press:
-            description: "Attended push using DP2 BOOL true in push/click mode for every covered layout. Read DP8 first; do not send DP101 as an additional push."
+            description: "Attended push in push/click mode, by writing the inverse of the last reported value to ONE BOOL datapoint: DP2 or DP101. Read DP8 and the current value first; dp_layouts.common.press_selection says which datapoint the vendor app picks. Never send both."
             verification: "reported"
-            notes: "Moves the actuator and the attached button/switch. Use only with the mechanism and controlled appliance under direct observation."
+            notes: "Moves the actuator and the attached button/switch. Whether a write that repeats the current value also fires is unknown, so a constant true may work only once. Use only with the mechanism and controlled appliance under direct observation."
           toggle:
             description: "Attended DP2 BOOL write in switch mode; state/mode must be read first so this does not produce an unintended second actuation."
             verification: "reported"
@@ -274,33 +333,33 @@ services:
             verification: "reported"
             notes: "Starts or stops physical programmed actuation. Attend the entire first run on an inert installation."
           press_original_alternative:
-            description: "Original ltak7e1p only: reported DP101 BOOL alternative to DP2 push per ha_tuya_ble issue #9. Not asserted for other products and never an extra write after DP2."
+            description: "Push by writing the inverse of the last DP101 BOOL. All thirteen product IDs in the vendor app's table have DP101, and ha_tuya_ble issue #9 reports it on ltak7e1p. It is an alternative to the DP2 push, never an extra write after DP2."
             verification: "reported"
-            notes: "Moves the original Fingerbot arm. Use only after confirming ltak7e1p and observing the mechanism; never try it to identify a unit."
+            notes: "Moves the arm. Applies in push/click mode only; switch and program modes use DP2. Confirm the product ID and observe the mechanism; never try it to identify a unit."
           set_mode:
-            description: "Set DP8 ENUM: 0 click/push, 1 switch, 2 program. This changes how the mode-dependent DP2 action behaves; DP101 remains only the original product's reported alternative."
+            description: "Set DP8 ENUM: 0 click/push, 1 switch, 2 program (neq16kgd and blliqpsj only). This changes how the mode-dependent DP2 action behaves; DP101 is a push in click mode only."
             verification: "reported"
-            notes: "Changes actuator behavior and can make a later write move the arm unexpectedly; attend and verify the mechanical installation."
+            notes: "Changing the mode erases every stored schedule, per the vendor app's own warning; read and save them first. Changes actuator behavior and can make a later write move the arm unexpectedly; attend and verify the mechanical installation."
           set_movement:
             description: "Set down movement DP9 and up movement DP15 as percentages using the selected product layout; read current values before changing either."
             verification: "reported"
             notes: "Changes physical travel and may make the arm strike or overdrive the attached control; adjust only while observing clearance."
           set_sustain:
-            description: "Set DP10 using the selected layout's scale: 0.1 s/raw unit for original_tenths and adaprox_low_schedule, 1 s/raw unit for plus_seconds."
+            description: "Set DP10 using the selected layout's scale: 0.1 s/raw unit for original_tenths, adaprox_low_schedule and high_schedule_tenths; 1 s/raw unit for high_schedule_seconds and plus_seconds."
             verification: "reported"
-            notes: "Changes how long the arm holds the attached control; an incorrect layout can multiply the hold by ten."
+            notes: "Changes how long the arm holds the attached control; an incorrect layout can multiply the hold by ten. Sources disagree on the scale for 5xhbk964, nvr2rocq and bnt7wajf; read the current value first."
           set_timer:
             description: "Write one raw timer [operation u8][seconds u32be] to DP3 on adaprox_low_schedule or DP111 on the other layouts; a timer can later actuate without a phone."
             verification: "reported"
             notes: "Schedules unattended physical actuation. Use an inert test installation and attend the first firing."
           set_week_program:
-            description: "Write [operation u8][days+enable u8][hour u8][minute u8][second u8] to DP4-7 on adaprox_low_schedule or DP112-115 on the other layouts; weekday bit ordering is not asserted."
+            description: "Write [operation u8][days+enable u8][hour u8][minute u8][second u8] to DP4-7 on adaprox_low_schedule or DP112-115 on the other layouts; dp_layouts.week_program.day_bits gives the vendor app's weekday order."
             verification: "reported"
-            notes: "Creates recurring unattended physical actuation. Keep the first schedule under observation and do not guess weekday bits."
+            notes: "Creates recurring unattended physical actuation. Keep the first schedule under observation: neither the weekday bits nor the clock basis has been checked against firmware."
           set_loop:
-            description: "Set the reported DP121 loop control on plus_seconds after reading its current representation; no category-kg adaptive-movement meaning is imported."
+            description: "Write the raw DP121 loop program in dp_layouts.loop_program form (plus_seconds products only) after reading the current one; no category-kg adaptive-movement meaning is imported."
             verification: "reported"
-            notes: "Can repeat physical actuation without further commands. Test only on an inert installation with a person present to stop it."
+            notes: "Can repeat physical actuation without further commands, for ever when the repeat count is ffff. Test only on an inert installation with a person present to stop it."
           unbind:
             description: "UNBIND function 0x0005; invalidates the current vendor/local credential."
             verification: "reported"
@@ -323,9 +382,11 @@ services:
         notes: >
           Reassemble varint fragments, select the key by security flag, verify
           CRC16/MODBUS before consuming the declared data, and ignore zero
-          padding after the two CRC bytes. DP reports use function 0x8001;
-          time requests 0x8011/0x8012 need a response for schedules to keep
-          the intended clock.
+          padding after the two CRC bytes. DP reports use function 0x8001,
+          with 0x8003, 0x8004 and 0x8005 as the timed and signed forms. Time
+          requests 0x8011/0x8012 need a response for schedules to keep the
+          intended clock; payloads are in
+          protocol_details.tuya_ble_v3.clock_replies.
 
 protocol_details:
   tuya_ble_v3:
@@ -335,9 +396,17 @@ protocol_details:
       manufacturer_company_id: "0x07D0"
       automatic_spec_selection: false
       product_identity: false
-      service_data_identifies_product: false
+      service_data_identifies_product: true
+      service_data_layout: "After the 0xA201 UUID: [id type u8][product id, 8 or 16 bytes]. Type 0 means the product ID is plain ASCII, e.g. y6kttvd6; other types do not carry a plain product ID"
+      manufacturer_data_layout: "After the 0x07D0 company ID: [flags u8, bit 7 = bound][protocol version u8 = 3][id type u8, 0 plain or 3 packed][capability 2 bytes][reserved u8][encrypted device UUID 16 bytes]"
+      device_uuid_encryption: "AES-128-CBC without padding, key = IV = MD5(the product-ID bytes from service data)"
       selection: "Manual product-ID and protocol-3 GATT confirmation until a product-specific matcher exists; another Tuya product with the same A201/0x07D0 evidence must not select this spec."
-      notes: "Documentary Tuya-platform evidence only; do not assume an advertised GATT service UUID or broadcast arm/battery state."
+      notes: >
+        The UUID and company ID are Tuya-platform evidence only. A type-0
+        service-data frame does name the product, so a listed product ID there
+        is a strong hint; no real Fingerbot advertisement has been recorded,
+        and what a bound unit broadcasts is unknown. Do not assume an
+        advertised GATT service UUID or broadcast arm/battery state.
     gatt:
       protocol: 3
       service: "0x1910"
@@ -350,6 +419,42 @@ protocol_details:
       session_key: "MD5(secret || device_random), where device_random is exactly six bytes from device-info"
       security_flags: {4: "login_key for device-info", 5: "session_key for PAIR and normal DP traffic"}
       pair_payload: "UUID || six-character secret || device ID, zero-padded to 44 bytes; UUID is not a session-KDF input"
+    device_info_reply:
+      verification: "reported"
+      function: "0x0000"
+      notes: "Byte offsets into the decrypted reply data. Protocol versions below 2.0 are rejected by the vendor app; everything from offset 46 exists only for protocol 3.0 and later."
+      fields:
+        - {offset: 0, length: 2, name: "firmware_version", format: "major u8, minor u8"}
+        - {offset: 2, length: 2, name: "protocol_version", format: "major u8, minor u8"}
+        - {offset: 4, length: 1, name: "flags"}
+        - {offset: 5, length: 1, name: "bound", format: "1 = bound"}
+        - {offset: 6, length: 6, name: "device_random", format: "raw bytes; input to the session key"}
+        - {offset: 12, length: 2, name: "hardware_version", format: "major u8, minor u8"}
+        - {offset: 14, length: 32, name: "auth_key", format: "device secret; never log it"}
+        - {offset: 46, length: 3, name: "firmware_version_long", format: "three u8 parts"}
+        - {offset: 49, length: 3, name: "hardware_version_long", format: "three u8 parts"}
+        - {offset: 52, length: 2, name: "capability"}
+        - {offset: 54, length: 1, name: "reserved"}
+        - {offset: 55, length: 22, name: "device_id", format: "ASCII, NUL-padded"}
+        - {offset: 77, length: 3, name: "mcu_firmware_version", format: "three u8 parts; protocol 3.1 and later"}
+        - {offset: 80, length: 3, name: "mcu_hardware_version", format: "three u8 parts; protocol 3.1 and later"}
+    clock_replies:
+      verification: "reported"
+      framing: "Each request arrives with empty data. Reply with the same function code under security flag 5, with response-to set to the request's sequence number"
+      timezone: "i16 big-endian, UTC offset in hundredths of an hour, positive east: UTC-5 = -500 = fe0c"
+      0x8011: "[Unix time in milliseconds, 13 ASCII digits][timezone i16be]; 15 bytes"
+      0x8012: "[year mod 100 u8][month u8, 1-12][day u8][hour u8][minute u8][second u8][weekday u8][timezone i16be]; 9 bytes"
+      0x8012_conflict: >
+        Clients disagree on the 0x8012 fields. The vendor app sends the date
+        and time in UTC with Sunday = 0. ha_tuya_ble and tuya-ble-sdk send
+        local date and time with Monday = 0. Neither has been checked against a
+        Fingerbot here. A wrong choice shifts when stored schedules move the
+        arm, so test with an inert installation before relying on one.
+      synthetic_vectors:
+        instant: "2023-11-14T22:13:20Z in UTC-5 (Unix 1700000000000 ms)"
+        time_0x8011_hex: "31373030303030303030303030fe0c"
+        time_0x8012_vendor_app_hex: "170b0e160d1402fe0c"
+        time_0x8012_community_hex: "170b0e110d1401fe0c"
     wire:
       plaintext: "[sequence u32be][response-to u32be][function u16be][data length u16be][data][CRC16 u16be]"
       crc: "CRC-16/MODBUS: reflected polynomial 0xA001, initial 0xFFFF, no final xor, over sequence through data; append the resulting u16 big-endian"
@@ -374,7 +479,7 @@ protocol_details:
       scope: "Protocol-3 records only; do not generalize to DP_V4"
     function_codes:
       host_to_device: {0x0000: "device-info", 0x0001: "PAIR", 0x0002: "DPS query/set", 0x0003: "device status", 0x0005: "UNBIND", 0x0006: "DEVICE_RESET", 0x000C..0x0010: "OTA"}
-      device_to_host: {0x8001: "DP report", 0x8011: "time request", 0x8012: "time request v2"}
+      device_to_host: {0x8001: "DP report", 0x8003: "DP report with time", 0x8004: "signed DP report", 0x8005: "signed DP report with time", 0x8011: "time request", 0x8012: "time request v2"}
     test_vectors:
       crc16_modbus:
         input_ascii: "123456789"
@@ -410,32 +515,56 @@ protocol_details:
           0: "Attended push/click in push mode"
           1: "Switch on/off in switch mode"
           2: "Start/stop program in program mode"
-        notes: "Read DP8 and current state first. DP2 is the push operation for every covered layout, not merely a switch toggle."
-      tap_enable_dp: {id: 17, type: "bool", access: "rw", reported_product_ids: ["ltak7e1p", "blliqpsj"], notes: "Tap enable is reported on original ltak7e1p and Plus, not Plus-only and not asserted for y6kttvd6."}
-      mode_dp: {id: 8, type: "enum", access: "rw", values: {0: "click/push", 1: "switch", 2: "program"}}
-      down_movement_dp: {id: 9, type: "value", access: "rw", unit: "%", min: 50, max: 100}
+        notes: "Read DP8 and current state first. In click mode clients write the inverse of the last DP2 value; in switch and program modes true/false sets the state. See press_selection for the DP101 alternative."
+      click_dp: {id: 101, type: "bool", access: "rw", notes: "Push in click mode only, on all thirteen product IDs in the vendor app's table. Earlier versions of this spec limited it to ltak7e1p."}
+      press_selection:
+        verification: "reported"
+        vendor_app: "In click mode, write the inverse of the last DP101 when the firmware version is known and is not 1.0, or when the product has a program mode; otherwise write the inverse of the last DP2."
+        community: "ha_tuya_ble writes the inverse of the last DP2 on every Fingerbot it knows; the redphx proof of concept writes DP101 true."
+        rule: "Send one of the two, never both. Whether writing an unchanged value fires a push is unknown."
+      tap_enable_dp: {id: 17, type: "bool", access: "rw", reported_product_ids: ["ltak7e1p", "blliqpsj", "neq16kgd"], notes: "Tap enable is reported on original ltak7e1p and both Plus products, and not asserted for the others."}
+      mode_dp: {id: 8, type: "enum", access: "rw", values: {0: "click/push", 1: "switch", 2: "program"}, program_mode_product_ids: ["neq16kgd", "blliqpsj"], notes: "Changing the mode erases every stored schedule, per the vendor app's own warning on all thirteen product IDs it lists. Value 2 exists only on the two Plus products."}
+      down_movement_dp: {id: 9, type: "value", access: "rw", unit: "%", min: 51, max: 100}
       up_movement_dp: {id: 15, type: "value", access: "rw", unit: "%", min: 0, max: 50}
-      battery_dp: {id: 12, type: "value", access: "ro", unit: "%", min: 0, max: 100}
-      invert_dp: {id: 11, type: "bool", access: "rw", notes: "Reverse up/down meaning in switch mode; not an unattended calibration command."}
+      battery_dp: {id: 12, type: "value", access: "ro", unit: "%", min: 0, max: 100, notes: "The vendor app's table lists no battery datapoint for the high_schedule_tenths and high_schedule_seconds products; that does not prove the hardware lacks one."}
+      charging_dp: {id: 13, type: "enum", access: "ro", values: ["none", "charging", "charge_done"], reported_product_ids: ["y6kttvd6", "cboqjxan"], notes: "Numeric wire indices are not established; the vendor table gives names only, and this order is not an index."}
+      invert_dp: {id: 11, type: "enum", access: "rw", values: ["up_on", "up_off"], notes: "Reverse up/down meaning in switch mode; not an unattended calibration command. An ENUM, not a BOOL. Numeric wire indices are not established and this order is not an index: read the current value first."}
     original_tenths:
       applies_to_product_ids: ["ltak7e1p"]
-      alternative_click_dp: {id: 101, type: "bool", access: "rw", scope: "Original ltak7e1p only, reported alternative to DP2 push per ha_tuya_ble issue #9; not asserted for the other products and not a second write after DP2."}
+      alternative_click_dp: {id: 101, type: "bool", access: "rw", scope: "Reported alternative to DP2 push on ltak7e1p per ha_tuya_ble issue #9, because the vendor app's table does not list this product; the other products take DP101 from common.click_dp. Not a second write after DP2."}
       sustain_dp: {id: 10, type: "value", access: "rw", unit: "s", scale: 0.1, raw_min: 0, raw_max: 100, decoded_min: 0, decoded_max: 10}
       timer_dp: 111
       week_program_dps: [112, 113, 114, 115]
       loop_dp: {id: 121, support: "not asserted for this original model"}
     adaprox_low_schedule:
-      applies_to_product_ids: ["y6kttvd6"]
-      sustain_dp: {id: 10, type: "value", access: "rw", unit: "s", scale: 0.1, raw_min: 0, raw_max: 100, decoded_min: 0, decoded_max: 10}
+      applies_to_product_ids: ["y6kttvd6", "cboqjxan"]
+      sustain_dp: {id: 10, type: "value", access: "rw", unit: "s", scale: 0.1, raw_min: 2, raw_max: 100, decoded_min: 0.2, decoded_max: 10}
       timer_dp: 3
       week_program_dps: [4, 5, 6, 7]
-      loop_dp: {id: 121, support: "reported only; representation and availability need a dump"}
+      loop_dp: {id: 121, support: "not in the vendor app's table for these products, which have no program mode"}
+    high_schedule_tenths:
+      applies_to_product_ids: ["yrnk7mnn", "0kwnjypz", "1ncfaxuy", "d0lu1tmp"]
+      sustain_dp: {id: 10, type: "value", access: "rw", unit: "s", scale: 0.1, raw_min: 2, raw_max: 100, decoded_min: 0.2, decoded_max: 10}
+      timer_dp: 111
+      week_program_dps: [112, 113, 114, 115]
+      loop_dp: {id: 121, support: "not in the vendor app's table for these products, which have no program mode"}
+    high_schedule_seconds:
+      applies_to_product_ids: ["5xhbk964", "ycgwjtmb", "nvr2rocq", "01l4zn6x", "bnt7wajf"]
+      sustain_dp: {id: 10, type: "value", access: "rw", unit: "s", scale: 1, raw_min: 0, raw_max: 10, decoded_min: 0, decoded_max: 10}
+      sustain_scale_conflict:
+        product_ids: ["5xhbk964", "nvr2rocq", "bnt7wajf"]
+        vendor_app_scale: 1
+        community_scale: 0.1
+        notes: "The vendor app's table gives whole seconds, 0-10; ha_tuya_ble uses 0.1 s for these three. Treat the scale as unresolved: read DP10 first, where a raw value above 10 can only mean tenths, and do not write it until the real hold time has been observed."
+      timer_dp: 111
+      week_program_dps: [112, 113, 114, 115]
+      loop_dp: {id: 121, support: "not in the vendor app's table for these products, which have no program mode"}
     plus_seconds:
-      applies_to_product_ids: ["blliqpsj"]
+      applies_to_product_ids: ["blliqpsj", "neq16kgd"]
       sustain_dp: {id: 10, type: "value", access: "rw", unit: "s", scale: 1, raw_min: 0, raw_max: 10, decoded_min: 0, decoded_max: 10}
       timer_dp: 111
       week_program_dps: [112, 113, 114, 115]
-      loop_dp: {id: 121, support: "reported Plus loop control; read its current representation before writing"}
+      loop_dp: {id: 121, type: "raw", access: "rw", support: "reported Plus loop control, encoded as loop_program below; used in program mode (DP8 = 2)"}
     raw_timer:
       layout: "[operation u8][seconds u32be]"
       length_bytes: 5
@@ -445,24 +574,61 @@ protocol_details:
       layout: "[operation u8][days+enable u8][hour u8][minute u8][second u8]"
       length_bytes: 5
       operations: "Same operation codes as raw_timer"
-      days_enable: "One opaque weekday-mask/enable byte for this spec; bit-to-weekday ordering is unresolved and deliberately not guessed"
-      synthetic_vector: {operation: 1, days_enable_hex: "81", hour: 6, minute: 30, second: 0, expected_hex: "0181061e00", note: "0x81 is an encoding fixture only, not a weekday assertion"}
+      days_enable: "Weekday mask in bits 7-1 and the enable flag in bit 0, as the vendor app encodes them; how the firmware interprets the bits, and whether hour/minute/second are local time or UTC, is unverified"
+      day_bits: {sunday: 0x80, monday: 0x40, tuesday: 0x20, wednesday: 0x10, thursday: 0x08, friday: 0x04, saturday: 0x02}
+      enable_bit: 0x01
+      synthetic_vector: {operation: 1, days_enable_hex: "81", hour: 6, minute: 30, second: 0, expected_hex: "0181061e00", note: "Click at 06:30:00 on Sunday, enabled"}
+      weekday_vector: {operation: 1, days_enable_hex: "7d", hour: 7, minute: 30, second: 0, expected_hex: "017d071e00", note: "Click at 07:30:00 Monday to Friday, enabled"}
+    loop_program:
+      verification: "reported"
+      applies_to_product_ids: ["blliqpsj", "neq16kgd"]
+      layout: "[repeat count u16be][rest position u8][step count u8] then, per step, [position u8][delay u16be]"
+      length_bytes: "4 + 3 * step count"
+      repeat_count: "0xFFFF repeats for ever"
+      rest_position: "Percent 0-100; 0xFF means none"
+      step_position: {unit: "%", min: 0, max: 100}
+      step_delay: {unit: "s", min: 0, max: 28800}
+      empty_program_hex: "ffffff00"
+      synthetic_vector: {repeat: 3, rest_position: 0, steps: [{position: 80, delay_s: 5}, {position: 0, delay_s: 10}], expected_hex: "0003000250000500000a"}
+      notes: "The vendor app rejects a program whose length, position or delay is out of range. ha_tuya_ble reads the same bytes independently."
     dp_examples:
-      push: {record_hex: "02010101", decode: "DP2 BOOL length 1 true = attended push in push mode"}
-      original_alternative_click: {record_hex: "65010101", decode: "DP101 BOOL length 1 true = original ltak7e1p reported alternative only"}
+      push: {record_hex: "02010101", decode: "DP2 BOOL length 1 true = attended push in push mode when the last DP2 value was false; send 02010100 when it was true"}
+      original_alternative_click: {record_hex: "65010101", decode: "DP101 BOOL length 1 true = push alternative to DP2 when the last DP101 value was false, on the vendor-listed products and, as reported, original ltak7e1p"}
       original_sustain_5_seconds: {record_hex: "0a020400000032", decode: "DP10 VALUE raw 50 -> 5.0 s at scale 0.1"}
       plus_sustain_5_seconds: {record_hex: "0a020400000005", decode: "DP10 VALUE raw 5 -> 5 s at scale 1"}
 
   legacy_asb_abb_plaintext:
     verification: "reported"
-    status: "optional_separate_legacy_surface_not_established_for_the_three_products_above"
+    status: "optional_separate_legacy_surface_not_established_for_the_tuya_products_above"
     framing: "ASCII '*' || code || payload || '$' (literal form: *<code><payload>$)"
-    transport: "Legacy ASB/ABB serial/BLE profile; service UUIDs, discovery, code meanings and model applicability are not established"
+    transport: "Nordic UART service: write commands to the RX characteristic, receive replies as TX notifications"
+    gatt:
+      service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+      write: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+      notify: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    discovery: "Bluetooth name prefix ASB (Adaprox Switch Robot, a different product) or ABB (an early Fingerbot); the serial number is the rest of the name, from the fifth character"
+    security: "No encryption and no authentication; the vendor app never asks for a Bluetooth bond. Anyone in radio range can operate the unit"
+    query_spacing_ms: 200
+    codes:
+      A: "Move to position A (ABB: arm up); no payload"
+      B: "Move to position B (ABB: arm down); no payload"
+      C: "Query status; on ASB a reply payload of A means position A / on"
+      D: "Set timer: *DA<seconds>|HHMMSS$ or *DB<seconds>|HHMMSS$ on ASB, *DM<seconds>|HHMMSS$ on ABB; seconds is the decimal delay and HHMMSS the local clock time it ends"
+      E: "Query timer"
+      F: "Cancel timer"
+      G: "Query battery; the reply is an integer, or C on ASB while charging"
+      H: "Query version"
+      I: "Enter firmware-update mode. Never send this: no recovery image is known"
+    codes_asb_only: {J: "SOS on", K: "SOS off", L: "Query SOS state"}
+    codes_abb_only: {M: "Click", N: "Query stroke", O: "Set stroke, *O<integer>$", P: "Query sustain time", Q: "Set sustain time, *Q<integer>$"}
+    reply: "Same framing and code; payload S means success for moves, clicks, settings and timer changes"
     notes: >
       This optional plaintext note is not the Tuya encrypted DP protocol above
       and is not SwitchBot's protocol. Do not send these frames to 0x2B11, do
       not wrap them in AES/Tuya fragmentation, and do not treat a SwitchBot
-      parser as an ASB/ABB implementation. No commands are declared.
+      parser as an ASB/ABB implementation. No commands are declared. The table
+      comes from static analysis of the vendor app; that ABB is an early
+      Fingerbot is inferred, since the same app drives later units over Tuya BLE.
 
 features:
   - type: "firmware_update"
@@ -471,8 +637,8 @@ features:
       transport: "ble"
       image:
         signing: "unknown"
-        source: "unknown"
-        notes: "No image has been inspected and no production firmware activation/update claim is made."
+        source: "vendor_cloud"
+        notes: "The vendor app asks the Tuya cloud, in a signed-in session and per device ID, for a URL, MD5, signature and file size. A signature field does not show that the device checks it. No image has been inspected and no production firmware activation/update claim is made. The 2025 ADFB0301 sample uses a Beken BK3432; other units are not established."
       enter:
         how: "command"
         command: "ota_transfer"
@@ -496,16 +662,19 @@ local_access:
     - "Documentary advertisement evidence with manual product-ID/GATT selection, protocol-3 endpoints and encrypted framing"
     - "Independent synthetic crypto/CRC/fragment and DP/raw-schedule vectors"
   not_covered:
-    - "Production-ready unattended actuation, generic fixed-byte writes, protocol 4, CubeTouch, weekday ordering or production firmware updates"
-    - "Legacy ASB/ABB discovery and command semantics"
+    - "Production-ready unattended actuation, generic fixed-byte writes, protocol 4, CubeTouch, firmware confirmation of weekday bits or production firmware updates"
+    - "A declared command surface for legacy ASB/ABB units; only their reported plaintext codes are recorded"
 
 remaining_unknowns:
   - "Real GATT and device-info dumps tying each physical model/product ID to the reported protocol-3 GATT and DP layout, especially y6kttvd6's DP3/4-7 schedule mapping."
   - "Whether devices accept fragment nibble 0x20, 0x30, or both; preserve and test each rather than silently normalizing."
-  - "Weekday bit ordering and the enable bit in the week-program days+enable byte, plus DP121 loop representation outside the reported Plus profile."
-  - "Physical factory-reset behavior, schedule survival across reset/rebinding, and connection limits across all three products."
+  - "Whether firmware reads the week-program weekday and enable bits the way the vendor app writes them, and whether the clock is local time or UTC: clients answer time request 0x8012 differently."
+  - "Whether a press write fires on any value or only on a change, for DP2 and DP101."
+  - "The DP10 hold-time scale on 5xhbk964, nvr2rocq and bnt7wajf, where the vendor app and ha_tuya_ble disagree by a factor of ten."
+  - "Numeric wire indices for the DP11 invert and DP13 charging enums."
+  - "Physical reset on models other than ADFB0301, schedule survival across reset/rebinding, and connection limits across all listed products."
   - "Protocol 4 and CubeTouch are deliberately out of scope and need separate evidence/specs, not fallback mappings here."
-  - "Legacy ASB/ABB transport UUIDs, product applicability and code/payload semantics; its plaintext framing is not a Tuya or SwitchBot command surface."
+  - "Behavior of the legacy ASB/ABB plaintext codes on real units, and which products shipped with them; that framing is not a Tuya or SwitchBot command surface."
   - "Model-specific OTA image format, signature enforcement and interrupted-update recovery."
 
 helpful_urls:
@@ -534,14 +703,23 @@ evidence:
   documentation_review: >
     Public Fingerbot/Tuya implementations were compared for the protocol-3
     envelope, product IDs and scaling. Reported vendor research supplies the
-    alternate low-numbered schedule layout and the 0x20/0x30 fragment-nibble
-    discrepancy. None of those sources is treated as this project's hardware
+    alternate low-numbered schedule layout, the thirteen-product datapoint
+    table, the raw schedule and loop encodings, the clock replies and the
+    0x20/0x30 fragment-nibble discrepancy. None of those sources is treated as this project's hardware
     verification, and no production activation or update was attempted.
   open_questions: >
-    The low-numbered schedule association, model/GATT mapping, weekday bits,
-    DP121 representation outside Plus and fragment-nibble acceptance all need
+    The low-numbered schedule association, model/GATT mapping, firmware
+    handling of the weekday bits and clock replies, the disputed DP10 scale and
+    fragment-nibble acceptance all need
     owner-controlled dumps/captures before an implementation enables writes.
   artifacts:
+    - type: "static_analysis"
+      artifact: "Adaprox Home for Android 4.2.00 (versionCode 420)"
+      sha256: "5c34fac0dad050795be9cd9c0eea088fcd1d7b2261fb66315f51681cddcb8a0d"
+      description: "Product table (2022-04-25 revision), press selection, schedule and loop encodings, clock replies, device-info and advertisement parsing, and the legacy plaintext codes. Not checked against hardware."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2A2X5-ADFBB531 (2025): user manual, internal photos, Bluetooth LE test report and model-difference letter"
+      description: "The 5-second reset hold, the BK3432 and 16 MHz crystal, declared hardware 1.0 / software 2.9, and the additional model numbers."
     - type: "public_implementation"
       artifact: "redphx/poc-tuya-ble-fingerbot at 5e2f4cd0062aceda46b54b5355521020b4a0f12d"
       url: "https://github.com/redphx/poc-tuya-ble-fingerbot"

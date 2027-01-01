@@ -170,8 +170,8 @@ the full capability matrix.
 | `advanced-stn` | OBDLink LX / MX+ / CX | Yes | Yes |
 | `native-can` | SocketCAN, PCAN, Kvaser | Yes | Yes, plus bus sniffing |
 
-`alt_can_bus` (Ford MS-CAN, GM SW-CAN) cuts across the tiers: only the MX, MX+ and EX
-provide it, so a `advanced-stn` adapter without it still cannot run FORScan's body-module
+`alt_can_bus` (Ford MS-CAN, GM SW-CAN) cuts across the tiers: the MX and MX+ reach both
+buses and the EX (a USB adapter) reaches MS-CAN only, so an `advanced-stn` adapter without it still cannot run FORScan's body-module
 functions.
 
 The spec's baseline profile is `standards-elm327`, because that is what the whole family

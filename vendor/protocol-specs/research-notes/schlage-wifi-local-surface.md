@@ -39,8 +39,9 @@ never opens a socket to a lock IP:
 5. App polls join status over BLE: `{1:8, 2:5, 16:{0:6, 1:4}}`
    (from its join-status class). **Correction to the current spec:** the 3.6.0
    status enum is `-1 INVALID, 0 STOPPED, 1 STARTED, 2 SUCCESS,
-   3 AP_ERROR, 4 HOST_ERROR, 5 IP_ACQUIRED` — it tops out at 5; there is no state
-   6 ("wrong creds").
+   3 AP_ERROR, 4 HOST_ERROR, 5 IP_ACQUIRED` — it tops out at 5. App 4.2.0 adds
+   6, an access-point error for wrong credentials, so state 6 is absent from
+   3.6.0 only.
 6. Related BLE commands in the `LockAction` enum
    (in the app's lock-action model): `WIFI_COMMISSIONING`,
    `READ_JITR_STATUS`, `GET_ACCESS_POINT_INFO`, `GET_LOCK_WIFI_MAC_ADDRESS`,

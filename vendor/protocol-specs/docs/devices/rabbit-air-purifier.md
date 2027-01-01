@@ -7,7 +7,7 @@
 
 ## Overview
 
-Rabbit Air's Wi-Fi purifiers — MinusA2 second generation (SPA-700A/SPA-780A),
+Rabbit Air's Wi-Fi purifiers — MinusA2 second generation (SPA-700A/SPA-780A/SPA-780N),
 A3 (SPA-1000N) and BioGS 2.0 (SPA-550A/SPA-625A) — speak a fully local,
 encrypted JSON-over-UDP protocol on port 9009. This is not an abandonment
 rescue: Rabbit Air is active, and it *published the protocol's reference
@@ -41,7 +41,8 @@ below), even *first-time setup* can be done cloud-free.
 
 | Property | Value |
 |----------|-------|
-| Models | MinusA2 gen2 SPA-700A / SPA-780A; A3 SPA-1000N; BioGS 2.0 SPA-550A / SPA-625A |
+| Models | MinusA2 gen2 SPA-700A / SPA-780A / SPA-780N; A3 SPA-1000N; BioGS 2.0 SPA-550A / SPA-625A. SPA-780N is the one the vendor's Wi-Fi manual names; no manual consulted shows the 700A or 780A as Wi-Fi models |
+| Wi-Fi module | A3: ESP32-WROOM-32D (manual). MinusA2 / BioGS 2.0: ESP32 or Inventek — `mcu` (cmd 255) starting `1.` means Inventek, anything else ESP32 |
 | State `model` field | 1 = MinusA2, 2 = BioGS, 3 = A3 |
 | Radio | Wi-Fi (plus BLE, used by the app during provisioning) |
 | Not covered | First-generation MinusA2 (different, undocumented interface) |
@@ -68,8 +69,12 @@ setup), carried over GATT or over UDP/TCP 9009 to `192.168.10.1`:
    `security` echoed from the chosen `networks[]` entry (hardware-observed:
    **3 = WPA2-PSK**).
 4. **cmd 5, type 4** — push the **user key**: 32 uppercase hex chars
-   (16 bytes) generated *client-side*. Firmware gate: `mcu` ≥ 24 (ESP32) /
-   ≥ 2.2 (Inventek). This key is all local control needs — the vendor app's
+   (16 bytes) generated *client-side*; use a cryptographically secure random
+   source. The vendor app sends the key only if `mcu` (cmd 255) passes:
+   Inventek modules report 1.x.y and need a third component of 24 or more;
+   ESP32 modules report 2.x or later and need major ≥ 2 and minor ≥ 2. Below the gate the app
+   silently skips the write, so a key shown in the app does not prove the
+   unit has it — check with an encrypted cmd 9. This key is all local control needs — the vendor app's
    other certificate pushes (cmd 5 types 0–3, AWS IoT material) bind the
    unit to the cloud and can be skipped.
 5. **cmd 3** — set module name (optional).
@@ -84,7 +89,9 @@ commands that are out of phase come back `{"id":<echo>,"error":true}`
 (e.g. cmd 1/2 re-sent after setup completed). A **keyed** unit (already
 provisioned, not in setup mode) answers no cleartext command and
 intermittently rejects writes with ATT application error `0x87` — that
-signature means "hold the wireless button and retry", not a broken link.
+signature means "put the unit in setup mode and retry", not a broken link.
+On 2026-12-30 two more provisioned units (models not recorded) each refused
+one cleartext cmd 255 the same way.
 
 Provisioning produces the purifier on your LAN. With the vendor cloud flow
 it has a **Thing ID** — also its mDNS hostname, e.g.
@@ -92,7 +99,9 @@ it has a **Thing ID** — also its mDNS hostname, e.g.
 unit never gets a Thing ID (cmd 255 `data.name` stays empty) and its mDNS
 hostname falls back to **`RabbitAir-<WIFI MAC>`** (e.g.
 `RabbitAir-A1B2C3D4E5F6.local`, TXT record `id=A1B2C3D4E5F6`) — verified on
-hardware. The **user key** works the same either way. On a unit set up by
+hardware. The **user key** works the same either way, but the vendor app also
+stores its copy in the owner's account, while a key made by a local-only
+client exists only on the unit and with that client. On a unit set up by
 the official app, retrieve both from the app: device page → three-dot menu
 → *Rename* → tap the device name to expand the hidden section (older app
 versions: *Edit* screen, tap "Serial Number" repeatedly).
@@ -104,9 +113,25 @@ chunks — written with response to characteristic
 characteristic carry the chunked reply (7 s timeout). See the
 `rabbit_air_ble` block of the spec for the byte-level framing.
 
-**Factory reset**: clears Wi-Fi credentials and cloud binding; the exact
-button procedure is per-model in the printed manuals (low confidence here —
-not captured). **Rebinding**: no documented in-place network change; treat a
+**Entering setup mode / wireless reset** is one gesture, and it differs by
+model:
+
+| Model | Hold until the LED blinks | Then wait 10–15 s for |
+|-------|---------------------------|-----------------------|
+| MinusA2 | Speed/Wireless button | the wireless LED to blink more slowly |
+| A3 | Wireless icon | the second LED to blink |
+| BioGS 2.0 | Power button (documented only in the vendor app) | the second LED to blink |
+
+Only the MinusA2 action has been exercised on hardware. The vendor describes
+this as resetting the *wireless settings*; whether the user key, Thing ID or
+cloud binding survives is unknown, so save the key and Thing ID first. Holding
+Mode/Filter Reset (about 3 s) is unrelated — it clears the filter reminder.
+
+**Re-running the vendor app's setup** generates and pushes a new user key
+every time, even for a unit already in the account. Update Home Assistant and
+any other local client afterwards.
+
+**Rebinding**: no documented in-place network change; treat a
 router swap as reset-and-reprovision.
 
 ## Protocol Summary
@@ -132,7 +157,8 @@ auto-discovers the device), or resolve `<thing-id>.local`. Then UDP to port
 There is no session. Before the first authenticated command, send `cmd 9` and
 read `data.ts` (device clock, seconds). Every subsequent request must carry
 `ts` extrapolated from that offset — a lightweight anti-replay measure.
-Re-sync whenever the socket is re-created.
+Re-sync whenever the socket is re-created. `ts` is optional on the `cmd 9`
+request itself: the vendor library omits it, the vendor app sends one.
 
 ### Commands
 
@@ -154,7 +180,8 @@ AP); cmds 4/9/255 are the same commands as post-setup, just plaintext.
 
 ### State fields (cmd 4)
 
-Readable/writable unless noted. Enums: `mode` 0 Auto / 1 Pollen / 2 Manual ·
+Readable/writable unless noted. Enums: `mode` 0 Auto / 1 Pollen
+(not offered on the A3 by the vendor's Home Assistant integration) / 2 Manual ·
 `speed` 1 Silent … 5 Turbo (0 SuperSilent is read-only, auto modes only) ·
 `quality` 0–4 (BioGS reports 1–5; subtract 1) · `sensitivity` 0 High /
 1 Medium / 2 Low · `moodlight` 0 Off / 1 On / 2 Auto / 3-4 presets ·

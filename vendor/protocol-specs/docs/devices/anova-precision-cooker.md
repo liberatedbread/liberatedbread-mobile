@@ -32,9 +32,12 @@ where it can and uses the community sources for the rest.
 - the 900 W model's Wi-Fi and cloud path
 - the Precision Cooker Nano, which uses a framed binary protocol on service
   `0e140000-0af1-4582-a242-773e63054c68`
-- the first Precision Cooker Mini, which uses JSON + Base64
-- the 2022-and-later Precision Cooker 3.0, Pro 3.0, Mini and Lite
-- the Precision Oven
+- the [Precision Cooker Mini](anova-precision-cooker-mini.md), which uses
+  JSON + Base64
+- the 2022-and-later Precision Cooker 3.0, Pro 3.0 and Mini / Lite with Wi-Fi
+  (whether that Mini / Lite is the same hardware as the Mini above is
+  unresolved)
+- the [Precision Oven](anova-precision-oven.md)
 
 None of this has been driven against hardware by this project.
 

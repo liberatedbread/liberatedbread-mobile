@@ -29,10 +29,15 @@ device:
       KLAP and securePassthrough are community-recovered protocols, not an
       official TP-Link integration API. Use python-kasa for a maintained client.
   notes: >
-    SCOPE: Tapo plugs and KLAP-era Kasa plugs that select AES or KLAP in their
-    TDP discovery reply. Legacy TCP-9999 devices belong to
+    SCOPE: single-relay Tapo plugs and KLAP-era Kasa plugs/switches that select
+    AES or KLAP in their TDP discovery reply. Legacy TCP-9999 devices belong to
     tplink-kasa-smart-plug; cameras, bulbs' lighting parameters, hubs and
-    TPAP-only firmware are outside this plug/relay specification.
+    TPAP-only firmware are outside this plug/relay specification. Power strips
+    (P300-P430M and similar) are also out of scope here: their outlets are
+    addressed through get_child_device_list / control_child and the
+    multipleRequest batching envelope, which this spec does not model. The model
+    breadth in device.variants is inference from app code literals and
+    python-kasa fixtures, not hardware-confirmed.
 
     Integration is identify_only because this repository has no dedicated TDP,
     cookie-bound KLAP session or RSA/AES passthrough handler. The commands below
@@ -83,6 +88,15 @@ device:
       account. Existing bound devices then work locally with the account
       credentials last synchronized to them. Cloud-free initial binding and
       recovery of credentials from an already configured device are not claimed.
+      Reported from static analysis, the stock binding sequence is: set_qs_info
+      (account and Wi-Fi fields, each Base64-encoded in the JSON) to the device,
+      then proxy_cloud, which relays a device-supplied secret together with the
+      account username and password to the vendor thing-proxy endpoint
+      ({thingUrl}/v1/things/{thingName}/proxy) and relays the cloud reply back to
+      the device. account_sync is forced through cloud passthrough, and a NOC
+      certificate CSR flow runs only when discovery reports noc=1. These cloud
+      calls are why a reset device's binding is not established as fully
+      cloud-free.
     methods:
       - type: "cloud_account"
         name: "Tapo app setup and account binding"
@@ -194,9 +208,24 @@ device:
     - model: "Tapo P110/P115 energy-advertising plugs"
       identification: { model_prefix: "P11" }
       notes: "Energy methods are advertised, but field names, scaling and units are not implemented in this version."
-    - model: "KLAP-era Kasa plugs"
+    - model: "Tapo P125/P135 relay plugs"
+      identification: { model_prefix: "P12" }
+      notes: "Single-relay plugs (P125/P125M, P210M and similar); relay control only. Matching breadth is inference from app code literals and python-kasa fixtures, not hardware."
+    - model: "Tapo P135 and similar relay plugs"
+      identification: { model_prefix: "P13" }
+      notes: "Single-relay plugs; relay control only. Inference from code literals / fixtures."
+    - model: "Tapo TP-series plugs"
+      identification: { model_prefix: "TP" }
+      notes: "TP10/TP11/TP15/TP25 single-relay plugs. Inference from code literals / fixtures."
+    - model: "KLAP-era Kasa KP plugs"
       identification: { model_prefix: "KP" }
       notes: "Only units whose TDP reply selects AES/KLAP; plaintext TCP-9999 units use the existing Kasa spec."
+    - model: "KLAP-era Kasa EP plugs"
+      identification: { model_prefix: "EP" }
+      notes: "EP10/EP25/EP40M and similar KLAP-era Kasa plugs. The TCP-9999 Kasa spec's own testing shows some EP40 builds still answer plaintext 9999, so match only units whose TDP reply selects AES/KLAP. Inference from code literals / fixtures."
+    - model: "KLAP-era Kasa KS switches"
+      identification: { model_prefix: "KS" }
+      notes: "KS205/KS225/KS2xx single-relay wall switches on the KLAP/TPAP transport. Inference from code literals / fixtures; out-of-scope when the unit answers plaintext TCP-9999."
 
 protocol_details:
   tdp:
@@ -223,14 +252,35 @@ protocol_details:
     response_codec:
       - "Require at least 16 bytes, then parse the big-endian header before touching JSON. Require version=2, opcode=1, an accepted result (0 or 1), the request serial, and payload_length == datagram_bytes - 16."
       - "Restore 5a6b7c8d in header bytes 12..15 and recompute IEEE CRC32 over the full datagram; reject mismatch before parsing any reply field."
-      - "Only then UTF-8/JSON-decode the exact payload bytes: {\"error_code\":0,\"result\":{...}}. Select mgt_encrypt_schm.encrypt_type AES or KLAP and read http_port/device_id/device_model/mac."
+      - "Only then UTF-8/JSON-decode the exact payload bytes: {\"error_code\":0,\"result\":{...}}. Read device_id/device_model/mac, mgt_encrypt_schm and (when present) the tpap object, and apply transport_selection and port_rule below."
+    transport_selection: >
+      Mirror the reviewed app's precedence: a reply carrying a tpap object is driven over
+      TPAP (out of scope here, see tpap_reported_appendix); otherwise if
+      mgt_encrypt_schm.encrypt_type is KLAP use KLAP; otherwise use securePassthrough.
+      The encrypt_type enum is AES, KLAP, DLKLAP and TPAP; DLKLAP and TPAP are out of scope
+      for this plug spec. Do not drive a device over KLAP when it advertises a tpap object.
+    port_rule: >
+      The local HTTP port for KLAP and securePassthrough is 80 when http_port is 0 OR
+      is_support_https is true; otherwise it is the advertised http_port. (TPAP uses tpap.port,
+      default 4433, not this rule.)
+    discovery_fields: >
+      Besides mgt_encrypt_schm{encrypt_type, http_port, is_support_https, lv, new_klap, ANS},
+      the IoT result carries device_id, device_model, device_type, mac, factory_default, owner
+      (MD5 of the bound account e-mail), obd_src, is_support_iot_cloud, tpap_preferred, and a
+      tpap{tls, dac, noc, pake[], port, user_hash_type, owner} block on TPAP-capable firmware.
+    encrypt_info: >
+      A reply may instead carry encrypt_info{sym_schm, key, data}: this is why the probe sends
+      a fresh RSA-2048 public key. RSA-OAEP-SHA1-decrypt `key` with the probe's private key to
+      recover a 16-byte AES key || 16-byte IV, then AES-decrypt `data` to the device JSON above.
+      The Kasa/IoT scan variant sends an EMPTY payload (no rsa_key) with 2 sends, 300 ms apart,
+      and a 1800 ms end-wait, overriding the 8/300/900 default.
     custom_handler_limitation: "The generic udp_broadcast binary reader yields an opaque datagram; it cannot skip this 16-byte header or resolve binary:result.* paths. Discovery therefore declares no identity_mapping. A dedicated TDP codec must perform response_codec before identity, transport selection or control."
     test_vectors:
       broadcast_packet_hex: "0200000101e5110001020304afd86f477b22706172616d73223a7b227273615f6b6579223a222d2d2d2d2d424547494e205055424c4943204b45592d2d2d2d2d5c6e4d494942496a414e42676b71686b6947397730424151454641414f43415138414d49494243674b434151454170376b79705673656f39635664652f72747654395c6e3573395365314f483154666d51576479776e5379636b55375256724b6558736434714d61507076624277502b4e764c78477a335262714d6831444f706a3636755c6e4a4764786138515550314c465a37344d545568752f43516576357a7159574a585163715179387548694339445978594f475a664f31723045427842384b515a535c6e6872396e2f7330457732737633682b41456f59412b33306f4339426f643330596778446f7a5651415050736e32416634585472454472766a7a553277757237615c6e45566a4e314932524e41556f4e2f527a7435334262703563334f494e417665736e5347556c7471657574344743546b6e317876634f566d666a316e7945786f395c6e6137354a7669544732652f4e6b45672f504743542f6b756f346f59494e55503075505a6c4832584b6c44375a486f55355464574e705461574e6f324d477854615c6e47514944415141425c6e2d2d2d2d2d454e44205055424c4943204b45592d2d2d2d2d5c6e227d7d"
       unicast_packet_hex: "0200000101e5210001020304a9ab0c817b22706172616d73223a7b227273615f6b6579223a222d2d2d2d2d424547494e205055424c4943204b45592d2d2d2d2d5c6e4d494942496a414e42676b71686b6947397730424151454641414f43415138414d49494243674b434151454170376b79705673656f39635664652f72747654395c6e3573395365314f483154666d51576479776e5379636b55375256724b6558736434714d61507076624277502b4e764c78477a335262714d6831444f706a3636755c6e4a4764786138515550314c465a37344d545568752f43516576357a7159574a585163715179387548694339445978594f475a664f31723045427842384b515a535c6e6872396e2f7330457732737633682b41456f59412b33306f4339426f643330596778446f7a5651415050736e32416634585472454472766a7a553277757237615c6e45566a4e314932524e41556f4e2f527a7435334262703563334f494e417665736e5347556c7471657574344743546b6e317876634f566d666a316e7945786f395c6e6137354a7669544732652f4e6b45672f504743542f6b756f346f59494e55503075505a6c4832584b6c44375a486f55355464574e705461574e6f324d477854615c6e47514944415141425c6e2d2d2d2d2d454e44205055424c4943204b45592d2d2d2d2d5c6e227d7d"
   klap:
     verification: "reported"
-    base: "http://<address>:<http_port>/app"
+    base: "http://<address>:<port>/app, where port follows protocol_details.tdp.port_rule (80 when http_port is 0 or HTTPS is supported, else http_port)."
     content_type: "text/plain"
     cookie: "Retain TP_SESSIONID from handshake1 and send it on handshake2 and every request; do not assume a fixed expiry."
     versions:
@@ -242,12 +292,14 @@ protocol_details:
         auth_hash: 'SHA256(SHA1(username) || SHA1(password)); inner digests are raw 20 bytes.'
         device_proof: 'SHA256(local_seed || remote_seed || auth_hash).'
         client_proof: 'SHA256(remote_seed || local_seed || auth_hash).'
-      selection: "Select by login version, as python-kasa 347ce1ba does (kasa/device_factory.py): every SMART.* KLAP device uses v2, and an IOT.KLAP device uses v2 when the discovery login version is >= 2 (mgt_encrypt_schm.lv, or the highest value in encrypt_type when lv is absent). mgt_encrypt_schm.new_klap is an observed discovery field, not the key python-kasa selects on. Both versions use SHA256 seed proofs and the same session KDF."
+      selection: "Two code bases choose the version differently. python-kasa 347ce1ba (kasa/device_factory.py) selects by login version: every SMART.* KLAP device uses v2, and an IOT.KLAP device uses v2 when the discovery login version is >= 2 (mgt_encrypt_schm.lv, or the highest value in encrypt_type when lv is absent); it does NOT select on new_klap. The reviewed app's embedded Kasa SDK instead selects v2 when mgt_encrypt_schm.new_klap >= 1. Both versions use SHA256 seed proofs and the same session KDF."
+      default_setup_identity: "When the TDP owner field is empty (device not bound) or the ANS flag is set, the reviewed app substitutes a fixed vendor setup identity (an e-mail-form username plus a short password; values not reproduced) rather than the bound account credentials. python-kasa's built-in KASA/TAPO default credentials are the same pair. This is more specific than 'a role seen in public clients': it is the exact trigger the app uses."
+      account_sync: "A 403 on handshake1 (as opposed to a 403 on a request, which only invalidates the session) triggers a cloud account_sync that re-binds the device's stored credential hashes before the handshake is retried. account_sync is a cloud-carried call: the app pushes {username_md5|username_sha1, pwd_md5|pwd_sha1} (all four for TPAP) to the device only through the cloud. A purely local client cannot perform it, so a device whose stored hashes have drifted from the current account password cannot be recovered locally."
     handshake:
       - "POST /app/handshake1 with a fresh 16-byte local seed. Require exactly 48 response bytes: 16-byte remote seed || 32-byte device proof; compare in constant time."
       - "POST /app/handshake2 with the 32-byte client proof and the handshake1 cookie. Require HTTP 200."
       - "key = SHA256('lsk' || local || remote || auth_hash)[0:16]. sig = SHA256('ldk' || local || remote || auth_hash)[0:28]."
-      - "full_iv = SHA256('iv' || local || remote || auth_hash). iv_prefix = full_iv[0:12]. Initial sequence differs between the two sources (see sequence_signedness): the reviewed app takes full_iv[12:16] big-endian masked to 31 bits; python-kasa 347ce1ba takes full_iv[28:32] (the last four bytes) as a signed big-endian int32."
+      - "full_iv = SHA256('iv' || local || remote || auth_hash). iv_prefix = full_iv[0:12]. Both sources read the SAME four bytes for the initial sequence, full_iv[28:32] (the last four bytes), and differ only in signedness (see sequence_signedness): the reviewed app reads them big-endian masked to 31 bits (& 0x7fffffff, always non-negative); python-kasa 347ce1ba reads them as a signed big-endian int32."
     request_algorithm:
       - "SCOPE: reviewed-app variant only. These executable steps and every command seq parameter use the reviewed app's unsigned encoding. The python-kasa signed variant is documentary here and has no executable request contract."
       - "Increment sequence once. Use seq_bytes = unsigned big-endian uint32(sequence), and keep URL, IV and signature values identical."
@@ -256,8 +308,9 @@ protocol_details:
       - "For a response, require at least 32 bytes and a block-aligned ciphertext suffix. Verify SHA256(sig || response_seq_bytes || response_ciphertext) before PKCS7 decryption; response sequence is the request sequence in the documented exchange."
     recovery:
       http_403: "Invalidate cookie/seeds/session, perform both handshakes with a new local seed, then retry the application request once. Never blindly retry a moving relay write without first reconciling device_on."
-      concurrency: "Serialize requests. Device tolerance for out-of-order sequence values is unknown."
-      sequence_signedness: "Two derivations exist, and they differ in which bytes are read, not only in signedness. Reviewed app: full_iv[12:16] big-endian, masked to 31 bits (non-negative). python-kasa 347ce1ba (kasa/transports/klaptransport.py, the iv derivation): full_iv[28:32] as a signed int32, then sent as a signed big-endian int32 in the IV and signature and as a signed decimal in the URL. Neither has been verified against hardware by this project; python-kasa's is the one in wide field use. The test vectors follow the app variant, and their initial_sequence values are not ambiguity-free: the v2 raw value full_iv[12:16] is 3661523688, high bit set, so the 31-bit mask changes it to 1514040040. python_kasa_initial_sequence records what python-kasa would derive from the same seeds. The signed derivation is not executable through request_algorithm or the current command parameters."
+      stale_session: "The reviewed app treats three conditions as a stale session that forces a fresh handshake: an HTTP 403, a 'Connection reset', and an all-zero session. A 403 on handshake1 specifically triggers a cloud account_sync re-bind (see versions.account_sync)."
+      concurrency: "Serialize requests. The reviewed app allows up to 4 concurrent requests per host on one shared counter, so requests can reach the device out of order; device tolerance for out-of-order sequence values is unknown, so a conservative client serializes."
+      sequence_signedness: "Both derivations read the same four bytes, full_iv[28:32] (the last four bytes), and differ only in signedness. Reviewed app: big-endian, masked to 31 bits (& 0x7fffffff, non-negative). python-kasa 347ce1ba (kasa/transports/klaptransport.py, the iv derivation, fulliv[-4:]): the same four bytes as a signed int32, then sent as a signed big-endian int32 in the IV and signature and as a signed decimal in the URL. Neither has been verified against hardware by this project; python-kasa's is the one in wide field use. The test vectors follow the app variant, and their initial_sequence values are not ambiguity-free: the v2 raw value full_iv[28:32] has its high bit set, so the 31-bit mask changes it. python_kasa_initial_sequence records what python-kasa would derive from the same seeds. The signed derivation is not executable through request_algorithm or the current command parameters."
     test_vectors:
       username: "owner@example.invalid"
       password: "example-password-not-for-hardware"
@@ -271,11 +324,11 @@ protocol_details:
         key_hex: "291721f738be537f7546a10a68e231c4"
         sig_hex: "1c82d289ab3b5b0a0f52c02ccc45187764c22507aa7967f7d3eb9325"
         iv_prefix_hex: "5c2886784b1d52d2180b13ad"
-        initial_sequence: 1625198108
+        initial_sequence: 1331658129
         python_kasa_initial_sequence: -815825519
-        request_sequence: 1625198109
-        request_iv_hex: "5c2886784b1d52d2180b13ad60de8e1d"
-        request_body_hex: "9900b9dffcc5e305120d9463c57e2924df463d323b76f442974a4a44d1f41749eb331445fc8ccf6764c5f668274c50945ab15a183b21fb2d4aacdb6d7fe588dd"
+        request_sequence: 1331658130
+        request_iv_hex: "5c2886784b1d52d2180b13ad4f5f7d92"
+        request_body_hex: "62f5146434621a12abbeaf03baad1488494f9c310aab498782726c652efd50f48e695cf5223ea950368d530fd6e6a38fa28d8c3ba62dc18b8437007462ffc354"
       v2:
         auth_hash_hex: "b47100280986acb9eac87875e8dfdbb6c008b78c4307bc1adca287d9e6f6fdbc"
         device_proof_hex: "1a4b4336c1f4116333fedc945c86be2e297171f23fb52b9872c9b303cac0b208"
@@ -283,11 +336,11 @@ protocol_details:
         key_hex: "693400f2c29150d097dcc96739709b39"
         sig_hex: "4cfc8d72e67d376fda52bd617c9a8f80386812c3324364a6a1246158"
         iv_prefix_hex: "51dedb759510baef360bddbe"
-        initial_sequence: 1514040040
+        initial_sequence: 859887706
         python_kasa_initial_sequence: -1287595942
-        request_sequence: 1514040041
-        request_iv_hex: "51dedb759510baef360bddbe5a3e6ae9"
-        request_body_hex: "f657e5c15eedba9e4e71d96341f1934c5c0cd6c015083400ea876d6a686c49b1affef8d9123a1ab486ab151cec3b762e8a85ae628c223dc4186da6cc0da969d0"
+        request_sequence: 859887707
+        request_iv_hex: "51dedb759510baef360bddbe3340d85b"
+        request_body_hex: "f4da5ffc61ad6fe8f142b4ef37f6c9fc8438b07a4cdc0eb3ec87acc637690fa7757e373bcde6b4c18d298e1f581cc53b05b97653644636a7b00bbaba51eae6df"
   secure_passthrough:
     verification: "reported"
     endpoint: "POST http://<address>:<port>/app; subsequent calls use /app?token=<token>."
@@ -348,17 +401,90 @@ protocol_details:
     component_negotiation: "Call component_nego before assuming capabilities; get_device_info supplies device_on, model and identity."
     energy_monitoring:
       exposure: "advertised_only"
-      advertised_methods: ["get_energy_usage", "get_current_power", "get_energy_data", "get_emeter_data"]
-      reason: "Per-model reply fields and their V/A/W/kWh scaling were not normalized; no command or entity is declared."
+      advertised_methods: ["get_energy_usage", "get_current_power", "get_energy_data", "get_emeter_data", "get_device_usage", "get_power_data", "get_protection_power", "set_protection_power", "get_max_power"]
+      reason: "Per-model reply fields and their V/A/W/kWh scaling were not normalized; no command or entity is declared. set_protection_power writes an over-power cutoff threshold, listed for completeness but not implemented."
+    other_advertised_methods:
+      exposure: "advertised_only"
+      methods: ["get_led_info", "set_led_info", "get_countdown_rules", "add_countdown_rule", "get_schedule_rules", "get_on_off_gradually_info"]
+      reason: "Named as string literals in the reviewed app for plugs; params schemas and replies are not modelled here. python-kasa's smart modules are the better source."
+    firmware:
+      exposure: "advertised_only"
+      verification: "reported"
+      note: >
+        Updates run on the device through advertised methods get_latest_fw,
+        fw_download (no URL parameter, unlike the legacy download_firmware),
+        get_fw_download_state and get_auto_update_info. The cloud side is
+        {base}/firmwares/latest and a {base}/command/firmware-upgrade call. No
+        public firmware image was obtained and none is bundled in the app, so
+        the update path is documented but not reproducible; no DFU feature is
+        declared.
+  ble_onboarding:
+    verification: "reported"
+    scope: "Identification note only; reported from static analysis, not executable. The newer BCCP handshake was not analysed, so this spec cannot drive BLE onboarding."
+    note: >
+      Some variants (e.g. P110_BLE and P430M) onboard over BLE instead of the SoftAP.
+      The scanner filters on the service UUID. GATT:
+    service_uuids:
+      - "00008641-0000-1000-8000-00805f9b34fb: legacy / BCCP quick-setup."
+      - "00008926-0000-1000-8000-00805f9b34fb: TPAP-over-BLE onboarding (service-data byte 0 is the BLE protocol version; 4 selects TPAP-over-BLE)."
+    characteristics:
+      read: "00008882-0000-1000-8000-00805f9b34fb"
+      write: "00008883-0000-1000-8000-00805f9b34fb"
+    mtu: "The app requests an MTU around 200."
+    framing: "On stream transports (TPAP-over-BLE, not HTTP) a 24-byte TSLP header is used: version (1), direction (1), type (1), reserved, length (BE32), 8-byte ASCII session id, sequence (BE32), CRC32 (BE) computed with the placeholder 0x92bf30ed in the CRC field."
   tpap_reported_appendix:
     verification: "reported"
-    scope: "Appendix only; not an executable transport and not a KLAP fallback."
+    scope: "Appendix only; not an executable transport and not a KLAP fallback. Reported from static analysis; no hardware or capture confirms any value here."
     transport: "HTTPS port 4433 when tpap.tls is 1 or 2; tls=2 validates against the advertised TP-Link device root, while tls=1 does not authenticate equivalently."
     authentication: "Plug/IoT TPAP in the reviewed app selects SPAKE2+ passcode login. A NOC cloud certificate is not inherently required merely because a plug advertises TPAP; generic NOC support and other device families are separate."
     endpoints:
-      - "POST / with login sub_methods pake_register and pake_share."
-      - "POST /stok=<stok>/ds with sequence || ciphertext || tag after login."
-    unresolved: "extra_crypt password preparation, exact passcode composition by pake type, DAC proof handling and whether CCM uses AAD are unresolved. Do not implement TPAP from this appendix."
+      - "POST / with login sub_methods discover, pake_register and pake_share (JSON)."
+      - "POST /stok=<stok>/ds with the application frame after login (application/octet-stream)."
+    login_flow:
+      - "discover (optional): returns peer info."
+      - "pake_register: client sends username, user_random (base64), cipher_suites, encryption, passcode_type, optional stok. Device replies dev_random, dev_salt, dev_share, cipher_suites, iterations, encryption, optional extra_crypt, expired."
+      - "pake_share: client sends user_share (uncompressed P-256 point X, base64), user_confirm, optional dac_nonce. Device replies dev_confirm, stok, start_seq, expired, and optional dac_ca/dac_ica/dac_proof for device attestation. The client checks dev_confirm against its own computed value."
+    json_username: 'The login JSON username is the MD5 hex of the fixed role string "admin" (21232f297a57a5a743894a0e4a801fc3). This is distinct from the SPAKE2+ transcript identities, which are both the empty string.'
+    cipher_suites: "The reviewed app offers suite list [1] = P-256 / SHA-256 / HKDF / HMAC. Suites 1-9 are defined (P-256, P-384, P-521, curve25519, curve448, paired with SHA-256 or SHA-512 and HMAC or CMAC-AES-128); only [1] is used by the plug/IoT path."
+    spake2plus:
+      group: "NIST P-256 with the standard RFC 9383 M and N points."
+      pbkdf2: "w0 and w1 come from PBKDF2-HMAC-SHA-256 over the passcode input (see passcode_type_0) with the device-supplied dev_salt and iterations; the output is 2 x 40 bytes, each reduced mod the P-256 group order n."
+      transcript: 'Length-prefixed with 8-byte LITTLE-ENDIAN lengths over, in order: context, idProver (empty string), idVerifier (empty string), M, N, X, Y, Z, V, w0.'
+      context: 'The ASCII string "PAKE V1" concatenated with user_random then dev_random.'
+      key_schedule: 'K_main = SHA-256(transcript). The confirmation keys and the shared key come from HKDF-SHA-256 with the labels "ConfirmationKeys" and "SharedKey".'
+    passcode_type_0:
+      description: >
+        Type-0 (default) passcode is derived offline from the device MAC, which TDP
+        exposes, so a type-0 SPAKE2+ login needs no secret beyond discovery data. The
+        MAC-ordering and label constants are embedded app/native constants (accepted
+        under this repo's clean-room tolerance), recorded so the derivation is
+        reproducible; reported from static analysis, not confirmed against hardware.
+      steps:
+        - "Strip ':' and '-' from the MAC string and hex-decode to 6 bytes m."
+        - "IKM = the 30-byte ASCII prefix 'GqY5o136oa4i6VprTlMW2DpVXxmfW8' || m[3:6] || m[0:3]."
+        - "HKDF-SHA-256 extract-and-expand: salt = ASCII 'tp-kdf-salt-default-passcode', info = ASCII 'tp-kdf-info-default-passcode', output length 32 bytes."
+        - "Render the 32 bytes as 64 UPPERCASE hex characters. That 64-character ASCII string (not the 32 raw bytes) is the password fed to the SPAKE2+ PBKDF2 above."
+      conformance_vector:
+        mac: "00:11:22:33:44:55"
+        ikm_hex: "477159356f3133366f61346936567072546c4d573244705658786d665738334455001122"
+        hkdf_prk_hex: "0df8477928d011f1ad974e66fe464ddaccf87f59fc9c314bce976bfd9d286a14"
+        passcode_ascii: "8F1FA6A03EB8233E53124450445064ED9530F32D16514EC2D135D20157AB0975"
+    passcode_types: "pake list values: 0 = per-device default passcode (passcode_type_0); 1 = setup code; 2 = user account password (optionally reshaped by device-supplied extra_crypt); 3 = shared token; 5 = user name. The plug/IoT path uses 0, 2 or 3."
+    session:
+      encryption: "aes_128_ccm by default (alternatives aes_256_ccm, chacha20_poly1305). The 16-byte AES key and 12-byte base nonce come from the SPAKE2+ shared key via HKDF-SHA-256 with fixed per-cipher labels."
+      nonce: "Per-message nonce = base_nonce[0:8] || BE32(seq). A 16-byte authentication tag is appended."
+      frame: "The /ds request and reply body is BE32(seq) || ciphertext || 16-byte tag. The first seq is start_seq from pake_share, incremented per request. The plaintext is the application envelope."
+      seq_persistence: "The app persists stok and the cipher per MAC, saving seq + 60 every 20 requests and adding 20 on restore; the device appears to reject non-increasing seq, so a reused session must jump forward."
+      lockout: "The app stops after 5 failed logins. Error codes -2402, -40420 and -40421 invalidate the cached session."
+    verifier_provisioning:
+      description: >
+        Shape only; not replayable. After a type-2 (account-password) or pake-5 login
+        the app can push a locally minted SPAKE2+ verifier so later logins are local.
+        The verifier is computed on the phone, not by the cloud; the cloud is only a
+        fallback carrier for the same request.
+      command: "system.set_local_ctrl{pake_password, shared_token, pake_verify}, where pake_verify carries {iterations, salt, verify_w0, verify_L, verify_w1}."
+      inputs: "The phone derives the verifier from MD5(account password), a fresh 16-byte salt and 5000 PBKDF2 iterations (P-256). shared_token is null in this path."
+    unresolved: "extra_crypt password preparation, passcode composition for pake types 1/3/5, DAC proof verification and whether the CCM step uses additional authenticated data (AAD) are unresolved. Do not implement TPAP from this appendix."
 
 http_endpoints:
   - method: "POST"
@@ -520,8 +646,8 @@ helpful_urls:
     description: "Vendor guide for P110/P110M/P115 plug features; explains energy capabilities without specifying LAN units."
 
 remaining_unknowns:
-  - "Which initial-sequence derivation a device requires, or whether it accepts any: the reviewed app's masked full_iv[12:16] or python-kasa's signed full_iv[28:32]. This spec's vectors keep the app's 31-bit mask and one identical seq everywhere."
+  - "Which initial-sequence signedness a device requires, or whether it accepts either: both sources read full_iv[28:32], the app masking it to 31 bits and python-kasa taking it signed. This spec's vectors keep the app's 31-bit mask and one identical seq everywhere."
   - "The exact response signature sequence rule on every firmware; reject a bad signature rather than decrypting unauthenticated ciphertext."
-  - "TPAP extra_crypt, passcode composition, DAC verification and CCM AAD; the appendix is deliberately non-executable."
+  - "TPAP extra_crypt password preparation, passcode composition for pake types 1/3/5, DAC proof verification and whether CCM uses AAD; type-0 passcode derivation and the SPAKE2+/session parameters are now recorded in the appendix, which stays deliberately non-executable."
   - "Energy reply fields, per-model units and scaling; energy remains advertised only."
   - "Whether any covered reset/binding route is fully cloud-free, and whether a credential change can synchronize without the vendor cloud."

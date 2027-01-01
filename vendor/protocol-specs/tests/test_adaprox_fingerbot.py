@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -149,24 +150,46 @@ def test_varint_fragmentation_is_independent_of_zero_padding():
     assert bytes(rebuilt) == envelope
 
 
-def test_three_vendor_products_have_three_bounded_layouts():
+def test_every_listed_product_has_one_of_five_bounded_layouts():
+    high = [112, 113, 114, 115]
     expected = {
-        "ltak7e1p": ("original_tenths", 111, [112, 113, 114, 115], 0.1),
-        "y6kttvd6": ("adaprox_low_schedule", 3, [4, 5, 6, 7], 0.1),
-        "blliqpsj": ("plus_seconds", 111, [112, 113, 114, 115], 1),
+        "original_tenths": (["ltak7e1p"], 111, high, 0.1, 0, 100),
+        "adaprox_low_schedule": (["y6kttvd6", "cboqjxan"], 3, [4, 5, 6, 7], 0.1, 2, 100),
+        "high_schedule_tenths": (
+            ["yrnk7mnn", "0kwnjypz", "1ncfaxuy", "d0lu1tmp"], 111, high, 0.1, 2, 100,
+        ),
+        "high_schedule_seconds": (
+            ["5xhbk964", "ycgwjtmb", "nvr2rocq", "01l4zn6x", "bnt7wajf"], 111, high, 1, 0, 10,
+        ),
+        "plus_seconds": (["blliqpsj", "neq16kgd"], 111, high, 1, 0, 10),
     }
-    variants = SPEC["device"]["variants"]
-    assert {v["identification"]["product_id"] for v in variants} == set(expected)
+    variants = [v["identification"]["product_id"] for v in SPEC["device"]["variants"]]
+    listed = [pid for row in expected.values() for pid in row[0]]
+    assert len(listed) == len(set(listed)) == 14
+    assert sorted(variants) == sorted(listed)
     layouts = SPEC["protocol_details"]["dp_layouts"]
-    for product_id, (layout_name, timer, weeks, scale) in expected.items():
+    with_products = {
+        name for name, layout in layouts.items()
+        if "applies_to_product_ids" in layout and "sustain_dp" in layout
+    }
+    assert with_products == set(expected)
+    for layout_name, (product_ids, timer, weeks, scale, raw_min, raw_max) in expected.items():
         layout = layouts[layout_name]
-        assert layout["applies_to_product_ids"] == [product_id]
+        assert layout["applies_to_product_ids"] == product_ids
         assert layout["timer_dp"] == timer
         assert layout["week_program_dps"] == weeks
         sustain = layout["sustain_dp"]
         assert sustain["id"] == 10
         assert sustain["scale"] == scale
+        assert (sustain["raw_min"], sustain["raw_max"]) == (raw_min, raw_max)
+        assert sustain["decoded_max"] == 10
         assert sustain["unit"] == "s"
+
+    # The vendor table and ha_tuya_ble differ tenfold here; neither may win silently.
+    conflict = layouts["high_schedule_seconds"]["sustain_scale_conflict"]
+    assert conflict["product_ids"] == ["5xhbk964", "nvr2rocq", "bnt7wajf"]
+    assert (conflict["vendor_app_scale"], conflict["community_scale"]) == (1, 0.1)
+    assert "unresolved" in conflict["notes"]
 
     common = layouts["common"]
     assert common["action_dp"]["id"] == 2
@@ -179,16 +202,22 @@ def test_three_vendor_products_have_three_bounded_layouts():
     assert common["tap_enable_dp"]["reported_product_ids"] == [
         "ltak7e1p",
         "blliqpsj",
+        "neq16kgd",
     ]
     assert common["mode_dp"]["id"] == 8
+    assert common["mode_dp"]["program_mode_product_ids"] == ["neq16kgd", "blliqpsj"]
+    assert "erases every stored schedule" in common["mode_dp"]["notes"]
+    assert common["click_dp"]["id"] == 101
+    assert "never both" in common["press_selection"]["rule"]
     assert common["down_movement_dp"]["id"] == 9
+    assert common["down_movement_dp"]["min"] == 51
     assert common["up_movement_dp"]["id"] == 15
     assert common["battery_dp"]["id"] == 12
     original_alternative = layouts["original_tenths"]["alternative_click_dp"]
     assert original_alternative["id"] == 101
-    assert "ltak7e1p only" in original_alternative["scope"]
+    assert "on ltak7e1p" in original_alternative["scope"]
     assert "issue #9" in original_alternative["scope"]
-    assert "not a second write after DP2" in original_alternative["scope"]
+    assert "Not a second write after DP2" in original_alternative["scope"]
     assert "manual_control_dp" not in layouts["plus_seconds"]
     assert layouts["plus_seconds"]["loop_dp"]["id"] == 121
 
@@ -228,9 +257,49 @@ def test_dp_scaling_and_raw_schedule_vectors():
     )
     assert len(encoded_week) == layouts["week_program"]["length_bytes"] == 5
     assert encoded_week.hex() == week["expected_hex"] == "0181061e00"
-    assert "not a weekday assertion" in week["note"]
-    assert "weekday" in layouts["week_program"]["days_enable"]
-    assert "unresolved" in layouts["week_program"]["days_enable"]
+    assert "unverified" in layouts["week_program"]["days_enable"]
+    day_bits = layouts["week_program"]["day_bits"]
+    assert day_bits == {
+        "sunday": 0x80, "monday": 0x40, "tuesday": 0x20, "wednesday": 0x10,
+        "thursday": 0x08, "friday": 0x04, "saturday": 0x02,
+    }
+    enable = layouts["week_program"]["enable_bit"]
+    assert enable == 0x01
+    assert day_bits["sunday"] | enable == int(week["days_enable_hex"], 16)
+    weekdays = layouts["week_program"]["weekday_vector"]
+    mask = sum(bit for day, bit in day_bits.items() if day not in ("saturday", "sunday"))
+    encoded = bytes([
+        weekdays["operation"], mask | enable, weekdays["hour"], weekdays["minute"], weekdays["second"],
+    ])
+    assert encoded.hex() == weekdays["expected_hex"] == "017d071e00"
+
+
+def test_loop_program_and_clock_reply_vectors():
+    layouts = SPEC["protocol_details"]["dp_layouts"]
+    loop = layouts["loop_program"]
+    assert loop["applies_to_product_ids"] == layouts["plus_seconds"]["applies_to_product_ids"]
+    vector = loop["synthetic_vector"]
+    encoded = struct.pack(">HBB", vector["repeat"], vector["rest_position"], len(vector["steps"]))
+    for step in vector["steps"]:
+        encoded += struct.pack(">BH", step["position"], step["delay_s"])
+    assert encoded.hex() == vector["expected_hex"] == "0003000250000500000a"
+    assert loop["empty_program_hex"] == "ffffff00"
+
+    clock = SPEC["protocol_details"]["tuya_ble_v3"]["clock_replies"]
+    vectors = clock["synthetic_vectors"]
+    zone = struct.pack(">h", -500)
+    assert vectors["time_0x8011_hex"] == (b"1700000000000" + zone).hex()
+    utc = datetime.fromtimestamp(1700000000, tz=timezone.utc)
+    local = utc.astimezone(timezone(timedelta(hours=-5)))
+
+    def fields(when, weekday):
+        parts = [when.year % 100, when.month, when.day, when.hour, when.minute, when.second, weekday]
+        return (bytes(parts) + zone).hex()
+
+    # Sunday = 0 in UTC versus Monday = 0 in local time: both recorded, neither chosen.
+    assert vectors["time_0x8012_vendor_app_hex"] == fields(utc, utc.isoweekday() % 7)
+    assert vectors["time_0x8012_community_hex"] == fields(local, local.weekday())
+    assert "Neither has been checked" in clock["0x8012_conflict"]
 
 
 def test_identify_only_gatt_scope_and_attended_actuation():
@@ -244,7 +313,12 @@ def test_identify_only_gatt_scope_and_attended_actuation():
     advertisement = SPEC["protocol_details"]["tuya_ble_v3"]["advertisement"]
     assert advertisement["automatic_spec_selection"] is False
     assert advertisement["product_identity"] is False
-    assert advertisement["service_data_identifies_product"] is False
+    # A type-0 frame names the product, but only as a hint: nothing is recorded from hardware.
+    assert advertisement["service_data_identifies_product"] is True
+    assert "Type 0" in advertisement["service_data_layout"]
+    assert "no real Fingerbot advertisement has been recorded" in " ".join(
+        advertisement["notes"].split()
+    )
     services = SPEC["services"]
     assert len(services) == 1
     service = services[0]
@@ -258,9 +332,10 @@ def test_identify_only_gatt_scope_and_attended_actuation():
     commands = characteristics["00002b11-0000-1000-8000-00805f9b34fb"][
         "commands"
     ]
-    assert "DP2 BOOL true in push/click mode" in commands["press"]["description"]
+    assert "inverse of the last reported value to ONE BOOL" in commands["press"]["description"]
+    assert "Never send both" in commands["press"]["description"]
     assert "DP2 BOOL write in program mode" in commands["program_action"]["description"]
-    assert "Original ltak7e1p only" in commands["press_original_alternative"]["description"]
+    assert "never an extra write after DP2" in commands["press_original_alternative"]["description"]
     for name in (
         "press",
         "toggle",

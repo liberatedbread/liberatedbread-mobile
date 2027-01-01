@@ -3,7 +3,7 @@
 > **Status**: Research — protocol fully documented, local-first tools available
 > **Protocol**: Wi-Fi (gRPC + protobuf over TLS) + BLE (CLAD + NaCl encryption)
 > **Manufacturer**: Anki (2016–2019) → Digital Dream Labs (2019–~2023)
-> **Manufacturer Status**: Effectively defunct but still billing — OTA/firmware servers fail DNS (tested 2026-07-31), while anki.bot continues to sell $11.99/mo or $99.99/yr subscriptions; community local replacements (wire-pod, WireOS) are the supported path
+> **Manufacturer Status**: Effectively defunct but still billing — the five older OTA/firmware hosts failed when tested on 2026-07-31 (newer ones are untested), while anki.bot continues to sell $11.99/mo or $99.99/yr subscriptions; community local replacements (wire-pod, WireOS) are the supported path
 
 ## Overview
 
@@ -53,7 +53,7 @@ Vector uses a **dual-stack** protocol:
 
 - **Serialization**: CLAD (Compact Language for Anki Devices) — tag-length-value, little-endian
 - **Encryption**: libsodium — Curve25519 key exchange (`crypto_kx`), PIN mixed into session keys, XChaCha20-Poly1305 session cipher after the handshake
-- **Protocol versions**: v2, v3, v4, v5 (backward compatible)
+- **Protocol versions**: message sets exist for v2–v5, but robot firmware 1.6.0 and 2.0.1 implements only v2, v4 and v5 (the robot source refuses v3); newer client-side versions (v6, v7) exist
 - **Source**: [digital-dream-labs/vector-bluetooth](https://github.com/digital-dream-labs/vector-bluetooth)
 
 ### BLE Service and Characteristics
@@ -63,36 +63,60 @@ Onboarding service `0000fee3-0000-1000-8000-00805f9b34fb` is present in both
 
 | UUID | Name | Properties |
 |------|------|-------------|
-| `30619f2d-0f54-41bd-a65a-7588d8c85b45` | RTS Write | Write |
-| `7d2a4bda-d29b-4152-b725-2491478c5cd7` | RTS Read/Notify | Read, notify |
+| `30619f2d-0f54-41bd-a65a-7588d8c85b45` | RTS Read/Notify (robot → client) | Read, notify, indicate |
+| `7d2a4bda-d29b-4152-b725-2491478c5cd7` | RTS Write (client → robot) | Write |
 
-Advertised name pattern: `Vector-XXXX` (4 alphanumeric chars from ESN). The
+Published clients name these from the robot's side, so their "write" constant
+is the one a client subscribes to. An earlier version of this page had the two
+directions swapped.
+
+Advertised name pattern: `Vector XXXX`, with a **space**, where the suffix is
+letter-digit-letter-digit (`Vector A1B2`). Only the hostname and mDNS name use a
+dash. The
 latest locally verified official production image is **2.0.1.6079**, proven by
 its signed OTA manifest and extracted OS version; this does not reconstruct
 the vendor's complete server history.
 
+### BLE Framing
+
+Each frame is at most 20 bytes: one header byte plus up to 19 payload bytes.
+Header bit 7 marks the start of a message, bit 6 the end (both set = single
+frame, neither = middle), and bits 0–5 hold the payload length. Messages are
+encrypted whole and then split.
+
 ### BLE RTS Handshake Sequence
 
+The robot leads; the client answers.
+
 ```
-1. CLIENT → ROBOT:  RtsConnRequest      (32-byte Curve25519 public key)
-2. ROBOT  → CLIENT:  RtsConnResponse     (FirstTimePair/Reconnection + 32-byte robot pubkey)
-3. CLIENT → ROBOT:  RtsNonceMessage      (24-byte client nonce + 24-byte robot nonce)
-4. ROBOT  → CLIENT:  RtsChallengeMessage (uint32 challenge number)
-5. CLIENT → ROBOT:  RtsChallengeSuccessMessage (empty — crypto established)
+1. ROBOT  → CLIENT:  version message      (0x01 + uint32 LE version)
+2. CLIENT → ROBOT:   version message      (same form, version the client will speak)
+3. ROBOT  → CLIENT:  RtsConnRequest       (32-byte Curve25519 public key)
+4. CLIENT → ROBOT:   RtsConnResponse      (0 first pairing / 1 reconnection + 32-byte public key)
+5. ROBOT  → CLIENT:  RtsNonceMessage      (24-byte to-robot nonce + 24-byte to-device nonce)
+                     On a first pairing the robot shows the PIN here.
+6. CLIENT → ROBOT:   RtsAck               (0x03, plaintext; encryption starts after it)
+7. ROBOT  → CLIENT:  RtsChallengeMessage  (uint32 challenge)
+8. CLIENT → ROBOT:   RtsChallengeMessage  (challenge + 1)
+9. ROBOT  → CLIENT:  RtsChallengeSuccessMessage (empty)
 ```
 
-After handshake, all messages are encrypted with XChaCha20-Poly1305.
+After step 6, all messages are encrypted with XChaCha20-Poly1305, and each
+nonce increments once per message. From step 3 on, every message starts with
+`0x04`, the RTS version and the message tag; the tag table is in the
+[device spec](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/vector-robot.yaml)
+under `protocol_details.protocols.ble_onboarding`.
 
 ### BLE Message Catalog (RTS v2–v5)
 
 | Message | Direction | Description |
 |---------|-----------|-------------|
-| `RtsConnRequest` | C→R | Curve25519 public key |
-| `RtsConnResponse` | R→C | Connection type + robot public key |
-| `RtsNonceMessage` | C→R | 24-byte client + robot nonces |
-| `RtsAck` | R→C | Connection tag acknowledgment |
-| `RtsChallengeMessage` | R→C | uint32 challenge |
-| `RtsChallengeSuccessMessage` | C→R | Crypto established |
+| `RtsConnRequest` | R→C | Curve25519 public key |
+| `RtsConnResponse` | C→R | Connection type + client public key |
+| `RtsNonceMessage` | R→C | 24-byte to-robot + to-device nonces |
+| `RtsAck` | C→R | Acknowledges a message by its tag |
+| `RtsChallengeMessage` | Both | uint32 challenge; the client returns it plus 1 |
+| `RtsChallengeSuccessMessage` | R→C | Crypto established |
 | `RtsWifiScanRequest` | C→R | Request WiFi scan |
 | `RtsWifiScanResponse[_2,_3]` | R→C | WiFi AP list with signal/auth/hidden/provisioned |
 | `RtsWifiConnectRequest` | C→R | SSID, password, auth type, timeout, hidden |
@@ -107,8 +131,8 @@ After handshake, all messages are encrypted with XChaCha20-Poly1305.
 | `RtsStatusResponse[_2,_3,_4,_5]` | R→C | WiFi/BLE/battery/version/ESN/owner/cloud-auth |
 | `RtsCloudSessionRequest[_5]` | C→R | Cloud session token → get GUID |
 | `RtsCloudSessionResponse` | R→C | Cloud authorization status |
-| `RtsOtaUpdateRequest` | C→R | OTA URL |
-| `RtsOtaUpdateResponse` | R→C | OTA progress (current/expected) |
+| `RtsOtaUpdateRequest` | C→R | OTA URL, which the robot downloads itself |
+| `RtsOtaUpdateResponse` | R→C | OTA status and progress (current/expected) |
 | `RtsOtaCancelRequest` | C→R | Cancel OTA |
 | `RtsLogRequest` | C→R | Request logs |
 | `RtsSdkProxyRequest` | C→R | Proxy gRPC call over BLE |
@@ -126,7 +150,7 @@ After handshake, all messages are encrypted with XChaCha20-Poly1305.
 
 ```
 ONBOARDING (one-time):
-1. Robot advertises BLE: "Vector-XXXX"
+1. Robot advertises BLE: "Vector XXXX" (with a space)
 2. App connects, PIN displayed on Vector's screen
 3. NaCl key exchange (Curve25519) → encrypted channel
 4. App requests WiFi scan → user selects network
@@ -283,16 +307,17 @@ endpoints where available.
 
 ### mDNS (Wi-Fi)
 - Service type: `_ankivector._tcp.local.`
-- Hostname: `Vector-XXXX.local.` (XXXX = last 4 of ESN)
+- Hostname: `Vector-XXXX.local.` (the BLE name with a dash)
 - Port: `443`
+- TXT record: none (checked in the 1.6.0 and 2.0.1 service definitions)
 - Use `vector_discover.py` for automatic discovery
 
 ### BLE
-- Advertised name: `Vector-XXXX` (XXXX = last 4 of ESN)
+- Advertised name: `Vector XXXX`, with a space
 - Onboarding service: `0000fee3-0000-1000-8000-00805f9b34fb`
 - BLE address: random resolvable (Anki BLE stack)
-- Read/notify UUID: `7d2a4bda-d29b-4152-b725-2491478c5cd7`
-- Write UUID: `30619f2d-0f54-41bd-a65a-7588d8c85b45`
+- Read/notify UUID: `30619f2d-0f54-41bd-a65a-7588d8c85b45`
+- Write UUID: `7d2a4bda-d29b-4152-b725-2491478c5cd7`
 - Pairing: PIN displayed on screen (6 digits)
 
 ### Cloud Infrastructure (optional)
@@ -337,9 +362,12 @@ repo (v1.2.18, 2026-05-10):
 ### Production-robot flow (per the [installation wiki](https://github.com/kercre123/wire-pod/wiki/Installation))
 
 1. Put Vector on the charger, hold the backpack button ~15 s into
-   **recovery mode** (shows `anki.com/v` / `ddl.io/v`; keeps user data).
-2. In **Chrome/Chromium with Web Bluetooth**, open
-   [wpsetup.keriganc.com](https://wpsetup.keriganc.com/) and pair with the robot.
+   **recovery mode**. He turns off partway through; keep holding until the
+   lights come back on (shows `anki.com/v` / `ddl.io/v`; keeps user data).
+2. In **Chrome/Chromium with Web Bluetooth**, open `https://wp.pvic.xyz/`, the
+   page the current wiki links, and pair with the robot.
+   ([wpsetup.keriganc.com](https://wpsetup.keriganc.com/) is the earlier
+   address, not re-checked.)
 3. The page flashes DDL's **production-signed Escape-Pod-compatible "ep"
    firmware** OTA (free — no Escape Pod purchase; firmware string ends in
    `ep`). Works from any starting firmware version.
@@ -367,8 +395,12 @@ run the fully open [WireOS](https://github.com/os-vector/wire-os).
   communicate with your wire-pod instance" is usually a router/NAT issue.
 - The original companion app (`com.anki.victor`) is effectively gone:
   APKPure still lists the package id but serves zero versions, and
-  APKMirror/APKCombo have no copy (checked 2026-08-04). The Web Bluetooth
-  setup pages are the de facto onboarding client now.
+  APKMirror/APKCombo have no copy (checked 2026-08-04). A later app,
+  `com.anki.vector` 3.0.5 (Play listing updated 2025-09-26, seen 2026-09-22),
+  contains a BLE onboarding client, so the Web Bluetooth setup pages are not
+  the only route; the app has not been tested against a robot here.
+- Robots on the `ep` firmware look for `escapepod.local`, so the wire-pod host
+  needs that hostname or an mDNS alias for it.
 - wire-pod does not check who connects to it: it asks for a client certificate
   but accepts a connection without a valid one, and the setup page can change
   your robot's settings. Keep it on your home network and do not forward its
@@ -386,8 +418,10 @@ run the fully open [WireOS](https://github.com/os-vector/wire-os).
   [sued Digital Dream Labs and CEO Jacob Hanchar](https://www.attorneygeneral.gov/wp-content/uploads/2024/09/DDL-Combined-Complaint-for-FIling-1.pdf)
   over more than **$4M in unfulfilled robot orders** (~14,000 orders,
   Nov 2020–Jan 2024, mostly unfulfilled). Allegations, not a final
-  adjudication — but official OTA servers no longer resolve (tested
-  2026-07-31), so wire-pod/WireOS are the only update path regardless.
+  adjudication. The five older official OTA hosts failed when tested on
+  2026-07-31; the hosts newer firmware and the current app name
+  (`vectorfirmware.ddl.io`, `vectorfirmware.ddlbot.ai`) are untested, so
+  wire-pod/WireOS remain the update path to rely on.
 
 ## Tools Used
 

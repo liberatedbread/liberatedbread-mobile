@@ -169,9 +169,9 @@ device:
           steps:
             - action: "Keep the door attended, preserve any required radio pairing material, and access the lock's pinhole button as shown by the official guide."
               actor: "user"
-            - action: "Activate the pinhole button ten times for factory reset."
+            - action: "Activate the pinhole button ten times for factory reset, then wait 5 seconds for the lock to respond."
               actor: "user"
-              expect: "User settings are deleted. Re-enroll through the official service or the chosen supported radio controller; old DMI credentials are not assumed valid."
+              expect: "The lock acknowledges with a red blink and user settings are deleted. On the HomeKit variant this also removes the lock from Apple Home. Re-enroll through the official service or the chosen supported radio controller; old DMI credentials are not assumed valid."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -266,13 +266,22 @@ protocol_details:
   broadcast:
     company_id: 456
     company_id_hex: "0x01C8"
-    ad_company_byte_order: "little-endian (C8 01), excluded from the 24-byte manufacturer payload below"
+    ad_company_byte_order: "little-endian (C8 01), excluded from the manufacturer payload below"
     payload_length: 24
+    payload_length_notes: "24 bytes is the version-2 state broadcast. The total length of a version-3 (DFU) payload is not established; do not reject one for not being 24 bytes."
     fields:
       - {offset: 0, length: 1, name: "version", values: {2: "DMI state broadcast", 3: "DFU/bootloader; no normal controls"}}
       - {offset: 1, length: 6, name: "dmi_serial", type: "bytes", description: "Authoritative six-byte serial; BLE address is unrelated/rotating"}
       - {offset: 7, length: 1, name: "reserved", type: "uint8"}
-      - {offset: 8, length: 16, name: "encrypted_status", type: "bytes", description: "AES-128-CBC zero IV under the separate broadcast key"}
+      - {offset: 8, length: 16, name: "encrypted_status", type: "bytes", description: "Version 2 only: AES-128-CBC zero IV under the separate broadcast key. Version 3 carries the plain fields in dfu_fields here instead"}
+    dfu_fields:
+      applies_to: "Payload version 3 only; offsets count from the version byte, as above. These bytes are not encrypted."
+      verification: "reported"
+      basis: "Static analysis of the vendor app's update-mode advertisement parser; no version-3 advertisement was captured."
+      fields:
+        - {offset: 8, length: 1, name: "bootloader_version_major", type: "uint8"}
+        - {offset: 9, length: 1, name: "bootloader_version_minor", type: "uint8"}
+        - {offset: 10, length: 1, name: "bootloader_version_revision", type: "uint8"}
     plaintext:
       crc: "CRC-16/CCITT-FALSE over plaintext bytes 2..15, stored little-endian at 0..1; validate before publishing"
       fields:
@@ -289,7 +298,7 @@ protocol_details:
       broadcast_key_hex: "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f"
       payload_hex: "02 00 11 22 33 44 55 00 3d 77 eb 8b 90 65 03 9a 73 5f 5d 50 47 17 b2 f7"
       expected: {serial_hex: "001122334455", counter: 4660, battery_raw: 137, locked: true, device_flags: ["utc_reliable", "local_time_reliable", "battery_powered", "ext_board_present", "ext_board_online"], lock_flags: ["locked", "point_calibrated", "brake_and_go_back"]}
-    malformed: "Reject wrong total length, unknown version (including treating DFU 3 as ordinary state), wrong key length, decryption/CRC failure or truncated fields."
+    malformed: "For version 2, reject wrong total length, unknown version (including treating DFU 3 as ordinary state), wrong key length, decryption/CRC failure or truncated fields."
   dmi_frame:
     wire: "0xC0 <escaped logical frame> 0xC1"
     escaping:
@@ -429,13 +438,54 @@ protocol_details:
     session:
       - "After RPD+TLS, send AuthorityLogin class 1 function 1 with the opaque login token appended directly; require result status 0 before any other feature."
       - "Set UTC with class 3 function 1 payload uint32 LE epoch seconds, then perform read-only information/state/power requests. Requests are sequential, one pending at a time."
-      - "Pre-check valid_from/valid_to locally but still require the lock's acceptance. Expiry, token status 0x5E..0x73 or not-logged-in 0x41 requires a fresh grant, not insecure/replay fallback."
+      - "Pre-check valid_from/valid_to locally but still require the lock's acceptance. A token rejection (74, 75, 84..90 or 94..115) or not-logged-in 65 requires a fresh grant, not insecure/replay fallback."
+      - "Statuses 94 (not yet valid) and 95 (expired) can also come from a wrong clock: compare the client's clock with valid_from/valid_to, and check the broadcast UTC-reliable flag if available, before requesting a new grant."
     commands:
       authority_login: {class: 1, function: 1, direction: "request", payload: "opaque token blob", verification: "reported"}
-      device_get_information: {class: 2, function: 2, direction: "read", request_hex: "01 02 02", response: "Seven varints: product, hardware major/minor/revision, firmware major/minor/revision; then NUL-terminated UTF-8 firmware identifier", verification: "reported"}
+      device_get_information: {class: 2, function: 2, direction: "read", request_hex: "01 02 02", response: "Seven varints: product, hardware major/minor/revision, firmware major/minor/revision; then NUL-terminated UTF-8 firmware identifier", product_values: {0: "unknown", 2: "e-key", 3: "lock", 4: "bridge", 5: "universal module", 6: "keypad", 7: "router"}, product_values_notes: "From static analysis of the vendor app; the public library passes the number through and no lock answer was checked. Informational only, never an authentication check.", verification: "reported"}
+      device_enter_dfu_mode:
+        class: 2
+        function: 5
+        direction: "reboot into firmware-update mode"
+        request_hex: "01 02 05"
+        attended: true
+        generic_binding: false
+        verification: "reported"
+        notes: "No arguments. From static analysis of the vendor app and its native library; never exercised here or by the public library. The lock leaves normal operation until an update completes, so have a suitable vendor image and another way in first. See the firmware_update feature for the sequence and recovery."
       time_set_utc: {class: 3, function: 1, direction: "session maintenance", example_epoch: "0x6483ABCD", request_hex: "01 03 01 cd ab 83 64", verification: "reported"}
       lock_get_state: {class: 4, function: 5, direction: "read", request_hex: "01 04 05", response: "varint state, varint operation, bool", verification: "reported"}
-      lock_get_settings: {class: 4, function: 6, direction: "read", request_hex: "01 04 06 01 01 00 02 01 00 03 01 00 04 01 00 05 01 00", response: "TLV settings; member 4 is unsupported and must not be written", verification: "reported"}
+      lock_get_settings: {class: 4, function: 6, direction: "read", request_hex: "01 04 06 01 01 00 02 01 00 03 01 00 04 01 00 05 01 00", response: "TLV settings; members in settings_members. Member 4 is unsupported and must not be written", verification: "reported"}
+      lock_set_setting:
+        class: 4
+        function: 7
+        direction: "settings write"
+        payload: "Exactly one TLV member from settings_members per request; value is shortest big-endian (zero is one 00 byte)"
+        examples:
+          - {setting: "auto-lock 60 s", request_hex: "01 04 07 02 01 3c"}
+          - {setting: "auto-lock off", request_hex: "01 04 07 02 01 00"}
+        result: "0 = written; 7 (nothing changed) also counts as success because the value was already set. 64 = the grant lacks the settings permission; 9 = the lock does not support that member. Follow with lock_get_settings and report what the lock returns."
+        attended: true
+        generic_binding: false
+        verification: "reported"
+        notes: "Auto-lock and brake-and-go-back make the motor move later with nobody asking for it. The public library's author reports a live settings read and an auto-lock 60 s then 0 write cycle on BTZE; writes to the other members were not run live."
+      settings_members:
+        1: {name: "speed", notes: "Device-defined number; no unit or scale asserted. The library author read 5 on a BTZE lock"}
+        2: {name: "auto_lock_time", unit: "s", off_value: 0}
+        3: {name: "brake_and_go_back_time", unit: "s", off_value: 0}
+        4: {name: "twist_assist", notes: "Unsupported; must not be written (status 9)"}
+        5: {name: "end_to_end_mode", values: {0: "off", 1: "end-to-end variant 1", 2: "end-to-end variant 2"}, notes: "What distinguishes variants 1 and 2 is not established"}
+      lock_set_calibration_point:
+        class: 4
+        function: 2
+        direction: "calibration write; the motor may move"
+        payload: "varint point"
+        points: {unlocked_end: "varint 0 -> request 01 04 02 00", locked_end: "varint 1 -> request 01 04 02 01"}
+        result_layout: "02 04 02 <status>, no payload"
+        timeout_ms: 30000
+        attended: true
+        generic_binding: false
+        verification: "reported"
+        notes: "Turn the lock by hand to the end being stored, then send that one point. Unlike lock_set_setting, status 7 is not success here. A wrong point makes later lock/unlock stop in the wrong place; recover by repeating both points or using the pinhole calibration. The public library's author reports both points answered status 0 live on BTZE, with correct travel afterwards. The vendor app also defines points 2 (just unlocked), 3 (just locked) and 4 (latch); those are from static analysis and never exercised."
       power_source_get_information: {class: 10, function: 1, direction: "read", request_hex: "01 0a 01", response: "TLV members: 1 power type, 2 level, 3 battery percent, 4 uint16; validate actual members before exposing units", verification: "reported"}
       lock_operate:
         class: 4
@@ -445,8 +495,73 @@ protocol_details:
         attended: true
         generic_binding: false
         verification: "reported"
-        notes: "Moves a real lock. Only after manual selection, full certificate validation, valid login and an attending person; send once and require result/state, never auto-replay."
-    statuses: {0: "OK", 5: "busy", 6: "argument error", 7: "nothing changed", 9: "unsupported argument", 11: "critical battery", 21: "bad state", 22: "invalid data", 23: "blocked", 24: "hardware failure", 25: "timeout", 64: "not permitted", 65: "not logged in", "94..115": "login token validity failures"}
+        notes: "Moves a real lock. Only after manual selection, full certificate validation, valid login and an attending person; send once and require result/state, never auto-replay. The vendor app also defines operations 4 (automatic calibration) and 5 (semi-automatic calibration); both run the motor, are known only from static analysis and were never exercised."
+    statuses:
+      0: "OK"
+      1: "error"
+      2: "unsupported opcode"
+      3: "unsupported class"
+      4: "unsupported feature"
+      5: "busy"
+      6: "argument error"
+      7: "nothing changed"
+      8: "not ready"
+      9: "unsupported argument"
+      10: "not available"
+      11: "critical battery"
+      16: "nothing to do"
+      17: "duplicate"
+      18: "unsupported target"
+      19: "image too large"
+      20: "extension module not connected"
+      21: "bad state"
+      22: "invalid data"
+      23: "blocked"
+      24: "hardware failure"
+      25: "timeout"
+      64: "not permitted"
+      65: "not logged in"
+      66: "authorization conditions not met"
+      67: "hijacking protected"
+      74: "login token version not supported"
+      75: "login token format error"
+      84: "token body: format error"
+      85: "token body: missing"
+      86: "token body: serial number missing"
+      87: "token body: serial number invalid"
+      88: "token body: AFI public key missing"
+      89: "token body: certificate missing"
+      90: "token body: invalid type"
+      94: "token not yet valid"
+      95: "token expired"
+      96: "token validity start missing"
+      97: "token validity end missing"
+      104: "token signature missing"
+      105: "token signature invalid"
+      106: "token certificate missing"
+      107: "token certificate invalid"
+      108: "illegal server domain"
+      109: "server domain size error"
+      110: "illegal organizational unit"
+      111: "firmware version error"
+      114: "signing module failed"
+      115: "signing module failed to sign"
+      130: "PIN code invalid"
+      131: "device not paired"
+      132: "illegal product"
+      133: "illegal device"
+      134: "PIN codes disabled"
+      135: "PIN codes timeout"
+      150: "firmware update: downgrade not allowed"
+      151: "firmware update: client error"
+      152: "firmware update: header signature invalid"
+    statuses_notes: >
+      The public library names 0, 5, 6, 7, 9, 11, 21-25, 64 and 65 and lumps
+      94..115 together as token-validity failures. Every other name comes from
+      static analysis of the vendor app and is reported, not seen on the wire;
+      98-103, 112 and 113 are unassigned there. The table is shared by the
+      whole DMI family, so 150-152 do not show that this lock's bootloader
+      refuses downgrades.
     primitive_vectors:
       varints: [{"value": 0, "hex": "00"}, {"value": 127, "hex": "7f"}, {"value": 128, "hex": "80 01"}, {"value": 300, "hex": "ac 02"}, {"value": 16384, "hex": "80 80 01"}]
       tlv_uint: [{"tag": 4, "value": 4660, "hex": "04 02 12 34"}, {"tag": 3, "value": 65536, "hex": "03 03 01 00 00"}]
@@ -454,10 +569,28 @@ protocol_details:
   radio_survival_notes:
     scope: "Alternative local routes for owners, not extra specs or evidence that DMI works on every variant."
     btze_btzu: "Z-Wave JS supports Danalock V3-BTZE with manufacturer 0x010E, product type/id 0x0009/0x0001. Enroll in the app first if BLE is also wanted; hub-first disables BLE. BTZE is EU, BTZU US."
-    btzb_btzbe: "Zigbee2MQTT supports V3-BTZB/V3-BTZBE with lock/state, battery, PIN users, action events and OTA. BTZB is pre-2020 Zigbee 1.2 and cannot be Zigbee-updated; BTZBE is Zigbee 3.0/updateable. No Danabridge/cloud is needed for that Zigbee path."
+    btzb_btzbe: "Zigbee2MQTT supports V3-BTZB/V3-BTZBE with lock/state, battery, PIN users, action events and OTA. BTZB is pre-2020 Zigbee 1.2 and cannot be Zigbee-updated; BTZBE is Zigbee 3.0/updateable. The public Zigbee-module OTA inspected was 17.7.0 (manufacturer 0x115C, image type 0x0004), which is not a main-lock image. No Danabridge/cloud is needed for that Zigbee path."
     bthk: "Use Apple Home or Home Assistant HomeKit Device locally and preserve the pairing code. Single-controller pairing and RF quality matter. Dual-mode firmware 2.7.5 adds account-based DMI but does not prove community DMI compatibility."
     danapad: "App-less Danapad pairing is not general DMI self-keying: it deletes existing PIN codes and prevents later addition to the Danalock app. It can preserve PIN operation with a supported hub."
     danabridge: "Only needed for out-of-range vendor-cloud relay, not for direct in-range BLE. No local replacement for its cloud router is established."
+  pinhole_click_commands:
+    verification: "reported"
+    basis: "Official Salto Danalock click-command page; not executed here."
+    how: "Click the pinhole button the listed number of times with the pin tool or a paper clip (a needle can damage it), then wait 5 seconds for the lock to respond. After a wrong count, stop where the LED is unlit and wait 5 seconds for the red timeout flash."
+    bt_zwave_zigbee:
+      1: "Z-Wave: include or exclude, the same click does both. Zigbee: join a network."
+      2: "Manual calibration, all of these variants"
+      3: "Semi-automatic calibration, all of these variants; the motor moves"
+      7: "App-less keypad pairing mode, Z-Wave and Zigbee only; read the danapad note first"
+      9: "Zigbee only: leave the network. Green flashes, then a short green flash on success or red on failure"
+      10: "Reset, all of these variants; deletes user settings, red blink"
+    homekit:
+      2: "Manual calibration"
+      3: "Automatic calibration; the motor moves, keep the door open"
+      4: "Hold-back latch: cycles off (red blink), 5 s (short green blinks), 15 s (one long green blink)"
+      5: "Auto-lock: cycles off (red blink), 15 s (short green blinks), 60 s (one long green blink)"
+      6: "End-to-end: toggles on (green blink) or off (red blink)"
+      10: "Reset; deletes user settings and removes the lock from Apple Home, red blink"
 
 features:
   - type: "firmware_update"
@@ -476,14 +609,26 @@ features:
           Public sources include the official firmware/update pages linked below
           and the public vendor archives described in evidence; no image is
           bundled here and no image is asserted suitable for every serial/PCB.
+          Lock images inspected: main 0.29.28 (hardware tag H1), main 0.20.2
+          (D1) and HomeKit EU 2.7.5 (D1). These are the builds examined, not a
+          claim about which is newest.
       enter:
         how: "unknown"
-        notes: "DFU advertising uses manufacturer payload version 3 with the same six-byte serial. No buttonless command is declared by this spec."
+        notes: "DFU advertising uses manufacturer payload version 3 with the same six-byte serial. Entry is an AFI request, not a characteristic: the vendor app logs in over the secured session, sends the argument-less request 01 02 05 (protocol_details.afi.commands.device_enter_dfu_mode), disconnects, waits for the version-3 advertisement and only then runs Nordic Secure DFU against that advertiser. Known from static analysis of the vendor app and its native library, never exercised. `how` stays unknown because this identify-only spec has no root `commands` entry to name. The app also enables its Nordic library's buttonless option, but that does not show the lock has a Nordic buttonless characteristic."
       dfu_mode:
         advertisement_flag: "DMI manufacturer payload byte 0 = 0x03; serial remains bytes 1..6"
-        notes: "Treat version 3 as update mode with no normal controls. Nordic address/name behavior is not asserted."
+        notes: "Treat version 3 as update mode with no normal controls. Payload bytes 8, 9 and 10 are the bootloader version major, minor and revision (one uint8 each), not encrypted status. Nordic address/name behavior is not asserted."
       recovery:
-        interrupted: "unknown"
+        interrupted: "stays_in_bootloader"
+        notes: >
+          Per Salto's support pages, not run here: an interrupted update can
+          leave the lock in update ("purple") mode with a solid purple LED, or
+          solid red on a HomeKit unit without the dual-mode firmware. Run a
+          manual update with the Danalock Toolbox app, or with the nRF Device
+          Firmware Update app for that HomeKit unit; it may take several
+          attempts. If it still stays there the pinhole button may be stuck:
+          remove one battery, press the button several times to free it, then
+          refit the battery.
       verification: "reported"
       notes: "Nordic packages parsed offline with nrfutil in the public research; no device was updated and vendor signature verification was not independently performed."
 
@@ -491,6 +636,23 @@ cloud:
   required: true
   vendor_service: "Danalock account/ekey service for enrollment and AFI-token issuance/renewal"
   hosts: ["https://api.danalock.com"]
+  egress:
+    - host: "firmware-upgrade.danalockservices.com"
+      contacted_by: "app"
+      roles: ["firmware_check"]
+      when_blocked:
+        impact: "none"
+        effect: "The vendor app can no longer look up new lock firmware. The lock has no IP connection of its own, so direct BLE is unaffected."
+      verification: "reported"
+      basis: "Static analysis of the vendor app; the public pydanalock-cloud client uses the same host for its latest-firmware lookup."
+    - host: "bridge.danalockservices.com"
+      contacted_by: "app"
+      roles: ["api"]
+      when_blocked:
+        impact: "none"
+        effect: "Remote operation relayed through a Danabridge stops for clients that use this host. Direct BLE is unaffected."
+      verification: "reported"
+      basis: "The public ha-danalock-cloud integration uses it as its bridge API base. The vendor app has matching bridge requests, but this host name was not found in it."
   auth:
     type: "other"
     notes: "OAuth account flow for official enrollment/token APIs. The opaque AFI login token and broadcast key are separate per-lock credentials. No endpoint or real token is reproduced."
@@ -501,7 +663,7 @@ cloud:
     still complete direct BLE without contacting it; passive state also works
     offline with the separate broadcast key. Current HA's failure to persist
     device keys is an implementation limitation, not a protocol requirement.
-  notes: "A replacement cloud can cache/redistribute an existing grant but cannot mint lock-accepted tokens or complete signed enrollment without an authority the lock already trusts."
+  notes: "A replacement cloud can cache/redistribute an existing grant but cannot mint lock-accepted tokens or complete signed enrollment without an authority the lock already trusts. The vendor's public API description lets a caller create login tokens with an explicit start and end or duration; the longest window it will grant was not tested."
 
 local_access:
   status: "native"
@@ -511,13 +673,13 @@ local_access:
     - "C0/C1 framing, CCITT-FALSE, escaping and arbitrary GATT reassembly"
     - "RPD sequence/ack/retry state machine"
     - "TLS 1.2 with empty client-certificate list, EMS and mandatory DMI chain validation"
-    - "AFI login, read-only device/state/settings/power requests and documentary LockOperate"
+    - "AFI login, read-only device/state/settings/power requests, and documentary (attended) LockOperate, settings-write and calibration-point requests"
     - "Z-Wave/Zigbee/HomeKit survival-route notes, without claiming additional implementations"
   not_covered:
     - "Generic discovery/actuation, insecure TLS, token minting, enrollment or a replacement signing authority"
     - "Default/max token TTL, predecessor revocation, long-term offline acceptance and all non-BTZE DMI variants"
     - "Full AFI management/enrollment, PIN/fingerprint administration and cloud Danabridge replacement"
-    - "A firmware uploader, bootloader anti-rollback proof or interrupted-update recovery"
+    - "A firmware uploader, or proof of bootloader signature enforcement and anti-rollback"
 
 helpful_urls:
   - title: "pydanalock-ble 0.10.0 (pinned)"
@@ -559,7 +721,8 @@ remaining_unknowns:
   - "Full offline enrollment/self-keying and any authority accepted for owner-independent token issuance."
   - "Production certificate revocation behavior and a maintained reference implementation with complete X.509 checks."
   - "Exact battery_raw scaling and all Power Source TLV member semantics across variants."
-  - "Bootloader signature enforcement, anti-downgrade policy, interrupted-update recovery and Danabridge trust enforcement."
+  - "Bootloader signature enforcement, anti-downgrade policy and Danabridge trust enforcement."
+  - "Total length of a version-3 (DFU) advertisement payload, and whether the lock exposes a Nordic buttonless characteristic."
 
 evidence:
   public_implementation: >
@@ -603,3 +766,8 @@ evidence:
       artifact: "Salto Danalock click-command installation guide 226565 and online radio guides"
       url: "https://support.saltosystems.com/installation-guides/226565.pdf"
       description: "Physical reset and radio survival boundaries; installation-guide URL returned HTTP 200 on 2026-11-18."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2ADSH-V3BT (Danalock ApS, granted 2023-08-21)"
+      sha256: "3db3e39be86854fca1be0c814bad9f0d1a46a8aa5112717fe2897813e53b2086"
+      obtained_via: "vendor-hosted grant PDF"
+      description: "Equipment grant for the V3-BT lock: digital transmission system, 2402-2480 MHz. Identifies the radio only; no protocol facts came from it."

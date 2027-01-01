@@ -76,8 +76,10 @@ robot type, so matching is by prefix rather than whole-payload equality.
 5. Send `get_main_board_versions` and accept only protocol 1.0–1.3 for this spec.
 6. Optionally read the name, Device Information or battery state.
 
-**Factory reset**: unknown. No physical reset sequence or list of cleared state
-is established. Stop-and-reset cancels pending actions and resets estimated
+**Factory reset**: unknown. The vendor product guide's "hard reset" is only a
+forced power-off: hold the power button for 10 seconds to turn the robot off,
+then press it to turn the robot on again. The guide does not say that this clears
+any stored state. Stop-and-reset cancels pending actions and resets estimated
 position; it is **not** proven to restore factory settings or clear the stored
 name. Disconnecting or power-cycling is not a factory reset either.
 

@@ -3,6 +3,7 @@
 > **Status**: Spec Available
 > **Protocol**: BLE (setup only)
 > **Manufacturer**: Amazon
+> **Model**: PB04JL
 > **Manufacturer Status**: Service ended 2022-12-02
 
 !!! danger "Amazon says to stop using this camera"
@@ -48,7 +49,9 @@ starts, then goes quiet. Seeing it does not mean it is in setup mode.
 ## What a rescue still needs
 
 Someone has to record what the camera asks its servers for. cloudcam-rescue has an
-MQTT broker and a video receiver ready to test against that.
+MQTT broker and a video receiver ready to test against that. Both rest on an
+assumption: nobody has seen a camera use MQTT or Kinesis Video Streams. What was seen
+is one camera retrying a TLS connection to `dp-gw-na.amazon.com` about every 5 seconds.
 
 ## References
 

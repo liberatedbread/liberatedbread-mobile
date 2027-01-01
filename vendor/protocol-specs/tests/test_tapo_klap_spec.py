@@ -80,7 +80,7 @@ def proofs(version: str, local: bytes, remote: bytes, auth: bytes) -> tuple[byte
 
 def derive_session(local: bytes, remote: bytes, auth: bytes) -> dict:
     full_iv = hashlib.sha256(b"iv" + local + remote + auth).digest()
-    initial = int.from_bytes(full_iv[12:16], "big") & 0x7FFFFFFF
+    initial = int.from_bytes(full_iv[28:32], "big") & 0x7FFFFFFF
     return {
         "key": hashlib.sha256(b"lsk" + local + remote + auth).digest()[:16],
         "sig": hashlib.sha256(b"ldk" + local + remote + auth).digest()[:28],
@@ -166,9 +166,12 @@ def test_fixed_seed_handshake_and_session_vectors(version):
     assert int.from_bytes(full_iv[28:32], "big", signed=True) == expected[
         "python_kasa_initial_sequence"
     ]
-    # The app variant's 31-bit mask is load-bearing for v2, not a no-op.
-    raw = int.from_bytes(full_iv[12:16], "big")
-    assert (raw >= 0x80000000) is (version == "v2")
+    # The app variant reads the SAME last four bytes as python-kasa and masks
+    # them to 31 bits; the high bit is set for both vectors, so the mask is
+    # load-bearing (it changes the value) and never a no-op.
+    raw = int.from_bytes(full_iv[28:32], "big")
+    assert raw >= 0x80000000
+    assert session["initial"] == raw & 0x7FFFFFFF
     body, seq, iv = encrypt_request(session, vectors["plaintext_json"].encode())
     assert seq == expected["request_sequence"]
     assert iv.hex() == expected["request_iv_hex"]
@@ -495,10 +498,11 @@ def test_klap_version_selection_and_sequence_sources_are_stated():
     selection = klap["versions"]["selection"]
     assert "login version" in selection and ">= 2" in selection
     assert "SMART.*" in selection and "IOT.KLAP" in selection
-    assert "not the key python-kasa selects on" in selection
+    assert "does NOT select on new_klap" in selection
     assert "347ce1ba" in selection
     signedness = klap["recovery"]["sequence_signedness"]
-    assert "full_iv[28:32]" in signedness and "full_iv[12:16]" in signedness
+    assert "full_iv[28:32]" in signedness
+    assert "full_iv[12:16]" not in signedness
     assert "347ce1ba" in signedness
     assert "avoids ambiguity" not in signedness
     assert "Neither has been verified against hardware" in signedness

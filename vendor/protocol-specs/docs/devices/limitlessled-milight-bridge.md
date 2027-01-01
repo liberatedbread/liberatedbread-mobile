@@ -31,9 +31,9 @@ High-Flying), TCP 8899 open, HTTP admin on :80 behind Basic auth.
 | Property | Value |
 |----------|-------|
 | Setup required | Yes (bridge must join home WiFi) |
-| Method | `softap_http` |
+| Methods | `softap_http` (web page; not on v4.0), `softap_udp` (AT commands on UDP 48899) |
 | Setup AP / advertised name | open AP named `milight*` / `HF-*`; bridge at `10.10.100.254` |
-| Passphrase protection | plaintext (web UI form posts; Basic auth with default `admin`/`admin`) |
+| Passphrase protection | plaintext (web UI form posts, Basic auth with default `admin`/`admin`; or AT commands) |
 | Confidence | medium (public vendor docs; not re-run against our unit) |
 
 Join the setup AP, browse to `http://10.10.100.254`, set Work Mode to STA,
@@ -42,16 +42,37 @@ rediscover on the home LAN by broadcasting `HF-A11ASSISTHREAD` (or
 `Link_Wi-Fi` on older firmware) to UDP 48899 — the reply is a CSV line
 `ip,mac,module`.
 
-**Bulb pairing**: power the bulb, then send the target zone's ON command
-within ~3 s; the bulb flashes to confirm. Unlink by sending zone ON five times
-in the same window. (Public docs; not hardware-verified here.)
+The web page depends on the generation: v3 serves it at `/home.html`, the
+vendor disabled it on v4.0, and the v5 admin tool offers to open it.
 
-**Factory reset**: restore from the module web UI's management page (or the
-hardware reset button where exposed); the module falls back to AP mode. Bulb
+**Without the web page** (documented for v4.0, not tried here): join the setup
+AP and send ASCII datagrams to UDP 48899. Send `Link_Wi-Fi`, then `+ok`, then
+these commands, each ending in CR and answered with `+ok`:
+
+```text
+AT+WSSSID=<ssid>
+AT+WSKEY=WPA2PSK,AES,<passphrase>
+AT+WMODE=STA
+AT+Z
+```
+
+`AT+Z` restarts the bridge; `AT+Q` leaves command mode without a restart. The
+passphrase goes in the clear. The published source disagrees with itself on the
+line ending (CR, CRLF and LF all appear).
+
+**Bulb pairing**: power the bulb, then send the target zone's ON command
+within 2 s (3 s on v6); the bulb flashes to confirm. To unlink, hold the
+group's ON button within 2 s of powering the bulb, which clears it from all
+groups. No datagram for the hold is published. Pressing ON five times within
+3 s comes from a later MiBoxer controller manual, not the legacy bridge docs.
+(Public docs; not hardware-verified here.)
+
+**Factory reset**: restore from the module web UI's management page where there
+is one (or the hardware reset button where exposed); the module falls back to AP mode. Bulb
 pairings generally survive. Confidence: low.
 
-**Rebinding to a new network**: possible in place from the web UI, but the
-module only hosts its setup AP while it cannot see its configured network —
+**Rebinding to a new network**: possible in place from the web UI (AT commands
+on v4.0), but the module only hosts its setup AP while it cannot see its configured network —
 power-cycle the bridge with the old SSID gone and it falls back to AP mode.
 
 ## Protocol Summary
@@ -72,6 +93,8 @@ The v6 side comes from the published documents and has not been seen here.
 
 ### Legacy commands (v1–v5, port 8899)
 
+Port 8899 applies from v3.0. v1/v2 used UDP 50000, and the port is configurable.
+
 Every command is 3 bytes: `<cmd> <arg> 0x55` (`arg` = 0x00 except brightness
 and colour). No acknowledgements — repeat ~3× with ≥100 ms spacing.
 
@@ -82,11 +105,11 @@ and colour). No acknowledgements — repeat ~3× with ≥100 ms spacing.
 | All on / off | `42 00 55` / `41 00 55` | |
 | Zone 1–4 on | `45/47/49/4B 00 55` | |
 | Zone 1–4 off | `46/48/4A/4C 00 55` | |
-| All white | `C2 00 55` | zone: `C5/C7/C9/CB` |
+| White | ON, then the same byte plus 0x80, 100 ms later | all: `42` then `C2`; zones: `45/C5`, `47/C7`, `49/C9`, `4B/CB` |
 | Set color | `40 <hue> 55` | wheel starts at violet: 0x00 violet … 0xB0 red … 0xF0 lavender |
 | Set brightness | `4E <lvl> 55` | 0x02–0x1B, applies to last-addressed zone |
 | Disco cycle / faster / slower | `4D / 44 / 43 00 55` | |
-| Night mode | OFF, then `OFF|0x80` ~100 ms later | e.g. `46 00 55` then `C6 00 55` |
+| Night mode | OFF, then the same byte plus 0x80, ~100 ms later | e.g. `46 00 55` then `C6 00 55`; docs mark it not implemented on bridge 3.0, a later entry says it works |
 
 #### Dual-white bulbs
 
@@ -96,6 +119,20 @@ and colour). No acknowledgements — repeat ~3× with ≥100 ms spacing.
 | Zone 1–4 on / off | `38/3D/37/32` / `3B/33/3A/36` (+`00 55`) |
 | Warmer / cooler | `3E 00 55` / `3F 00 55` |
 | Brightness up / down | `3C 00 55` / `34 00 55` |
+| Full brightness | ON, then the same byte plus 0x80, 100 ms later (all: `35` then `B5`) |
+| Night mode | OFF, then the same byte plus 0x80, 100 ms later (all: `39` then `B9`) |
+
+#### RGB bulbs (sold until January 2014)
+
+One zone only. Link by sending `25 00 55` within 2 s of powering the bulb.
+
+| Command | Bytes |
+|---------|-------|
+| On / off | `22 00 55` / `21 00 55` |
+| Brightness up / down | `23 00 55` / `24 00 55` |
+| Disco faster / slower | `25 00 55` / `26 00 55` |
+| Mode next / previous | `27 00 55` / `28 00 55` |
+| Set color | `20 <hue> 55` |
 
 ### HTTP Endpoints
 

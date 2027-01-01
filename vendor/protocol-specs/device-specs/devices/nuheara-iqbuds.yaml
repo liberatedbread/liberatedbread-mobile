@@ -136,7 +136,7 @@ bluetooth_classic:
         length is at most 254. If bit 0 of the flags is set, one more byte
         follows: the XOR of everything before it. The app does not set it.
     verification: "reported"
-    notes: "An answer has the same command with 0x8000 added. Its first data byte is a status, and 0 is success."
+    notes: "An answer has the same command with 0x8000 added. Its first data byte is a status, and 0 is success. The app also contains the standard serial port UUID 00001101-0000-1000-8000-00805f9b34fb but never selects it."
   verification: "reported"
 
 commands:
@@ -183,7 +183,10 @@ commands:
         - {offset: 9, length: 1, name: "world_volume", type: "uint8", notes: "Low 7 bits. The top bit means muted."}
         - {offset: 10, length: 1, name: "speech_balance", type: "uint8", notes: "Low 7 bits. The top bit means muted."}
         - {offset: 11, length: 1, name: "focus", type: "uint8"}
-      notes: "The command in the answer is 8305."
+      notes: >
+        The command in the answer is 8305. A fourth data byte may follow at offset
+        12: noise cancelling, 1 off, 2 on. If the length says it is absent, the app
+        assumes 1.
       verification: "reported"
     verification: "reported"
   read_equalizer:
@@ -270,12 +273,18 @@ protocol_details:
       statistics_count: 0x0501
       statistic_value: 0x0502
       tap_setting_count: 0x0601
+      first_tap_settings: 0x0602
+      next_tap_settings: 0x0603
+      single_tap_setting: 0x0604
       tap_settings_enabled: 0x0607
+      custom_profile: 0x0704
       average_microphone_level: 0x0706
+      self_fit_profile_mode: 0x0708
       audiogram: 0x070A
     do_not_send:
       settings: "0304, 0306, 0308, 030a, 030c, 030e, 030f, 0605, 0606, 0608, 0705, 0709 and 070b change sound, taps or hearing profiles."
       test_tones: "0701, 0702 and 0703 play hearing-test tones."
+      second_stream: "0801 to 0804 start the second audio connection (IQstream), set its state, set its volume and stop it."
       firmware: "0901 to 0904 are the firmware update."
     notifications:
       0x1001: "The sound profile changed."
@@ -287,12 +296,16 @@ protocol_details:
     newest_accepted_by_app: 9
     added: {2: "statistics", 3: "tap settings", 7: "focus", 8: "turning taps off", 9: "the IQstream TV box"}
   data_layouts:
-    protocol_version: "Version, then maybe a model byte: 0 IQbuds, 1 IQbuds Boost, 2 a later model, probably the IQbuds2 MAX."
-    world_sound: "World volume, speech balance, focus, then maybe noise cancelling, where 2 is on."
+    protocol_version: "Version, then maybe a model byte: 0 IQbuds, 1 IQbuds Boost, 2 LiveIQ. The app does not use the model byte, and what an IQbuds2 MAX sends there is not known."
+    world_sound: "World volume, speech balance, focus, then maybe noise cancelling: 1 off, 2 on. If it is absent, the app assumes 1."
     profile: "The 11 bands, then a volume byte: low 7 bits, top bit muted."
     text: "Serial numbers and versions: one byte to skip, then ASCII."
     statistic: "int32 big-endian. A leading byte is the statistic's number."
     tap_setting: "Two bytes. First: bits 7-6 side (0 left, 1 right, 2 both), bits 5-0 action. Second: bits 7-4 gesture, bits 3-0 when."
+    tap_setting_lists: "Read tap_setting_count, send 0602 once, then 0603 (count - 1) / 7 times, rounded down. Neither takes data. Each answer is a list of tap_setting items."
+    single_tap_setting: "0604 needs three data bytes: side, gesture, when, each a whole byte with the numbers used in tap_setting. The answer is one tap_setting. The app never uses it."
+    custom_profile: "16 bytes of equalizer data, not decoded."
+    self_fit_profile_mode: "0 standard, 1 custom, 2 not set."
     tap_actions: "1 none, 2 world on or off, 3 world on and pause music, 4 play or pause, 5 answer, 6 reject, 7 hang up, 8 next track, 9 previous track, 10 and 11 assistant, 12 next sound profile, 13 volume up, 14 volume down, 15 pairing, 16 mute, 17 focus"
     tap_gestures: "1 tap, 2 double tap, 3 hold, 4 long hold, 5 long hold on both"
     tap_when: "0 any time, 1 idle, 2 incoming call, 3 outgoing call, 4 in a call, 5 music playing"
@@ -315,6 +328,9 @@ remaining_unknowns:
   - "Whether every model offers the same service. List the services of each one."
   - "Which reads each protocol version answers."
   - "Whether the IQbuds2 MAX can also be controlled over Bluetooth LE."
+  - "Whether the buds accept or require the checksum (flag bit 0). The app never sends it."
+  - "Whether the buds need any registration before they answer. The app sends none."
+  - "Whether any model answers on the plain serial port service."
 
 helpful_urls:
   - title: "Orecchio buys Nuheara"

@@ -37,7 +37,13 @@ device:
       role: "primary"
       platform: "android"
       url: "https://play.google.com/store/apps/details?id=com.piaggiofastforward.mobile"
-      notes: "Analyzed at 1.7.4 (versionCode 5254323), with separate JavaScript/internal version identifiers 1070004 and 12. iOS 1.7.4 was also released."
+      notes: "Analyzed at 1.7.4 (versionCode 5254323), with separate JavaScript/internal version identifiers 1070004 and 12."
+    - name: "mygita"
+      package: "com.piaggiofastforward.consumer.mobile.ios"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/mygita/id1442995837"
+      notes: "App Store ID 1442995837, version 1.7.4 (2026-04-16), iOS 13.0 or later. Identity comes from the store listing; the iOS binary was not analyzed."
   notes: >
     gitamini is a self-propelled robot that visually follows a leader using
     stereo depth/RGB cameras and radar. The physical Pair/Park button starts
@@ -100,6 +106,32 @@ device:
         Reported variant only. The app names model 3 gita pro and non-original
         models select OTA V2, but no retail-Pro manual, packet capture or
         capability-specific command table was found.
+    - model: "gitaplus"
+      identification:
+        service_uuids:
+          - "00009999-0000-1000-8000-00805f9b34fb"
+        manufacturer_data:
+          company_id: 2107
+          company_id_hex: "0x083B"
+          description: "Advertisement model 4 in the app enum."
+      notes: >
+        Reported variant. The app drives it through the same GATT service,
+        framing and opcode table and selects OTA V2, and PFF publishes one
+        manual for gitamini and gitaplus. The app hides the smarts control
+        (toggle_smarts, 93) for this model. Not exercised on hardware.
+    - model: "gitamini licensed edition (G1T4-M1N1, Grogu)"
+      identification:
+        service_uuids:
+          - "00009999-0000-1000-8000-00805f9b34fb"
+        manufacturer_data:
+          company_id: 2107
+          company_id_hex: "0x083B"
+          description: "Advertisement model 11 in the app enum; submodels separate the G1T4-M1N1 and Grogu editions."
+      notes: >
+        Reported variant. Same GATT service, framing, opcode table and OTA V2
+        as gitamini. The app always uses the newer Wi-Fi path for it
+        (connect_wifi, 59, and the two-byte ...def3 header) without checking
+        the firmware version. Not exercised on hardware.
 
   identification:
     service_uuids:
@@ -132,7 +164,8 @@ device:
           raw AD structures include the company bytes; Core Bluetooth's
           manufacturer-data value starts with those same bytes and strips
           them before the shared inner parser. Do not confuse those array
-          offsets. Model 2 selects Mini, model 3 the reported Pro variant.
+          offsets. Model 2 selects Mini, 3 the reported Pro, 4 gitaplus and
+          11 the licensed Minis.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -157,17 +190,18 @@ device:
           then run protocol_details.session_authentication.verify_existing:
           command 63 proves knowledge of the saved credential with a nonce
           exchange, and command 9 returns the second nonce to authenticate the
-          session. The app selects existing-key verification when offline or
-          when the credential is no more than seven days old; with connectivity
-          and an older credential it requests a fresh one. This is a candidate
-          for offline control, not proof of unlimited offline use or of
-          initial offline enrollment.
+          session. The app requests a fresh credential only when the saved one
+          is over seven days old, the phone is online and the account session
+          is valid; otherwise it verifies the saved one and the robot decides.
+          Seven days is a refresh threshold, not an offline lifetime, and no
+          fixed lifetime is known. This is a candidate for offline control,
+          not proof of unlimited offline use or of initial offline enrollment.
         ble:
           advertised_name: "No name filter: use service 0x9999 and manufacturer company 0x083B"
           pairing_required: true
           pin_source: "unknown"
         steps:
-          - action: "Power the robot and scan for service 0x9999 and company 0x083B; select model 2 (Mini) or 3 (reported Pro) after validating the inner TLVs."
+          - action: "Power the robot and scan for service 0x9999 and company 0x083B; select model 2 (Mini), 3 (reported Pro), 4 (gitaplus) or 11 (licensed Mini) after validating the inner TLVs."
             actor: "client"
           - action: "Create the OS-level BLE bond and discover the custom GATT service. The physical Pair/Park button is for visual following, not BLE pairing."
             actor: "client"
@@ -179,7 +213,7 @@ device:
             expect: "The registration/session feedback channel is open before it can emit a reply."
           - action: "Run protocol_details.session_authentication.verify_existing: write command 63 with user_id and n1 using the ECDH key/IV, require the type-109 response, decrypt n1.n2 with the saved credential, then write command 9 with n2 using that credential."
             actor: "client"
-            expect: "The returned n1 matches exactly. Stop on type 110/111, an unexpected reply or the eight-second timeout. Command 9 has no dedicated success reply; require a subsequent version or other read-only response before treating the session as established."
+            expect: "The returned n1 matches exactly. On type 110 the credential has expired: continue only with the online exchange in request_fresh. Stop on type 111, an unexpected reply or the eight-second timeout. Command 9 has no dedicated success reply; require a subsequent version or other read-only response before treating the session as established."
           - action: "Use operational commands on ...def2 only after the encrypted session is established. Start with read-only version (81), IP (53) or status (90) requests."
             actor: "client"
       - type: "cloud_account"
@@ -196,7 +230,10 @@ device:
           local_alternative: >
             No offline initial-enrollment path is known. The primary method is
             only for a robot that already completed this registration and holds
-            a reusable session credential.
+            a reusable session credential. A replacement service that issues
+            credentials is not established: the robot's rule for deriving or
+            validating a new credential is unknown, and the app's cloud
+            address is fixed.
         steps:
           - action: "Create or sign in to a mygita account, then scan the unit's serial barcode and single-use QR secret."
             actor: "user"
@@ -228,9 +265,9 @@ device:
       steps:
         - action: "Establish the registered BLE session and request the AP list with command 50."
           actor: "client"
-        - action: "Join the replacement network with command 51 and the encrypted `<SSID> password <password>` payload, or use commands 57/58 for remembered/hidden networks."
+        - action: "Join the replacement network with command 59 (connect_wifi) and the encrypted `<SSID> password <password>` payload, or use 57 for a remembered network and 58 for a hidden one. Firmware before 1.2.0 uses command 51 instead."
           actor: "client"
-        - action: "Confirm with commands 53/55 and the Wi-Fi notifications on ...def3."
+        - action: "Confirm with commands 53/55 and the IP and connection-state notifications on ...def7."
           actor: "client"
     credentials:
       wifi_passphrase_protection: "device_encrypted"
@@ -245,7 +282,13 @@ device:
         while the cloud-issued credential authenticates the robot session.
         Android's reviewed sensitive-store configuration uses app-private
         preferences without hardware-backed Keystore encryption and disables
-        backup. The iOS storage path was not analyzed.
+        backup. The iOS storage path was not analyzed. As a precaution, while
+        relying on a saved credential do not reset, unregister or re-register
+        the robot, clear the app's data, reinstall it or switch phones: the
+        effect of each is unmeasured, and a lost credential can only be
+        replaced through the vendor cloud. The Android app itself discards
+        that robot's saved credential when the inner value of the robot's
+        type-109 reply fails to decrypt.
 
   pairing:
     required: true
@@ -288,16 +331,24 @@ cloud:
     type: "bearer_token"
     notes: >
       Authenticated endpoints include /registrations, /gitas, /session-keys,
-      /ota-v2-check and /ota-v2-infos. Public /info/version reports API policy
-      metadata, not robot firmware. No authenticated request was made during
-      research.
+      /ota-v2-check, /ota-v2-infos and /skip-codes/{code}. The app looks up a
+      support code with GET /skip-codes/{code} and sends enable_ssh (102) only
+      if the reply marks it valid; the disable-SSH opcode (101) is named in
+      the app but never sent. The Android app trusts the system certificate
+      authorities and pins no certificate. Public /info/version reports API
+      policy metadata, not robot firmware. No authenticated request was made
+      during research.
   failure_mode: >
     First enrollment and fresh session-credential issuance stop if the cloud
     is unavailable. Existing registrations may continue using the saved
-    credential: the app deliberately selects existing-key verification when
-    offline or within seven days. Revocation, reset and long-term offline
-    behavior need hardware tests, so a cloud shutdown must not be described
-    as harmless for every installation.
+    credential: the app asks for a new one only when the saved one is over
+    seven days old, the phone is online and the account session is valid, and
+    otherwise verifies the saved one and lets the robot decide. If the robot
+    answers expired (110) while the phone is offline or signed out, the app
+    stops with an error and has no fallback. No fixed offline lifetime is
+    known. Revocation, reset and long-term offline behavior need hardware
+    tests, so a cloud shutdown must not be described as harmless for every
+    installation.
   data_leaves_device:
     - "Account identity, robot registration/crew records and serial/color/model metadata"
     - "Robot creation and registration-verification payloads"
@@ -335,7 +386,7 @@ initialization:
     description: "Generate a phone secp256k1 key pair and write its public key here. SHA-256 the ECDH secret and derive AES key/IV as in protocol_details.ecdh."
   - characteristic: "87654321-1234-5678-1234-56789abcdef3"
     subscribe: true
-    notes: "Subscribe to plaintext Wi-Fi notifications."
+    notes: "Subscribe to plaintext access-point and saved-profile notifications, whose header differs from ...def7."
   - characteristic: "87654321-1234-5678-1234-56789abcdef7"
     subscribe: true
     notes: "Subscribe to general plaintext notifications: first byte is notification type, remainder is UTF-8/ASCII with trailing newlines trimmed."
@@ -383,7 +434,7 @@ services:
             value: [0x32, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
           set_wifi_connection:
-            description: "Join Wi-Fi (51) with the ASCII payload `<SSID> password <password>` inside the encrypted command."
+            description: "Join Wi-Fi on firmware before 1.2.0 (51) with the payload `<SSID> password <password>` inside the encrypted command. Newer firmware and the licensed Minis use connect_wifi (59)."
             template: [0x33, 0x7F, "{ssid_and_password}"]
             verification: "reported"
             advanced: true
@@ -391,7 +442,7 @@ services:
             parameters:
               ssid_and_password:
                 type: "string"
-                description: "UTF-8/ASCII `<SSID> password <password>`, with one space on each side of the literal word password."
+                description: "UTF-8/ASCII `<SSID> password <password>`, with one space on each side of the literal word password. For this opcode only, put a backslash before every backtick, dollar sign, double quote and backslash in both the SSID and the password; 58 and 59 are sent unescaped."
           disconnect_wifi:
             description: "Disconnect Wi-Fi (52)."
             value: [0x34, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
@@ -401,11 +452,15 @@ services:
             value: [0x35, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
           forget_connection:
-            description: "Forget the current Wi-Fi connection (54)."
-            value: [0x36, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            description: "Forget a saved Wi-Fi network (54), named by its SSID."
+            template: [0x36, 0x7F, "{ssid}"]
             verification: "reported"
             advanced: true
             advanced_reason: "Removes a saved network and can take the robot offline. Confirm before sending."
+            parameters:
+              ssid:
+                type: "string"
+                description: "Name of the network to forget, as UTF-8 text. The app always sends it; the zero-padded no-data form is not used for this opcode."
           get_wifi_connection:
             description: "Read current Wi-Fi connection state (55)."
             value: [0x37, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
@@ -415,9 +470,48 @@ services:
             value: [0x38, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
           connect_remembered_wifi:
-            description: "Connect to a remembered Wi-Fi network (57)."
-            value: [0x39, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            description: "Connect to a remembered Wi-Fi network (57), named by its SSID."
+            template: [0x39, 0x7F, "{ssid}"]
             verification: "reported"
+            parameters:
+              ssid:
+                type: "string"
+                description: "Name of the remembered network, as UTF-8 text. The app always sends it; the zero-padded no-data form is not used for this opcode."
+          connect_hidden_wifi:
+            description: "Join a hidden Wi-Fi network (58). The data is `<SSID> password <password>`."
+            template: [0x3A, 0x7F, "{ssid}", 0x20, 0x70, 0x61, 0x73, 0x73, 0x77, 0x6F, 0x72, 0x64, 0x20, "{password}"]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the robot's network and handles its Wi-Fi passphrase. A wrong passphrase leaves it off the network until you rejoin over BLE. Use only after registered-session authentication and never log the payload."
+            parameters:
+              ssid:
+                type: "string"
+                description: "Network name as UTF-8 text, sent without escaping."
+              password:
+                type: "string"
+                description: "Network passphrase as UTF-8 text, sent without escaping."
+          connect_wifi:
+            description: "Join a listed Wi-Fi network (59). The data is `<SSID> password <password>`. The app uses this for firmware 1.2.0 and later, during activation and always for the licensed Minis."
+            template: [0x3B, 0x7F, "{ssid}", 0x20, 0x70, 0x61, 0x73, 0x73, 0x77, 0x6F, 0x72, 0x64, 0x20, "{password}"]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the robot's network and handles its Wi-Fi passphrase. A wrong passphrase leaves it off the network until you rejoin over BLE. Use only after registered-session authentication and never log the payload."
+            parameters:
+              ssid:
+                type: "string"
+                description: "Network name as UTF-8 text, sent without escaping."
+              password:
+                type: "string"
+                description: "Network passphrase as UTF-8 text, sent without escaping. The app joins an open network with the password 000000."
+          set_gita_name:
+            description: "Set the robot's name (75)."
+            template: [0x4B, 0x7F, "{name}"]
+            verification: "reported"
+            parameters:
+              name:
+                type: "string"
+                description: "New name as UTF-8 text. The app's own limit is 23 characters."
+            notes: "The app first updates the robot's cloud record and sends this only if that succeeds, so a name set over BLE alone can differ from the one the account shows."
           toggle_mute:
             description: "Toggle mute (72)."
             value: [0x48, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
@@ -451,6 +545,18 @@ services:
             description: "Read version/build information (81); version text is also available directly on ...def8."
             value: [0x51, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
+          set_volume:
+            description: "Set the speaker volume (83). The data is an ASCII decimal integer followed by a percent sign, e.g. `50%`."
+            template: [0x53, 0x7F, "{volume}", 0x25]
+            verification: "reported"
+            parameters:
+              volume:
+                type: "string"
+                description: "Volume in percent as ASCII decimal digits, without the percent sign (the template adds it). Range 0-100 when the version string's new-volume flag is set, otherwise 60-90."
+          get_volume:
+            description: "Read the speaker volume (84), returned in notification 113."
+            value: [0x54, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
           download_new_software:
             description: "Tell the robot to download the authenticated OTA V2 selection over its own Wi-Fi (85)."
             value: [0x55, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
@@ -461,6 +567,11 @@ services:
             description: "Read robot uptime (86), returned in notification 120."
             value: [0x56, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
+          push_logs:
+            description: "Ask the robot to upload its logs (87); progress arrives in notification 121."
+            value: [0x57, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+            notes: "Sends the robot's logs to the vendor. The app offers it only when the version string's log flag is set."
           toggle_wifi:
             description: "Toggle the robot's Wi-Fi radio (88)."
             value: [0x58, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
@@ -504,7 +615,15 @@ services:
       - uuid: "87654321-1234-5678-1234-56789abcdef3"
         name: "Plaintext Wi-Fi notifications"
         properties: ["notify"]
-        notes: "AP lists, IP and connection state. Notification first byte is type and the remainder is UTF-8/ASCII with trailing newlines trimmed; this is not the operational encrypted command channel."
+        notes: >
+          Access-point lists and saved profiles. On firmware 1.2.0 and later,
+          and always on the licensed Minis, byte 0 is the type, byte 1 a
+          fragment flag and UTF-8/ASCII text starts at byte 2; see
+          protocol_details.command_framing.wifi_notifications. The app parses
+          only types 116 and 117 here; IP address and connection state arrive
+          on ...def7. On older firmware the app reads the whole value as
+          access-point text, or `failed`, with no header. No capture confirms
+          either form. This is not the operational encrypted command channel.
       - uuid: "87654321-1234-5678-1234-56789abcdef4"
         name: "Per-phone identity write"
         properties: ["write_without_response"]
@@ -520,11 +639,11 @@ services:
       - uuid: "87654321-1234-5678-1234-56789abcdef7"
         name: "General plaintext notifications"
         properties: ["notify"]
-        notes: "First byte is notification type; the remainder is UTF-8/ASCII with trailing newlines trimmed. Do not apply this parser to registration/session feedback."
+        notes: "First byte is notification type; the remainder, from byte 1, is UTF-8/ASCII with trailing newlines trimmed. IP address (101) and Wi-Fi connection state (104, 105, 114, 115, 118, 119) arrive here, not on ...def3. Do not apply this parser to registration/session feedback."
       - uuid: "87654321-1234-5678-1234-56789abcdef8"
         name: "Version/build string read"
         properties: ["read"]
-        notes: "Read the version/build string. Slash-separated capability flags cover app minimum, speaker, logs, volume, WPA3, queued notifications and smarts; support varies by model."
+        notes: "Read the version/build string. After the first slash come hyphen-separated capability fields, in order: app minimum, speaker, logs, volume, WPA3, queued notifications, smarts. Support varies by model."
       - uuid: "87654321-1234-5678-1234-56789abcdef9"
         name: "Registration/session feedback notifications"
         properties: ["notify"]
@@ -571,7 +690,7 @@ payload_formats:
       - name: "model"
         tag: 0xA6
         type: "uint8"
-        description: "2 gitamini, 3 reported gita pro. Other IDs require their own profile."
+        description: "1 original gita (uses OTA V1 and needs its own profile, not covered here), 2 gitamini, 3 reported gita pro, 4 gitaplus, 5 tag (a name in the app only), 11 licensed Mini (G1T4-M1N1, Grogu). Other IDs require their own profile."
       - name: "message_code"
         tag: 0xA7
         type: "bytes"
@@ -591,6 +710,7 @@ payload_formats:
     parse_rules:
       - "Each inner record is length, type, then length-1 value bytes; advance length+1 bytes total."
       - "Primary states include ready 0, following 1, parked 2, charging 3, smarts 6, upgrading 99, shutdown 100, OTA failure 111, OTA finished 112 and rollback failure 113."
+      - "Further primary states are unbox-charging 4, unbox 5, cold charging 7, invalid 125, error while not charging 250, inactive-unbox 252, inactive 253, initializing 254 and error while charging 255."
       - "Secondary state 0 is unlocked and 1 locked. Setting flags are mute 1, stealth 2, open access 4 and smarts 8."
       - "For checksum tag C, C[0] selects a suffix length and C[1] is expected to equal the byte-wise negative sum of that suffix except its final byte modulo 256. Do not generate advertisements until a valid capture confirms this layout."
   gita_version:
@@ -601,7 +721,7 @@ payload_formats:
         description: "Version/build text; accepted forms include major.minor.patch and extended build identifiers."
       - name: "capabilities"
         type: "string"
-        description: "Slash-separated flags for app minimum, speaker, logs, volume, WPA3, queued notifications and smarts, when present."
+        description: "Text after the first slash, when present: hyphen-separated fields in the order app minimum, speaker, logs, volume, WPA3, queued notifications, smarts. The app treats 1 as set for the last five; for speaker the set value is 2."
     parse_rules:
       - "Do not infer feature support from a flag without checking model and submodel; Mini has an explicit no-streaming exclusion."
 
@@ -619,7 +739,9 @@ protocol_details:
     chunking: >
       Request MTU 185. Split ciphertext into 181-byte pieces and append one
       continuation marker to each: 0 for more chunks, 1 for the final chunk.
-      No-data output also appends 1. General operation timeout is 30 seconds;
+      No-data output also appends 1. The Android app pauses 256 ms after each
+      182-byte piece (181 plus marker) of a write that needs several pieces;
+      it is not a gap between separate commands. General operation timeout is 30 seconds;
       session feedback has an 8-second wait.
     chunk_layout:
       requested_mtu: 185
@@ -627,13 +749,33 @@ protocol_details:
       continuation_marker:
         more: 0
         final: 1
+      inter_chunk_delay_ms: 256
     notifications: >
-      Normal plaintext notifications start with a type byte and then
-      UTF-8/ASCII with trailing newlines trimmed. Registration/session
+      Plaintext notifications on ...def7 start with a type byte and then
+      UTF-8/ASCII with trailing newlines trimmed. Those on ...def3 carry a
+      second header byte on current firmware; see wifi_notifications.
+      Registration/session
       feedback has a different encrypted/fragmented parser, ASCII delimiters
       `$$$$$` and `#####`, and a random 10-character phone identity prefix
-      `##<identity>` where applicable. Notification fragment markers 251–255
+      `##<identity>` where applicable. Notification fragment flags 251–255
       are separate from the operational 0/1 continuation convention.
+    wifi_notifications:
+      characteristic: "87654321-1234-5678-1234-56789abcdef3"
+      verification: "reported"
+      applies_to: "Firmware 1.2.0 and later, and every licensed Mini (model 11)"
+      layout: "[type uint8][fragment_flag uint8][UTF-8/ASCII text from byte 2]"
+      fragment_flags:
+        "251": "End of the access-point list (type 117); carries no record"
+        "252": "Complete message in one notification"
+        "253": "First piece of a longer message"
+        "254": "Middle piece"
+        "255": "Last piece"
+      types:
+        "116": "Saved profiles. Join the pieces by flags 252-255, then split the text on newlines."
+        "117": "Access-point list, one record per notification, until flag 251."
+      notes: >
+        Read from the app; no capture confirms it. The app parses no other
+        type on this characteristic.
     command_ids:
       "7-9": "Verify nonce / authenticate new key / authenticate existing key"
       "50-59": "AP list, join/disconnect/forget/connect Wi-Fi, IP and profiles"
@@ -653,7 +795,7 @@ protocol_details:
       "107": "OTA installation"
       "108": "Primary status"
       "109-111": "Session key found/expired/invalid"
-      "112": "Information/status flags"
+      "112": "Information/status flags: a bitmask sent as decimal text; see info_status_flags"
       "113": "Volume"
       "114-119": "Wi-Fi connection/disconnection/profiles/list/deletion/no Internet"
       "120": "Uptime"
@@ -665,6 +807,19 @@ protocol_details:
       "126": "Device paired"
       "140": "SSH toggle result"
       "141": "Shutdown disabled"
+    info_status_flags:
+      notification: 112
+      encoding: "Decimal integer as ASCII text, e.g. `5` for locked and plugged in"
+      verification: "reported"
+      meaning: "Each set bit is a reason following is disabled"
+      bits:
+        "1": "Locked"
+        "2": "Unauthenticated"
+        "4": "Plugged in"
+        "8": "Following"
+        "16": "Fault"
+        "32": "Battery"
+        "64": "Motion"
   ecdh:
     curve: "secp256k1"
     verification: "reported"
@@ -723,24 +878,30 @@ protocol_details:
   session_credential:
     source: >
       For a fresh key, send command 62 and post the robot's key part,
-      payload and nonce to authenticated /session-keys. The returned
+      payload and the phone's own nonce n1 to authenticated /session-keys. The returned
       session credential is 64 hexadecimal characters, split into a 16-byte AES key
-      and 16-byte IV, and the cloud supplies a second nonce. Authenticate to
-      the robot with command 8; use command 9 for an existing key.
+      and 16-byte IV. The credential is all the cloud returns: the second
+      nonce, n2, always comes from the robot. Authenticate to the robot with
+      command 8; use command 9 for an existing key.
     storage_and_reuse: >
-      Save the credential and timestamp by robot UUID. The app chooses
-      existing-key verification when offline or when the key is no more than
-      seven days old; with connectivity and an older key it requests a fresh
-      one. This supports offline reuse after registration, not offline first
-      enrollment or unlimited offline use.
+      Save the credential and timestamp by robot UUID. With no saved key the
+      app always sends command 62. With a saved key it sends 62 only when the
+      key is over seven days old, the phone is online and the account session
+      is valid; in every other case it sends 63 and the robot decides (109
+      found, 110 expired, 111 invalid). Seven days is therefore a refresh
+      threshold, not an expiry, and no fixed offline lifetime is known. This
+      supports offline reuse after registration, not offline first enrollment
+      or unlimited offline use.
     alternate_auth: >
       Commands 64-66 declare another auth family but are not the selected
       path in the reviewed connection flow.
   session_authentication:
     nonce_encoding: >
       Each nonce is 16 cryptographically random bytes rendered as 32 lowercase
-      hexadecimal ASCII characters. n1 is generated by the phone; n2 is the
-      matching robot/cloud nonce. These are not raw 16-byte fields on the wire.
+      hexadecimal ASCII characters. n1 is generated by the phone; n2 is
+      generated by the robot and never supplied by the cloud. It is the
+      middle field of the type-62 reply, or the second field of the decrypted
+      type-109 inner text. These are not raw 16-byte fields on the wire.
     verify_existing:
       request:
         opcode: 63
@@ -780,8 +941,10 @@ protocol_details:
         invalid_type: 111
         timeout_seconds: 8
         notes: >
-          Type 110 means the saved credential is expired; use the fresh
-          cloud-issuance flow when online. Type 111 or an unexpected response
+          Type 110 means the saved credential is expired. The reply already
+          carries the same key_part.n2.payload text as a type-62 reply, so
+          when online go straight to the /session-keys exchange in
+          request_fresh without sending command 62. Type 111 or an unexpected response
           is invalid; stop rather than guessing another key. The reviewed app
           parses no dedicated success reply to command 9. Require a subsequent
           version read on ...def8 or another read-only response before calling
@@ -798,9 +961,10 @@ protocol_details:
         plaintext: "[key_part][.][n2_ascii][.][payload]"
         notes: >
           Decrypt with the ECDH key/IV. Post key_part, payload and n1 to
-          authenticated /session-keys. The response contains the new 64-hex
-          credential and n2. Store the credential privately and authenticate
-          with command 8 as above. No authenticated request was made during
+          authenticated /session-keys, and keep n2 from this reply. The
+          response contains only the new 64-hex credential, not n2. Store the
+          credential privately and authenticate with command 8 and the kept
+          n2 as above. No authenticated request was made during
           research.
   registration:
     serial: "Exactly 10 characters, Code 128"
@@ -816,13 +980,16 @@ protocol_details:
       enforcement; single-use enforcement is server/robot-side.
     secrets_excluded: "QR secret, bearer tokens, verification payloads, session keys, ECDH secrets, Wi-Fi credentials and owner identifiers"
   ota_v2:
-    applies_to: "Mini, reported Pro and every other non-original model; original model 1 uses OTA V1"
+    applies_to: "Mini, reported Pro, gitaplus, licensed Minis and every other non-original model; original model 1 uses OTA V1"
     metadata: >
       Read version/build capabilities, then GET authenticated
       /ota-v2-check?gitaId=<id>&buildId=<build>. If an update ID is returned,
       GET /ota-v2-infos/{id} selecting display notes, build ID, minimum
       supported app version, upload date and total bytes. The reviewed
-      metadata has no phone download URL.
+      metadata has no phone download URL. As a lead only, the app's shared
+      data schema also names package and manifest filenames, checksums and
+      sizes, a package directory and a build prefix, which the phone never
+      requests. No download host, URL or signing key is known.
     commands:
       download: 85
       install: 80
@@ -876,7 +1043,7 @@ features:
 
 remaining_unknowns:
   - "A valid Mini/Pro advertisement and GATT capture: TLV checksum suffix, model IDs, state values, odometry units, characteristic properties and native crypto-module behavior."
-  - "Per-op payload and response layouts beyond the documented no-data and Wi-Fi join forms, including notification reassembly and the 251-255 fragment markers."
+  - "Per-op payload and response layouts beyond the documented command forms, and a capture confirming the ...def3 type/fragment-flag header and its 251-255 flags."
   - "Existing-session offline reads across phone restart and the seven-day boundary, followed by registration revocation/reset behavior."
   - "First-enrollment and session-cloud failure behavior, QR reissue and whether any account-free recovery exists after a cloud shutdown."
   - "OTA download URL, image format/signature, model compatibility and rollback/recovery behavior on real hardware."

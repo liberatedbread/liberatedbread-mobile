@@ -56,8 +56,8 @@ and only after those checks consume its payload. A stale reply with a valid
 signature still fails.
 
 Handle `ERROR` separately: correlate its ID/namespace, verify signature/UUID,
-then surface `payload.error.code` instead of treating it as an ACK or normal
-payload. Handle `PUSH` separately as an unsolicited state notification, never as
+then surface `payload.error.code` (5001 is a sign error) instead of treating it
+as an ACK or normal payload. Handle `PUSH` separately as an unsolicited state notification, never as
 completion of an in-flight command. If the exact ID is missing or no matching
 request is outstanding, reject the reply and serialize the next request with a
 fresh ID rather than matching by arrival order. HTTP success alone is not command
@@ -98,15 +98,24 @@ MSG100 state uses `GET Appliance.GarageDoor.State` with
 ```
 
 Use `open=0` to request close. The acknowledgement is not proof of physical
-completion; monitor the actual contact state and the door itself. Never use this
-surface for unattended closing.
+completion: its `open` value is the state **before** the move, so closing an open
+door is acknowledged with `open: 1`. Newer firmware may also return `state` as a
+one-item list. Poll the actual contact state and watch the door itself. Never use
+this surface for unattended closing.
+
+The MSG200 is a different shape: a third-party dump shows door channels 1, 2 and
+3, never 0, always returned as a list. The channel-0 commands above are wrong for
+it. The MSG150 uses the same messages according to the vendor app, but its channel
+numbering is unknown. Neither has been tested.
 
 ## Credentials and provisioning
 
 There are two legitimate but different paths:
 
 1. **Stock account setup.** Add the device in the Meross app and retain the
-   account user ID/key. Established LAN requests need no cloud round trip.
+   account user ID/key. Established LAN requests need no cloud round trip. The key
+   comes only from account sign-in, so export it once with MerossIot or meross_lan
+   while sign-in still works.
 2. **Owner-selected Config.Key on supported legacy setup AP firmware.** Choose a
    new user ID/key and a compatible owner-controlled MQTT broker, then provision
    `Appliance.Config.Key` before Wi-Fi. That selected key subsequently signs LAN
@@ -117,16 +126,53 @@ device, or work universally on hardware that requires setup-side ECDHE. It is a
 deliberate rebind that requires updating every client. `Config.Key` also does not
 set the Wi-Fi SSID; `Config.Wifi`/`Config.WifiX` is a separate step.
 
+`Config.WifiX` encrypts the Wi-Fi password and is used when `System.All` reports
+`system.firmware.encrypt == 1` and the network has a password. The key is the MD5
+hex of type, UUID and MAC. The password is zero-padded (always at least one byte)
+and then PKCS#7-padded, so this is not the same transform as Encrypt.Suite. The
+spec has a test vector. `Config.Wifi` sends the password as plain base64; do not
+fall back to it silently.
+
+An owner broker that uses authentication must accept the device's own login: its
+MAC as username, and `<userid>_` plus `MD5(mac || key)` as password. Port 443 is
+what the vendor app sends, not a proven device limit.
+The broker must be running during setup: arandall/meross reports that a device
+restarts into setup mode if its clock request goes unanswered 10 times.
+
+Some models also offer setup over Bluetooth, carrying the same JSON in framed GATT
+writes. The spec has the framing, but not which models have it, and the encrypted
+variant is unresolved.
+
 ## Reset and changing networks
 
-No single physical factory-reset procedure or state-survival rule is asserted
-across MSS switches and MSG100. Use the exact model's linked guide. Setup/pairing
-mode is not automatically a full reset, and a short relay press is not a reset.
+The vendor manuals give two button holds. Neither has been tried here:
+
+- **MSS110:** hold the power button for 5 seconds until the LED flashes between
+  amber and green. The manual calls this a factory reset.
+- **MSG100:** hold the Reset button for 5 seconds until the LED flashes slowly
+  between amber and green. The manual calls this Wi-Fi configuration mode, so it
+  may not be a full reset.
+
+!!! warning "The MSG100 Reset button also moves the door"
+    Pressing it once opens or closes the door. Keep the doorway clear and in view,
+    and do not let go early.
+
+What a reset erases is not stated. Other MSS and MSG models may differ, so check
+the exact model's guide. A short press is not a reset.
 
 For a router change, enter the model's setup flow and provision Wi-Fi again.
 Retain verified stock account material, or deliberately choose replacement
 `Config.Key` material only on a supported legacy AP. Rediscover by UUID/MAC and
 update clients if the shared key changed.
+
+## Firmware updates
+
+Updates normally come from the cloud: the app sends `Appliance.Control.Upgrade`
+with a URL and MD5 over MQTT, and the device downloads the image. The app can also
+upload a vendor image over the setup AP to rescue old stock. Whether devices check
+a signature is unknown, a failed upload can brick the device, and no recovery has
+been shown. The chip varies by hardware revision, so read
+`system.hardware.chipType` before choosing any image.
 
 ## Verification
 

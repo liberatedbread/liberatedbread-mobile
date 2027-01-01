@@ -38,9 +38,11 @@ questions. Do not send.
 
 A reply is `F1`, type, length, digits, checksum, `F6`. The digits are ASCII with the
 last digit first. The checksum is the low byte of the sum of everything before it.
+The one exception is the bike ID reply at power-on (type `FB`), which is binary, not digits.
 
 Resistance is a sensor value, not a percentage. At power-on the bike sends a table of
-31 values that maps it to 0–100 %, and each bike has its own.
+31 values that maps it to 0–100 %, and each bike has its own. Connect the listener before
+the screen starts, because the table has only been seen then.
 
 Speed and distance are not on the cable. Software estimates them from power.
 

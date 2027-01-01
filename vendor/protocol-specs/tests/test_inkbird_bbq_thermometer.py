@@ -38,15 +38,17 @@ def test_multi_probe_sentinels_and_single_probe_narrower_faults():
     }
 
 
-def test_ibt4xs_status_scope_and_backlight_off_warning():
+def test_four_probe_status_scope_and_backlight_off_warning():
     status = SPEC["services"][0]["characteristics"][3]["data_format"]
     bits = {entry["bit"]: entry for entry in status["bitfield"] if "bit" in entry}
     assert bits[16]["name"] == "device_temp_alarm_high"
     assert bits[17]["name"] == "device_temp_alarm_low"
     assert bits[18]["name"] == "charging"
     for bit in (16, 17, 18):
-        assert "IBT-4XS only" in bits[bit]["description"]
-    assert bits[19]["name"] == "unknown_19"
+        for model in ("BBQ-4BW", "IBT-4XS", "IBT-24S", "IBT-4RT"):
+            assert model in bits[bit]["description"]
+    assert bits[19]["name"] == "backlight_on"
+    assert "BBQ-4BW only" in bits[19]["description"]
 
     commands = SPEC["services"][0]["characteristics"][1]["data_format"]["commands"]
     named = {entry["name"]: entry for entry in commands}

@@ -34,7 +34,7 @@ per-model EEPROM memory-map configs for 86 model variants.
 |----------|-------|
 | Model Number | HEM-6161T/6232T/7142T2/7155T/7322T/7361T/7600T/… |
 | Radio | BLE 4.2+ |
-| Advertised name | `HEM-*`; also service `0xFE4A` and manufacturer id 0x020E |
+| Advertised name | `HEM-*`, `BLESmart_*` or `BLEsmart_*` (the model name is then the GAP Device Name, read after connecting); also service `0xFE4A` and manufacturer id 0x020E |
 
 ## Initial Setup
 
@@ -46,10 +46,14 @@ per-model EEPROM memory-map configs for 86 model variants.
 | Confidence | high (working open implementations against hardware) |
 
 Pairing: hold the monitor's Bluetooth button 3-5 s until `-P-` blinks;
-connect and enable notify on RX channel 0 (triggers OS-level BLE bonding);
-write `02 ‖ 16×00` to the unlock characteristic (response `8200` = key
+connect and let OS-level BLE bonding finish (the monitor requests it itself
+right after connecting); enable notify on `49123040` and on the unlock
+characteristic `b305b680`; write `02 ‖ 16×00` to the unlock characteristic (response `8200` = key
 programming mode); write `00 ‖ <16-byte key>` (response `8000`). The key is
 chosen by the client. Later sessions just write `01 ‖ key` → `8100`.
+The second reply byte must be `00`: a failure keeps the `80`/`81` lead byte
+and puts a reason there. After the key exchange, enable notify on the other
+three channels and start.
 
 **Factory reset**: not documented in the RE sources, and not needed — the
 single stored key is simply overwritten by pairing again.
@@ -66,22 +70,26 @@ host). Using the vendor app and a local client simultaneously is impossible.
 | UUID | Name | Description |
 |------|------|-------------|
 | `ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b` | Omron Sync Service | Parent service (legacy 4-channel set) |
-| `49123040/4d0bf320/5128ce60/560f1420-aee8-…` | RX channels 0-3 | Client→device writes, 16-byte chunks in channel order |
-| `db5b55e0/e0b8a060/0ae12b00/10e1ba60-aee7/8-…` | TX channels 0-3 | Device→client notifies, reassembled via length byte |
+| `db5b55e0/e0b8a060/0ae12b00/10e1ba60-aee7/8-…` | Device RX channels 0-3 | Client→device writes, 16-byte chunks in channel order |
+| `49123040/4d0bf320/5128ce60/560f1420-aee8-…` | Device TX channels 0-3 | Device→client notifies, reassembled via length byte |
 | `b305b680-aee7-11e1-a730-0002a5d5c51b` | Unlock | Key programming (02/00) and session unlock (01) |
 
+An earlier version of this page had the two channel groups swapped.
+
 Newer models may use a different/single-channel UUID set (per-model drivers
-in omblepy and hass-omron).
+in omblepy and hass-omron). The HEM-7140T1, for one, has a single channel
+each way under service `0xFE4A` and opens its sessions without a stored key.
 
 ### Message framing
 
 | Offset | Length | Description |
 |--------|--------|-------------|
-| 0 | 1 | Total message length (incl. CRC) |
+| 0 | 1 | Total message length (payload + 8) |
 | 1 | 2 | Command type: `0000` start, `0100` EEPROM read, `01c0` write, `0f00` end (responses set the high bit: `8000`/`8100`/`81c0`/`8f00`) |
 | 3 | 2 | EEPROM address (big-endian) |
 | 5 | 1 | Payload size |
 | 6 | n | Payload |
+| 6 + n | 1 | `00` in requests, result code in responses (0 = OK) |
 | last | 1 | XOR checksum (all bytes XOR to 0) |
 
 Session: start (`08 0000 0000 10 00 18`) → EEPROM reads → optional writes
@@ -111,7 +119,8 @@ battery changes can reset the clock (re-run time sync).
 
 ## Tools Used
 
-- [ ] omblepy, ichernev's RS7 notes, hass-omron (no hardware capture done here)
+- [ ] omblepy, ichernev's RS7 notes, hass-omron (no hardware capture done here;
+      two third-party HCI captures attached to omblepy issues 39 and 57 were read)
 
 ## References
 

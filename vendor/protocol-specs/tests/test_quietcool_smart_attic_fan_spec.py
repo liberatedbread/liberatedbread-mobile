@@ -729,8 +729,11 @@ def test_identify_only_has_no_executable_or_excluded_surface(spec, details, comm
     features = spec.get("features", [])
     assert len(features) == 1 and features[0]["type"] == "firmware_update"
     dfu = features[0]["dfu"]
-    assert dfu["mechanisms"] == ["unknown"]
-    assert dfu["enter"]["how"] == "unknown"
+    assert dfu["mechanisms"] == ["custom"]
+    assert dfu["enter"]["how"] == "in_place"
+    assert "No update command or payload is declared here" in " ".join(dfu["enter"]["notes"].split())
+    assert dfu["image"]["signing"] == "unknown"
+    assert dfu["recovery"]["interrupted"] == "unknown"
     assert "command" not in dfu["enter"] and "endpoint" not in dfu
     assert dfu["image"]["source"] == "public_url"
     assert "edf3251c49db5cd6c89d8727ebce65bda66702b3f0b0d23bf19c5dbb1fa8b94a" in dfu["image"]["notes"]
@@ -743,7 +746,7 @@ def test_identify_only_has_no_executable_or_excluded_surface(spec, details, comm
         for executable in ("value", "template", "payload"):
             assert executable not in command
 
-    allowed_numeric_apis = {1, 2, 6, 7, 9, 13, 14, 15, 17}
+    allowed_numeric_apis = {1, 2, 3, 6, 7, 8, 9, 13, 14, 15, 17}
     for node in walk_dicts(details["operations"]):
         if "A" in node:
             assert node["A"] in allowed_numeric_apis

@@ -90,7 +90,9 @@ device:
     protocol_details.sibling_devices only so a client can tell them apart.
     ET Blue also drives a "Genius BLE100" with the same 47e9ee UUIDs, which
     probably shares this table (unverified). The Comet ZERO Blue is not in
-    either app's device list and must not be assumed compatible.
+    EUROprog 2's device list or in the ET Blue 1.0.2 analysed here, but ET
+    Blue's Google Play listing named it as of 2026-11-01. That does not show
+    it uses this table, and it must not be assumed compatible.
 
     DISCOVERY: EUROprog 2 matches the advertised name "Comet Blue" exactly
     and nothing else. Home Assistant and rikroe's library match the
@@ -228,12 +230,20 @@ device:
               - "No PIN written yet in this connection — the valve refuses all writes until one succeeds."
               - "Wrong PIN. A unit configured with ET Blue has a per-room PIN and no longer accepts 0; a second-hand unit carries its previous owner's PIN."
               - "On older firmware the PIN went out too soon after connecting; wait 1 s and retry."
+          - symptom: "The PIN write seems to go through, but reading the battery (ee2c) times out."
+            causes:
+              - "Likely a wrong PIN. rikroe's Home Assistant custom component reads the battery straight after the PIN write and treats a timeout there as an invalid PIN, noting that this is likely what a wrong PIN looks like on Linux and ESPHome Bluetooth backends. Reported from its source, not observed here."
           - symptom: "Found by Home Assistant but not by a name-filtered scanner."
             causes:
               - "The scanner matches only the exact name \"Comet Blue\" (EUROprog 2 does); a rebadge may advertise another name. Filter on service 47e9ee00-47e9-11e4-8939-164230d1df67 instead."
           - symptom: "The valve goes to OFF after a third-party client changed only comfort or eco."
             causes:
-              - "The client put 0x00 rather than 0x80 in the manual-setpoint byte (ee2b byte 1). rikroe's library does this when that field is not supplied, and its own climate entity works around it by always resending the setpoint. Send 0x80 in every field you are not changing."
+              - "The client put 0x00 rather than 0x80 in the manual-setpoint byte (ee2b byte 1). rikroe's library v1.4.0 does this when that field is not supplied (fixed in v2.0.0); rikroe's Home Assistant custom component, which pins v1.4.0, works around it by always resending the setpoint. Send 0x80 in every field you are not changing."
+          - symptom: "A positive temperature offset comes out too small, or schedule periods 3 and 4 look wrong, in a client built on rikroe's library v1.4.0."
+            causes:
+              - "Offset: v1.4.0 writes a positive offset undoubled and truncated (+1.5 °C goes out as 01, not 03), so the valve really gets too small an offset. Negative offsets are encoded correctly. Fixed in v2.0.0; the correct byte is °C × 2."
+              - "Schedule: a display fault only. When reading, v1.4.0 repeats period 2 as period 3, shows period 3 as period 4 and never shows the real period 4. It writes schedules correctly, so the bytes on the valve are right. Fixed in v2.0.0."
+              - "Holiday: v1.4.0 also rejects a holiday that starts or ends on day 31 when reading it back, though it writes one correctly. Fixed in v2.0.0."
           - symptom: "A value written over BLE reads back unchanged in the same connection."
             causes:
               - "rikroe's library documents that the valve applies writes when the link closes. Disconnect, reconnect and read again before concluding the write failed."
@@ -654,6 +664,11 @@ services:
           slot is 80 01 01 ff 80 01 01 ff 0f; im-0 clears a slot with 0x80
           in every byte. The manual speaks of six vacation profiles, but the
           valve exposes eight slots and both apps and im-0 address all eight.
+          rikroe's library (v1.4.0 and v2.0.0) writes nine 0x00 bytes instead
+          of raising an error when start equals end, or when the temperature
+          is below 8.0 °C or at or above 29.0 °C (so 7.5 °C, the OFF code,
+          triggers it). That is a client artefact, not a documented way to
+          clear a slot, and what the valve does with it is unknown.
         format: &holiday_format
           - offset: 0
             length: 1
@@ -1428,8 +1443,10 @@ protocol_details:
         verified: ET Blue's Dart code was not decompiled, only its strings read.
     comet_zero_blue:
       notes: >-
-        Not in EUROprog 2's or ET Blue's device lists. Do not assume it speaks
-        this protocol.
+        Not in EUROprog 2's device list or in the analysed ET Blue 1.0.2, but
+        named by ET Blue's Google Play listing as of 2026-11-01. The listing
+        says nothing about its GATT table. Do not assume it speaks this
+        protocol.
   encoding_conventions:
     temperature: "One byte, °C × 2 (21.0 °C = 42 = 0x2a). Setpoints: 15 = OFF, 16-56 = 8.0-28.0 °C, 57 = ON."
     unchanged_filler: "0x80 in a temperature-block or holiday byte leaves that field as it is (im-0, rikroe). Not valid for the flags byte, where 0x80 is the child lock."
@@ -1450,6 +1467,11 @@ protocol_details:
       The vendor app treats any non-zero write status on ee30 as a wrong PIN
       and prompts again. ET Blue has a dedicated "unknown PIN" state for a
       valve that refuses 0 and a separate refusal of 0 as a room PIN.
+      rikroe's Home Assistant custom component instead reads the battery
+      (ee2c) after the PIN write and treats a timeout of that read as a
+      likely wrong PIN on Linux and ESPHome Bluetooth backends (reported,
+      from its source). A client should therefore check the write status and
+      also confirm the PIN with a gated read such as ee2c.
   firmware_update:
     advanced: true
     advanced_reason: >-
@@ -1544,7 +1566,7 @@ evidence:
       artifact: "im-0/cometblue (commit 4d9d65c, 2016-03-28)"
       url: "https://github.com/im-0/cometblue"
     - type: "public_implementation"
-      artifact: "rikroe/eurotronic-cometblue (commit e30509f) and rikroe/cometblue-custom-component (commit 79d99be)"
+      artifact: "rikroe/eurotronic-cometblue (v1.4.0, commit e30509f, and v2.0.0, commit 33ec7db) and rikroe/cometblue-custom-component (commit 79d99be)"
       url: "https://github.com/rikroe/eurotronic-cometblue"
     - type: "vendor_documentation"
       artifact: "Comet Blue user manual and guarantee, English, Stand 2015/06"
@@ -1559,7 +1581,9 @@ remaining_unknowns:
     notifications as well as its writes.
   - >-
     What a wrong PIN looks like: an ATT error on the write, a disconnect,
-    or both — and whether repeated wrong PINs lock the valve out.
+    or both — and whether repeated wrong PINs lock the valve out. rikroe's
+    Home Assistant custom component reports only the effect: a battery read
+    that times out after the PIN write (protocol_details.pin_gate.wrong_pin).
   - >-
     Whether the menu "All reset" restores PIN 0. It decides whether a
     second-hand unit with an unknown PIN is recoverable at all.
@@ -1568,17 +1592,19 @@ remaining_unknowns:
     bit 0 (manual mode, rikroe only).
   - >-
     What the valve does with a temperature-block byte outside 15-57 that is
-    not 0x80 — 0x00 for one, which rikroe's library writes into the setpoint
-    byte by mistake and which a code comment in rikroe's Home Assistant
-    component says turns the valve OFF.
+    not 0x80 — 0x00 for one, which rikroe's library v1.4.0 wrote into the
+    setpoint byte by mistake (fixed in v2.0.0) and which a code comment in
+    rikroe's Home Assistant component says turns the valve OFF.
   - >-
     The advertised names of the Sygonix HT100 BT, Xavax and Silvercrest
     RT2000BT rebadges (and whether every unit advertises the 47e9ee00
     service UUID, or only some firmware).
   - >-
     Whether Genius BLE100 shares this table (likely: ET Blue uses the same
-    47e9ee UUIDs for it). The Comet Zero Blue is in neither app and must not
-    be assumed compatible.
+    47e9ee UUIDs for it). Also whether the Comet Zero Blue does: it is in
+    neither EUROprog 2 nor the analysed ET Blue 1.0.2, but ET Blue's Google
+    Play listing named it as of 2026-11-01. It must not be assumed
+    compatible.
   - >-
     The meaning and unit of ee2e (im-0's "LCD timer") and the content of
     ee2d, and why im-0's example unit reports open-window sensitivity 4
@@ -1635,4 +1661,4 @@ helpful_urls:
   - title: "ET Blue on Google Play"
     url: "https://play.google.com/store/apps/details?id=org.eurotronic.etblue"
     kind: "other"
-    description: "The vendor's newer app for Comet Blue and Genius BLE100; it sets per-room PINs and refuses PIN 0."
+    description: "The vendor's newer app for Comet Blue and Genius BLE100; it sets per-room PINs and refuses PIN 0. As of 2026-11-01 the listing also names Comet Zero Blue."

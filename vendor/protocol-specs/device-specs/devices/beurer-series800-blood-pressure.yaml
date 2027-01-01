@@ -1,17 +1,20 @@
-# Beurer Series 800 / Premium 800 (BM92) blood pressure monitor spec
+# Beurer Premium 800 (BM92) blood pressure monitor spec
+# The file name says "series800" because this spec once took the US "Series 800"
+# for the BM92. It is the BM69W: see beurer-bm69-blood-pressure.yaml. The name
+# stays because clients look specs up by it.
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 
 device:
-  name: "Beurer Series 800 (Premium 800 / BM92) Blood Pressure Monitor"
+  name: "Beurer Premium 800 (BM92) Blood Pressure Monitor"
   manufacturer: "Beurer GmbH"
   manufacturer_status: "active"
-  aliases: ["Series 800", "Premium 800", "BM92", "BC54W"]
+  aliases: ["Premium 800", "BM92", "BC54W"]
   distributors:
     - name: "Beurer GmbH"
       role: "manufacturer"
       url: "https://www.beurer.com/"
-      notes: "Premium 800 / Series 800 upper-arm monitor; BC54W is the wrist sibling."
+      notes: "Premium 800 upper-arm monitor; BC54W is the wrist sibling."
     - name: "Beurer North America LP"
       role: "distributor"
       url: "https://www.shop-beurer.com/"
@@ -34,8 +37,8 @@ device:
     notes: >
       No hardware was exercised for this spec. The protocol comes from static
       analysis of the two vendor Android apps (HealthManager Pro and classic
-      HealthManager, both examined 2026-08) plus community documentation of
-      the closely related BM85 record format. The US BM92 manual and Pro
+      HealthManager, examined 2026-08; Pro 1.22.0 in 2026-12) plus community
+      documentation of the related BM85. The US BM92 manual and Pro
       workflow were reviewed 2026-11-07: select a user before inflation, save
       the result, then transfer it locally; this is not continuous pressure
       streaming. The cloud API version endpoint was probed live on 2026-08-18.
@@ -47,8 +50,8 @@ device:
   category: "health"
   category_hierarchy: ["measurement", "health", "blood_pressure"]
   notes: >
-    Covers the Beurer BM92, sold in the US as the "Series 800" and
-    "Premium 800" upper-arm blood-pressure monitor (voice output in
+    Covers the Beurer BM92, sold in the US as the "Premium 800"
+    upper-arm blood-pressure monitor (voice output in
     English/Spanish, 2 users x 120 stored readings, WHO risk classification,
     cuff-position and arrhythmia indicators). The sister wrist model BC54W
     advertises as PREMIUM800W and appears to share the same protocol family
@@ -62,22 +65,17 @@ device:
     the client enables the CCCD; there is no custom vendor command protocol
     for readings. The manual describes automatic transfer after a saved
     measurement, not cuff control or continuous live-pressure streaming.
-    Time sync is a write of Current Time 0x2A2B on the Current Time Service
-    0x1805. Device info and battery are the standard DIS 0x180A and BAS
-    0x180F/0x2A19.
+    The vendor app writes a clock only to other models (BM59, BM48 and Elite 900),
+    so set this monitor's clock on the monitor. The app also runs a Current Time
+    server on the phone, for every model; whether the BM92 uses it is unknown (see
+    client_hosted_services). Device info and battery are the standard DIS 0x180A
+    and BAS 0x180F/0x2A19.
 
-    The record layout carries Beurer quirks recovered from the classic app's
-    BM85-family parser and independently documented by smurfix/ble-stuff:
-    the IEEE-11073 SFLOATs are sent BIG-ENDIAN (the app byte-swaps them;
-    smurfix documents the BM85 pulse value arriving with the wrong byte
-    order), the flags byte's bit0 means the values are in kPa and the app
-    multiplies by 7.50061683 to get mmHg, and Beurer appends a user slot byte
-    and a status byte (arrhythmia bit 0x04, bits 6-7 a resting /
-    hemodynamic-stability indicator) past the standard fields. The Pro app's
-    measurement model additionally tracks afib and triple-measurement flags,
-    so BM92-era firmware may carry status bits or trailing bytes the BM85
-    layout does not describe; whether the payload ends at byte 19 is an open
-    question (see below).
+    The record is the standard one, little-endian throughout. An earlier version of
+    this spec said Beurer sends every SFLOAT big-endian; that was a misreading.
+    Both apps and smurfix/ble-stuff decode the pressures little-endian. Only the
+    pulse is swapped, and only on the BM85 and BM59 family, which also put the
+    status one byte later. In the Pro app the BM92 is not in that group.
 
     Required companion app is "beurer HealthManager Pro"; the classic
     "beurer HealthManager" targets the older EU device generation
@@ -90,16 +88,16 @@ device:
     classic app are activity-tracker (AS-series) display data, not BP-monitor
     firmware.
 
-    Open questions needing hardware: (1) whether the BM92 0x2A35 payload
-    exactly matches the BM85 layout (status at byte 18) or appends extra
-    bytes for the afib/triple flags the Pro app models; (2) bonding type
+    Open questions needing hardware: (1) whether a captured BM92 record matches
+    the layout the Pro app expects; (2) bonding type
     (JustWorks vs passkey) and whether indications require an encrypted
-    link — the app requests OS bonding and no app-level PIN was found;
+    link — the Pro app never asks for a bond in its own code, though it has an error screen for a failed one;
     sibling manuals show a passkey on the monitor's display (see
     device.pairing), unconfirmed for the BM92; (3) whether
     BM92 actually exposes 0x2A49 Blood Pressure Feature and what it claims;
     (4) FCC ID (device.report lists a 2023-08-30 filing but is bot-blocked;
-    the printed manual should carry it); (5) whether a user-slot selection
+    the 2023 US manual prints only a Part 15 statement and no FCC ID, so it
+    needs a device-label photo); (5) whether a user-slot selection
     write precedes sync — the Pro app has a user-selection view, but its BLE
     write path could not be established. Physical user selection before
     inflation is documented in the manual.
@@ -117,9 +115,9 @@ device:
       the irregular-heartbeat flag when set. A number that arrived through
       this spec must never decide a dose, a skipped dose or whether to seek
       care: the monitor's own display, its instructions for use and a
-      healthcare professional govern. The record layout here is
-      reconstructed from the sister BM85 and not yet confirmed on a BM92, so
-      a field may be wrong. This spec and any client built from it are
+      healthcare professional govern. The record layout here comes
+      from the vendor app and is not yet confirmed on a BM92, so a field may
+      be wrong. This spec and any client built from it are
       experimental and unaffiliated with Beurer.
     acknowledge_required: false
 
@@ -172,9 +170,9 @@ device:
       streaming. The 2023 US manual says to hold MEMORY for three seconds
       to reopen settings, while the Pro 1.17.2 tutorial says five seconds;
       follow the prompt for the actual device/app version. The Pro app
-      requests OS bonding and no app-level PIN exists for blood-pressure
-      devices; sibling manuals have the monitor display a passkey for the
-      OS dialog (see device.pairing; unconfirmed against hardware). It works
+      does not ask for a bond itself; sibling manuals have the monitor display a
+      passkey for the phone's own dialog (see device.pairing; unconfirmed
+      against hardware). It works
       locally without registering an account.
     methods:
       - type: "ble_direct"
@@ -185,7 +183,6 @@ device:
           transfer window and collect saved records over 0x2A35 indications.
         ble:
           advertised_name: "PREMIUM800"
-          pairing_required: true
           pin_source: "None in either app; sibling manuals show a PIN on the monitor display for the OS passkey prompt (unconfirmed for BM92)."
         steps:
           - action: "With the monitor switched on, hold MEMORY to enter settings. The US manual says three seconds; the Pro 1.17.2 tutorial says five seconds."
@@ -197,19 +194,17 @@ device:
           - action: "Select user memory 1 or 2 with the User button before inflation, then take a measurement and let the result save automatically."
             actor: "user"
             expect: "Saved result followed by automatic BLE transfer; do not power off during transfer."
-          - action: "Connect to the PREMIUM800 advertisement during transfer and let the OS bond with the device."
+            notes: >
+              `Er7` on the display means the data could not be sent: enable
+              Bluetooth on the phone and start the app or client. The monitor
+              switches itself off after one minute without a button press.
+          - action: "Connect to the PREMIUM800 advertisement during transfer. Accept a pairing request if the monitor makes one."
             actor: "client"
             request:
               protocol: "ble_gatt"
             notes: >
-              The vendor app requests OS bonding. Whether the link must be
+              The Pro app does not ask for a bond first. Whether the link must be
               encrypted before indications flow is an open question.
-          - action: "Write the standard CTS Current Time (0x2A2B) so subsequent stored records get correct timestamps."
-            actor: "client"
-            request:
-              protocol: "ble_gatt"
-              service: "00001805-0000-1000-8000-00805f9b34fb"
-              action: "Write Current Time 0x2A2B"
           - action: "Enable indications on Blood Pressure Measurement (0x2A35) via its CCCD (0x2902)."
             actor: "client"
             request:
@@ -218,14 +213,37 @@ device:
               action: "Enable 0x2A35 indications"
             expect: "One indication per saved record; record count, ordering, and transfer completion behavior remain unverified."
     factory_reset:
-      applicable: "unknown"
-      confidence: "low"
+      applicable: true
+      confidence: "medium"
       effect: >
-        Not established. Neither app contains a BP-monitor reset procedure,
-        and no hardware was available. Stored state that a
-        reset would presumably clear: the 2x120 measurement memory, user
-        slot configuration, and any bond keys. Consult the printed manual;
-        do not invent a button sequence.
+        Erases all saved readings (both user memories) and restores the
+        settings to factory defaults.
+      description: >
+        Documented in the BM92 US manual; neither app offers a reset. The
+        manual does not say whether Bluetooth bonds are cleared. To erase only
+        one user's readings, use the shorter clear instead: with the monitor
+        on and that user selected, press MEMORY, wait for the flashing `AVG`,
+        then hold both arrow buttons for 5 seconds until `CL 0_` appears.
+      procedures:
+        - name: "Hold both arrow buttons for 15 seconds from the morning average"
+          applies_to: ["BM92"]
+          verified: false
+          basis: >
+            Beurer's 2023 US BM92 instructions, section on displaying and
+            deleting measurements. Not replayed against a monitor here.
+          hold_seconds: 15
+          power_state: "on"
+          indicator: "`CL` appears on the display."
+          steps:
+            - action: "With the monitor switched on, press the MEMORY button."
+              actor: "user"
+              expect: "`AVG` flashes on the display."
+            - action: "Press an arrow button to switch to the morning average."
+              actor: "user"
+              expect: "The morning symbol flashes. Holding the arrows from the first `AVG` screen instead is the per-user clear."
+            - action: "Hold both arrow buttons together for 15 seconds."
+              actor: "user"
+              expect: "`CL` appears; all readings are erased and settings are back to factory defaults."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -236,19 +254,22 @@ device:
         not yet confirmed on this device).
     credentials:
       wifi_passphrase_protection: "not_applicable"
-      stored_on_device: []
+      stored_on_device:
+        - "Stored readings (2 users x 120) — personal health data"
+        - "BLE bond key, if the monitor keeps one (inferred, not observed)"
       issued_to_client: []
       notes: >
-        No credentials of any kind: no WiFi, no account token on the
-        device, no pairing PIN. The only shared secret is the OS-level BLE
-        bond key, if bonding encrypts the link.
+        No WiFi credentials, no account token on the device and no app-level
+        PIN; the OS may still ask for a passkey (see device.pairing). The
+        only shared secret is the OS-level BLE bond key, if bonding encrypts
+        the link.
 
   pairing:
-    required: true
+    required: "unknown"
     confidence: "low"
     # Inferred from sibling models, not this one: see pin.notes.
     security_mode: "passkey_entry"
-    bonding: "required"
+    bonding: "unknown"
     pin:
       source: "device_screen"
       length: 6
@@ -256,11 +277,11 @@ device:
         Beurer's manuals for HealthManager Pro siblings say the monitor
         shows a PIN on its own display the first time it connects and the
         user types it into the phone — the BM 96 manual says so, and the
-        BM 54 manual gives it as six digits. That also explains the app-code
-        finding: neither app contains a PIN of its own because the passkey
-        dialog is the operating system's, raised by the OS bonding call. Not
-        confirmed for the BM92 itself, whose manual could not be retrieved;
-        treat the length as the family's, and size the field from the
+        BM 54 manual gives it as six digits. That fits the
+        app code: neither app contains a PIN of its own, because the passkey
+        dialog is the operating system's, raised when the monitor asks. Not
+        confirmed for the BM92 itself: its 2023 US manual was reviewed and
+        mentions no PIN, passkey or pairing code either way; treat the length as the family's, and size the field from the
         prompt.
     exclusivity:
       single_connection: true
@@ -282,17 +303,18 @@ device:
       notes: >
         The phone side is ordinary: forget the monitor in the OS Bluetooth
         settings and remove it in the app. No source describes clearing the
-        monitor's own record of a bond, and the device has no factory reset
-        established either (see `setup.factory_reset`), so a monitor that
-        refuses a second phone may have no documented way back.
+        monitor's own record of a bond. The manual's factory reset (see
+        `setup.factory_reset`) erases readings and settings but does not say
+        whether it clears bonds, so for a monitor that refuses a second phone
+        it is worth trying only as a last resort.
     notes: >
-      The gate is an ordinary link-layer bond with a passkey the monitor
-      displays — the reading that best fits both the app code (it calls the
-      OS bonding API and carries no PIN) and Beurer's own manuals for
+      If there is a gate, it is an ordinary link-layer bond with a passkey the monitor
+      displays — the reading that best fits the app code (it carries no PIN and
+      has an error screen for a failed bond) and Beurer's own manuals for
       sibling HealthManager Pro monitors (a PIN appears on the monitor at
       first connection and is entered on the phone). Low confidence because
-      the BM92's own manual was not available and nobody has watched it
-      pair; the vendor app and account are not involved in the bond itself.
+      the BM92's own manual says nothing about a PIN or pairing code and
+      nobody has watched it pair; the vendor app and account are not involved in the bond itself.
       One btsnoop capture of a real sync would settle the association
       model, whether indications need an encrypted link, and whether the
       monitor holds one bond or several.
@@ -306,39 +328,25 @@ services:
       enables the CCCD 0x2902 for indication, not notification). The same
       service/characteristic pair serves the entire Beurer BP family
       (BM54/57/75/77/81/85/93/96, BC54, SRBM1/788) per the classic app's
-      supported-services table, which is why the BM85 record parser is the
-      reference for the format below.
+      supported-services table.
     characteristics:
       - uuid: "00002a35-0000-1000-8000-00805f9b34fb"
         name: "Blood Pressure Measurement"
         properties: ["indicate"]
         notes: >
-          Standard Blood Pressure Measurement characteristic, sent as saved-
-          record indications once the client writes 0x0002 (enable indications)
-          to its CCCD. Payload is the IEEE-11073-style blood-pressure record
-          with Beurer quirks, recovered from the classic app's BM85-family
-          parser and independently documented by smurfix/ble-stuff:
+          The standard record, little-endian, sent once per saved reading after the
+          client writes 0x0002 (indications) to the CCCD. The offsets below are the
+          fixed ones the vendor app reads. They hold when flags bits 1 to 4 are all
+          set; a client that finds one clear must close the gap, in the order time,
+          pulse, user, status.
 
-          - All SFLOATs are BIG-ENDIAN (both apps byte-swap them; the SIG
-            profile is little-endian, so a standards-conformant decoder
-            misreads every value — smurfix documents exactly this on the
-            BM85 pulse field).
-          - Flags byte 0 bit0 = values are in kPa; the app converts with
-            x * 7.50061683 to mmHg. Bit1 = the 7-byte timestamp is present.
-          - Systolic/diastolic/MAP are SFLOAT pairs at bytes 1-6.
-          - Timestamp (when flag bit1 set) is year as little-endian uint16
-            then month/day/hour/minute/second bytes — the one field that is
-            little-endian.
-          - Pulse is a big-endian SFLOAT at bytes 14-15 (high byte zero).
-          - Byte 16 is the user slot; byte 17 is unused in the BM85 layout;
-            byte 18 is a status byte: bit2 (0x04) = irregular
-            heartbeat/arrhythmia detected, bits 6-7 = resting ("HSD",
-            hemodynamic stability) indicator, 00 = insufficient rest,
-            01 = sufficient rest.
-          - UNVERIFIED for BM92 specifically: the Pro app's measurement
-            model also tracks afib and triple-measurement flags, so
-            BM92-era firmware may append bytes past 19 or use additional
-            status bits. One btsnoop capture of a sync settles this.
+          - SFLOAT: low 12 bits are a signed mantissa, high 4 bits a signed power
+            of ten. 78 00 is 120.
+          - Flags bit 0 means the pressures are in kPa: x 7.50061683 for mmHg.
+          - Status is at byte 17, bit 2 (0x04) an irregular heartbeat. The BM85 and
+            BM59 put it at 18 and swap the two pulse bytes; the vendor app does
+            neither for the BM92.
+          - Reported from app code. No BM92 record has been captured.
         format:
           - offset: 0
             length: 1
@@ -348,33 +356,31 @@ services:
             notes: >
               bit0 (0x01): values in kPa (multiply decoded SFLOAT values by
               7.50061683 for mmHg). bit1 (0x02): 7-byte timestamp present at
-              bytes 7-13. Remaining bits per the SIG profile; not verified
-              against BM92 traffic.
+              bytes 7-13. bit2 pulse, bit3 user, bit4 status present.
           - offset: 1
             length: 2
             name: "systolic_sfloat"
             type: "uint16"
-            endianness: "big"
+            endianness: "little"
             unit: "mmHg"
             notes: >
-              IEEE-11073 SFLOAT sent big-endian (Beurer quirk; swap bytes,
-              then decode 12-bit two's-complement mantissa + 4-bit
-              two's-complement exponent). Unit is mmHg unless flags bit0
+              IEEE-11073 SFLOAT, little-endian: 12-bit two's-complement mantissa
+              and 4-bit two's-complement exponent. Unit is mmHg unless flags bit0
               says kPa.
           - offset: 3
             length: 2
             name: "diastolic_sfloat"
             type: "uint16"
-            endianness: "big"
+            endianness: "little"
             unit: "mmHg"
-            notes: "Same big-endian SFLOAT encoding as systolic_sfloat."
+            notes: "Same SFLOAT encoding as systolic_sfloat."
           - offset: 5
             length: 2
             name: "map_sfloat"
             type: "uint16"
-            endianness: "big"
+            endianness: "little"
             unit: "mmHg"
-            notes: "Mean arterial pressure, same big-endian SFLOAT encoding."
+            notes: "Mean arterial pressure, same SFLOAT encoding."
           - offset: 7
             length: 2
             name: "year"
@@ -382,8 +388,7 @@ services:
             endianness: "little"
             role: "timestamp"
             notes: >
-              Present only when flags bit1 is set. Little-endian — the one
-              little-endian multi-byte field in the record.
+              Present only when flags bit1 is set.
           - offset: 9
             length: 1
             name: "month"
@@ -413,12 +418,11 @@ services:
             length: 2
             name: "pulse_sfloat"
             type: "uint16"
-            endianness: "big"
+            endianness: "little"
             unit: "bpm"
             notes: >
-              Pulse rate, big-endian SFLOAT; high byte observed as zero in
-              the BM85 documentation, so the value effectively fits in one
-              byte.
+              Pulse rate, SFLOAT. Not byte-swapped on this model, unlike the
+              BM85 and BM59.
           - offset: 16
             length: 1
             name: "user_slot"
@@ -426,20 +430,18 @@ services:
             notes: "Which of the device's 2 user memories the record belongs to."
           - offset: 17
             length: 1
-            name: "reserved_17"
-            type: "uint8"
-            role: "framing"
-            notes: "Unused in the BM85 layout; BM92 may use it — unverified."
-          - offset: 18
-            length: 1
             name: "status"
             type: "uint8"
             notes: >
-              bit2 (0x04) = irregular heartbeat / arrhythmia detected.
-              bits 6-7 = resting (HSD / hemodynamic stability) indicator:
-              00 = insufficient rest, 01 (bit6 set) = sufficient rest.
-              BM92-era firmware may define additional bits (afib, triple
-              measurement) per the Pro app's model — unverified.
+              bit2 (0x04) = irregular heartbeat. Low byte of the profile's
+              two-byte status. The vendor app reads rest bits (6-7) here on some
+              models but not on the BM92.
+          - offset: 18
+            length: 1
+            name: "status_high"
+            type: "uint8"
+            role: "framing"
+            notes: "High byte of the status. The vendor app reads it for some models; its meaning on the BM92 is not known."
 
       - uuid: "00002a49-0000-1000-8000-00805f9b34fb"
         name: "Blood Pressure Feature"
@@ -450,88 +452,6 @@ services:
           it (and whether it claims kPa support, which would tell a client
           to expect flags bit0 set) is UNVERIFIED — open question pending a
           hardware capture.
-
-  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
-    name: "Current Time Service"
-    notes: >
-      Standard CTS 0x1805. Both apps sync the device clock by writing
-      Current Time 0x2A2B in the standard CTS format. Whether BM92 also
-      accepts vendor-specific configuration writes (e.g. a user-slot
-      selection before download — the Pro app has a user-selection screen
-      whose backing BLE write could not be read cleanly) is an open question.
-    characteristics:
-      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
-        name: "Current Time"
-        properties: ["write"]
-        notes: >
-          Standard CTS Current Time write, 10 bytes: year (LE uint16),
-          month, day, hour, minute, second, day-of-week (1=Monday .. 7=Sunday),
-          fractions-of-second (1/256 s), adjust-reason bitmask. Little-endian
-          throughout per the SIG specification.
-        commands:
-          set_current_time:
-            description: "Sync the device clock (standard CTS Current Time write)"
-            template:
-              - "{year_low}"
-              - "{year_high}"
-              - "{month}"
-              - "{day}"
-              - "{hours}"
-              - "{minutes}"
-              - "{seconds}"
-              - "{day_of_week}"
-              - "{fractions256}"
-              - "{adjust_reason}"
-            parameters:
-              year_low:
-                type: "uint8"
-                min: 0
-                max: 255
-                description: "Low byte of the little-endian uint16 year (e.g. 2026 -> 0xEA)."
-              year_high:
-                type: "uint8"
-                min: 0
-                max: 255
-                description: "High byte of the little-endian uint16 year (e.g. 2026 -> 0x07)."
-              month:
-                type: "uint8"
-                min: 1
-                max: 12
-              day:
-                type: "uint8"
-                min: 1
-                max: 31
-              hours:
-                type: "uint8"
-                min: 0
-                max: 23
-              minutes:
-                type: "uint8"
-                min: 0
-                max: 59
-              seconds:
-                type: "uint8"
-                min: 0
-                max: 59
-              day_of_week:
-                type: "uint8"
-                min: 0
-                max: 7
-                default: 0
-                description: "1=Monday .. 7=Sunday; 0 = unknown."
-              fractions256:
-                type: "uint8"
-                min: 0
-                max: 255
-                default: 0
-                description: "Sub-second fraction in 1/256 s units; 0 is fine for a clock sync."
-              adjust_reason:
-                type: "uint8"
-                min: 0
-                max: 255
-                default: 1
-                description: "CTS adjust-reason bitmask; bit0 = manual time update."
-            verification: "reported"
 
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
     name: "Device Information Service"
@@ -583,6 +503,26 @@ services:
             type: "uint8"
             unit: "%"
 
+client_hosted_services:
+  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
+    name: "Current Time Service (on the phone)"
+    requirement: "unknown"
+    link: "unknown"
+    advertised: true
+    characteristics:
+      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
+        name: "Current Time"
+        properties: ["read", "notify"]
+        notes: "The standard 10-byte value in local time; beurer-bm69-blood-pressure has the details."
+      - uuid: "00002a0f-0000-1000-8000-00805f9b34fb"
+        name: "Local Time Information"
+        properties: ["read"]
+        notes: "2 bytes: time zone in quarter hours from UTC, then daylight saving."
+    verification: "reported"
+    notes: >
+      HealthManager Pro serves this for every device it supports. Nothing shows the
+      BM92 using it: the owner sets the clock on the monitor.
+
 entities:
   - platform: "sensor"
     name: "Systolic Pressure"
@@ -592,8 +532,7 @@ entities:
       value: "systolic_sfloat"
     notes: >
       Arrives as a 0x2A35 indication after the client enables the CCCD, not
-      as a pollable read. Requires SFLOAT decode after the big-endian byte
-      swap, and the kPa->mmHg conversion when the record's flags bit0 is set.
+      as a pollable read. Requires SFLOAT decode, and the kPa->mmHg conversion when the record's flags bit0 is set.
 
   - platform: "sensor"
     name: "Diastolic Pressure"
@@ -633,7 +572,7 @@ entities:
     state_mapping:
       value: "status"
       on_when: "bit 2 (0x04) set"
-    notes: "Arrhythmia flag from the record status byte; BM85-derived layout, unverified on BM92."
+    notes: "Irregular-heartbeat flag from the record status byte; from app code, unverified on a BM92."
 
   - platform: "sensor"
     name: "Battery"
@@ -742,16 +681,16 @@ local_access:
   summary: >
     Local by design: the monitor speaks the standard Bluetooth SIG Blood
     Pressure Profile over BLE and has no other radio. A BP-profile client
-    with the Beurer byte-order and unit handling can receive saved records
+    with the unit handling above can receive saved records
     without the vendor cloud; the complete BM92 flow remains untested.
   covers:
     - "post-measurement saved-record transfer (systolic/diastolic/MAP/pulse/timestamp/user slot) via 0x2A35 indications"
-    - "clock sync via CTS 0x2A2B write"
     - "model/firmware/hardware identification via DIS"
     - "battery level via BAS"
   not_covered:
-    - "cuff inflation and continuous live pressure — no 0x2A2C intermediate-pressure path or remote measurement trigger is established"
+    - "cuff inflation and continuous live pressure — no 0x2A36 intermediate-pressure path or remote measurement trigger is established"
     - "a dedicated download-all-history gesture — powering on an already-paired monitor is not proven to export all missed records"
+    - "setting the clock over Bluetooth: the vendor app does this only for other models"
     - "cloud account sync/backup across devices (inherently a vendor-cloud feature, and optional)"
   notes: >
     smurfix/ble-stuff demonstrates third-party local sync of the sister BM85
@@ -763,8 +702,7 @@ helpful_urls:
   - title: "Beurer Premium 800 (BM92) product page"
     url: "https://www.shop-beurer.com/products/copy-of-beurer-blood-pressure-arm-monitor-auto-400"
     description: >-
-      Vendor product page establishing that the US "Series 800"/"Premium 800"
-      is model BM92, with its feature set (voice output, 2x120 memory, WHO
+      Vendor product page showing that the US "Premium 800" is model BM92, with its feature set (voice output, 2x120 memory, WHO
       indicator, cuff-position and arrhythmia detection).
   - title: "beurer HealthManager Pro on Google Play"
     url: "https://play.google.com/store/apps/details?id=com.beurer.healthmanager"
@@ -775,13 +713,13 @@ helpful_urls:
     url: "https://play.google.com/store/apps/details?id=com.beurer.connect.healthmanager"
     description: >-
       The older-generation app; being essentially unobfuscated made it the
-      best source for the BP record format and the family UUID map.
+      clearest source for the older models and the family UUID map.
   - title: "smurfix/ble-stuff"
     url: "https://github.com/smurfix/ble-stuff"
     description: >-
       Python/bleak reader for the Beurer BM85 over the standard
-      0x1810/0x2A35 path; independently documents the big-endian-SFLOAT
-      quirk and proves cloud-free local sync of this device family.
+      0x1810/0x2A35 path; reads the pressures little-endian and swaps only the
+      pulse, and proves cloud-free local sync of this device family.
   - title: "openScale issue #111 (Beurer BF700 protocol notes)"
     url: "https://github.com/oliexdev/openScale/issues/111"
     description: "Community reverse-engineering notes for a Beurer scale; scales only, useful family context."
@@ -795,14 +733,13 @@ helpful_urls:
     url: "https://device.report/beurer/bm92"
     description: >-
       Lists a Beurer BM92 FCC filing dated 2023-08-30; the page is
-      bot-blocked, so the exact FCC ID was not retrieved (the printed
-      Premium 800 manual should carry it).
+      bot-blocked, so the exact FCC ID was not retrieved (the 2023 US
+      Premium 800 manual does not print one).
   - title: "Bluetooth SIG Blood Pressure Profile"
     url: "https://www.bluetooth.com/specifications/specs/blood-pressure-profile-1-1-1/"
     description: >-
       The published profile this device implements; authoritative for the
-      0x1810/0x2A35/0x2A49 structure, subject to the Beurer quirks this spec
-      documents on top.
+      0x1810/0x2A35/0x2A49 structure, and the one this device appears to follow as written.
 
   - title: "Beurer Premium 800 (BM92) instructions for use"
     url: "https://www.shop-beurer.com/cdn/shop/files/101.55_BM92_2023-04-04_01_IM_BEU-USA.pdf?v=17104474228358017001"
@@ -813,7 +750,7 @@ helpful_urls:
     url: "https://www.manualslib.com/manual/2001931/Beurer-Bm-93.html"
     kind: "manual"
     description: >
-      Vendor manual for one of the family this spec covers — the BM 93 is the model whose 0x2A35 payload tail remains an open question here.
+      Vendor manual for the BM 93, a sibling in the same HealthManager family that uses the same 0x1810/0x2A35 path.
 evidence:
   artifacts:
     - type: "static_analysis"
@@ -825,10 +762,14 @@ evidence:
         companion the BM92 pairs with. Package-flattened, obfuscated Kotlin
         (RxAndroidBle + coroutines). Contributed the advertised name
         PREMIUM800, the 0x1810 scan filter, the 0x2A35 indication enable, the
-        measurement-sync flow and the CTS 0x1805/0x2A2B time sync. A few key
-        methods (its own 0x2A35 response parser and the user-selection write
-        path) could not be read cleanly, which is why the classic app is the
-        record-format source.
+        measurement-sync flow and the phone-side time server.
+    - type: "static_analysis"
+      artifact: "com.beurer.healthmanager v1.22.0 (versionCode 2026080603)"
+      sha256: "00beb81e129ee7b15d23522646888e658dde3463fc0d5c92020636cea2bc903c"
+      obtained_via: "third-party APK mirror, 2026-12"
+      description: >
+        The record decoder, readable in this version: byte order, the status
+        position, and which models get the swapped pulse and the clock write.
     - type: "static_analysis"
       artifact: "com.beurer.connect.healthmanager v2.17 (versionCode 2025091701)"
       sha256: "ea3ec53ef9f9a6bc2eaf56237d7383af90f4e99b778036b4a2034d0ea4468a51"
@@ -837,7 +778,7 @@ evidence:
         Static analysis of the classic beurer HealthManager app (2026-08) —
         essentially unobfuscated, and aimed at the older EU device generation
         (BM77/BM85/BM96 family) rather than the BM92. Its blood-pressure
-        parser is the reference for the record format; it also supplied the
+        parser agrees on little-endian pressures; it also supplied the
         CCCD indication-enable path and the family UUID map, and its
         device-entity tree is where the absence of any BM92 OTA path was
         confirmed (only the BF8x0 scales carry firmware paths).
@@ -845,7 +786,8 @@ evidence:
       url: "https://github.com/smurfix/ble-stuff"
       description: >-
         Working third-party local reader for the sister BM85 over
-        0x1810/0x2A35; corroborates the big-endian-SFLOAT quirk.
+        0x1810/0x2A35; corroborates the swapped pulse on that model and
+        little-endian pressures.
     - type: "live_probe"
       description: >-
         HTTPS probes 2026-08-18: hmpro.connect.beurer.com /api/v1.1/version

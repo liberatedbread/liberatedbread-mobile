@@ -60,6 +60,7 @@ three slots are occupied.
 | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` | UART transport | Probe requests/responses, not MeatNet framing |
 | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` | UART RX | Client writes requests |
 | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` | UART TX | Read/notifications from probe |
+| `0000fe59-0000-1000-8000-00805f9b34fb` | Nordic Secure DFU | Firmware update; do not write from a generic client |
 
 ### Temperature and status
 
@@ -105,8 +106,9 @@ then handle any coalesced next frame. Do not assume a notification boundary
 is a response boundary, and do not import MeatNet's longer headers or Hunter's
 JSON fragmenter.
 
-The spec defines session reads, bounded log reads, packed prediction setting,
-over-temperature read, high/low alarm configuration and alarm silencing.
+The spec defines probe ID, color and power-mode setting, session reads,
+bounded log reads, packed prediction setting, over-temperature read, high/low
+alarm configuration and alarm silencing.
 Examples include `ca fe 5c 48 03 00` for session information and
 `ca fe ca 21 03 01 06 78 56 34 12 e8 03` for a successful response with an
 invented session and 1000 ms period. Its focused standard-library test checks
@@ -119,8 +121,14 @@ The vendor specification is explicitly **DRAFT**. This spec uses its pinned
 public version, vendor app 3.3.13 static review for endian/CRC behavior, and a
 pinned community integration for the thermistor decoder. No probe was driven.
 Request segmentation above the ATT payload, log pacing, exact model/version
-strings, food-safety validation and DFU remain open. The Nordic UART service
-is not evidence of a DFU bootloader interface.
+strings, food-safety validation and DFU recovery remain open.
+
+Firmware updates use Nordic Secure DFU with signed images. Static reading of
+probe firmware 2.4.0, bundled in the vendor app, shows the buttonless entry
+characteristic `8ec90003-f315-4f60-9fb8-838830daea50`; it has not been
+exercised, and older builds were not checked. A probe in update mode can
+appear as `CI Probe BL` or `Thermom_DFU_…`, at its normal address plus one.
+The UART service is not the way in.
 
 - [Predictive Probe BLE specification (pinned)](https://github.com/combustion-inc/combustion-documentation/blob/89f2f24d1563b5279dee8b1ef23bac2beeddca85/probe_ble_specification.rst)
 - [MeatNet Node BLE specification (pinned)](https://github.com/combustion-inc/combustion-documentation/blob/89f2f24d1563b5279dee8b1ef23bac2beeddca85/meatnet_node_ble_specification.rst)

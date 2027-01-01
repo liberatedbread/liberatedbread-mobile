@@ -17,6 +17,12 @@
 #   - Insta360Develop/Android-SDK README @ d2f910c8 (vendor SDK documentation):
 #     connection types, the BLE bandwidth limit, Wi-Fi info and channel calls,
 #     the role of the activation credentials, error codes.
+#   - Insta360Develop/Insta360-Developer_Docs @ 68d422de (vendor
+#     documentation): the OSC (HTTP) guide and API reference, and the scope of
+#     the current V2 and legacy V1 SDKs.
+#   - iliakonnov/insta360-nas @ b78dddb9 (2026): a published copy of the
+#     vendor's protobuf schema, newer than the compiled descriptors in
+#     Rigacci's repository. No licence file, so facts only.
 #   - A string-level pass over the packed vendor Android app (2.33.0). Its
 #     bytecode is encrypted at rest, so nothing here is read from its code;
 #     the string pool only cross-checks UUIDs, name prefixes and three
@@ -24,7 +30,7 @@
 #   - FCC grants under grantee code 2AWWH and the two user-manual exhibits.
 #
 # Scope: phone-direct BLE control (both GATT architectures) plus the camera's
-# own Wi-Fi AP / TCP 6666 protocol as a secondary transport. Out of scope:
+# own Wi-Fi AP: the TCP 6666 protocol and the documented OSC HTTP API. Out of scope:
 # USB mass-storage/UVC, the .insv/.insp containers and the gyro/stitching
 # pipeline, the SDK's online activation beyond its role, firmware update
 # bytes, and the root shell reported on the AP.
@@ -37,12 +43,23 @@ device:
   category: "camera"
   protocol: "ble"
   transport: "ble-gatt"
+  companion_apps:
+    - name: "Insta360"
+      package: "com.arashivision.insta360akiko"
+      role: "primary"
+      platform: "android"
+    - name: "Insta360"
+      package: "com.insta360.oner"
+      role: "primary"
+      platform: "ios"
+      notes: "Version 2.35.5, released 2026-11-01, was current when checked."
   testing:
     status: untested
     notes: >-
       Nobody on this project has driven an Insta360 camera from this document,
       and the research store holds no capture of one. Every fact is reported
-      from the open implementations and the vendor SDK README, or from
+      from the open implementations, a published copy of the vendor's
+      protobuf schema and the vendor's SDK and OSC documentation, or from
       string-level evidence in the packed vendor app. The strongest upstream
       results, none of them ours: insta360ctl's author ran photo, record
       start/stop, mode, battery, storage and GPS injection against a GO 3 over
@@ -59,15 +76,18 @@ device:
         covers: "Connection types (BLE, Wi-Fi, USB), what BLE cannot carry, Wi-Fi info and channel calls, camera activation, error codes. It documents the SDK's API, not the wire protocol."
       - url: "https://insta360develop.github.io/Insta360-Developer_Docs/"
         title: "Insta360 developer documentation"
-        covers: "Where the vendor says SDK documentation now lives."
+        covers: "Current SDK documentation (V2 for the X, ACE and GO series, legacy V1) and the OSC guide and API reference: the HTTP control API on the camera's own Wi-Fi."
     notes: >-
       Insta360 publishes a camera SDK, but only as binary libraries handed out
       on application, with online camera activation that needs an appId and a
       secretKey issued by Insta360, and (per Rigacci) a licence that forbids
-      mixing it with open-source software. The wire protocol under it is not
-      published. Everything below the API level was recovered by the
-      community (insta360ctl, pchwalek, Rigacci), so this spec is a
-      reconstruction and can be wrong.
+      mixing it with open-source software. It does publish one wire-level
+      interface: the OSC HTTP API, for nine X- and ONE-series models
+      (protocol_details.osc_http). The native protobuf protocol used over BLE
+      and TCP 6666 is not published. Everything about that protocol was
+      recovered by the community (insta360ctl, pchwalek, Rigacci,
+      insta360-nas), so that part of this spec is a reconstruction and can be
+      wrong.
   security_advisory:
     severity: "reported"
     summary: "The camera's own Wi-Fi access point used the fixed passphrase 88888888 on at least the ONE RS, and a root telnet shell was reported reachable through it."
@@ -100,6 +120,12 @@ device:
     notifications, keep-alives and the live-preview stream. The camera can
     also be moved into station mode on the user's network; the same TCP
     protocol then runs on its DHCP address (protocol_details.wifi_tcp).
+    On the same access point, the ONE X, ONE X2, ONE R, ONE RS, X3, X4,
+    X4 Air, X5 and X6 also answer the vendor-documented OSC HTTP API at
+    http://192.168.42.1:80 (http_endpoints, protocol_details.osc_http): camera
+    information, battery and card state, options, photo and video capture,
+    file listing. It needs no protobuf, and it is the best-documented route
+    on those models. The GO and Ace models are not on the vendor's OSC list.
     (3) USB mass storage and UVC, out of scope. The SDK says BLE cannot carry
     bulk data: preview, file transfer and firmware updates need Wi-Fi or USB.
 
@@ -133,7 +159,8 @@ device:
     listens on 0000be81-0000-1000-8000-00805f9b34fb. Session setup on the GO
     line: the camera sends a sync frame after the first write and the client
     answers with its own; then CHECK_AUTHORIZATION (0x27); if the camera says
-    not authorized, REQUEST_AUTHORIZATION (0x56), which the user approves on
+    unauthorized (status 1; 0 or an empty body is authorized),
+    REQUEST_AUTHORIZATION (0x56), which the user approves on
     the camera, the verdict arriving as notification 0x2011. After that the
     client sends message codes from the vendor's table: photo (3), record
     start/stop (4/5), highlight (60), GPS (53), Wi-Fi station hand-off
@@ -146,9 +173,11 @@ device:
     ran that path on hardware. Two things argue against it: the vendor's own
     packet convention (TCP and the GO envelope) puts the TOTAL length,
     header included, in bytes 0-3, so the bare form's length field disagrees
-    by 16; and the official SDK, which supports only X- and ONE-series
-    cameras, reports BLE "sync pack" and "shake hand" errors, so those
-    cameras almost certainly sync too. Both candidate forms are declared
+    by 16; and the official SDK's legacy V1 line, whose documentation covers
+    only X- and ONE-series cameras, lists BLE "sync pack" and "shake hand"
+    errors, so those cameras probably sync too (an inference; the current V2
+    SDK covers the X, ACE and GO series together, so its similar errors cannot
+    be tied to one family). Both candidate forms are declared
     (the `framed_*` and `bare_*` commands) and the question is recorded in
     remaining_unknowns. The GO-line framed form is the one with upstream
     hardware results.
@@ -165,9 +194,14 @@ device:
     secretKey that a developer applies to Insta360 for; activation is an
     online call that the vendor rate-limits and region-checks. That is the
     credentials' whole role here: the community protocol paths in this spec
-    need neither, and no key is recorded. Rigacci reports the vendor app was
-    needed to activate his ONE RS on first use; whether an un-activated
-    camera refuses any of the local protocol is not established.
+    need neither, and no key is recorded.
+
+    FIRST-USE ACTIVATION. The X4, X5, Ace Pro and GO 3 manuals require the
+    camera to be activated in the vendor app before first use, and Rigacci
+    reports the same for his ONE RS. The vendor's OSC reference documents
+    camera.takePicture failing with error `unactivated` until that is done.
+    Whether an un-activated camera also refuses BLE control, TCP 6666 or OSC
+    reads is not established.
 
     CROSS-CHECKS FROM THE VENDOR APP'S STRING POOL (2.33.0). It carries
     0000be80-0000-1000-8000-00805f9b34fb, 0000ce80-0000-1000-8000-00805f9b34fb to 0000ce83-0000-1000-8000-00805f9b34fb,
@@ -261,11 +295,14 @@ device:
       the camera the first time it asks for authorization (GO line; see
       device.pairing). Station mode is optional provisioning. Confidence is
       low because only the GO 3 direct-control flow has an upstream hardware
-      result, the X/ONE/Ace framing is unsettled, and the camera-side steps
-      for pairing a remote are not documented anywhere. First-use activation:
-      Rigacci reports the vendor app had to activate his new ONE RS; the SDK
-      does it online with developer credentials. Whether an un-activated
-      camera limits the local protocol is not established.
+      result, the X/ONE/Ace framing is unsettled, and nobody has shown
+      that a camera's Bluetooth remote menu lists an emulated remote. First-use
+      activation: the X4, X5, Ace Pro and GO 3 manuals require activating a
+      new camera in the vendor app, and Rigacci reports the same for his ONE
+      RS; the SDK does it online with developer credentials. Until then OSC
+      photo capture fails with error `unactivated` (vendor documentation).
+      Whether an un-activated camera limits BLE, TCP 6666 or OSC reads is not
+      established.
     methods:
       - type: "ble_direct"
         name: "Direct control on the camera's own GATT service, approved once on the camera"
@@ -307,8 +344,8 @@ device:
               action: "CHECK_AUTHORIZATION (0x27)"
           - action: "GO line: the camera answers the first write with a sync frame (FF 06 41 ..., body a repeating AB BA). Write the sync reply (command framed_sync_reply: FF 07 41 07 00 + seven zero bytes + CRC) at once."
             actor: client
-            expect: "The camera then processes the pending CHECK_AUTHORIZATION and replies with status 200 and an authorization status. Without the sync reply, commands are silently dropped."
-          - action: "If the status is 'not authorized', send REQUEST_AUTHORIZATION (code 0x56) with operation type 1 (pair)."
+            expect: "The camera then processes the pending CHECK_AUTHORIZATION and replies with status 200 and an authorization status (payload_formats.Authorization_Status). An empty body is status 0, authorized. Without the sync reply, commands are silently dropped."
+          - action: "Only if the status is 1 (unauthorized), send REQUEST_AUTHORIZATION (code 0x56) with operation type 0 (BLE connect), which is an empty body (protocol_details.test_vectors.request_authorization_ble_connect). On 0 go straight to commands. On 2 (busy) wait and check again. On 3-6 another client holds the camera: disconnect it first."
             actor: client
             request:
               protocol: "ble_gatt"
@@ -316,7 +353,7 @@ device:
               action: "REQUEST_AUTHORIZATION (0x56)"
           - action: "Approve the connection on the camera when it asks (screen or button)."
             actor: user
-            expect: "Notification 0x2011 (AUTHORIZATION_RESULT) with field 1 true. insta360ctl reads the verdict from the direct reply to 0x56 instead; accept either."
+            expect: "Notification 0x2011 (AUTHORIZATION_RESULT) with result 0 (success), which proto3 sends as an absent field 1 or an empty body. 1 is rejected, 2 timed out, 3 busy. The direct reply to 0x56 is not the verdict."
             timeout_seconds: 60
           - action: "Send commands (the framed_* commands on the GO line; see device.notes for the other models), one sequence number per message, 1-254."
             actor: client
@@ -333,8 +370,10 @@ device:
               - "Notifications were not enabled before the first write."
           - symptom: "Authorization fails with busy, timeout or denied."
             causes:
-              - "Another device is mid-authorization with the camera (the vendor's authorization states include busy)."
-              - "Nobody approved the prompt on the camera in time, or it was declined. The SDK reports a refusal as error 4505, 'Bluetooth binding rejected'."
+              - "The camera is busy: check status 2, or result 3 in notification 0x2011. Wait and try again."
+              - "Another client already holds the camera: check status 3 (phone), 4 (watch), 5 (cycle computer) or 6 (remote). Disconnect it; REQUEST_AUTHORIZATION is not the answer to these."
+              - "Check status 7 means authorization failed because the camera is sleeping. Wake it and retry."
+              - "Nobody approved the prompt on the camera in time (result 2), or it was declined (result 1). The SDK reports a refusal as error 4505, 'Bluetooth binding rejected'."
           - symptom: "The camera reports it is occupied, or the connection is refused (SDK errors 4403, 4508)."
             causes:
               - "The vendor app or another client holds the camera. Close the app, disconnect other clients, and retry."
@@ -390,6 +429,55 @@ device:
           - symptom: "A focal-length or FOV value read back does not match what was set."
             causes:
               - "Rigacci: with the display asleep, GET_PHOTOGRAPHY_OPTIONS sometimes returns stale values; closing and reopening the socket restores them."
+      - type: "none"
+        name: "Camera Wi-Fi access point, OSC over HTTP (nothing to provision)"
+        role: "alternative"
+        verified: false
+        description: >-
+          Join the camera's own access point and use the HTTP API the vendor
+          documents, based on Google's Open Spherical Camera specification.
+          The vendor lists ONE X, ONE X2, ONE R, ONE RS, X3, X4, X4 Air, X5
+          and X6, and no GO or Ace model. No login or TLS is documented, so
+          treat the Wi-Fi passphrase as the only gate. It coexists with TCP
+          6666. Endpoints are in http_endpoints.
+        softap:
+          ssid_examples: ["ONE RS XXXXXX.OSC"]
+          open_network: false
+          passphrase_source: "As for the TCP 6666 method: 88888888 on older firmware, per-unit on some newer firmware."
+          gateway_ip: "192.168.42.1"
+          port: 80
+        steps:
+          - action: "Activate a new camera in the vendor app, once, and turn its Wi-Fi on."
+            actor: user
+          - action: "Join the camera's access point with its passphrase."
+            actor: user
+          - action: "GET http://192.168.42.1:80/osc/info with the headers in protocol_details.osc_http.headers. Check the model against the list."
+            actor: client
+            request:
+              protocol: "http"
+              action: "/osc/info"
+            expect: "HTTP JSON with manufacturer, model, firmwareVersion and the supported API paths."
+          - action: "POST /osc/state with an empty body for battery and card state. The vendor asks for both /osc/info and /osc/state before the first capture."
+            actor: client
+            request:
+              protocol: "http"
+              action: "/osc/state"
+          - action: "Send one command at a time to /osc/commands/execute, waiting for each reply before the next."
+            actor: client
+            request:
+              protocol: "http"
+              action: "/osc/commands/execute"
+        timing:
+          info_min_interval_s: 1
+          status_poll_interval_s: 1
+          basis: "Vendor OSC guide and API reference."
+        troubleshooting:
+          - symptom: "camera.takePicture returns error code 'unactivated'."
+            causes:
+              - "The camera has never been activated. Activate it once in the vendor app."
+          - symptom: "camera.takePicture returns error code 'disabledCommand'."
+            causes:
+              - "The camera is in standby or in video mode. Send camera.setOptions with captureMode 'image' and try again."
       - type: "ble_direct"
         name: "GPS-remote emulation: the camera connects to the host"
         role: "alternative"
@@ -399,7 +487,7 @@ device:
           remote's GATT layout, and the camera connects as the central. Only
           shutter, mode cycle, screen and power off are available, plus waking
           a sleeping camera. It is the only BLE route documented for the ONE
-          X, ONE X2 and ONE R, and it needs a host that can run a GATT server
+          X, ONE X2 and ONE R (which also have OSC over Wi-Fi), and it needs a host that can run a GATT server
           (insta360ctl needs raw HCI on Linux for it; pchwalek uses an
           ESP32). Everything is in protocol_details.gps_remote_emulation.
         steps:
@@ -407,9 +495,9 @@ device:
             actor: client
           - action: "Advertise the name 'Insta360 GPS Remote' with service UUIDs 0000ce80-0000-1000-8000-00805f9b34fb and 0000d0ff-3c17-d293-8e48-14fe2e4da212 and a scan response."
             actor: client
-          - action: "Have the camera connect to the remote. No source documents the camera-side steps; the vendor GPS remote is paired from the camera's own menus (hypothesis)."
+          - action: "On the camera, open the settings item that searches for remotes and select the emulated remote: 'Bluetooth Remote' on the X4, 'Bluetooth' on the X5 (vendor manuals). Other models' menus are not recorded here."
             actor: user
-            expect: "The camera connects and enables notifications on 0000ce82-0000-1000-8000-00805f9b34fb."
+            expect: "The camera connects and enables notifications on 0000ce82-0000-1000-8000-00805f9b34fb. That the menu lists an emulated remote, and not only the vendor's own, is untested."
           - action: "Notify 9-byte commands on 0000ce82-0000-1000-8000-00805f9b34fb, e.g. FC EF FE 86 00 03 01 02 00 for the shutter."
             actor: client
           - action: "To wake a camera that has powered down, stop normal advertising and advertise the wake manufacturer data (protocol_details.gps_remote_emulation.wake_advertisement) with the camera's six-character ID."
@@ -418,7 +506,7 @@ device:
         troubleshooting:
           - symptom: "The camera never connects to the emulated remote."
             causes:
-              - "The camera-side pairing step is not documented; the camera may only connect to a remote it has been paired with."
+              - "The camera may only connect to a remote it has been paired with. Search for it from the camera's Bluetooth Remote (X4) or Bluetooth (X5) settings item. Whether an emulated remote appears there is untested."
               - "The host's stack cannot act as a peripheral with these services (bluetoothd-based clients generally cannot; insta360ctl switches to raw HCI)."
       - type: "ble_provisioning"
         name: "Station mode: hand the camera your network (SET_WIFI_CONNECTION_INFO, code 112)"
@@ -444,7 +532,7 @@ device:
           - action: "Send SET_WIFI_CONNECTION_INFO (code 112) whose body is field 1 = { field 1 ssid, field 2 bssid (optional), field 3 passphrase } (protocol_details.test_vectors.set_wifi_connection_info)."
             actor: client
             expect: "Status 200: the command was accepted, not that the join worked."
-          - action: "Wait for notification 8232 (0x2028): field 1 result (0 success, 1 timeout, 2 connect failed), field 2 the connection info with field 4 = the camera's new IP address."
+          - action: "Wait for notification 8232 (0x2028): field 1 result (0 success and 5 connect success are good; the rest are failures, payload_formats.Wifi_Connection_Result), field 2 the connection info with field 4 = the camera's new IP address."
             actor: device
             expect: "On TCP the notification may arrive before or after the camera drops its AP and the socket; a drop after the 200 usually means the join worked."
             timeout_seconds: 60
@@ -453,7 +541,7 @@ device:
         troubleshooting:
           - symptom: "The camera accepts the command but never appears on the LAN."
             causes:
-              - "Wrong passphrase or an unsupported band/security mode: notification 8232 reports 2 (connect failed) or 1 (timeout)."
+              - "Notification 8232 says why: 1 timeout, 2 connect failed, 3 wrong passphrase, 4 no IP address assigned, 6 network not found, 7 limited by the router, 8 weak signal, 9 the SSID is the camera's own (unsupported), 10 unsupported encryption, 11 channel forbidden. Older firmware may report only 1 or 2."
               - "The model or firmware does not support station mode (insta360ctl's caution)."
           - symptom: "Wi-Fi join via code 0x1A from an older community build does nothing."
             causes:
@@ -491,7 +579,7 @@ device:
         Reported, untested: SET_WIFI_CONNECTION_INFO can be sent again over
         BLE at any time, so the camera can be handed a new network without a
         reset. The vendor table also has SET_WIFI_MODE (147; 0 AP, 1 station,
-        2 P2P), GET_CONNECTED_WIFI_LIST (149) and DEL_WIFI_HISTORY_INFO (175)
+        2 P2P, 3 Android Aware, 4 iOS Aware), GET_CONNECTED_WIFI_LIST (149) and DEL_WIFI_HISTORY_INFO (175)
         for returning to AP mode and forgetting saved networks. Moving the
         camera to a new phone needs only a new BLE authorization.
       steps:
@@ -524,8 +612,9 @@ device:
         camera still reports it is occupied, power-cycle it (GO 2: hold the
         Action button 6 s to force a shutdown).
       notes: >-
-        The authorization flow has a "busy" outcome when another device is
-        mid-authorization, and the SDK has "camera is occupied" (4403) and
+        The authorization check has a "system busy" status and separate
+        "connected by another phone / watch / cycle computer / remote"
+        statuses, and the SDK has "camera is occupied" (4403) and
         "device Bluetooth busy" (4508) errors, so the camera serves one
         controlling client at a time in practice; the link-layer limit is not
         recorded.
@@ -536,7 +625,9 @@ device:
         and a new client is admitted by the user approving the
         REQUEST_AUTHORIZATION prompt on the camera. For GPS-remote emulation
         the camera must presumably be told to pair with a remote from its own
-        menus; no source documents the steps.
+        menus. The X4 manual has a "Bluetooth Remote" settings item and the X5
+        manual a "Bluetooth" one, each to search for and connect a remote;
+        that an emulated remote appears there is untested.
     unpair:
       supported: "unknown"
       notes: >-
@@ -548,13 +639,15 @@ device:
       No link-layer pairing is demanded: insta360ctl connects to a GO 3
       through bluetoothd without bonding and gets answers. The security lives
       one layer up. CHECK_AUTHORIZATION (0x27) carries a client-chosen
-      authorization_id; an unknown ID gets 'not authorized', and
+      authorization_id; an unknown ID gets status 1 (unauthorized), and
       REQUEST_AUTHORIZATION (0x56) then puts a prompt on the camera that the
       user must accept; the verdict comes back as notification 0x2011. The
-      sources disagree on the status numbering (insta360ctl's prose table
-      says 1 = not authorized, 3 = authorized; its code, which ran against a
-      GO 3, uses 1 = authorized, 2 = not authorized), and on whether the X,
-      ONE and Ace models authorize at all (insta360ctl skips it for them).
+      status numbering follows the vendor's schema: 0 authorized, 1
+      unauthorized (payload_formats.Authorization_Status). Both of
+      insta360ctl's tables, and an earlier version of this spec, had it
+      wrong, with 1 = authorized in one of them. No camera has confirmed the
+      values here. Whether the X, ONE and Ace models authorize at all is open
+      (insta360ctl skips it for them).
       Whether the camera also requests a bond when a central offers one is
       not recorded. There is also a separate wake-up authorization frame for
       a sleeping camera (protocol_details.direct_control.wake_up_authorization).
@@ -590,7 +683,9 @@ device:
         local_name_prefix: "X4 Air "
       notes: >-
         Name prefix from the vendor app's string pool only. No source says
-        which architecture it speaks; the "X4 " prefix also matches it.
+        which architecture it speaks; the "X4 " prefix also matches it. On the
+        vendor's OSC list, so it can be controlled over HTTP on its own
+        Wi-Fi (protocol_details.osc_http).
     - model: "X5"
       identification:
         local_name_prefix: "X5 "
@@ -614,18 +709,19 @@ device:
     - model: "ONE R"
       identification:
         local_name_prefix: "ONE R "
-      notes: "Architecture A only (insta360ctl's table)."
+      notes: "Architecture A only over BLE (insta360ctl's table). On the vendor's OSC list, so HTTP control over the camera's Wi-Fi is documented (protocol_details.osc_http)."
     - model: "ONE X2"
       identification:
         local_name_prefix: "ONE X2 "
       notes: >-
         Architecture A only per insta360ctl, yet the official SDK lists ONE X2
         as a BLE-connectable model, so it serves something to a phone over
-        BLE; which service is not recorded.
+        BLE; which service is not recorded. On the vendor's OSC list, so HTTP
+        control over the camera's Wi-Fi is documented.
     - model: "ONE X"
       identification:
         local_name_prefix: "ONE X "
-      notes: "Architecture A only (insta360ctl). Official SDK model; same open question as ONE X2."
+      notes: "Architecture A only (insta360ctl). Official SDK model; same open question as ONE X2. Also on the vendor's OSC list."
     - model: "Ace Pro"
       identification:
         local_name_prefix: "Ace Pro "
@@ -664,9 +760,12 @@ device:
         display and Bluetooth.
     - model: "X6"
       notes: >-
-        Known only from FCC ID 2AWWH-CINSABXA ("Insta360 X6", granted
-        2026-07-03, a DSS Bluetooth grant). No source has tested it, and no
-        name prefix or architecture is recorded. Listed as unverified.
+        FCC ID 2AWWH-CINSABXA ("Insta360 X6", granted 2026-07-03, a DSS
+        Bluetooth grant). On the vendor's OSC list, so HTTP control over the
+        camera's Wi-Fi is documented, and supported by the current SDK (V2.1.5
+        and later), which adds Wi-Fi Aware for this model only. Its BLE name
+        prefix and architecture are not recorded, and no source has tested
+        it.
 
 initialization:
   - characteristic: "0000be82-0000-1000-8000-00805f9b34fb"
@@ -683,10 +782,12 @@ initialization:
   - characteristic: "0000be81-0000-1000-8000-00805f9b34fb"
     description: >-
       Authorization: CHECK_AUTHORIZATION (0x27) with the client's stable
-      authorization_id and initiator type 2 (app); if the reply's status is
-      not-authorized, REQUEST_AUTHORIZATION (0x56) with operation type 1
-      (pair), then wait for the user to approve on the camera and for
-      notification 0x2011. The body carries a client-chosen string, so the
+      authorization_id and an initiator type (2 is an Android phone). Status 0,
+      or an empty status-200 body, means authorized. If the status is 1
+      (unauthorized), send REQUEST_AUTHORIZATION (0x56) with operation type 0
+      (BLE connect, an empty body), then wait for the user to approve on the
+      camera and for notification 0x2011 with result 0. Do not send it for
+      statuses 2-7. The body carries a client-chosen string, so the
       bytes cannot be fixed here; protocol_details.test_vectors gives a
       worked example. insta360ctl performs this only on the GO line.
 
@@ -795,10 +896,12 @@ services:
               UPLOAD_GPS (code 53, 0x35), framed, with insta360ctl's 24-byte
               body: latitude, longitude (decimal degrees) and altitude
               (metres) as three IEEE-754 float64 values, little-endian.
-              insta360ctl reports it working on a GO 3; the vendor table
-              lists the code with a protobuf body, so whether the camera
-              actually geotags from this raw form, rather than merely
-              accepting it, is unconfirmed. Validate latitude within ±90 and
+              insta360ctl reports it working on a GO 3; the vendor schema
+              gives the code a protobuf body with one bytes field (field 1),
+              and this raw form is not a valid encoding of it, so whether the
+              camera actually geotags from it, rather than merely accepting
+              it, is unconfirmed. What the bytes field should hold is not
+              known. Validate latitude within ±90 and
               longitude within ±180 before sending.
             template: [0xFF, 0x07, 0x40, 0x28, 0x00, 0x28, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x35, 0x00, 0x02, "{seq}", 0x00, 0x00, 0x80, 0x00, 0x00, "{gps_fix}", "{crc}"]
             parameters:
@@ -1044,32 +1147,39 @@ payload_formats:
       "8200": "0x2008 key pressed"
       "8201": "0x2009 capture stopped"
       "8208": "0x2010 current capture status (GO 3: storage fields, see Go3_Capture_Status)"
-      "8209": "0x2011 authorization result: field 1 bool authorized"
+      "8209": "0x2011 authorization result: field 1 result (0 success, 1 rejected, 2 timed out, 3 busy), field 2 operation type (as in REQUEST_AUTHORIZATION). An empty body is success for a BLE connect. Field 1 is not a bool: 1 is a refusal"
       "8214": "0x2016 camera temperature"
       "8215": "0x2017 camera Wi-Fi started"
       "8217": "0x2019 charge-box battery update"
       "8222": "0x201E charge-box connect status"
-      "8225": "0x2021 GO 3 battery state (not in the vendor table)"
-      "8229": "0x2025 GO 3 power state (not in the vendor table)"
-      "8230": "0x2026 GO 3 periodic status (not in the vendor table)"
+      "8225": "0x2021 GO 3 battery state per insta360ctl; the 2026 schema copy names this code encrypted-storage space remaining"
+      "8229": "0x2025 GO 3 power state per insta360ctl; the 2026 schema copy names this code app live-view status"
+      "8230": "0x2026 GO 3 periodic status per insta360ctl; the 2026 schema copy names this code record status"
       "8232": "0x2028 Wi-Fi connection result (station-mode join outcome and IP)"
       "8238": "0x202E firmware upgrade status"
-      "8247": "0x2037 Wi-Fi mode change"
+      "8247": "0x2037 Wi-Fi mode change: field 1 mode (as in SET_WIFI_MODE), field 2 error code"
       "8249": "0x2039 Wi-Fi scan list changed"
   Authorization_Status:
     description: >-
-      Field 1 of the reply to CHECK_AUTHORIZATION (0x27). insta360ctl's code,
-      which ran against a GO 3, uses the numbering below; its prose table
-      disagrees (1 = not authorized, 2 = pending, 3 = authorized). Treat
-      anything but 1 as needing REQUEST_AUTHORIZATION until someone checks.
-      Field 2 is a Find My pairing status, 0-2.
+      Field 1 of the reply to CHECK_AUTHORIZATION (0x27), numbered as in the
+      vendor's protobuf schema (a 2026 copy in insta360-nas; the 2023
+      descriptors in Rigacci's repository agree on 0-2). 0 is the proto3
+      default, so a status-200 reply with an empty body, or without field 1,
+      means authorized. Send REQUEST_AUTHORIZATION only on 1. This replaces
+      insta360ctl's two tables, one of which reads 1 as authorized; its GO 3
+      runs do not settle the matter, because its code treats every value but
+      2 as success. No camera has confirmed these values here. Field 2 is a
+      Find My pairing status (0 none, 1 unpaired, 2 paired), field 3 a Find My
+      pairing id (uint32), field 4 the device id (string).
     values:
-      "0": "unknown"
-      "1": "authorized"
-      "2": "not authorized: send REQUEST_AUTHORIZATION"
-      "3": "pending (waiting for the user)"
-      "4": "denied"
-      "5": "expired"
+      "0": "authorized (also an absent field or an empty body)"
+      "1": "unauthorized: send REQUEST_AUTHORIZATION"
+      "2": "system busy: retry later"
+      "3": "connected by another phone"
+      "4": "connected by another watch"
+      "5": "connected by another cycle computer"
+      "6": "connected by another remote"
+      "7": "authorization failed, camera sleeping"
   Go3_Battery_Reply:
     description: "Body of the status-200 reply to code 25 on the GO 3 (framed_get_battery_go3). Protobuf varints."
     fields:
@@ -1094,9 +1204,9 @@ payload_formats:
     description: "Body of notification 8232 (0x2028) after SET_WIFI_CONNECTION_INFO."
     fields:
       - name: "result"
-        description: "Field 1: 0 success, 1 timeout, 2 connect failed."
+        description: "Field 1: 0 success, 1 timeout, 2 connect failed, 3 password error, 4 unable to assign an IP address, 5 connect success, 6 no scan result, 7 router limited, 8 weak signal, 9 unsupported SSID (the camera's own), 10 unsupported encryption, 11 channel forbidden. Both 0 and 5 are success. Values 3-11 are from the 2026 schema copy."
       - name: "connection_info"
-        description: "Field 2: field 1 ssid, field 2 bssid, field 3 passphrase, field 4 the camera's new IP address (dotted-quad string, set on success)."
+        description: "Field 2: field 1 ssid, field 2 bssid, field 3 passphrase, field 4 the camera's new IP address (dotted-quad string, set on success), field 5 result (same values as field 1 above), field 6 is-auth-wifi (int32, meaning not recorded)."
   Options_Wifi_Info:
     description: >-
       Reply to GET_OPTIONS (code 8) asking for option type 36 (Wi-Fi info),
@@ -1204,6 +1314,166 @@ features:
         investigated and no bytes are documented; this entry exists so a
         consumer knows the device updates and keeps away from it.
 
+http_endpoints:
+  - method: "GET"
+    path: "/osc/info"
+    name: "OSC camera information"
+    description: >-
+      ONE X, ONE X2, ONE R, ONE RS, X3, X4, X4 Air, X5 and X6 only, at
+      http://192.168.42.1:80 on the camera's own Wi-Fi. At most once per
+      second. Headers for every OSC request are in
+      protocol_details.osc_http.headers.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "manufacturer", type: "string", description: "'Arashi Vision'."}
+        - {name: "model", type: "string", description: "Model name, e.g. 'Insta360 One2'."}
+        - {name: "serialNumber", type: "string", description: "Identifies the unit; do not log it."}
+        - {name: "firmwareVersion", type: "string"}
+        - {name: "supportUrl", type: "string"}
+        - {name: "endpoints.httpPort", type: "integer", description: "80 in the vendor's example."}
+        - {name: "endpoints.httpUpdatesPort", type: "integer", description: "80 in the vendor's example."}
+        - {name: "gps", type: "boolean"}
+        - {name: "gyro", type: "boolean"}
+        - {name: "uptime", type: "integer", description: "Unit not stated by the vendor."}
+        - {name: "api", type: "array", description: "Supported paths."}
+        - {name: "apiLevel", type: "array", description: "[2] in the vendor's example."}
+        - {name: "_sensorModuleType", type: "string", description: "ONE R only: 4K, 4K_Selfie, Dual_Fisheye, Leica or Leica_Selfie."}
+        - {name: "_vendorVersion", type: "string"}
+      example: '{"manufacturer":"Arashi Vision","model":"Insta360 One2","serialNumber":"<serial>","firmwareVersion":"v1.18.43","endpoints":{"httpPort":80,"httpUpdatesPort":80},"gps":false,"gyro":true,"uptime":48,"api":["/osc/info","/osc/state","/osc/checkForUpdates","/osc/commands/execute","/osc/commands/status"],"apiLevel":[2]}'
+  - method: "POST"
+    path: "/osc/state"
+    name: "OSC camera state"
+    description: "Battery and card state. Empty request body. Same models as OSC camera information."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "fingerprint", type: "string"}
+        - {name: "state.batteryLevel", type: "number", description: "Battery level as a fraction, 0 to 1. Multiply by 100 for percent."}
+        - {name: "state._cardState", type: "string", description: "pass (card usable), noCard, noSpace, invalidFormat, writeProtect or otherError."}
+        - {name: "state.storageUri", type: "string", description: "Folder URL where photos are saved."}
+      example: '{"fingerprint":"FPR_00000","state":{"_cardState":"pass","batteryLevel":1,"storageUri":"http://192.168.42.1:80/DCIM/Camera01/"}}'
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC get options"
+    description: "Reads settings by name. The parameter is optionNames, an array; setOptions uses options, an object. Option names are in protocol_details.osc_http.options."
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.getOptions"]}
+        - {name: "parameters.optionNames", type: "array", required: true}
+      example: '{"name":"camera.getOptions","parameters":{"optionNames":["captureMode","remainingSpace","_batteryCapacity"]}}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "state", type: "string", description: "done or error."}
+        - {name: "results.options", type: "object", description: "One member per option asked for."}
+        - {name: "error.code", type: "string", description: "invalidParameterName when the camera does not support an option."}
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC set options"
+    description: "Changes settings, including the capture mode: captureMode is image or video."
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.setOptions"]}
+        - {name: "parameters.options", type: "object", required: true, description: "Option names and their new values."}
+      example: '{"name":"camera.setOptions","parameters":{"options":{"captureMode":"image"}}}'
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC take picture"
+    description: >-
+      Takes a photo; set captureMode to image first. The reply is normally
+      state inProgress with an id: poll OSC command status with it. Errors:
+      unactivated (activate the camera in the vendor app) and disabledCommand
+      (standby or video mode; set captureMode and retry).
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.takePicture"]}
+      example: '{"name":"camera.takePicture"}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "state", type: "string", description: "inProgress or error."}
+        - {name: "id", type: "string", description: "Capture task id."}
+        - {name: "progress.completion", type: "number", description: "Fraction, 0 to 1."}
+        - {name: "error.code", type: "string"}
+      example: '{"name":"camera.takePicture","state":"inProgress","id":"001996","progress":{"completion":0}}'
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC start capture"
+    description: >-
+      Starts a recording; set captureMode to video first. The vendor's
+      recording section prints camera.stopCapture as the start example, which
+      is a mistake; its timelapse section shows camera.startCapture.
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.startCapture"]}
+      example: '{"name":"camera.startCapture"}'
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC stop capture"
+    description: "Stops a recording or timelapse and returns the file URLs."
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.stopCapture"]}
+      example: '{"name":"camera.stopCapture"}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "state", type: "string"}
+        - {name: "results.fileUrls", type: "array", description: "Download URLs; the vendor's example has two files for one recording."}
+        - {name: "results._localFileUrls", type: "array", description: "The same files as paths on the card."}
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC list files"
+    description: "Lists files on the card, with optional thumbnails."
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.listFiles"]}
+        - {name: "parameters.fileType", type: "string", description: "'image' in the vendor's example; other values are not listed."}
+        - {name: "parameters.entryCount", type: "integer", description: "Number of entries to return."}
+        - {name: "parameters.maxThumbSize", type: "integer", description: "100 in the vendor's example; unit not stated."}
+      example: '{"name":"camera.listFiles","parameters":{"fileType":"image","entryCount":1,"maxThumbSize":100}}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "results.entries", type: "array", description: "Each has name, fileUrl, _localFileUrl, size, width, height, dateTimeZone, _thumbnailSize, isProcessed, previewUrl and thumbnail (base64 JPEG)."}
+        - {name: "results.totalEntries", type: "integer"}
+  - method: "POST"
+    path: "/osc/commands/execute"
+    name: "OSC delete files"
+    description: "Deletes the listed files from the card. Error invalidParameterValue if one does not exist."
+    advanced: true
+    advanced_reason: "Permanently deletes the listed photos or videos from the camera's card. There is no undo, so download anything you want to keep first."
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "name", type: "string", required: true, enum: ["camera.delete"]}
+        - {name: "parameters.fileUrls", type: "array", required: true, description: "File URLs as returned by a capture or by OSC list files."}
+      example: '{"name":"camera.delete","parameters":{"fileUrls":["http://192.168.42.1:80/DCIM/Camera01/IMG_20180101_051113_00_042.jpg"]}}'
+  - method: "POST"
+    path: "/osc/commands/status"
+    name: "OSC command status"
+    description: "Progress of a capture. Poll about once per second until state is done, then GET results.fileUrl to download."
+    request_body:
+      content_type: "application/json;charset=utf-8"
+      fields:
+        - {name: "id", type: "string", required: true, description: "The id OSC take picture returned."}
+      example: '{"id":"001996"}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "state", type: "string", description: "inProgress or done."}
+        - {name: "progress.completion", type: "number", description: "Fraction, 0 to 1."}
+        - {name: "results.fileUrl", type: "string"}
+        - {name: "results._fileGroup", type: "array", description: "All files of the capture; an HDR photo without on-camera stitching gives three."}
+        - {name: "results._localFileGroup", type: "array", description: "The same files as paths on the card."}
+
 protocol_details:
   model_matrix:
     description: >-
@@ -1211,28 +1481,29 @@ protocol_details:
       (host serves 0000ce80-0000-1000-8000-00805f9b34fb), "B" = direct control (camera serves 0000be80-0000-1000-8000-00805f9b34fb).
       Source: insta360ctl's README table and its model code, unless noted.
       Only the GO 3 (B) and the X3 and ONE RS 1-inch (A) have upstream
-      hardware results.
+      hardware results. "osc" = the vendor's documented HTTP API over the
+      camera's Wi-Fi; none of those rows has a hardware result.
     rows:
-      - {model: "X3", name_prefix: "X3 ", a: "yes (hardware: pchwalek)", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "X4", name_prefix: "X4 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "X4 Air", name_prefix: "X4 Air ", a: "unknown", b: "unknown", b_framing: "unknown", note: "name prefix from the vendor app only"}
-      - {model: "X5", name_prefix: "X5 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "ONE X3", name_prefix: "ONE X3 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "ONE X4", name_prefix: "ONE X4 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "ONE RS (incl. 1-inch)", name_prefix: "ONE RS ", a: "yes (hardware: pchwalek, 1-inch)", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", wifi_tcp: "yes (hardware: Rigacci)"}
-      - {model: "ONE R", name_prefix: "ONE R ", a: "yes", b: "no"}
-      - {model: "ONE X2", name_prefix: "ONE X2 ", a: "yes", b: "no", note: "the official SDK nevertheless lists it for BLE"}
-      - {model: "ONE X", name_prefix: "ONE X ", a: "yes", b: "no", note: "the official SDK nevertheless lists it for BLE"}
-      - {model: "Ace Pro", name_prefix: "Ace Pro ", a: "no", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "Ace Pro 2", name_prefix: "Ace Pro 2 ", a: "unknown", b: "unknown", note: "name prefix from the vendor app only"}
-      - {model: "Ace", name_prefix: "Ace ", a: "no", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)"}
-      - {model: "GO 3", name_prefix: "GO 3 ", a: "not listed", b: "yes (hardware: insta360ctl)", b_framing: "framed, sync, authorization"}
-      - {model: "GO 3S", name_prefix: "GO 3S ", a: "not listed", b: "yes (code only)", b_framing: "framed"}
-      - {model: "GO 2", name_prefix: "unknown", a: "unknown", b: "probably (hypothesis)", b_framing: "framed (hypothesis: the envelope is named after the GO 2)"}
-      - {model: "X6", name_prefix: "unknown", a: "unknown", b: "unknown", note: "FCC grant only; untested by any source"}
+      - {model: "X3", name_prefix: "X3 ", a: "yes (hardware: pchwalek)", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "yes (vendor-documented)"}
+      - {model: "X4", name_prefix: "X4 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "yes (vendor-documented)"}
+      - {model: "X4 Air", name_prefix: "X4 Air ", a: "unknown", b: "unknown", b_framing: "unknown", note: "name prefix from the vendor app only", osc: "yes (vendor-documented)"}
+      - {model: "X5", name_prefix: "X5 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "yes (vendor-documented)"}
+      - {model: "ONE X3", name_prefix: "ONE X3 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "not listed under this name"}
+      - {model: "ONE X4", name_prefix: "ONE X4 ", a: "yes", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "not listed under this name"}
+      - {model: "ONE RS (incl. 1-inch)", name_prefix: "ONE RS ", a: "yes (hardware: pchwalek, 1-inch)", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", wifi_tcp: "yes (hardware: Rigacci)", osc: "yes (vendor-documented)"}
+      - {model: "ONE R", name_prefix: "ONE R ", a: "yes", b: "no", osc: "yes (vendor-documented)"}
+      - {model: "ONE X2", name_prefix: "ONE X2 ", a: "yes", b: "no", note: "the official SDK nevertheless lists it for BLE", osc: "yes (vendor-documented)"}
+      - {model: "ONE X", name_prefix: "ONE X ", a: "yes", b: "no", note: "the official SDK nevertheless lists it for BLE", osc: "yes (vendor-documented)"}
+      - {model: "Ace Pro", name_prefix: "Ace Pro ", a: "no", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "not listed"}
+      - {model: "Ace Pro 2", name_prefix: "Ace Pro 2 ", a: "unknown", b: "unknown", note: "name prefix from the vendor app only", osc: "not listed"}
+      - {model: "Ace", name_prefix: "Ace ", a: "no", b: "yes", b_framing: "bare per insta360ctl (unconfirmed)", osc: "not listed"}
+      - {model: "GO 3", name_prefix: "GO 3 ", a: "not listed", b: "yes (hardware: insta360ctl)", b_framing: "framed, sync, authorization", osc: "not listed"}
+      - {model: "GO 3S", name_prefix: "GO 3S ", a: "not listed", b: "yes (code only)", b_framing: "framed", osc: "not listed"}
+      - {model: "GO 2", name_prefix: "unknown", a: "unknown", b: "probably (hypothesis)", b_framing: "framed (hypothesis: the envelope is named after the GO 2)", osc: "not listed"}
+      - {model: "X6", name_prefix: "unknown", a: "unknown", b: "unknown", note: "BLE prefix and architecture unknown; in the current SDK, with Wi-Fi Aware; untested by any source", osc: "yes (vendor-documented)"}
     wifi_tcp_note: >-
-      TCP 6666 is hardware-demonstrated on the ONE RS only. The official SDK
-      connects over Wi-Fi to X5, X4, X3, ONE X2, ONE X, ONE RS and ONE RS
+      TCP 6666 is hardware-demonstrated on the ONE RS only. The official SDK's
+      legacy V1 line connects over Wi-Fi to X5, X4, X3, ONE X2, ONE X, ONE RS and ONE RS
       1-inch, and insta360ctl's examples use a GO 3 AP, so the protocol is
       presumably family-wide (hypothesis).
 
@@ -1372,9 +1643,9 @@ protocol_details:
         not (a bare empty-body header starts 00 00, the vendor form 10 00).
         No source ran this form on hardware.
     authorization:
-      check_authorization: "Code 39 (0x27). Body: field 1 authorization_id (string), field 2 Find My token (string, optional), field 3 initiator type (0 default, 1 user, 2 app, 3 system, 16 background, 32 auto-reconnect). Reply (status 200): payload_formats.Authorization_Status."
-      request_authorization: "Code 86 (0x56). Body: field 1 operation type (0 default, 1 pair, 2 re-pair, 3 unpair per insta360ctl's code; its prose calls 3 'force re-pair'). The camera prompts the user."
-      result: "Notification 8209 (0x2011). Body: field 1 bool authorized."
+      check_authorization: "Code 39 (0x27). Body: field 1 authorization_id (string), field 2 initiator type (varint: 0 unknown, 1 iOS phone, 2 Android phone, 3 HarmonyOS phone, 16 watchOS watch, 17 Garmin watch, 18 HarmonyOS watch, 32 Garmin cycle computer, 48 remote beacon), field 3 device id (string). Reply (status 200): payload_formats.Authorization_Status. insta360ctl puts the initiator at field 3 as a varint, where the schema has a string; a protobuf parser skips that, so the camera answering it proves nothing. The 2023 descriptors have field 1 only."
+      request_authorization: "Code 86 (0x56). Body: field 1 operation type: 0 BLE connect (the one to use; as the proto3 default it makes the body empty), 1 Wi-Fi password setting, 2 cloud bind, 3 USB storage password setting. The camera prompts the user. insta360ctl labels 1 'pair', but by the vendor schema that asks to authorize a Wi-Fi password change."
+      result: "Notification 8209 (0x2011). Body: field 1 result (0 success, 1 rejected, 2 timed out, 3 busy), field 2 operation type. An empty body is success for a BLE connect. This is the verdict; neither schema copy defines a reply body for code 86."
       cancel: "CANCEL_AUTHORIZATION (40, 0x28) and CANCEL_REQUEST_AUTHORIZATION (87, 0x57) exist; no open implementation sends them."
       authorization_id: >-
         A client-chosen string that identifies the client; insta360ctl sends
@@ -1392,17 +1663,18 @@ protocol_details:
       description: >-
         App-to-camera codes from the vendor table, as transcribed by
         insta360ctl (the same codes over BLE and TCP). "hw" marks codes
-        insta360ctl ran against a GO 3. The table continues to 201; codes
+        insta360ctl ran against a GO 3. insta360ctl's table continues to 201
+        and the 2026 schema copy to 247; codes
         0x1000 and up are phone-request codes and 0x3000 and up factory codes.
       codes:
         "1": "START_LIVE_STREAM (TCP preview; body StartLiveStream)"
         "2": "STOP_LIVE_STREAM"
-        "3": "TAKE_PICTURE (hw)"
-        "4": "START_CAPTURE (hw)"
-        "5": "STOP_CAPTURE (hw)"
+        "3": "TAKE_PICTURE (hw; optional body: field 1 mode, 0 normal, 1 AEB, 3 burst, 4 AEB night, 5 gimbal panorama; field 2 extra metadata, 3 repeated sint32 AEB bias, 4 raw capture type, 5 Insta360 panorama enabled, 6 focus sensor, 7 self-timer, 8 trigger source)"
+        "4": "START_CAPTURE (hw; optional body: field 1 capture mode, field 2 trigger source)"
+        "5": "STOP_CAPTURE (hw; optional body: field 1 extra metadata, 2 capture mode, 3 trigger source; reply field 1 describes the video)"
         "6": "CANCEL_CAPTURE"
-        "7": "SET_OPTIONS"
-        "8": "GET_OPTIONS"
+        "7": "SET_OPTIONS (field 1 repeated option types, field 2 the options message holding their values)"
+        "8": "GET_OPTIONS (field 1 repeated option types; the reply repeats them in field 1 and has the values in field 2)"
         "9": "SET_PHOTOGRAPHY_OPTIONS"
         "10": "GET_PHOTOGRAPHY_OPTIONS"
         "12": "DELETE_FILES"
@@ -1417,12 +1689,14 @@ protocol_details:
         "32": "REBOOT_CAMERA"
         "33": "OPEN_CAMERA_WIFI"
         "34": "CLOSE_CAMERA_WIFI"
+        "38": "GET_FILEINFO_LIST"
         "39": "CHECK_AUTHORIZATION (hw)"
         "40": "CANCEL_AUTHORIZATION"
-        "53": "UPLOAD_GPS (hw)"
+        "53": "UPLOAD_GPS (hw; schema body: field 1 bytes, content format unknown)"
         "56": "SET_STANDBY_MODE"
         "57": "RESTORE_FACTORY_SETTINGS"
         "60": "SET_KEY_TIME_POINT (highlight)"
+        "74": "START_CAPTURE_WITH_PARAM"
         "85": "SET_WIFI_SEIZE_ENABLE (field 1: 1 exclusive, 2 seizable)"
         "86": "REQUEST_AUTHORIZATION (hw)"
         "87": "CANCEL_REQUEST_AUTHORIZATION"
@@ -1430,10 +1704,12 @@ protocol_details:
         "113": "GET_WIFI_CONNECTION_INFO"
         "120": "SET_APP_ID"
         "125": "RESET_WIFI"
-        "147": "SET_WIFI_MODE (field 1 placeholder 0, field 2 mode: 0 AP, 1 station, 2 P2P)"
+        "147": "SET_WIFI_MODE (field 1 placeholder 0, field 2 mode: 0 AP, 1 station, 2 P2P, 3 Android Aware, 4 iOS Aware; field 3 country code, string)"
         "148": "GET_WIFI_SCAN_LIST (field 1 interval s, field 2 count; results in notification 8249)"
         "149": "GET_CONNECTED_WIFI_LIST"
         "150": "GET_WIFI_MODE"
+        "151": "PREPARE_GET_FILE_SYNC_PACKAGE"
+        "152": "GET_FILE_PACKAGE_SYNC_FINISH"
         "164": "PAUSE_RECORDING"
         "167": "NOTIFY_OTA_ERROR"
         "175": "DEL_WIFI_HISTORY_INFO"
@@ -1457,7 +1733,7 @@ protocol_details:
         - "Code 16 returns 500; storage arrives only as notification 0x2010 with storage fields (payload_formats.Go3_Capture_Status)."
         - "Code 12 accepts a mode byte (see misattributed_codes)."
         - "Code 26 returns 200 for any body (no-op); code 27 returns 500."
-        - "Notifications 0x2021, 0x2025 and 0x2026 carry battery, power and periodic status and are not in the vendor table; 0x2006 and 0x200A carry capture state and device info."
+        - "Notifications 0x2021, 0x2025 and 0x2026 carry battery, power and periodic status per insta360ctl (the 2026 schema copy names them differently, see payload_formats.Notification_Codes); 0x2006 and 0x200A carry capture state and device info."
     go3_custom_service:
       notes: >-
         insta360ctl records a custom 128-bit service on the GO 3 with a
@@ -1529,8 +1805,9 @@ protocol_details:
       notes: >-
         The SDK's HTTP prefix for the camera is http://192.168.42.1:80 (its
         documented example), used to initialise the X4-and-later "support
-        list" (a JSON of modes and settings) and to download files. Paths are
-        not documented here.
+        list" (a JSON of modes and settings) and to download files. The same
+        port serves the documented OSC API (osc_http below), and media files
+        are under /DCIM/Camera01/.
     other_ports:
       notes: >-
         The research note for this spec recorded ports 8080 and 9999 in the
@@ -1554,6 +1831,37 @@ protocol_details:
         whether the current Wi-Fi client holds the camera exclusively (1) or
         can be displaced (2).
 
+  osc_http:
+    description: >-
+      The vendor's OSC API, HTTP and JSON on the camera's own access point,
+      based on Google's Open Spherical Camera specification. Requests are in
+      http_endpoints. Source: the vendor's OSC guide and API reference; not
+      tried by this project.
+    verification: "reported"
+    base_url: "http://192.168.42.1:80"
+    models: ["ONE X", "ONE X2", "ONE R", "ONE RS", "X3", "X4", "X4 Air", "X5", "X6"]
+    headers:
+      Accept: "application/json"
+      Content-Type: "application/json;charset=utf-8"
+      Content-Length: "<body length in bytes>"
+      X-XSRF-Protected: "1"
+    authentication: "None documented, and no TLS."
+    pacing: "One request at a time: wait for each reply before the next command. /osc/info at most once per second. Poll /osc/commands/status about once per second."
+    options:
+      capture: "captureMode (image, video), hdr (off, hdr), photoStitching (none, ondevice), exposureProgram (1 manual, 2 normal program, 4 shutter priority, 9 ISO priority), iso, shutterSpeed (vendor example values run from 0.000125 to 120), exposureDelay, whiteBalance, captureInterval, _topBottomCorrection."
+      support_lists: "Append Support to iso, shutterSpeed, hdr, photoStitching, captureInterval, _videoType, _timelapseResolution, _timelapseInterval, exposureDelay or whiteBalance to read what this camera accepts."
+      storage: "totalSpace and remainingSpace, in bytes."
+      battery: "_batteryCapacity.powerLevel in percent (0-100), _batteryCapacity.powerType 0 not charging, 1 charging."
+      other: "_dateTime 'YYYY:MM:DD HH:MM:SS', _MuteEnable (0 sound on, 1 muted), _sysTimestamp in microseconds."
+    timelapse: "Set captureMode video, _videoType timelapse and _timelapseInterval in one camera.setOptions, then camera.startCapture and camera.stopCapture."
+    timelapse_interval_unit: "The vendor's option table says milliseconds, but its own supported values (0.2, 0.5, 1, 2, 4, 10, 30, 60, 120) read as seconds. Unresolved; use only values from _timelapseIntervalSupport."
+    errors:
+      unactivated: "The camera has not been activated in the vendor app."
+      disabledCommand: "Wrong mode or standby; set captureMode and retry."
+      invalidParameterName: "The camera does not support that option."
+      invalidParameterValue: "Bad value, such as a file URL that does not exist."
+    check_for_updates: "/osc/checkForUpdates is listed in the api array of /osc/info, but the vendor documents no behaviour for it."
+
   test_vectors:
     description: >-
       Frames computed from the algorithm above with the standard library
@@ -1569,11 +1877,13 @@ protocol_details:
     camera_sync_example: "ff 06 41 0a 00 ab ba ab ba ab ba ab ba ab ba 4e e2 (constructed: ten bytes of AB BA; the real length may differ)"
     framed_heartbeat: "ff 07 40 07 00 07 00 00 00 05 00 00 6b 46"
     check_authorization:
-      body: "0a 11 30 30 3a 30 30 3a 35 65 3a 30 30 3a 35 33 3a 30 31 18 02  (field 1 '00:00:5e:00:53:01', field 3 = 2 app)"
-      framed_seq1: "ff 07 40 25 00 25 00 00 00 04 00 00 27 00 02 01 00 00 80 00 00 0a 11 30 30 3a 30 30 3a 35 65 3a 30 30 3a 35 33 3a 30 31 18 02 36 69"
-    request_authorization_pair:
-      body: "08 01"
-      framed_seq2: "ff 07 40 12 00 12 00 00 00 04 00 00 56 00 02 02 00 00 80 00 00 08 01 63 0f"
+      body: "0a 11 30 30 3a 30 30 3a 35 65 3a 30 30 3a 35 33 3a 30 31 10 02  (field 1 '00:00:5e:00:53:01', field 2 = 2 Android phone)"
+      framed_seq1: "ff 07 40 25 00 25 00 00 00 04 00 00 27 00 02 01 00 00 80 00 00 0a 11 30 30 3a 30 30 3a 35 65 3a 30 30 3a 35 33 3a 30 31 10 02 31 a9"
+    request_authorization_ble_connect:
+      body: "(empty: operation type 0 is the proto3 default)"
+      framed_seq2: "ff 07 40 10 00 10 00 00 00 04 00 00 56 00 02 02 00 00 80 00 00 ac cc"
+      explicit_zero_body: "08 00"
+      explicit_zero_framed_seq2: "ff 07 40 12 00 12 00 00 00 04 00 00 56 00 02 02 00 00 80 00 00 08 00 a2 cf"
     set_wifi_connection_info:
       body: "0a 23 0a 0a 45 78 61 6d 70 6c 65 4e 65 74 1a 15 63 6f 72 72 65 63 74 20 68 6f 72 73 65 20 62 61 74 74 65 72 79  (ssid 'ExampleNet', passphrase 'correct horse battery')"
       framed_seq3: "ff 07 40 35 00 35 00 00 00 04 00 00 70 00 02 03 00 00 80 00 00 0a 23 0a 0a 45 78 61 6d 70 6c 65 4e 65 74 1a 15 63 6f 72 72 65 63 74 20 68 6f 72 73 65 20 62 61 74 74 65 72 79 88 b7"
@@ -1590,14 +1900,14 @@ protocol_details:
     wake_advertisement: "4c 00 02 15 09 4f 52 42 49 54 09 ff 0f 00 41 42 43 31 32 33 00 00 00 00 e4 01"
 
   conflicts_between_sources:
-    x_one_ace_framing: "insta360ctl: bare 16-byte header, no sync or authorization, for every non-GO model (never run on hardware). Against it: the vendor packet convention puts the total length in bytes 0-3, and the official SDK (X and ONE models only) reports BLE sync-pack (4001) and shake-hand (2207) errors."
-    authorization_status_numbering: "insta360ctl prose: 1 not authorized, 2 pending, 3 authorized, 4 expired, 5 denied. insta360ctl code (ran on a GO 3): 1 authorized, 2 not authorized, 3 pending, 4 denied, 5 expired."
-    authorization_verdict: "insta360ctl prose: the verdict is notification 0x2011. insta360ctl code: it parses the direct reply to 0x56 as the verdict."
+    x_one_ace_framing: "insta360ctl: bare 16-byte header, no sync or authorization, for every non-GO model (never run on hardware). Against it: the vendor packet convention puts the total length in bytes 0-3, and the legacy V1 SDK documentation (X and ONE models only) lists BLE sync-pack (4001) and shake-hand (2207) errors. That these come from those models is an inference."
+    authorization_status_numbering: "Used here, from the vendor schema (two copies, 2023 and 2026, which agree on 0-2): 0 authorized, 1 unauthorized, 2 busy. Superseded: insta360ctl prose: 1 not authorized, 2 pending, 3 authorized, 4 expired, 5 denied. insta360ctl code: 1 authorized, 2 not authorized, 3 pending, 4 denied, 5 expired. Its GO 3 runs do not discriminate: it sends REQUEST_AUTHORIZATION only on 2 and takes every other value as success, so a real 0 and a real 1 both pass."
+    authorization_verdict: "Used here: notification 0x2011, field 1 an enum where 0 is success and 1 a rejection (vendor schema, both copies). insta360ctl prose also names the notification but calls field 1 a bool; its code parses the direct reply to 0x56 as the verdict, for which the schema defines no body."
     notification_sequence: "insta360ctl: notifications use sequence 0 (TCP) or 255/unmatched (BLE). Rigacci: arbitrary bytes on TCP. Dispatch by code."
     remote_static_values: "Byte order of the 0000ce83-0000-1000-8000-00805f9b34fb, 0000ffd3-0000-1000-8000-00805f9b34fb and 0000ffd4-0000-1000-8000-00805f9b34fb values differs between pchwalek (little-endian stores) and insta360ctl (listed order)."
     remote_info_uuid_base: "The information characteristics 0000ffd1-0000-1000-8000-00805f9b34fb to 0000ffd4-0000-1000-8000-00805f9b34fb are on the Bluetooth base in pchwalek and the vendor app, and on the vendor base 3c17-d293-8e48-14fe2e4da212 in insta360ctl."
     wake_beacon_layout: "pchwalek and the vendor app agree; insta360ctl's layout differs."
-    ui_summary_http_json: "An earlier research note guessed an HTTP/JSON control API over Wi-Fi. Every source shows protobuf over TCP 6666 for control, with HTTP only for the support list and file downloads."
+    ui_summary_http_json: "An earlier version of this spec said Wi-Fi control is protobuf over TCP 6666 only, with HTTP just for the support list and downloads. That was wrong for the nine models on the vendor's OSC list, which also have an HTTP/JSON control API on port 80 (osc_http). The two coexist."
 
   out_of_scope:
     - "USB mass-storage and UVC webcam modes."
@@ -1622,7 +1932,14 @@ evidence:
     commands, and the wake advertisement, for an X3 and a ONE RS 1-inch.
     RigacciOrg/insta360-wifi-api at 89320e06 (insta360.py): TCP framing,
     sync and keep-alive timing, message header, error replies, commands used
-    against a ONE RS. Its compiled pb2 modules were not transcribed.
+    against a ONE RS; of its compiled protobuf descriptors, the authorization
+    ones were decoded (check, request, operation type, result).
+    iliakonnov/insta360-nas at b78dddb9
+    (insta360-server/insta360_messages.proto, 8,391 lines, no licence file;
+    facts only): authorization, Wi-Fi, capture, options and GPS message
+    bodies and the message-code list to 247. This and Rigacci's descriptors
+    are two extractions of the vendor's own schema, not independent
+    findings.
   vendor_documentation_review: >-
     Insta360Develop/Android-SDK README at d2f910c8: supported models, BLE /
     Wi-Fi / USB connection types, "no large data over BLE", Wi-Fi info
@@ -1633,6 +1950,12 @@ evidence:
     the H.264 preview format. Rigacci's rigacci.org write-up (last modified
     2023-09-08): AP passphrase, root telnet, port 6666, packet anatomy, a
     worked GET_OPTIONS reply, unsolved settings problems.
+    Insta360Develop/Insta360-Developer_Docs at 68d422de: the OSC guide
+    (models, address, headers, pacing) and API reference (requests, replies,
+    errors); the SDK overview (V2 current for X, ACE and GO; V1
+    maintenance-only) and release notes (X6 support, Wi-Fi Aware on the X6
+    only). English user manuals for the X4, X5, Ace Pro and GO 3: activation
+    before first use, and the Bluetooth remote menu items on the X4 and X5.
   app_static_analysis: >-
     com.arashivision.insta360akiko 2.33.0 (versionCode 506297). The base APK
     has one large dex whose bytecode is packed, so neither jadx nor apktool
@@ -1668,8 +1991,9 @@ evidence:
   open_questions: >-
     See remaining_unknowns. The first things to settle with hardware: the
     X/ONE/Ace direct-control framing and whether they sync and authorize;
-    the authorization status numbering; the camera-side steps to pair a
-    GPS remote; and whether station mode works per model.
+    a camera's actual authorization status and result values against the
+    schema's; whether a camera's remote menu lists an emulated GPS remote;
+    whether OSC works as documented on each listed model; and whether station mode works per model.
   artifacts:
     - type: "public_implementation"
       artifact: "xaionaro-go/insta360ctl @ f94193ce03c5af0921a9992bfd1af6bd946150d0"
@@ -1685,7 +2009,12 @@ evidence:
       artifact: "RigacciOrg/insta360-wifi-api @ 89320e06a2395140e9e506a735c59a7ff8d88446"
       url: "https://github.com/RigacciOrg/insta360-wifi-api"
       obtained_via: "git clone, 2026-09"
-      description: "TCP 6666 client for the ONE RS."
+      description: "TCP 6666 client for the ONE RS, with compiled descriptors of the vendor's 2023 protobuf schema."
+    - type: "public_implementation"
+      artifact: "iliakonnov/insta360-nas @ b78dddb9cd9bc2cf632871646c6f5af238e582d4"
+      url: "https://github.com/iliakonnov/insta360-nas"
+      obtained_via: "git clone"
+      description: "A server that answers the vendor app, with a 2026 copy of the vendor's protobuf schema. No licence file, so only facts are taken. Source of the authorization, Wi-Fi result and capture message bodies. Its server also answers an approved client with authorization status 0."
     - type: "public_research"
       artifact: "Rigacci, 'Insta360: WiFi protocol reverse engineering' (rigacci.org wiki, 2023)"
       url: "https://www.rigacci.org/wiki/doku.php/doc/appunti/hardware/insta360_one_rs_wifi_reverse_engineering"
@@ -1696,6 +2025,11 @@ evidence:
       url: "https://github.com/Insta360Develop/Android-SDK"
       obtained_via: "git clone, 2026-09"
       description: "The vendor's SDK documentation (not the SDK). API surface, BLE limits, activation credentials' role, error codes, FAQ."
+    - type: "vendor_documentation"
+      artifact: "Insta360Develop/Insta360-Developer_Docs @ 68d422dee0c2465bc0f31e52363d0fc7ea21ee60: OSC guide and API reference, Android SDK guide, legacy API and release notes"
+      url: "https://insta360develop.github.io/Insta360-Developer_Docs/"
+      obtained_via: "git clone, 2026-11"
+      description: "The OSC HTTP API and its model list; which camera series the current and legacy SDKs cover."
     - type: "static_analysis"
       artifact: "com.arashivision.insta360akiko 2.33.0 (versionCode 506297), APK"
       obtained_via: "third-party APK mirror, 2026-09"
@@ -1708,23 +2042,24 @@ evidence:
 
 remaining_unknowns:
   - "Which framing the X-series, ONE RS and Ace cameras expect on 0000be81-0000-1000-8000-00805f9b34fb: insta360ctl's bare 16-byte header (never run on hardware), the GO-line envelope, or something else; and whether they need the sync and authorization exchange."
-  - "The authorization status numbering (the two insta360ctl tables disagree), whether the verdict comes as the reply to 0x56 or as notification 0x2011, and whether the X/ONE/Ace models authorize at all."
+  - "Whether a camera's authorization values match the vendor schema (0 authorized, 1 unauthorized; result 0 success); no recorded exchange confirms them. Whether the X/ONE/Ace models authorize at all."
   - "How often the BLE heartbeat must be sent, and whether an idle BLE link is dropped without it."
   - "What the ONE X, ONE X2 and ONE R serve to a phone over BLE; the official SDK lists ONE X and ONE X2 as BLE-connectable although insta360ctl says they lack 0000be80-0000-1000-8000-00805f9b34fb."
-  - "The camera-side steps for pairing a GPS remote (architecture A), and what the camera writes to 0000ce81-0000-1000-8000-00805f9b34fb."
+  - "Whether the camera's Bluetooth remote menu (X4, X5) lists an emulated GPS remote (architecture A), the equivalent menu on the X3 and ONE models, and what the camera writes to 0000ce81-0000-1000-8000-00805f9b34fb."
   - "Which byte order of the 0000ce83-0000-1000-8000-00805f9b34fb, 0000ffd3-0000-1000-8000-00805f9b34fb and 0000ffd4-0000-1000-8000-00805f9b34fb static values the camera checks, if it checks them."
   - "Whether the six-character wake ID is always the tail of the serial number."
-  - "Whether UPLOAD_GPS's raw 24-byte float64 body geotags or is merely accepted; the vendor table lists a protobuf body."
+  - "Whether UPLOAD_GPS's raw 24-byte float64 body geotags or is merely accepted, and what the schema's own body (field 1, bytes) should contain."
   - "What 0000ae00-0000-1000-8000-00805f9b34fb carries and which models besides the GO 3 serve it; which models serve 0000180f-0000-1000-8000-00805f9b34fb; the full UUIDs of the GO 3's custom 128-bit service."
   - "The units of the GO 3's storage fields in notification 0x2010."
   - "Whether station mode (SET_WIFI_CONNECTION_INFO) works, and on which models and firmware."
-  - "The HTTP paths on port 80, and whether the camera listens on any port besides 6666 and 80 (the earlier 8080/9999 reading did not survive a re-check)."
+  - "Whether the camera listens on any port besides 6666 and 80 (the earlier 8080/9999 reading did not survive a re-check)."
   - "Which firmware randomises the AP passphrase, and what the SDK's 'password version' encodes."
-  - "Whether an un-activated camera limits any of the local protocol."
+  - "Whether an un-activated camera limits BLE control, TCP 6666 or OSC reads (OSC photo capture is documented to fail)."
+  - "The unit of the OSC _timelapseInterval option (documented as milliseconds, values look like seconds), and whether OSC still answers in station mode."
   - "The factory-reset procedure and what RESTORE_FACTORY_SETTINGS clears; whether CANCEL_AUTHORIZATION revokes an approved client."
   - "Whether the cameras use public or rotating BLE addresses, and whether they accept more than one central."
   - "The BLE name prefixes of the GO 2 and X6, and which retail models the FCC grants 2AWWH-CINSAAJA, 2AWWH-CINSABMA and 2AWWH-CINSAATA cover."
-  - "Most of the protobuf schema: bodies for SET_OPTIONS/GET_OPTIONS beyond Wi-Fi info, capture options, file lists. RigacciOrg ships compiled Python modules for the ONE RS that were not transcribed here."
+  - "Which protobuf fields each model honours. The full schema is published in insta360-nas; this spec transcribes only the authorization, Wi-Fi, basic capture and options-envelope bodies, not the individual options or file lists."
   - "Firmware update mechanism, image format and signing (not investigated)."
 
 helpful_urls:
@@ -1806,7 +2141,7 @@ helpful_urls:
   - title: "FCC ID 2AWWH-CINSABXA (Insta360 X6)"
     url: "https://fccid.co/fcc/2AWWH-CINSABXA"
     kind: "other"
-    description: "The only record of the X6 in this spec's sources; nothing about its protocol."
+    description: "The X6's Bluetooth grant; nothing about its protocol."
   - title: "FCC ID 2AWWH-CINSAAJA (Insta360 camera, retail model not stated)"
     url: "https://fccid.co/fcc/2AWWH-CINSAAJA"
     kind: "other"

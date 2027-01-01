@@ -1086,7 +1086,7 @@ each one replaces a special case.
 ### P22 — Keeping a BLE link open { #p22 }
 
 **Status: landed.** Top-level `keep_alive` is in `schema.json` and used by the
-JLX laser meter, Acaia, Even G1, MYVU, SmartRow, Chemion, Furby Connect, LEGO
+JLX laser meter, Acaia, Even G1, MYVU, SmartRow, Furby Connect, LEGO
 SMART Play, Kano wand, Marstek, SmartDawn and four Govee specs. The mobile app
 does not read it yet.
 
@@ -1136,7 +1136,7 @@ either/or behaviour, false matches included.
 ### P24 — Breaking ties between matches { #p24 }
 
 **Status: landed (schema).** `identification.service_data` (10 specs) and
-`identification.local_name_advisory` (10 specs).
+`identification.local_name_advisory` (14 specs).
 
 **Problem.** Two specs can match one device equally well, and the evidence that
 would separate them had nowhere to go. Xiaomi products share the `fe95` UUID but
@@ -1180,6 +1180,76 @@ point at one product, and for a comment saying where each one comes from.
 router's lease list, but the same names turn up in mDNS, so it could.
 
 **Effort.** Schema, eight specs, script, tests and docs: done.
+
+### P26 — One device's values in a reply about several { #p26 }
+
+**Status: landed.** `id_field`, `reply_path_fallback`, `bundle` and `id_claim` are in
+`schema.json` on an `issues_credentials` entry, `irobot-roomba-v4` states them, and
+`scripts/_token_flow.py` follows them.
+
+**Problem.** A credential had one path, and `[]` in it could only mean the list entry
+whose id is the device's. The cloud sign-in of the 2025 Roombas needs more:
+
+- One token serves up to five robots and lists them. The reply has the tokens in a list
+  or one at its top level, and a token works only with what came with it.
+- The topic prefix of a robot is in another reply, under the name of the deployment the
+  robot is on.
+
+So the spec said the first in words, `iot_token (or connection_tokens[].iot_token)`, in
+the field that a program reads. For the second it took the deployment that is current for
+the account, which can be the wrong one.
+
+**Evidence.** roombapy-prime asks the login for the list, and picks the entry whose
+`devices` has the robot's id, or else the first. irobot-explore and roomba-v4 don't ask,
+and read the top level, where the client ID goes by another name. irobot-explore
+documents that a token lists its robots and is good for no other, and that `svcDeplId`
+in a robot's entry names its deployment. roombapy-prime reports a robot on another
+deployment than the current one: it acknowledged commands under the current one's prefix
+and ignored them.
+
+**Proposal, as landed.** Four optional fields.
+
+- `id_field` names the field that holds the device's id, or a list or an object of ids
+  with this one among them.
+- `reply_path_fallback` lists more paths, tried in order when the first leads nowhere.
+- `bundle` is a name for values that only work together, so that they all come from the
+  same place.
+- `id_claim` names the field that lists the devices inside the token itself.
+
+The `[{name}]` of a capture's path now works in a credential's too, and can be another
+credential of the device, such as its deployment. `reply_path` stays one string. The
+schema now refuses one that isn't a path, so the next case like this shows up when the
+spec is written.
+
+**Compatibility.** The fields are additive. The check on paths is not: it refused six
+values, all in `irobot-roomba-v4`, and all of them sentences. Two of them are now paths
+that a client can follow with `reply_path` alone. The other four need `id_field` too. The
+mobile app carries the path along as text and doesn't follow it yet.
+
+**Effort.** Schema, one spec, script, tests and docs: done.
+
+### P27 — Services the client hosts { #p27 }
+
+**Status: landed (schema).** Top-level `client_hosted_services` is in
+`schema.json` and used by the Beurer BM69 and BM92, PineTime and Pebble. The
+mobile app does not read it yet.
+
+**Problem.** `services` means "what the device serves". Some devices use services
+on the phone instead, and each spec said so in its own words: `ble_roles` in
+PineTime, `ppogatt_forward` in Pebble, `gps_remote_emulation` in Insta360, and a
+comment above `services` in Kwikset Kevo.
+
+**As landed.** A separate list, with whether the device needs the service, which
+side opens the link, and the characteristics as the client serves them.
+
+**Why not a flag on `services`.** A client that did not know the flag would look
+for the service on the device and write to it. An unknown top-level key is ignored.
+
+**Still to move.** Kwikset Kevo lists the phone's service under `services`, and
+Insta360's remote is under `protocol_details`. Both carry commands, which this key
+does not hold yet.
+
+**Compatibility.** Additive.
 
 ## Strategic / optional
 
@@ -1296,6 +1366,8 @@ this page classifiable.
 | [P23](#p23) | A name and a service together | High | Low | **Landed (schema)** — needs the mobile consumer |
 | [P24](#p24) | Breaking ties between matches | Medium | Low | **Landed (schema)** — needs the mobile consumer |
 | [P25](#p25) | The name in a router's lease list | Medium | Very low | **Landed** |
+| [P26](#p26) | One device's values in a reply about several | Medium | Very low | **Landed** |
+| [P27](#p27) | Services the client hosts | Medium | Very low | **Landed (schema)** — needs the mobile consumer |
 | [P7](#p7) | Normalized capability vocabulary | High | Medium | Needs a design pass |
 | [P8](#p8) | Rename `command_class` → `adapter_class` | Low | Low | Governance |
 | [P9](#p9) | SemVer the schema | Medium | Low | Governance — enables the rest |

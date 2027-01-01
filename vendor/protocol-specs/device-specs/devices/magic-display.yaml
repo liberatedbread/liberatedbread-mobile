@@ -71,14 +71,24 @@ device:
     STYPE response to a size code: STYPE5X36→536, STYPE5X36N→5360,
     STYPE12X48→1248, STYPE12X48N→12480, STYPE14X56→1456, STYPE16X64→1664
     (N-suffixed variants exist only for 5X36 and 12X48). Additional observed
-    app features include LIGHTON/LIGHTOFF torch control, MODE 7 music/rhythm
-    mode backed by a bundled FFT library, MODE 8/9 connected scroll
+    app features include LIGHTON/LIGHTOFF torch control, MODE 8/9 connected scroll
     right/left (daisy-chained displays) with a speed byte, SMVEW DIY sync
     draw, LEDFIRST/LEDSECOND chained display selection, CALL notification
     passthrough, SCHD/STSC scheduling (timer response prefix "SBHD"), and ANIM
     animation selection. Four OTA firmware images are bundled in the app
     assets: TR1805R03-9_OTA.bin, TR1805R03-10_OTA.bin, TR1806R06-2_OTA.bin,
     TR1806R06-3_OTA.bin.
+
+    CORRECTION: MODE 7 is the snowflake effect, not a music mode as stated
+    here before. Music mode streams level frames on WRITE3 and is stopped
+    with STOPR; no MODE command starts it.
+    The app's "Bold" option is phone-side text rendering and its "Reversal"
+    button sends EVERT; neither is a MODE value.
+
+    Known hardware: the Shenzhen Haocaiyang "LED Bluetooth Bracelet", FCC ID
+    2A5NB-HSH-001, 5x28 pixels. The STYPE size code it reports is unknown, so
+    it has no entry in bitmap_layouts. Its manual calls the app "Magic
+    Screen"; the Play Store lists the developer as Heaton.
   identification:
     manufacturer_data:
       company_id: 21076
@@ -128,7 +138,12 @@ device:
         ble:
           pairing_required: false
         steps:
-          - action: "Power the device and scan for its advertisement."
+          - action: >
+              Switch the display on. On the Haocaiyang bracelet (FCC ID
+              2A5NB-HSH-001), hold its switch for 3 seconds; the same press
+              turns it off again.
+            actor: "user"
+          - action: "Scan for the device's advertisement."
             actor: "client"
             request:
               protocol: "ble_gatt"
@@ -262,6 +277,10 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
+            notes: >
+              The app's slider covers 0-100, and the app sends 0 as 1. That is
+              the app's range, not a known device limit; values above 100 are
+              untried.
           set_speed:
             description: "Set animation speed"
             template: [0x06, 0x53, 0x50, 0x45, 0x45, 0x44, "{speed}"]
@@ -270,25 +289,58 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
+            notes: >
+              The app's slider covers 0-100, and 0 is sent as 0. That is the
+              app's range, not a known device limit; values above 100 are
+              untried.
+          set_mode:
+            description: >
+              Select the display mode (MODE n). This bare form, with no speed
+              or interval byte, is the only one the app sends; speed goes
+              separately in set_speed.
+            verification: "reported"
+            template: [0x05, 0x4D, 0x4F, 0x44, 0x45, "{mode}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 1
+                max: 7
+                labels: ["fixed", "twinkle", "scroll left", "scroll right", "scroll up", "scroll down", "snowflake"]
+            notes: >
+              A mode button in the app sends MODE, set_speed and
+              set_brightness 50 ms apart, and sends nothing while music mode
+              is on. After a text upload the app sends the same three with no
+              added gaps, and after a drawing upload only MODE, so the 50 ms
+              gaps are not a known device requirement.
           set_mode_static:
             description: "Static display mode"
             value: [0x05, 0x4D, 0x4F, 0x44, 0x45, 0x01]
           set_mode_scroll_left:
-            description: "Scroll left mode"
+            description: "Scroll left mode, with speed byte"
             template: [0x06, 0x4D, 0x4F, 0x44, 0x45, 0x03, "{speed}"]
             parameters:
               speed:
                 type: "uint8"
                 min: 0
                 max: 255
+            notes: "The app contains a builder for this form but never calls it; it sends the bare set_mode form. Untried on hardware."
           set_mode_scroll_right:
-            description: "Scroll right mode"
+            description: "Scroll right mode, with speed byte"
             template: [0x06, 0x4D, 0x4F, 0x44, 0x45, 0x04, "{speed}"]
             parameters:
               speed:
                 type: "uint8"
                 min: 0
                 max: 255
+            notes: "The app contains a builder for this form but never calls it; it sends the bare set_mode form. Untried on hardware."
+          set_mode_scroll_up:
+            description: "Scroll up mode (MODE 5)"
+            verification: "reported"
+            value: [0x05, 0x4D, 0x4F, 0x44, 0x45, 0x05]
+          set_mode_scroll_down:
+            description: "Scroll down mode (MODE 6)"
+            verification: "reported"
+            value: [0x05, 0x4D, 0x4F, 0x44, 0x45, 0x06]
           set_time:
             description: "Set device clock"
             template: [0x07, 0x54, 0x49, 0x4D, 0x45, "{hour}", "{minute}", "{second}"]
@@ -309,7 +361,7 @@ services:
             description: "Invert/flip display"
             value: [0x05, 0x45, 0x56, 0x45, 0x52, 0x54]
           set_mode_flash:
-            description: "Flash mode; interval in ms, big-endian 16-bit."
+            description: "Flash mode (MODE 2) with a big-endian 16-bit interval. The unit is not established."
             template: [0x07, 0x4D, 0x4F, 0x44, 0x45, 0x02, "{interval_hi}", "{interval_lo}"]
             parameters:
               interval_hi:
@@ -320,8 +372,10 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
-          set_mode_music:
-            description: "Music/rhythm mode (MODE 7); level frames go to WRITE3. Backed by libint16fft.so."
+            notes: "The app contains a builder for this form but never calls it; it sends the bare set_mode form. Untried on hardware."
+          set_mode_snowflake:
+            description: "Snowflake effect (MODE 7)."
+            verification: "reported"
             value: [0x05, 0x4D, 0x4F, 0x44, 0x45, 0x07]
           set_mode_scroll_right_linked:
             description: "Daisy-chained scroll right across linked displays (MODE 8), with speed byte."
@@ -331,6 +385,7 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
+            notes: "The app contains a builder for this form but never calls it. Untried on hardware."
           set_mode_scroll_left_linked:
             description: "Daisy-chained scroll left across linked displays (MODE 9), with speed byte."
             template: [0x06, 0x4D, 0x4F, 0x44, 0x45, 0x09, "{speed}"]
@@ -339,6 +394,7 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
+            notes: "The app contains a builder for this form but never calls it. Untried on hardware."
           torch_on:
             description: "Torch/flashlight on (LIGHTON; distinct from LIGHT brightness)."
             value: [0x07, 0x4C, 0x49, 0x47, 0x48, 0x54, 0x4F, 0x4E]
@@ -627,4 +683,4 @@ entities:
     step: 1
     commands:
       set_value: "set_speed"
-    notes: "Animation/scroll speed byte (SPEED command); applies to the scrolling display modes."
+    notes: "Animation/scroll speed byte (SPEED command); applies to the scrolling display modes. The app's slider covers 0-100; values above 100 are untried."

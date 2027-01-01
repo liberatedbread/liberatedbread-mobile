@@ -26,7 +26,8 @@ an EdgeSwitch 10X, a UniFi NAS Pro (`UNASPRO`), a UNVR and a Cloud Key Gen2+
   `[type u8][length u16 BE][value]` — note the 1-byte type, 2-byte BE length.
   Key TLVs: `0x0c` platform (e.g. `UVC G4 Pro`, `ES-10X`, `UNVR`, `UCKP`),
   `0x0b` hostname, `0x03` firmware, `0x02` MAC+IP. Pictogram comes from the
-  platform string.
+  platform string, which is `0x0c` in a v1 reply and `0x15` in a v2 reply (the
+  v2 half is from static analysis of the vendor app, not a live reply).
 - Also emits **LLDP**.
 
 **Admin**: `https://<ip>/` (UniFi OS console or standalone device page).

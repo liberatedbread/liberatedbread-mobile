@@ -158,7 +158,7 @@ factory reset.
 Typical shape:
 
 ```text
-1. Device advertises a setup name       ("Vector-A1B2", "CQ60")
+1. Device advertises a setup name       ("Vector A1B2", "CQ60")
 2. Client connects, runs a handshake    (Curve25519 + PIN on Vector; none on CQ60)
 3. Client requests a scan               (RtsWifiScanRequest / read scanned-network char)
 4. Client writes credentials            (RtsWifiConnectRequest / write set-network char)
@@ -276,7 +276,7 @@ Rules of thumb:
 | [Lutron Caseta Bridge](../devices/lutron-caseta-smart-bridge.md) | Yes | `wired` + `button_pairing` | Yes — cable move | Medium |
 | [Roku ECP](../devices/roku-ecp.md) | Yes | `device_ui` | Yes — on-screen | High |
 | [Enphase Envoy](../devices/enphase-envoy.md) | Yes | `wired` / `softap_http` | Yes — local web UI | Low |
-| [Dyson purifier](../devices/dyson-air-purifier.md) | Yes | `softap_http` | No — reset and reprovision | Medium |
+| [Dyson purifier](../devices/dyson-air-purifier.md) | Yes | `softap_mqtt` | No — reset and reprovision | Medium |
 | [LIFX Z](../devices/lifx-z.md) | Yes | `softap_udp` (legacy protocol docs, unverified) | No — five power cycles | Low |
 | [SmartThings Hub v2](../devices/smartthings-hub-v2.md) | Yes | `wired` + `cloud_account` | Yes — cable move | Low |
 | [Rachio Controller](../devices/rachio-controller.md) | Yes | uncaptured | Unknown | Low |

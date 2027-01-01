@@ -9,16 +9,16 @@
 
 Digital motorcycle suspension sag measurement tool (V4/V5). Attaches to fork or shock and communicates over BLE to the companion Flutter app. Basic device control is NOT paywalled: the standalone "Slacker Virtual Remote" app is 100% free with full Reset/Auto Zero/display control, and the Service Assistant subscription (via RevenueCat) only gates cloud/notes/multi-bike features. The goal is to reverse engineer the BLE serial protocol so the device can be driven by any local client without the vendor app or cloud.
 
-The device uses a standard HM-10/HM-19-style BLE UART module (CC2541/CC2640 based), so the protocol is serial pass-through over a single BLE characteristic. All command construction is in Dart AOT-compiled code (`libapp.so`), so exact command bytes need HCI snoop capture confirmation.
+The device uses a standard HM-10/HM-19-style BLE UART module profile (the chipset is not identified), so the protocol is serial pass-through over a single BLE characteristic. All command construction is in Dart AOT-compiled code (`libapp.so`), so exact command bytes need HCI snoop capture confirmation.
 
 ## Hardware
 
 | Property | Value |
 |----------|-------|
 | Models | MoTool Slacker V4, V5 |
-| Chipset | HM-10/HM-19 BLE UART module (CC2541/CC2640) |
+| Chipset | Not identified (HM-10/HM-19-style BLE UART profile; the V4 module's chip marking is not legible in the FCC photos) |
 | Radio | BLE 4.0+ |
-| FCC ID | Unknown |
+| FCC ID | [2A8Z3-3080103](https://fccid.co/fcc/2A8Z3-3080103) (V4 main unit), [2A8Z3-3080104](https://fccid.co/fcc/2A8Z3-3080104) (optional wireless remote); none found for the V5 |
 
 ## Protocol Summary
 

@@ -57,19 +57,30 @@ store. Scan for the security service, enumerate the exact endpoints, then:
 1. Read exactly two challenge bytes.
 2. Encrypt `challenge || 00 * 14` using AES-128-ECB and the owner key.
 3. Append clear bytes `00 00 00 <user_key_id>` and write the resulting 20
-   bytes with response to the key-index characteristic.
+   bytes with response to the key-index characteristic. The suffix is a
+   big-endian key ID that selects the stored user key. Firmware checks the
+   decrypted challenge and queues a disconnect on a mismatch, which can follow
+   a successful write response.
 4. **Do not call that write success authentication.** Read and decrypt motor
    battery level, requiring block-aligned ciphertext and a value from 0 to
    100. Only then enable telemetry or attended controls.
 
 If the owner has no export, use an owner-controlled account exporter for
-their own bicycle and retain the result offline. This pass did not establish
+their own bicycle and retain the result offline. The reported route is a sign-in
+at `https://api.vanmoof-api.com/v8/authenticate`, then
+`GET /v8/getCustomerData?includeBikeDetails`, reading `encryptionKey` and
+`userKeyId` from the bicycle's `key` object. VanMoofKit's exporter defaults to
+the older `my.vanmoof.com` host, which did not resolve on 2026-11-11. No login
+was performed, so this pass did not establish
 whether the current account service issues keys for every account. Never use
 another person's key or treat key export as an account/lock bypass.
 
 **Factory reset:** unknown. No reset, backup-code or rekey procedure is
 published here, and a procedure from another VanMoof generation must not be
-substituted. Preserve the owner's existing recovery method.
+substituted. The manual's eight-second button hold is a restart, not a
+credential reset. The vendor's new-credentials flow removes the bicycle from
+the account and needs the account password. Preserve the owner's existing
+recovery method.
 
 **Rebinding:** a replacement client needs the same exported key and user key
 ID, followed by a fresh authenticated session. No factory reset or network
@@ -81,7 +92,7 @@ rejoin is needed merely to add a reader.
 |----------|-------|
 | Pairing required | Application-layer owner authentication on every connection |
 | Security mode | `app_layer` |
-| OS bonding | None required by the reviewed clients; current firmware unverified |
+| OS bonding | Unknown; the reviewed clients need none, but reconstructed firmware has a ten-entry bond store. Keep an existing phone bond |
 | PIN source | No BLE PIN; 16-byte key plus one-byte user key ID from owner export |
 | One central at a time | Unknown; close other clients if busy |
 | Unpairing | Delete the client's stored credential; no BLE unpair/rekey command is declared |
@@ -113,17 +124,22 @@ profile, including backup-code, alarm, assist and firmware surfaces.
 The cipher is AES-128-ECB with a 16-byte owner key, no IV and **zero padding**,
 not CBC or PKCS#7. Require a fresh, exactly two-byte challenge for
 authentication and again for every ordinary write. Reject short and long
-challenges rather than normalizing them.
+challenges rather than normalizing them. The current vendor app also has a
+CBC-mode variant for a 16-byte challenge; treat that as unsupported and stop
+without writes. Two retained BLE firmware images (1.4.01 and 2.4.01) return
+two bytes, and which bicycles use the variant is unknown.
 
 For an ordinary command body `command_data`:
 
 ```text
-plaintext  = nonce[2] || command_data || zero_bytes_to_next_16_byte_boundary
+plaintext  = nonce[2] || command_data || zero_fill   (exactly 16 bytes)
 ciphertext = AES-128-ECB(owner_key, plaintext)
 ```
 
-The two nonce bytes count toward block length. If the input is already
-aligned, add no extra block. Do not append the authentication suffix to an
+The two nonce bytes count toward the block, leaving at most 14 bytes for
+`command_data`. Both retained BLE images accept only 16-byte writes on the
+lock-state and bell-tone characteristics; multi-block padding is not
+established. Do not append the authentication suffix to an
 ordinary command. Write with response.
 
 Protected reads must contain nonempty whole AES blocks. Decrypt, parse only

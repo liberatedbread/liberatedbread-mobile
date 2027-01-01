@@ -13,7 +13,8 @@ were driven by the vendor's **Pix** app (`style.pix.app`), a React Native app th
 has since vanished from the Play Store along with the vendor. The good news: the
 hardware never needed the cloud. Every control function — image and animation
 upload, brightness, scrolling text, widgets, games — is plain local BLE with no
-pairing, no account and no encryption. The full machine-readable protocol is in
+account and no encryption in the protocol itself. Whether a pack asks the phone
+to pair is not known (see [Pairing](#pairing)). The full machine-readable protocol is in
 [`device-specs/devices/pix-backpack.yaml`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/pix-backpack.yaml).
 
 The vendor cloud only ever hosted the content marketplace, a news feed, and
@@ -46,34 +47,43 @@ been driven from this document yet, so byte layouts are `reported`, not
 Plug the backpack's internal USB cable into a power bank — the display powers on
 and advertises immediately. Scan for the `pix …` name (or the `0100` service
 UUID), connect from inside your app, and read the matrix width, height and max
-frame count from the device. There is no pairing, PIN, or account.
+frame count from the device. There is no account. If the phone shows a pairing prompt,
+accept it.
 
 **Factory reset**: none exists — and there is little to reset, since the device
-holds no accounts or keys. The only persistent state is the saved animation,
+holds no accounts. The only known persistent state is the saved animation,
 which you can erase over BLE (frame count 0, then save-to-flash). A hardware
 reset procedure is unknown.
 
-**Rebinding to a new controller**: just connect from the new phone — nothing binds
-the backpack to a controller, and there is no network to rejoin (Wi-Fi is used
+**Rebinding to a new controller**: connect from the new phone, and accept the pairing
+prompt if one appears. No account ties the backpack to a controller, and there is no network to rejoin (Wi-Fi is used
 only during a firmware update).
 
 ## Pairing
 
 | Property | Value |
 |----------|-------|
-| Pairing required | No |
-| Security mode | `none` |
-| Bonding | `none` |
-| PIN source | — (no PIN) |
+| Pairing required | Unknown |
+| Security mode | `unknown` |
+| Bonding | `unknown` |
+| PIN source | — (none known) |
 | One central at a time | Unknown |
-| One bond at a time | No (nothing bonds) |
-| Confidence | medium (app analysis; unreplayed) |
+| One bond at a time | Unknown |
+| Confidence | low (app analysis; no pack tested) |
 
-**Entering pairing mode**: not needed — the backpack accepts a connection
+The vendor app reads the brightness right after connecting, as a pairing test. If
+the read fails, it disconnects and tells the user to reconnect and accept the
+phone's pairing prompt. So some packs may need pairing, but nobody has checked.
+On Android the app also asks for a bond after a successful read, and carries on if
+that fails. For your own client: try a plain connection first, and pair through
+the phone if a read is refused.
+
+**Entering pairing mode**: no button or mode is known — the backpack advertises
 whenever it is powered.
 
-**Unpairing**: nothing is stored on either side, so there is nothing to unpair,
-and a second-hand unit can be adopted without a reset.
+**Unpairing**: if the phone did pair, forget the backpack in its Bluetooth
+settings; the vendor app removes the Android bond the same way. Whether the
+backpack stores a bond of its own is unknown.
 
 **Recovery**: if a connect times out, close the vendor app (or whatever other
 phone last drove the backpack) and retry; unplugging the power bank for a few
@@ -95,7 +105,8 @@ the pack lists: if the legacy `0100` service is there, use the legacy base for e
 characteristic, otherwise V1. Characteristics (the `xxxx` part
 of `0000xxxx-e984-11e7-b78e-ffd6fcc3450f` / `…34510`, same under each base):
 `0101` RPC write, `0103`/`0104`/`0105` width/height/max frames (read), `0106`
-brightness (write, one byte 0–255), `0107`/`0108`/`0109` OTA, `0110` demo.
+brightness (read and write, one byte 0–255), `0107`/`0108`/`0109` OTA, `0110` demo
+mode (read and write; 0 is on, 1 is off).
 
 ### Commands
 
@@ -119,7 +130,9 @@ Render modes (first SET_CONFIG byte): 0 blank, 1 animation, 2 scrolling text,
 3 OTA progress, 6 clock, 7 bike, 8 countdown, 9 stopwatch, 16–18 games. Since
 each game and widget is a device render mode that takes input through
 SET_INPUT, they appear to run on the device rather than being streamed frame by
-frame from the phone (unconfirmed on hardware).
+frame from the phone (unconfirmed on hardware). The spec has the config bytes the
+app sends for each of them, the input codes, and the minimum firmware, which runs
+from 2.2.1 (clock, bike) to 2.4.1 (pixel breaker).
 
 ### Image / animation upload
 
@@ -146,8 +159,9 @@ Unusually, the **device** downloads its own firmware over Wi-Fi: the phone write
 a config blob (Wi-Fi SSID/password, host, **port 80**, path, image size, MD5) to
 `0108`, arms `0107`, and the backpack joins that network and plain-HTTP GETs the
 image while still running its normal firmware — there is no bootloader to reboot
-into first. The vendor app only offers this on hardware revision 3.1 or later,
-and only on a 2.4 GHz network.
+into first. The vendor app only offers this on hardware revision 3.1 or later.
+It says the network must not be 5 GHz, but only warns, and only when the network
+name contains "5G".
 
 That makes OTA rescuable — any HTTP server on port 80 serving an image with the
 matching size/MD5 will do — but no firmware image is publicly archived, the
@@ -160,8 +174,10 @@ a throwaway hotspot.
 
 - Does the RPC characteristic stream responses if you subscribe to notifications?
   (The vendor app never does.)
+- Does any characteristic need an encrypted link, and so pairing?
 - Real max-frame count and palette cap; partial-frame writes via SET_FRAME offset.
-- Config layouts for the clock/bike/timer widgets and the three games.
+- What the unexplained constants in the widget and game configs mean, and what demo
+  mode shows.
 - Pix Mini matrix geometry and whether its characteristic layout matches.
 - Chip family and firmware image format (needs an FCC ID or an archived image).
 - What the backpack advertises, if anything, while it downloads and flashes an

@@ -29,7 +29,7 @@ addresses.
 Stable device ordering should use `UDN`, then `serialNumber`, then
 `macAddress`. `friendlyName` is display text and can be changed by the user.
 Ports are connection details only; Wemo devices can move across
-`49152-49159`, with pywemo probing:
+`49151-49159`, with pywemo probing:
 
 ```text
 49153, 49152, 49154, 49151, 49155, 49156, 49157, 49158, 49159

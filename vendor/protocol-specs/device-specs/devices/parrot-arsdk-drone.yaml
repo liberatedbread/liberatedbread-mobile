@@ -4,7 +4,11 @@
 #
 # Sources (all public; clean-room — derived facts only):
 #   - felixge/node-ar-drone — AR.Drone 1.0/2.0 AT commands.
-#   - robotika/katarina bebop-protocol.md — ARSDK3 discovery + ports.
+#   - Parrot, "ARSDK Protocols" (4 Nov 2015) — primary source for ARSDK3:
+#     mDNS types, connection JSON, framing, buffers, command encoding, ARStream.
+#     https://developer.parrot.com/docs/SDK3/ARSDK_Protocols.pdf
+#   - amymcgovern/pyparrot — newer mDNS types; carries Parrot's command XML.
+#   - robotika/katarina bebop-protocol.md — ARSDK3 discovery + ports (secondary).
 #   - Parrot-Developers ARSDK3 / Olympe (official open source).
 
 device:
@@ -15,8 +19,10 @@ device:
     status: untested
     notes: >
       Not driven against hardware by this project. AR.Drone AT commands are from
-      node-ar-drone; the ARSDK3 discovery handshake and UDP ports are from the
-      katarina RE doc (Parrot's own ARSDK_Protocols.pdf is a binary PDF).
+      node-ar-drone. The ARSDK3 material is from Parrot's own ARSDK Protocols
+      PDF (November 2015), with the katarina RE doc as a secondary source for
+      the handshake, and command IDs from Parrot's command XML as carried by
+      the open-source pyparrot client.
   protocol: "wifi"
   category: "other"
   transport: "udp"
@@ -32,19 +38,32 @@ device:
     commands over UDP port 5556 — text commands like `AT*REF=1,512\r` (takeoff/
     land), with sequence numbering; plus a TCP video stream.
 
-    BEBOP/ANAFI (ARSDK3): discovery is a TCP handshake on port 44444 — the
-    controller sends JSON {"controller_type":"computer","controller_name":
-    "<name>","d2c_port":"43210"} and the drone replies with {"c2d_port":54321,
-    "arstream_fragment_size":1000,...}. After that: UDP 54321 = commands
-    (controller->drone, c2d); UDP 43210 = navdata (drone->controller, d2c).
-    Bebop-family AP IP is 192.168.42.1. Commands are (projectId u8, classId u8,
-    commandId u16) triples on channel 10; PCMD motion is sent ~40 Hz.
+    BEBOP/ANAFI (ARSDK3): the drone advertises itself over mDNS, then a TCP
+    handshake on the advertised port (usually 44444) — the controller sends
+    JSON {"d2c_port":43210,"controller_type":"computer","controller_name":
+    "<name>"} and the drone replies with {"status":0,"c2d_port":54321,...}.
+    After that, both directions are UDP: commands go to the `c2d_port` from the
+    reply (54321 in the published examples, not a fixed value), and navdata
+    arrives on the d2c_port the controller asked for. Bebop-family AP IP is
+    192.168.42.1. Every UDP datagram carries frames with a 7-byte header, and
+    commands are (projectId u8, classId u8, commandId u16 LE) plus arguments,
+    sent on buffer 10 (piloting), 11 (acknowledged) or 12 (emergency); PCMD
+    motion is sent every 50 ms (20 Hz). See protocol_details.parrot_protocol.arsdk3.
+
+    The Jumping Sumo, Jumping Night and Jumping Race ground robots and the
+    SkyController are ARSDK3 Wi-Fi products too, with the same handshake and
+    framing. The Jumping family takes its own commands (project 3), not the
+    Bebop ones. A SkyController has its own command set and forwards ARDrone3
+    and Common commands to the Bebop connected to it.
 
   openness:
     status: "open_by_design"
     reverse_engineered: false
     source_code: "https://github.com/Parrot-Developers/arsdk-xml"
     upstream_docs:
+      - url: "https://developer.parrot.com/docs/SDK3/ARSDK_Protocols.pdf"
+        title: "Parrot — ARSDK Protocols (November 2015)"
+        covers: "ARSDK3 mDNS types, connection JSON, UDP framing and acks, buffer IDs, command encoding and the original ARStream video format."
       - url: "https://developer.parrot.com/docs/olympe/overview.html"
         title: "Parrot — Olympe (official Python controller)"
         covers: "The official ARSDK3 Python controller (Anafi family) built on libarsdk/libpdraw/libpomp."
@@ -58,25 +77,108 @@ device:
 
   identification:
     ssid_prefix: "ardrone"
+    notes: "The SSID prefix is the AR.Drone's only. A Bebop Drone network is named BebopDrone followed by a suffix."
 
   discovery:
     methods:
+      # ARSDK3 products advertise one mDNS type per product; the hex suffix is the
+      # product code. AR.Drone 1.0/2.0 is not found this way: join its AP and use
+      # the fixed IP 192.168.1.1.
       - type: "mdns"
         mdns:
-          # ARSDK3 discovery is a TCP 44444 JSON handshake, not mDNS; AR.Drone is
-          # a fixed AP IP. Placeholder block; see protocol_details.parrot_protocol.
-          service_type: "_arsdk._udp.local."
+          service_type: "_arsdk-0901._udp.local."
           port: 44444
           identity_mapping:
             stable_keys:
               - source: "wifi:ssid"
                 key: "ssid"
             display:
-              source: "wifi:ssid"
+              source: "name"
         notes: >
-          Join the drone's own Wi-Fi AP. AR.Drone: fixed IP 192.168.1.1.
-          Bebop/Anafi: AP IP 192.168.42.1, then TCP 44444 discovery handshake
-          (see protocol_details.parrot_protocol).
+          Bebop Drone. Parrot ARSDK Protocols PDF, 1.1.1. Join the product's own Wi-Fi AP first
+          (Bebop family: AP IP 192.168.42.1). For every type listed here, the
+          advertised service port is the TCP port of the connection handshake
+          (usually 44444; use the advertised value), despite the _udp in the
+          type. The instance name is the display name. TXT is a JSON string,
+          not key=value records, and includes the product serial number; the
+          JSON key name is not documented.
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-0902._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "Jumping Sumo. Parrot ARSDK Protocols PDF, 1.1.1."
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-0903._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "SkyController. Parrot ARSDK Protocols PDF, 1.1.1."
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-0905._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "Jumping Night. Parrot ARSDK Protocols PDF, 1.1.1."
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-0906._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "Jumping Race. Parrot ARSDK Protocols PDF, 1.1.1."
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-090c._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "Bebop 2. Reported by the third-party client pyparrot; not in Parrot's 2015 PDF."
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-090e._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "Disco. Reported by the third-party client pyparrot; not in Parrot's 2015 PDF."
+      - type: "mdns"
+        mdns:
+          service_type: "_arsdk-0914._udp.local."
+          port: 44444
+          identity_mapping:
+            stable_keys:
+              - source: "wifi:ssid"
+                key: "ssid"
+            display:
+              source: "name"
+        notes: "Anafi. Reported by the third-party client pyparrot; not in Parrot's 2015 PDF."
     identity:
       stable_keys: ["ssid"]
       display: "ssid"
@@ -94,12 +196,12 @@ device:
         verified: false
         description: >
           Join the drone's own Wi-Fi AP; then send AR.Drone AT commands on UDP
-          5556, or perform the ARSDK3 TCP 44444 discovery handshake and use the
+          5556, or perform the ARSDK3 TCP 44444 connection handshake and use the
           negotiated c2d/d2c UDP ports.
         steps:
           - action: "Join the drone's Wi-Fi access point."
             actor: "user"
-          - action: "AR.Drone: send AT commands on UDP 5556. ARSDK3: TCP 44444 handshake, then UDP 54321/43210."
+          - action: "AR.Drone: send AT commands on UDP 5556. ARSDK3: TCP handshake on the port advertised over mDNS (usually 44444), then send to the c2d_port from the reply and listen on the d2c_port you sent."
             actor: "client"
     factory_reset:
       applicable: true
@@ -110,10 +212,11 @@ device:
         clear — the media is the thing that is lost, and it is lost
         irreversibly, so offload it first.
       description: >
-        Both routes do the same thing, and the button route is the one that
-        matters here: it works with no vendor app at all, which is the whole
-        reason this hardware is documented. Ten seconds on the power button of
-        a drone that is already switched on.
+        Both routes (in-app and button) do the same thing, and the button route
+        is the one that matters here: it works with no vendor app at all, which
+        is the whole reason this hardware is documented. Hold the power button
+        of a product that is already switched on: ten seconds on a Bebop Drone
+        or Bebop 2, twelve on a Jumping Sumo.
       procedures:
         - name: "On/off button held for ten seconds"
           glyph: "generic/hold-button.svg"
@@ -130,6 +233,37 @@ device:
             - action: "Press and hold the on/off button for ten seconds."
               actor: "user"
               expect: "Settings, preferences and the internal photo and video memory are erased."
+        - name: "Bebop Drone: on/off button held for ten seconds"
+          glyph: "generic/hold-button.svg"
+          verified: false
+          basis: >
+            Parrot's Bebop Drone (first generation) user guide, settings
+            section.
+          hold_seconds: 10
+          power_state: "on"
+          indicator: "LED blinks green and orange, then turns green, and the drone switches off."
+          applies_to: ["Parrot Bebop Drone"]
+          steps:
+            - action: "Switch the drone on."
+              actor: "user"
+            - action: "Press and hold the on/off button for ten seconds."
+              actor: "user"
+              expect: "The LED blinks green and orange, then turns green; the drone switches itself off. Settings, preferences and the internal photo and video memory are erased."
+        - name: "Jumping Sumo: power button held for twelve seconds"
+          glyph: "generic/hold-button.svg"
+          verified: false
+          basis: >
+            Parrot's Jumping Sumo user guide, settings section. It gives no LED
+            signal for this reset.
+          hold_seconds: 12
+          power_state: "on"
+          applies_to: ["Parrot Jumping Sumo"]
+          steps:
+            - action: "Switch the Jumping Sumo on."
+              actor: "user"
+            - action: "Press and hold the power button for twelve seconds."
+              actor: "user"
+              expect: "Settings return to factory values; the road plans and photos stored on the robot are deleted."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -212,9 +346,145 @@ protocol_details:
       ap_ip: "192.168.1.1"
       commands: "AT commands over UDP 5556, e.g. AT*REF=1,512\\r (takeoff/land), sequence-numbered; TCP video stream."
     arsdk3:
-      discovery: "TCP 44444: controller sends {\"controller_type\":\"computer\",\"controller_name\":\"<name>\",\"d2c_port\":\"43210\"}; drone replies {\"c2d_port\":54321,\"arstream_fragment_size\":1000}."
+      verification: "reported"
+      byte_order: "little endian throughout"
+      discovery: "mDNS, one service type per product (see device.discovery); then a TCP connection to the advertised port, usually 44444, for the handshake."
       ap_ip: "192.168.42.1 (Bebop family)"
-      commands: "UDP 54321 = commands (c2d); UDP 43210 = navdata (d2c). Commands are (projectId u8, classId u8, commandId u16) triples on channel 10; PCMD ~40 Hz."
+      commands: "Commands go over UDP to the c2d_port from the reply (54321 in the published examples); navdata arrives on the d2c_port the controller sent (43210 in the examples). Parrot's controller library sends PCMD every 50 ms (20 Hz)."
+      handshake:
+        transport: "One JSON object each way on the same TCP socket."
+        request_example: '{"d2c_port":43210,"controller_type":"computer","controller_name":"<name>"}'
+        request_keys:
+          d2c_port: "Required, integer. UDP port the controller listens on."
+          controller_type: "Required, string."
+          controller_name: "Required, string."
+          device_id: "Optional, string. If sent, it must equal the product serial number or the connection is refused."
+        reply_example: '{"status":0,"c2d_port":54321,"arstream_fragment_size":65000,"arstream_fragment_maximum_number":4,"arstream_max_ack_interval":-1,"c2d_update_port":51,"c2d_user_port":61}'
+        reply_keys:
+          status: "Always present. 0 = accepted; anything else = refused, and c2d_port is 0."
+          c2d_port: "Always present. UDP port to send to; use this value, never a fixed 54321."
+          c2d_update_port: "Always present. FTP port for firmware updates."
+          c2d_user_port: "Optional. A second FTP port for other uses."
+          arstream_fragment_size: "Optional. Video fragment size in bytes."
+          arstream_fragment_maximum_number: "Optional. Maximum fragments per video frame."
+          arstream_max_ack_interval: "Optional. Milliseconds between video acks; negative = no acks, 0 = ack only when a fragment arrives."
+          skycontroller_version: "SkyController only."
+      frame:
+        layout:
+          - {offset: 0, size: 1, type: "u8", name: "type"}
+          - {offset: 1, size: 1, type: "u8", name: "buffer_id"}
+          - {offset: 2, size: 1, type: "u8", name: "sequence"}
+          - {offset: 3, size: 4, type: "u32 LE", name: "total_size", notes: "Bytes in the whole frame, including this 7-byte header."}
+          - {offset: 7, size: "total_size - 7", type: "bytes", name: "data"}
+        types:
+          1: "Ack"
+          2: "Data, no ack wanted"
+          3: "Low-latency data (handled as 2 on the wire)"
+          4: "Data that must be acked"
+        multiple_frames: >
+          One UDP datagram can hold several frames back to back; step by
+          total_size until the datagram is used up. Example:
+          01ba270800000042020bc30b00000012345678 is an ack (type 1, buffer
+          0xba, sequence 0x27, size 8, data 42) followed by data (type 2,
+          buffer 0x0b, sequence 0xc3, size 11, data 12345678).
+        sequence: >
+          Each buffer has its own sequence number, increased for new data but
+          not for a retry. A receiver ignores duplicate and out-of-order frames
+          but still acks them if they ask for it; a backwards jump of more than
+          about 10 is accepted as the new reference.
+        ack: >
+          Answer a type 4 frame with a type 1 frame on buffer + 128 whose single
+          data byte is the sequence number being acked. Example:
+          04 0b 42 0b000000 12345678 is answered with 01 8b 01 08000000 42.
+        disconnect: "5 seconds with nothing received means the other side is gone."
+      buffers:
+        notes: >
+          Which buffer a command uses is Parrot's recommendation, not a decode
+          requirement: the product decodes a command on any buffer not used for
+          ARStream. Buffers 0 and 1 are an optional ping: data received on 0 is
+          sent straight back on 1. In the command XML, a command with no buffer
+          attribute belongs on the acknowledged buffer.
+        bebop_and_skycontroller:
+          to_device:
+            10: "Not acked: periodic piloting and camera commands"
+            11: "Acked: events and settings; 150 ms timeout, 5 retries"
+            12: "Acked: Emergency only; 150 ms timeout, unlimited retries"
+            13: "ARStream video acks"
+          from_device:
+            127: "Not acked: periodic reports"
+            126: "Acked: events and settings"
+            125: "ARStream video"
+        jumping_family:
+          to_device:
+            10: "Not acked: periodic piloting commands"
+            11: "Acked: events and settings; 150 ms timeout, 5 retries"
+            13: "ARStream video acks"
+            14: "ARStream audio acks (newer models only)"
+            15: "ARStream audio (newer models only)"
+          from_device:
+            127: "Not acked: periodic reports"
+            126: "Acked: events and settings"
+            125: "ARStream video"
+            124: "ARStream audio (newer models only)"
+            123: "ARStream audio acks (newer models only)"
+      command_encoding:
+        layout: "project u8, class u8, command u16 LE, then the arguments packed with no padding."
+        argument_types: "u8/i8, u16/i16, u32/i32, u64/i64, float (IEEE 754, 4 bytes), double (8 bytes), string (NUL-terminated), enum (sent as i32)."
+      command_ids:
+        source: "Parrot's command XML, as carried by pyparrot."
+        # id is [project, class, command].
+        common:
+          AllSettings: {id: [0, 2, 0], end_marker: "AllSettingsChanged"}
+          AllSettingsChanged: {id: [0, 3, 0], direction: "from device"}
+          AllStates: {id: [0, 4, 0], end_marker: "AllStatesChanged"}
+          AllStatesChanged: {id: [0, 5, 0], direction: "from device"}
+          CurrentDate: {id: [0, 4, 1], arguments: "string, yyyy-MM-dd, e.g. 2015-08-27"}
+          CurrentTime: {id: [0, 4, 2], arguments: "string, 'T'HHmmssZZZ, e.g. T101527+0200"}
+        ardrone3:
+          applies_to: ["Bebop Drone", "Bebop 2", "Disco"]
+          TakeOff: {id: [1, 0, 1]}
+          PCMD:
+            id: [1, 0, 2]
+            buffer: 10
+            size_bytes: 20
+            size_notes: "7-byte frame header + 4-byte command ID + 9 bytes of arguments."
+            arguments:
+              - {name: "flag", type: "u8", notes: "1 = use roll and pitch, 0 = ignore them"}
+              - {name: "roll", type: "i8", unit: "%", min: -100, max: 100, notes: "Positive = right"}
+              - {name: "pitch", type: "i8", unit: "%", min: -100, max: 100, notes: "Positive = forward"}
+              - {name: "yaw", type: "i8", unit: "%", min: -100, max: 100, notes: "Positive = clockwise"}
+              - {name: "gaz", type: "i8", unit: "%", min: -100, max: 100, notes: "Positive = up"}
+              - {name: "timestamp_and_sequence", type: "u32 LE", notes: "Low 24 bits: timestamp in milliseconds; high 8 bits: command sequence number"}
+            notes: "Directions are for the Bebop copters; the fixed-wing Disco reads pitch and gaz (throttle) differently."
+          Landing: {id: [1, 0, 3]}
+          Emergency: {id: [1, 0, 4], buffer: 12, notes: "Cuts the motors at once: a flying drone falls."}
+          VideoEnable: {id: [1, 21, 0], arguments: "u8: 1 = on, 0 = off"}
+        jumping_sumo:
+          PCMD: {id: [3, 0, 0], buffer: 10, arguments: "flag u8, speed i8 (-100 to 100), turn i8 (-100 to 100)"}
+          VideoEnable: {id: [3, 18, 0], arguments: "u8: 1 = on, 0 = off"}
+        skycontroller: "Uses its own AllSettings/AllStates commands and end markers, not the Common ones."
+      session_start: >
+        After the handshake, send CurrentDate and then CurrentTime (older
+        firmware needs that order; take both from one timestamp). Send
+        AllSettings and wait for AllSettingsChanged, then AllStates and wait
+        for AllStatesChanged: each request makes the product send its full set
+        of values followed by the end marker. Video is off at connect; turn it
+        on with VideoEnable when it is needed.
+      arstream_v1:
+        scope: >
+          The original ARStream format only, as of November 2015. A later
+          ARStream2 exists and is not described here.
+        buffer: 125
+        header:
+          - {offset: 0, size: 2, type: "u16 LE", name: "frame_number"}
+          - {offset: 2, size: 1, type: "u8", name: "flags", notes: "Bit 0 = flush frame (an I-frame in H.264 streams)"}
+          - {offset: 3, size: 1, type: "u8", name: "fragment_number"}
+          - {offset: 4, size: 1, type: "u8", name: "fragments_per_frame"}
+        reassembly: >
+          Place each fragment at arstream_fragment_size x fragment_number;
+          fragments can arrive in any order or more than once. If a fragment of
+          the next frame arrives first, drop the incomplete frame.
+        acks: "Needed only by Bebop Drone firmware before 2.0.17."
 
 http_endpoints:
   - method: "GET"

@@ -2,7 +2,7 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Sources (all public; clean-room — derived facts only):
+# Sources (clean-room — derived facts only):
 #   - bisdk/sdk: protocol notes (discovery, frame layout, both checksums)
 #   - halacs/BiSecur: Go SDK and CLI, its test vectors, its protocol notes
 #     (docs/PROTOCOL.md: session, rate-limit and PORT_ERROR behaviour), its
@@ -10,6 +10,8 @@
 #   - skelsec/pysecur3: command-id and error-code tables
 #   - SEC Consult advisory "Hörmann: opening doors for everyone" (2020-10-28)
 #   - Hörmann quick guide TR20N001-B (07.2015)
+#   - Hörmann BiSecur Home operating instructions TR20N004-B (07.2016)
+#   - Static analysis of the vendor app (BiSecur 1.4.5); derived facts only
 # Every frame in this file and its test was built from the rule below with a
 # placeholder gateway MAC (Microchip OUI 54:10:EC kept, the rest invented),
 # placeholder credentials and an invented session token. The rule was checked
@@ -64,6 +66,11 @@ device:
       and that a session can be hijacked from the same network, which is
       enough to operate the doors the gateway controls. Keep the gateway on a
       trusted network segment and never forward TCP 4000 to the internet.
+      Do not expose its web page on port 80 either: the vendor app reads the
+      Wi-Fi passphrase out of that page without logging in, so the page
+      appears to show it to anyone on the network (from analysis of the app,
+      not observed on a gateway). A factory-fresh or reset gateway accepts
+      the published login admin / 0000; change that password at once.
     advisory_url: "https://sec-consult.com/blog/detail/hoermann-opening-doors-for-everyone/"
 
   safety_advisory:
@@ -91,8 +98,10 @@ device:
     reverse_engineered: true
     notes: >
       Hörmann never published the protocol and declined a request to do so
-      (halacs/BiSecur README). Two independent community SDKs (Python and
-      Go) and a protocol write-up agree on the framing.
+      (halacs/BiSecur README). Three community SDKs (bisdk in Kotlin,
+      halacs in Go, pysecur3 in Python) agree on the framing. They are not
+      independent: halacs builds on bisdk's notes and the vendor app, and
+      pysecur3 also came from the vendor app.
 
   identification:
     default_port: 4000
@@ -132,7 +141,8 @@ device:
           from its own address. The probe's target differs between the
           SDKs: halacs (tested against a gateway) sends target="Gateway",
           while bisdk (which reports its discovery working) and pysecur3 send
-          target="LogicBox". Whether the gateway checks the target at all is
+          target="LogicBox", as does the vendor app, which listens 3 s for
+          replies. Whether the gateway checks the target at all is
           not established. The reply is XML (`response_format: xml`); read
           the mac attribute for identity and the protocol attribute beginning
           MCP to distinguish it from Govee's JSON traffic on the same ports.
@@ -167,35 +177,56 @@ device:
           - action: "Open TCP 4000 and send LOGIN (0x10) with the user name and password, token 0."
             actor: "client"
             expect: >
-              A LOGIN reply (0x90) carrying a sender id and a 4-byte session
+              A LOGIN reply (0x90) carrying a user id and a 4-byte session
               token, or ERROR (0x01) with LOGIN_FAILED. If earlier sessions
               were dropped without LOGOUT, halacs reports the gateway first
               sends one LOGOUT frame (command 0x11, tag 0xFF) per stale
               session, possibly in the same read as the reply; split the
               stream by the length field and skip them.
-          - action: "Send GET_GROUPS through JMCP to list the doors, then poll HM_GET_TRANSITION per port for state."
+          - action: "Send GET_GROUPS through JMCP to list the doors, then GET_VALUES to learn which port reports each group's position (see payload_formats.ValueStore). Poll HM_GET_TRANSITION on that port only; skip a group whose value is 255."
             actor: "client"
     factory_reset:
-      applicable: "unknown"
-      confidence: low
+      applicable: true
+      confidence: medium
       effect: >
-        Not established. A reset would presumably clear the gateway's users,
-        doors and Wi-Fi settings, which a client cannot set up again without
-        the management commands this spec leaves out.
+        Returns the gateway to its factory settings: the taught radio codes
+        are deleted and the login is admin / 0000 again.
       description: >
-        No public source gives a reset procedure for the gateway, and the
-        quick guide has none. Nothing is transcribed here.
+        A last resort. Every door has to be taught to the gateway again
+        afterwards, and this spec does not transcribe the commands for that
+        (see protocol_details.mcp_frame.management_commands). The quick guide
+        (TR20N001-B) does not mention a reset; the full operating
+        instructions (TR20N004-B) do.
+      procedures:
+        - name: "Hold the gateway's button"
+          verified: false
+          basis: "Hörmann operating instructions TR20N004-B (07.2016), section on resetting the gateway. Not replayed against hardware here."
+          hold_seconds: 7
+          power_state: "on"
+          indicator: "LED flashes blue slowly for 5 s, then quickly for 2 s, then stays blue."
+          description: >
+            Go by the LED, not the clock. Letting go before the LED stays
+            blue cancels the reset and keeps the radio codes.
+          steps:
+            - action: "Press and hold the button on the gateway. The LED flashes blue slowly for about 5 seconds, then quickly for about 2 seconds."
+              actor: "user"
+            - action: "When the LED stays blue, release the button."
+              actor: "user"
+              expect: "The gateway is back in its delivery condition and accepts the login admin / 0000."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: "Wired Ethernet, or Wi-Fi configured from the app. The address comes from DHCP."
     credentials:
-      wifi_passphrase_protection: not_applicable
+      wifi_passphrase_protection: plaintext
       stored_on_device: ["gateway users and passwords", "door radio codes"]
       issued_to_client: ["session token (per login)"]
       notes: >
         Credentials cross the LAN in clear inside the LOGIN frame. Never
         log or store captured frames without stripping the LOGIN payload.
+        The vendor app sets Wi-Fi through a form on the gateway's plain-HTTP
+        page, so the passphrase crosses the LAN in clear too; see
+        http_endpoints.
 
   pairing:
     required: true
@@ -210,7 +241,10 @@ device:
         A gateway user name and password, set by the owner (Hörmann's guide
         says to change the password after first login; SEC Consult reports
         the vendor app later required ten characters with mixed case, a
-        digit and a symbol). The gateway holds at most ten users. Nothing is
+        digit and a symbol). A factory-fresh or reset gateway has the user
+        name admin with password 0000 (TR20N004-B), which the owner is meant
+        to change at first login. The gateway holds at most ten users: one
+        administrator and nine others. Nothing is
         issued to keep: the client stores the user name and password and
         logs in again for each session.
     exclusivity:
@@ -245,7 +279,8 @@ device:
       Access is a user name and password checked by LOGIN, not a pairing:
       see commands.login and setup method "Connect and log in". Each login
       returns a session token, which halacs reports lasts about 30 minutes
-      unless LOGOUT ends it first.
+      unless LOGOUT ends it first (firmware EE001425-14; SEC Consult saw no
+      expiry in 2020).
       There is no cloud step, so the shutdown of Hörmann's app and relay
       changes nothing for a client that has working credentials. The weak
       point is creating them: users were made in the now-defunct app, and
@@ -264,11 +299,11 @@ protocol_details:
       frame is plain text such as "0000000000065410EC000001000A05...". No
       terminator; the length field says where the frame ends.
     transport_header:
-      - "offset 0, 6 bytes: source address. Frames from the gateway carry its MAC. A client sends an address of its own, and the SDKs differ on which while all reporting it works: bisdk sends 00 00 00 00 00 00 until LOGIN and afterwards adopts the destination address the gateway used in its LOGIN reply; halacs's test frames carry 00 00 00 00 00 00 before login and 00 00 00 00 00 06 after, while its CLI sends a fixed 00 00 00 00 00 09 throughout; pysecur3 takes the address as an argument and notes the iPhone app sends 00 00 00 00 00 06. No source shows the gateway rejecting any of these."
+      - "offset 0, 6 bytes: source address. Frames from the gateway carry its MAC. A client sends an address of its own, and the SDKs differ on which while all reporting it works: bisdk sends 00 00 00 00 00 00 until LOGIN and afterwards adopts the destination address the gateway used in its LOGIN reply; halacs's test frames carry 00 00 00 00 00 00 before login and 00 00 00 00 00 06 after, while its CLI sends a fixed 00 00 00 00 00 09 throughout; pysecur3 takes the address as an argument and notes the iPhone app sends 00 00 00 00 00 06. The vendor app starts with zeros and then uses the destination address of the gateway's replies as its own source. No source shows the gateway rejecting any of these."
       - "offset 6, 6 bytes: destination address. A client puts the gateway's MAC here; replies carry the client's id."
       - "offset 12, 2 bytes: packet length, unsigned 16-bit big-endian. Counts the packet from its own first byte through the packet checksum, i.e. 2 + 1 + 4 + 1 + payload + 1 = 9 + payload length."
     packet:
-      - "1 byte: tag. A per-request number the reply echoes; the SDKs start at 1 and add 1 per request. Match replies to requests by tag."
+      - "1 byte: tag. A per-request number the reply echoes; the SDKs start at 1 and add 1 per request. The vendor app instead takes the lowest number from 0 to 127 not in use. Match replies to requests by tag. Tag 0xFF marks a frame the gateway sent on its own, never a reply."
       - "4 bytes: session token, big-endian. 0 before login; afterwards the token from the LOGIN reply."
       - "1 byte: command id. A reply sets bit 7 (0x80) on the request's id; ERROR (0x01) is sent without it."
       - "n bytes: payload."
@@ -279,9 +314,11 @@ protocol_details:
       its checksum), mod 256. Sent as two more hex characters.
     session: >
       One TCP connection carries one logged-in session. The SDKs send one
-      request and wait for its reply before the next. halacs reports the
-      vendor app sends GET_MAC every 30 s as a keep-alive. halacs's protocol
-      notes, from testing one gateway, add the rest of this paragraph. A
+      request and wait for its reply before the next. No keep-alive is
+      established for the LAN: the 30 s GET_MAC that halacs quotes from SEC
+      Consult was Hörmann's remote server polling the gateway over the
+      internet link. halacs's protocol notes, from testing one gateway
+      (firmware EE001425-14), add the following. A
       token expires after about 30 minutes; commands then get ERROR
       PERMISSION_DENIED (12), and the client logs in again on a fresh
       connection. A session whose connection closed without LOGOUT lingers
@@ -294,16 +331,33 @@ protocol_details:
       commands, and poll HM_GET_TRANSITION no faster than about every 2 s,
       or the gateway resets the TCP connection. bisdk separately reports
       the gateway stops answering after 2-3 minutes and reconnects and logs
-      in again on a timeout. Whether the gateway serves more than one
+      in again on a timeout. SEC Consult's 2020 test found that a token
+      ended only at power-off or LOGOUT, so do not count on the 30 minutes.
+      Whether the gateway serves more than one
       session at once is not established.
+    app_timing: >
+      What the vendor app does (static analysis), as guidance. It allows
+      1.5 s to connect; waits 4 s for a GET_NAME reply, 10 s for LOGIN,
+      CHANGE_PASSWD and SCAN_WIFI, 25 s for ADD_PORT and INHERIT_PORT, and
+      15 s for everything else. While a door moves it reads
+      HM_GET_TRANSITION again after drive_time seconds, or after 2 s when
+      drive_time and the driving bit disagree or the pre-warning bit is set.
+      On ERROR PERMISSION_DENIED (12) it logs in again. It works with at most
+      16 ports, 16 groups and 10 users.
+    relay: >
+      Never needed on the LAN. The retired remote relay carried the same
+      frames over HTTPS at sslbisecapp.itbcloud.de.
     commands:
       "0x00 PING": "Empty payload. Reply 0x80, empty."
       "0x01 ERROR": "Gateway to client only: payload is one error code; see payload_formats.ErrorCode."
       "0x02 GET_MAC": "Empty payload. Reply 0x82 carries the six-byte MAC."
-      "0x06 JMCP": "Payload is a JSON object as ASCII bytes, e.g. {\"CMD\":\"GET_GROUPS\"}. Reply 0x86 carries JSON. Known requests: GET_GROUPS, GET_USERS, GET_VALUES (key case differs between the SDKs; both seen working)."
-      "0x10 LOGIN": "Payload: one byte user-name length, the user name, then the password (the rest of the payload). Reply 0x90: one byte sender id, then the 4-byte token. Stale-session LOGOUT frames may come first; see session."
+      "0x03 SET_VALUE": "Payload: slot, value (one byte each). halacs lists the reply as an echo. Writes the value store; see payload_formats.ValueStore."
+      "0x04 GET_VALUE": "Payload: slot. halacs lists the reply as slot, value. The vendor app never sends it; it reads every slot at once with JMCP GET_VALUES."
+      "0x06 JMCP": "Payload is a JSON object as ASCII bytes, e.g. {\"CMD\":\"GET_GROUPS\"}. Reply 0x86 carries JSON. Known requests: GET_GROUPS, GET_USERS, GET_VALUES (key case differs between the SDKs; both seen working). For a user other than the admin, the vendor app sends {\"cmd\":\"GET_GROUPS\", \"forUser\":<user id>} (halacs writes FORUSER) and does not send GET_USERS at all; whether the gateway enforces either is not established. GET_VALUES returns an object keyed by slot number; see payload_formats.ValueStore."
+      "0x07 GET_GW_VERSION": "Empty payload. Reply 0x87 carries the firmware version as text, e.g. EE001425-10. The vendor app reads ERROR 0 (command not found) as firmware EE001425-06 or older."
+      "0x10 LOGIN": "Payload: one byte user-name length, the user name, then the password (the rest of the payload). The length byte counts the name's UTF-8 bytes, not its characters. Reply 0x90: one byte user id (0 = admin), then the 4-byte token. Stale-session LOGOUT frames may come first; see session."
       "0x11 LOGOUT": "Empty payload; ends the session token. The gateway sends no reply (halacs), so do not wait for one. The gateway also sends this frame itself, with tag 0xFF, ahead of a LOGIN reply, one per stale session; see session."
-      "0x26 GET_NAME": "Empty payload. Reply 0xA6 carries the gateway's name as ASCII (default 'BiSecur Gateway')."
+      "0x26 GET_NAME": "Empty payload. Reply 0xA6 carries the gateway's name as ASCII (default 'BiSecur Gateway'). The vendor app sends it before login to check that a gateway is reachable."
       "0x31 GET_TYPE": "Payload: port id. Reply 0xB1: the port id, then one byte of port type; see payload_formats.PortType."
       "0x33 SET_STATE": "Payload: port id, then 0xFF (the only state value halacs saw work; others timed out). Sends that port's radio impulse. halacs reports, from a ProMatic 3 operator: on a port taught with INHERIT_PORT the gateway answers with an HM_GET_TRANSITION reply (0xF0), not 0xB3; on a port added by copying a hand transmitter's code (ADD_PORT) it answers ERROR PORT_ERROR (10) although the impulse was sent and the door moves. A PORT_ERROR reply to SET_STATE does not mean the door stayed put; never resend on it."
       "0x70 HM_GET_TRANSITION": "Payload: port id. Reply 0xF0 carries the door's position and status; see payload_formats.Transition. halacs reports PORT_ERROR (10) on ADD_PORT ports, a transient PORT_ERROR on about 20 % of polls even on supported ports, and a TCP reset when polled faster than about every 2 s."
@@ -312,11 +366,22 @@ protocol_details:
       rename users, set rights), group and port management (0x29 ADD_PORT
       copies a hand transmitter's code, 0x41 INHERIT_PORT teaches the
       gateway to an operator in learn mode, 0x42 REMOVE_PORT), Wi-Fi setup
-      (0x50-0x53) and SET_VALUE / GET_VALUE (0x03 / 0x04). They change what
+      (0x50-0x53). They change what
       the gateway controls and who may use it, and are out of scope for this
       spec: a client that needs them should use the owner's admin account
-      deliberately. The id of CHANGE_PASSWD differs between the two SDKs
-      (0x23 in the Python table, 0x45 in the Go one).
+      deliberately. Two password commands are easy to confuse: 0x23
+      changes the caller's own password (payload: the new password), 0x45
+      changes another user's (payload: user id, new password). 0x43 and 0x44
+      are the matching rename commands. The vendor app writes a user's
+      rights (0x25) as the user id followed by group ids; halacs's notes
+      call them port ids. In the Wi-Fi range 0x50 is an SSL setting, 0x51
+      starts a scan, 0x52 is a scan result the gateway sends on its own, and
+      0x53 reads the connection state: 0 connected, 1 not connected, 64
+      busy, 128 access point not found, 129 security mismatch, 130
+      authentication failure, 131 connection failure.
+      Never send 0x05 (DEBUG), not even when probing: SEC Consult found that,
+      without arguments, it crashes the gateway until it is restarted, and that
+      it needs no login.
 
 payload_formats:
   Frame:
@@ -329,10 +394,10 @@ payload_formats:
   LoginReply:
     description: "Payload of the LOGIN reply (0x90)."
     fields:
-      - name: "sender_id"
+      - name: "user_id"
         offset: 0
         type: "uint8"
-        description: "Purpose unknown; the Go SDK stores it."
+        description: "Id of the user who logged in; 0 is the admin."
       - name: "token"
         offset: 1
         type: "uint32"
@@ -343,12 +408,47 @@ payload_formats:
       JMCP GET_GROUPS reply: a JSON array, one object per door or device
       the owner set up in the app. `ports` lists the radio functions taught
       for it; a port `id` is what SET_STATE, GET_TYPE and HM_GET_TRANSITION
-      take. `type` is a PortType.
+      take. `type` is a PortType. What kind of door a group is, and which of
+      its ports reports position, are not in this reply; see ValueStore.
     example: '[{"id":0,"name":"Garage","ports":[{"id":0,"type":1}]}]'
+  ValueStore:
+    description: >
+      The gateway's store of one-byte values, where the vendor app keeps what
+      it knows about each group g (0-15). Read it with JMCP GET_VALUES, which
+      returns a JSON object with the slot number as key, or one slot at a
+      time with GET_VALUE (0x04). halacs documents 32 slots (0-31); the
+      vendor app allows for 64, but only 0-31 have a known use.
+    fields:
+      - name: "group_type"
+        description: "Slot g (0-15): the type of group g; see GroupType."
+      - name: "feedback_port"
+        description: "Slot g + 16 (16-31): the port id to poll with HM_GET_TRANSITION for group g. 255 means the group has no port that reports a position; do not poll port 255."
+  GroupType:
+    description: "What a group is, from ValueStore slots 0-15."
+    values:
+      "0": "None"
+      "1": "Sectional door"
+      "2": "Horizontal sectional door"
+      "3": "Swing gate, single leaf"
+      "4": "Swing gate, double leaf"
+      "5": "Sliding gate"
+      "6": "Door"
+      "7": "Light"
+      "8": "Other"
+      "9": "Jack"
+      "10": "SmartKey door lock"
+      "11": "Bollard"
+      "12": "Road blocker"
+      "13": "Lift barrier"
+      "14": "Tyre killer"
+      "15": "Barrier"
   Transition:
     description: >
-      Payload of the HM_GET_TRANSITION reply (0xF0), 16 bytes. Also the reply
-      to SET_STATE on ports that give position feedback.
+      Payload of the HM_GET_TRANSITION reply (0xF0), normally 16 bytes. Also
+      the reply to SET_STATE on ports that give position feedback.
+    parse_rules:
+      - "Check the payload length before reading: 16 bytes when byte 4 is below 0xFC, 14 bytes when it is 0xFC or higher."
+      - "When byte 4 is 0xFC or higher the status word is absent and the eight extra bytes start at offset 6 instead of 8. This form is inferred from how the vendor app parses the payload; it has never been captured."
     fields:
       - name: "state"
         offset: 0
@@ -365,26 +465,62 @@ payload_formats:
       - name: "flags"
         offset: 2
         type: "uint8"
-        description: "Bit 7 error, bit 6 auto-close active."
+        description: "Bit 7 error, bit 6 auto-close active. Bits 4-5 have no known meaning; the low four bits belong to drive_time."
       - name: "drive_time"
-        offset: 3
-        type: "uint8"
-        description: "Travel time; unit and the meaning of its top two bits unknown."
+        offset: 2
+        type: "uint16"
+        endianness: "big"
+        mask: 0x0FFF
+        unit: "s"
+        description: "Remaining travel time in seconds: 12 bits, the low four bits of byte 2 and then byte 3. Ignore it when the error bit is set."
       - name: "gk"
         offset: 4
         type: "uint16"
         endianness: "big"
-        description: "Meaning unknown."
+        description: "Code for the device class of the radio actuator; see ActorClass. Expect values that are not listed there."
       - name: "status"
         offset: 6
         type: "uint16"
         endianness: "little"
-        description: "Operator status bits; see TransitionStatus."
+        description: "Operator status bits; see TransitionStatus. Absent when byte 4 is 0xFC or higher; see parse_rules."
       - name: "extra"
         offset: 8
-        description: "8 bytes, meaning unknown."
+        description: "8 bytes of extended status whose layout depends on the device class in gk; see TransitionExtra."
     example: "B800001801086C020000000000000000"
-    example_notes: "92 % open, target closed, travel time 24, status 0x026C: driving, driving towards closed, light barrier and option relay set, learned."
+    example_notes: "92 % open, target closed, 24 s of travel left, device class 0x0108 (not named in ActorClass), status 0x026C: driving, driving towards closed, light barrier and option relay set, learned."
+  ActorClass:
+    description: >
+      Device classes seen in Transition.gk, as named by the vendor app. The
+      list is incomplete: 0x0108, the only value in the SDKs' example frames,
+      is not in it. Handle an unlisted value as an ordinary door; never reject
+      the reply.
+    values:
+      "0x011A": "VersaMatic, articulated arm, single"
+      "0x011B": "VersaMatic, articulated arm, double"
+      "0x011E": "VersaMatic, slide rail, single"
+      "0x011F": "VersaMatic, slide rail, double"
+      "0x0401": "FES 1 radio socket"
+      "0x0402": "FES 1-1 radio socket"
+      "0x0604": "SmartKey door lock"
+      "0x0701": "PortaMatic door operator"
+      "0x0902": "ESE receiver"
+      "0x0905": "HET-S receiver"
+      "0x0908": "HET-E1 receiver"
+      "0x0909": "HET-E2 receiver"
+      "0x090D": "HET-E2 SL receiver"
+      "0xFC00-0xFFFF": "Class unknown; the status word is absent (see Transition)"
+  TransitionExtra:
+    description: >
+      Layout of the eight extra bytes for the device classes where the vendor
+      app reads them. Low confidence: read from the app, never checked against
+      a device. Offsets count from the start of the 16-byte Transition
+      payload.
+    parse_rules:
+      - "SmartKey (0x0604): offset 8 is the lock state: 0 unknown, 1 opened, 2 unlocked, 3-5 locked, 17-21 moving. Offset 10 is the battery: 0 OK, 1 low, 2 empty."
+      - "HET-E1 (0x0908): offset 8 bits 0 and 1 are relays 1 and 2; offset 10 bits 0 and 1 are inputs 1 and 2."
+      - "HET-E2 SL (0x090D): offset 10 bit 1 is pin 1 and bit 0 is pin 3, both inverted (a 0 bit means the pin is high)."
+      - "VersaMatic double (0x011B, 0x011F): offsets 10 and 11 are the positions of the two leaves, 0-200, halved for percent. Which leaf is which is not established."
+      - "PortaMatic (0x0701): offset 9 is the configuration mode: 0 none, 1-3 lock modes, 4-5 stop modes. Offset 10 bits 0 and 1 are inputs 1 and 2."
   TransitionStatus:
     description: "The 16-bit status field of Transition, little-endian, as bits."
     values:
@@ -451,6 +587,39 @@ http_endpoints:
       Placeholder only, to satisfy the schema's access-surface rule. The
       gateway is driven over a raw TCP socket on port 4000 (see
       protocol_details.mcp_frame), not HTTP.
+  - method: "GET"
+    path: "/index.htm"
+    status: "unverified"
+    name: "Wi-Fi settings page"
+    description: >
+      HTML form on port 80 with the gateway's current Wi-Fi settings. The
+      vendor app requests it without any login and reads the network name and
+      passphrase from the value attributes of the Ssid and pw inputs, so the
+      page appears to give the passphrase to anyone who asks. From analysis
+      of the app; not observed on a gateway. Never log the reply.
+  - method: "POST"
+    path: "/index.htm"
+    status: "unverified"
+    name: "Save Wi-Fi settings"
+    description: >
+      Submits the same form to join a Wi-Fi network, again without a login and
+      in clear. From analysis of the vendor app; not replayed.
+    request_body:
+      content_type: "application/x-www-form-urlencoded"
+      fields:
+        - name: "Ssid"
+          type: "string"
+          required: true
+          description: "Network name."
+        - name: "wsec"
+          type: "string"
+          required: true
+          enum: ["WPAAuto"]
+          description: "Security mode; the vendor app only ever sends WPAAuto."
+        - name: "pw"
+          type: "string"
+          required: true
+          description: "Wi-Fi passphrase, in clear."
 
 commands:
   login:
@@ -460,7 +629,7 @@ commands:
       user:
         type: "string"
         required: true
-        description: "Gateway user name (at most 255 bytes)."
+        description: "Gateway user name (at most 255 bytes in UTF-8)."
       password:
         type: "string"
         required: true
@@ -469,7 +638,12 @@ commands:
     example_notes: "User 'username', password 'password', tag 3, placeholder gateway MAC."
     verification: "reported"
   get_groups:
-    description: "List the doors and their ports (JMCP GET_GROUPS)."
+    description: >
+      List the doors and their ports (JMCP GET_GROUPS). For a user other than
+      the admin, the vendor app adds "forUser": <user id>, with the id from
+      the LOGIN reply (halacs writes the key as FORUSER). Follow it with
+      GET_VALUES to learn each group's type and which port to poll; see
+      payload_formats.ValueStore.
     body: "{frame:JMCP 0x06, payload {\"CMD\":\"GET_GROUPS\"}}"
     example_body: "0000000000065410EC000001001D041A2B3C4D067B22434D44223A224745545F47524F555053227DA219"
     example_notes: "Tag 4, invented token 1A2B3C4D."
@@ -477,7 +651,9 @@ commands:
   get_transition:
     description: >
       Read a port's door position and status (HM_GET_TRANSITION). Poll this;
-      the gateway pushes nothing. halacs reports: poll no faster than about
+      the gateway pushes nothing. Poll only the feedback port of each group
+      (payload_formats.ValueStore, slot group id + 16), not every port, and
+      skip a group whose value is 255. halacs reports: poll no faster than about
       every 2 s, or the gateway resets the TCP connection; about 20 % of
       polls return a transient ERROR PORT_ERROR (10) even on ports that give
       feedback, so treat one as a missed reading, not a fault; ports added by
@@ -489,7 +665,7 @@ commands:
         required: true
         min: 0
         max: 255
-        description: "Port id from the groups list."
+        description: "The group's feedback port from the value store; 255 there means none."
     example_body: "0000000000065410EC000001000A051A2B3C4D70004D02"
     example_notes: "Port 0, tag 5."
     verification: "reported"
@@ -519,7 +695,7 @@ commands:
       a deliberate action with the door in view; see device.safety_advisory.
     verification: "reported"
   logout:
-    description: "End the session. The gateway sends no reply (halacs). Send it before closing the connection, or the session lingers for about 30 minutes and is drained at the next LOGIN."
+    description: "End the session. The gateway sends no reply (halacs). Send it before closing the connection, or the session lingers (about 30 minutes on firmware EE001425-14) and is drained at the next LOGIN."
     body: "{frame:LOGOUT 0x11}"
     example_body: "0000000000065410EC0000010009081A2B3C4D11F096"
     verification: "reported"
@@ -540,7 +716,12 @@ evidence:
     The frame layout and both checksum rules reproduce all 30
     frames in halacs's tests (checked by a script; none is copied here).
     Hörmann's quick guide (TR20N001-B, 07.2015) gives the LED behaviour and
-    the radio-teach warning. Status: Hörmann's homee page, a dealer note
+    the radio-teach warning; its operating instructions for the app
+    (TR20N004-B, 07.2016) give the factory reset, the factory login and the
+    user limit. Static analysis of the vendor app (BiSecur 1.4.5) gives the
+    drive-time width, the device classes and their extra bytes, the value
+    store, the user id in the LOGIN reply, the Wi-Fi page and the timing;
+    none of it was run against a gateway. Status: Hörmann's homee page, a dealer note
     (no sales since December 2020), a homee forum thread (in-app notice,
     October 2023) and simon42 forum posts (2025-2026).
   open_questions: >
@@ -550,14 +731,13 @@ evidence:
 
 remaining_unknowns:
   - "No Hörmann source dates the end of support or of the remote relay; 'end of 2023 / beginning of 2024' rests on halacs's README alone."
-  - "What SET_VALUE (0x03) and GET_VALUE (0x04) do, and what the numbered keys of a JMCP GET_VALUES reply mean."
+  - "Whether the value store has 32 slots (halacs) or 64 (the vendor app's limit), and what slots above 31 hold."
   - "JMCP key case: the SDKs send both {\"CMD\":...} and {\"cmd\":...}; whether firmware versions differ is not known."
-  - "Transition fields: the drive_time unit, the gk word and the last eight bytes."
-  - "The LOGIN reply's sender id."
+  - "Transition: the device classes the vendor app does not name (0x0108 among them), the extra bytes TransitionExtra does not list, and bits 4-5 of byte 2. The 14-byte form without a status word has never been captured."
+  - "Whether the Wi-Fi page on port 80 really shows the current passphrase without a login; this is inferred from the vendor app."
   - "Whether the gateway accepts more than one session at a time, and how many stale sessions it holds. The 30-minute token lifetime, the stale-session LOGOUT drain and the rate limits come from halacs's testing of one gateway (firmware EE001425-14) alone."
-  - "The factory-reset procedure; no source found."
   - "PORT_ERROR on ADD_PORT ports, for both SET_STATE and HM_GET_TRANSITION, rests on halacs's testing with one ProMatic 3 operator; whether other operators give feedback on such ports is not established, and neither is the cause of the transient PORT_ERROR on about 20 % of polls."
-  - "Whether the gateway checks the discovery probe's target attribute: halacs sends target=\"Gateway\", bisdk and pysecur3 send target=\"LogicBox\"."
+  - "Whether the gateway checks the discovery probe's target attribute: halacs sends target=\"Gateway\", bisdk, pysecur3 and the vendor app send target=\"LogicBox\"."
   - "No door button entity is declared. A door is a port from the JMCP GET_GROUPS reply, which is a JSON array of groups each holding a ports array, while `instances` needs a reply object keyed by child id; a button bound to send_impulse could not supply its port. A client that offers the impulse builds the per-port control itself, behind the safety advisory."
   - "The command vocabulary has no envelope for a hex-ASCII frame with two checksums, so `body` describes the frame and protocol_handler names the encoder."
 

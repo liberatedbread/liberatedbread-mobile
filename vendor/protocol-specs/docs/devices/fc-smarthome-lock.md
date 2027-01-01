@@ -36,6 +36,7 @@ is required, and no generic unlock is exposed. The active implementation's
 | Property | Value |
 |----------|-------|
 | Live-evidence model | L5-class, third-party author-reported |
+| Reported L5 strings | Handshake: model `L5`, firmware `Ver:B2.7.3.64`, protocol `6.5`; cloud model name `L5-WIFI-QINGKE` (too long for the BLE model field) |
 | Manual model | E202Pro, used for app-flow/reset evidence only |
 | Radio | BLE; some models also have vendor Wi-Fi/cloud service |
 | Advertised scan service | `000001fa-0000-1000-8000-00805f9b34fb` |
@@ -71,6 +72,13 @@ unverified.
    heartbeat before it. Accept only result `0` or `0xF1`, install the returned
    session key, and validate model/firmware/wake metadata before other queries.
 
+### If the cloud goes away
+
+Save both values privately while the vendor service is still up. Local BLE needs
+no cloud once they are held, but a new client has no other known source for
+them. A stand-in REST service could not supply the bind identity for BLE,
+because the lock itself checks it; that is an inference, not a tested result.
+
 ### Factory reset
 
 The official app manual says factory settings delete the device and clear
@@ -100,6 +108,13 @@ Both versions end in `0xFE`:
 |---------|-------|--------------|
 | v1 | `0xFC` | `8 + data_length` |
 | v2 | `0xFD` | `9 + data_length`, including trailing inner XOR |
+
+The one L5 tested by the public client's author works with **v1**. Earlier
+v2-only attempts got no reply, but other faults were present at the time, so
+they do not prove that the lock ignores v2. Start with the version saved for
+this lock, else v1. If the identity handshake gets no reply, reconnect and try
+the other version at sequence 1. Learn the version from the start byte of a
+valid reply and save it per lock. Never switch version by re-sending an unlock.
 
 ```text
 byte 0      start (FC/FD)
@@ -221,9 +236,34 @@ Only after identity and read-only checks, while the lock is awake and someone is
 attending the door, may a dedicated client send one intentional unlock and check
 its result/event. **Only result `0` confirms unlock.** Result `0xF1` is accepted
 solely for VERIFY_IDENTITY, not for unlock; every other unlock result is
-unconfirmed/failure and must not be replayed. No generic entity, unattended
+unconfirmed/failure and must not be replayed. The public repository's active
+integration applies the same rule; its older standalone library also accepts
+`0xF1` for unlock, and this spec deliberately does not. No generic entity, unattended
 automation or timed-out replay is allowed. **The stale target form
 `SYSTEM/0x02`, command `0x0E`, data `0x01` must not be sent.**
+
+## Vendor cloud
+
+All of this is reported by the public client and its author, not run here. The
+app and the lock both contact `www.fcsmartlock.com`: the app over HTTPS on 443,
+and the lock over TCP 4067 (from the author's router capture of one L5).
+Blocking the name should stop vendor remote unlock, history upload, app login
+and fetching the owner record. BLE is not known to need it, but no blocking test
+is reported.
+
+| Route (all POST) | Purpose |
+|------------------|---------|
+| `/v2/secure/getSecurityKey` | Negotiate the cloud session key |
+| `/v2/login/loginPassword` | Account login |
+| `/v2/login/loginToken` | Renew a login |
+| `/iot/family/familyList` | Gives the family ID the device list needs |
+| `/v2/device/getDeviceList` | Device records, including `bluetoothKey` and `deviceBindUserId` |
+| `/v2/device/getDevice` | One device record with the same two values |
+
+Login also needs app-install key material, which is deliberately not copied
+here. The cloud session key is separate from the BLE initial and session keys.
+The app bundles one GlobalSign root, while the host chained to DigiCert Global
+Root G2 on 2026-11-11; what the app actually trusts or pins is unknown.
 
 ## Other channels and firmware
 
@@ -251,8 +291,8 @@ fragmentation, noise, glued/corrupt frames, inner length/padding, handshake
 response fields, users/history and malformed records, response-sequence and
 pagination rules, and the documentary unlock/stale-opcode boundary.
 
-Still needed: offline bind-identity issuance, other-model key uniqueness and
-dialects, info/battery commands, timestamp/user semantics, reset credential
+Still needed: offline bind-identity issuance, key uniqueness and dialects beyond
+the one reported L5, info/battery commands, timestamp/user semantics, reset credential
 rotation, characteristic fallback behavior, raw TCP/CoAP evidence and firmware.
 
 ## References

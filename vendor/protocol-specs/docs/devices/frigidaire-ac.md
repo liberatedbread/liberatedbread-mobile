@@ -3,7 +3,7 @@
 > **Status**: Research
 > **Protocol**: WiFi (cloud-connected; local setup only)
 > **Manufacturer**: Frigidaire (Electrolux)
-> **Manufacturer Status**: Unsupported (cloud-dependent — if Electrolux shuts down servers, app control is lost)
+> **Manufacturer Status**: Active (cloud-dependent — if Electrolux shuts down servers, app control is lost)
 
 ## Overview
 
@@ -25,16 +25,16 @@ LAN control path was found.
 | Property | Value |
 |----------|-------|
 | Models | FHWW082WCE (8K BTU), FHWW102WCE (10K BTU), FHWW152WCE (15K BTU) |
-| Gallery Models | GHWQ083WC1 (8K BTU, adds ionizer) |
+| Gallery Models | GHWQ083WC1 (8K BTU; no ionizer, per its spec sheet) |
 | Radio | WiFi 802.11 b/g/n (2.4 GHz) |
 | Chipset | TBD |
 | FCC ID | TBD |
 
-### Portable AC (FHPC / FHPH Series)
+### Portable AC (FHPW / FHPH Series)
 
 | Property | Value |
 |----------|-------|
-| Models | FHPC082AC1 (8K BTU), FHPH132AB1 (13K BTU) |
+| Models | FHPW122AC1 ("3-in-1 Connected"), FHPH132AB1 (13K BTU). The FHPC082AC1 (8K BTU) has no Wi-Fi, per its manual |
 | Radio | WiFi 802.11 b/g/n (2.4 GHz) |
 | Chipset | TBD |
 | FCC ID | TBD |
@@ -85,8 +85,8 @@ LAN control path was found.
   mDNS, NSD, `.local`, UPnP, static-IP HTTP API, MQTT LAN broker, or AWS
   Greengrass/local proxy path was found in APK static analysis.
 - **Local provisioning**: Present. The app references appliance SoftAP names
-  beginning with `AJ`, `@E`, `IOT`, `Air_Conditioner`, or `Dehumidifier`,
-  AllJoyn onboarding/enrollment, UDP broadcast on port 3000, and
+  beginning with `AJ`, `@E`, `IOT`, `Air_Conditioner`, `Dehumidifier`, `ELUX`,
+  `AC`, or `DEHUM`, AllJoyn onboarding/enrollment, UDP broadcast on port 3000, and
   `192.168.6.1:3002`.
 - **User discovery path**: Pair the AC in the Frigidaire/Electrolux app, then
   enumerate appliances from the authenticated Electrolux cloud/OCP account.
@@ -191,7 +191,7 @@ Observed cloud/OCP strings include:
 | `set_sleep_on/off` | Enable/disable sleep mode |
 | `set_display_on/off` | Toggle display |
 | `set_clean_air_on/off` | Toggle ionizer (Gallery models only) |
-| `reset_filter` | Reset filter alert after cleaning |
+| `reset_filter` | Reset filter alert after cleaning (what to send is unknown) |
 
 ## Home Assistant Entities
 
