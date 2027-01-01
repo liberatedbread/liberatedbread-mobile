@@ -1149,8 +1149,11 @@ ci_gate_commit() {
 
 # ci_wait_green SHA — wait for ci.yml's run on SHA to finish; die unless it
 # is green. Sets CI_GREEN_URL to the run.
+#
+# The run's own conclusion is not enough: ios-build is continue-on-error, so a
+# run whose iOS job failed still concludes "success". Each job is read too.
 ci_wait_green() {
-  local gate="$1" row id status conclusion url
+  local gate="$1" row id status conclusion url bad
   while true; do
     row="$(gh run list --workflow ci.yml --commit "$gate" --limit 1 \
       --json databaseId,status,conclusion,url \
@@ -1172,6 +1175,12 @@ ci_wait_green() {
       die "CI for $gate concluded '$conclusion': $url" \
         "A failed or cancelled job is a stop, not something to explain in the notes."
     fi
+    bad="$(gh run view "$id" --json jobs \
+      --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name + ": " + .conclusion] | join(", ")')" ||
+      die "gh run view $id failed."
+    [[ -z "$bad" ]] ||
+      die "CI for $gate passed as a run, but not every job did ($bad): $url" \
+        "Fix it, or re-run the job (gh run rerun $id --failed) if the runner was at fault."
     break
   done
   CI_GREEN_URL="$url"

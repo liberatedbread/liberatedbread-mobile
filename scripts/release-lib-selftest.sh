@@ -322,8 +322,15 @@ gh() {
   case "$1 $2" in
     "pr create") echo https://example.invalid/pr/1 ;;
     "run list") printf '7\tcompleted\thttps://ci.example/7\t%s\n' "${GH_CI_CONCLUSION:-success}" ;;
+    "run view") printf '%s\n' "${GH_CI_BAD_JOBS:-}" ;;
   esac
 }
+
+# ios-build is continue-on-error: its failure leaves the run a "success".
+expect "CI gate: a green run with every job green passes" 0 \
+  "$( (ci_wait_green abc >/dev/null 2>&1); echo $?)"
+expect "CI gate: a green run with a failed iOS job stops" 1 \
+  "$( (GH_CI_BAD_JOBS="iOS build: failure" ci_wait_green abc >/dev/null 2>&1); echo $?)"
 
 # git's v:refname sort ranks v0.1.0-rc1 above v0.1.0; latest_tag_version must not.
 git_q tag v0.1.0-rc1 "$RELEASE_SHA"
@@ -510,6 +517,7 @@ opt() { local i; for ((i = 0; i < ${#args[@]}; i++)); do [[ "${args[i]}" == "$1"
 case "$1 $2" in
   "auth status") exit 0 ;;
   "run list") printf '101\tcompleted\thttps://ci.example/101\tsuccess\n' ;;
+  "run view") echo ;;   # no job that failed
   "release view")
     [[ -d "$GH_STATE/rel/$3" ]] || exit 1
     if opt --json >/dev/null; then echo "https://gh.example/releases/$3"; fi ;;
