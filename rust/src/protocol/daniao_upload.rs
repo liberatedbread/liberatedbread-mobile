@@ -569,11 +569,17 @@ pub fn parse_upload_event(notification: &[u8]) -> Option<UploadEvent> {
     }
     let total = notification[1];
     let remaining = notification[2];
-    if total == 0 || remaining != total - 1 {
-        return None; // not the first fragment of a packet
+    if total != 1 || remaining != 0 {
+        // A split packet is only read once the caller has reassembled it;
+        // no fragment on its own carries the whole verdict.
+        return None;
     }
     let dnx = &notification[FRAG_HEADER_LEN..];
-    if dnx[0] != 0xF1 || dnx[1] != 0x01 {
+    if dnx.len() < 20 || dnx[0] != 0xF1 || dnx[1] != 0x01 {
+        return None;
+    }
+    let declared = usize::from(u16::from_be_bytes([dnx[4], dnx[5]]));
+    if declared != 0 && declared != dnx.len() {
         return None;
     }
     let mt = u16::from_be_bytes([dnx[6], dnx[7]]);
@@ -588,19 +594,9 @@ pub fn parse_upload_event(notification: &[u8]) -> Option<UploadEvent> {
     // payload `08 a1 e9 04 10 00` is this same shape from the other side).
     // Unset fields default to 0, like protobuf itself — the live curtain
     // omits i1 entirely on success.
-    //
-    // That default is only readable when the protobuf is actually in hand. A
-    // FRAGMENTED packet whose first notification stops short of DNX offset 20
-    // has not delivered the SimpleMessage at all, and "no fields" there means
-    // "not yet", not "success". Returning None hands the caller nothing rather
-    // than a verdict it invented; the caller reassembles (see
-    // `reassemble_notifications`) or waits.
-    if total > 1 && dnx.len() <= 20 {
-        return None;
-    }
     let mut i1 = 0u64;
     let mut i3 = 0u64;
-    let mut body = if dnx.len() > 20 { &dnx[20..] } else { &[] };
+    let mut body = &dnx[20..];
     while let Some((&tag, rest)) = body.split_first() {
         if tag & 0x07 != 0 {
             break; // not a varint field; nothing past here is ours
@@ -1086,6 +1082,35 @@ services:
         );
     }
 
+    #[test]
+    fn no_first_fragment_of_a_split_reply_supplies_its_verdict() {
+        // i2 is whole in the first fragment, but i1=5 is in the second. The
+        // first must not turn i1's absence into a successful commit.
+        let whole = response(2934, &[0x10, 0x09, 0x08, 0x05]);
+        let frame = &whole[4..];
+        let chunks: Vec<&[u8]> = frame.chunks(22).collect();
+        let total = chunks.len() as u8;
+        assert_eq!(total, 2);
+        let fragments: Vec<Vec<u8>> = chunks
+            .iter()
+            .enumerate()
+            .map(|(i, chunk)| {
+                let mut f = vec![0x27, total, total - 1 - i as u8, 0x00];
+                f.extend_from_slice(chunk);
+                f
+            })
+            .collect();
+        assert_eq!(parse_upload_event(&fragments[0]), None);
+
+        let rebuilt = reassemble_notifications(&fragments);
+        let mut framed = vec![0x27, 1, 0, 0];
+        framed.extend_from_slice(&rebuilt[0]);
+        assert_eq!(
+            parse_upload_event(&framed),
+            Some(UploadEvent::Failed { code: 5 })
+        );
+    }
+
     /// The single-fragment reading the live capture relies on is untouched:
     /// the curtain omits `i1` entirely on success, so an empty body on a
     /// `total == 1` message is still Complete.
@@ -1140,5 +1165,9 @@ services:
         assert_eq!(parse_upload_event(&bad), None);
         // Too short to carry a DNX header at all.
         assert_eq!(parse_upload_event(&[0x01, 1, 0, 0, 0xF0]), None);
+        // The DNX length field does not match the bytes that arrived.
+        let mut truncated = response(2934, &[]);
+        truncated[8..10].copy_from_slice(&40u16.to_be_bytes());
+        assert_eq!(parse_upload_event(&truncated), None);
     }
 }
