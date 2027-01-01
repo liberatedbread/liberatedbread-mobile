@@ -1007,5 +1007,44 @@ void main() {
         expect(trust.isUnreadable('envoy@10.0.0.9'), isFalse);
       },
     );
+
+    test('a host spelled in capitals keeps its policy and refusal', () async {
+      final trust = TlsTrust(CertificatePinStore(InMemorySettingsStore()));
+      late final HttpControlClient client;
+      client = HttpControlClient(
+        trust: trust,
+        httpsClient: MockClient((request) async {
+          // dart:io hands the callback the lowercased URI host, while
+          // discovery recorded "Envoy.local".
+          expect(
+            client.debugEvaluateCertificate(
+              _FakeCert('real'),
+              'envoy.local',
+              443,
+            ),
+            isTrue,
+          );
+          expect(
+            client.debugEvaluateCertificate(
+              _FakeCert('other'),
+              'envoy.local',
+              443,
+            ),
+            isFalse,
+          );
+          throw const HandshakeException('CERTIFICATE_VERIFY_FAILED');
+        }),
+      );
+      await client.useTlsPolicy(
+        host: 'Envoy.local',
+        identity: 'envoy@Envoy.local',
+        policy: TlsPolicy.trustOnFirstUse,
+      );
+
+      final thrown = await client
+          .send('Envoy.local', 443, secure)
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect(thrown, isA<ControlCertificateChangedException>());
+    });
   });
 }

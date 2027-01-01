@@ -116,8 +116,9 @@ class HttpControlClient {
     // and the increment below, leaving the host with no policy at all and the
     // blanket-trust fallback deciding. That is the opposite of what a spec
     // asking to be pinned wants from a transient storage failure.
-    _policies[host] = (identity: identity, policy: policy);
-    _registrations.update(host, (n) => n + 1, ifAbsent: () => 1);
+    final key = _hostKey(host);
+    _policies[key] = (identity: identity, policy: policy);
+    _registrations.update(key, (n) => n + 1, ifAbsent: () => 1);
   }
 
   /// Forget everything remembered about [host].
@@ -128,15 +129,21 @@ class HttpControlClient {
   /// because a host in it is one whose certificate the fallback rule accepts
   /// without looking, forever, on the strength of one https request made once.
   void forgetHost(String host) {
-    final remaining = (_registrations[host] ?? 0) - 1;
+    final key = _hostKey(host);
+    final remaining = (_registrations[key] ?? 0) - 1;
     if (remaining > 0) {
-      _registrations[host] = remaining;
+      _registrations[key] = remaining;
       return;
     }
-    _registrations.remove(host);
-    _policies.remove(host);
-    _trustedHosts.remove(host);
+    _registrations.remove(key);
+    _policies.remove(key);
+    _trustedHosts.remove(key);
   }
+
+  /// The key the per-host TLS tables use. [Uri] lowercases a host while
+  /// discovery records whatever the device advertised, so both sides have to
+  /// agree on one casing.
+  static String _hostKey(String host) => host.toLowerCase();
 
   /// The TLS client, built on first https use so a plain-http app never pays
   /// for it. Trust is per-host, granted the moment a request names the host.
@@ -159,10 +166,11 @@ class HttpControlClient {
       _evaluateCertificate(cert, host, port);
 
   bool _evaluateCertificate(X509Certificate cert, String host, int port) {
+    final key = _hostKey(host);
     bool byHost(X509Certificate _, String host, int _) =>
-        _trustedHosts.contains(host);
+        _trustedHosts.contains(_hostKey(host));
     final trust = _trust;
-    final registered = _policies[host];
+    final registered = _policies[key];
     if (trust == null || registered == null) return byHost(cert, host, port);
     return trust.evaluator(
       identity: registered.identity,
@@ -225,7 +233,7 @@ class HttpControlClient {
   /// taking the first-contact branch.
   Future<void> _rereadUnreadablePin(String host) async {
     final trust = _trust;
-    final registered = _policies[host];
+    final registered = _policies[_hostKey(host)];
     if (trust == null || registered == null || registered.policy == null) {
       return;
     }
@@ -275,7 +283,7 @@ class HttpControlClient {
     final http.Client client;
     if (secure) {
       await _rereadUnreadablePin(host);
-      _trustedHosts.add(host);
+      _trustedHosts.add(_hostKey(host));
       client = _httpsClient;
     } else {
       client = _http;
