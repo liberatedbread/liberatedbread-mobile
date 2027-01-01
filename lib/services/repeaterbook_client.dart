@@ -14,6 +14,7 @@ import '../core/geo.dart';
 import '../core/log.dart';
 import '../models/radio_channel.dart';
 import '../models/suggested_channel.dart';
+import 'bounded_http.dart';
 import 'repeater_source.dart';
 
 /// What checking a token found out.
@@ -42,6 +43,10 @@ enum TokenCheck {
 
   /// Could not reach RepeaterBook to ask.
   unreachable,
+}
+
+class _VerifyTooLarge implements Exception {
+  const _VerifyTooLarge();
 }
 
 /// Amateur repeaters from RepeaterBook.com.
@@ -110,23 +115,36 @@ class RepeaterBookClient implements RepeaterSource {
   Future<TokenCheck> verifyToken(String token) async {
     final trimmed = token.trim();
     if (trimmed.isEmpty) return TokenCheck.missing;
+    Log.registerSecret(trimmed);
 
     // Rhode Island: the smallest state, so the smallest answer to a token
     // check that must actually exercise the endpoint.
     final uri = Uri.https(host, exportPath, {'state_id': '44'});
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: abort.future,
+    )..followRedirects = false;
+    request.headers.addAll({
+      'X-RB-App-Token': trimmed,
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+    });
     http.Response response;
     try {
-      response = await _client
-          .get(
-            uri,
-            headers: {
-              'X-RB-App-Token': trimmed,
-              'User-Agent': userAgent,
-              'Accept': 'application/json',
-            },
-          )
-          .timeout(timeout);
+      response = await sendBounded(
+        _client,
+        request,
+        abort,
+        timeout: timeout,
+        maxBytes: maxJsonBytes,
+        tooLarge: () => const _VerifyTooLarge(),
+        timedOut: () => TimeoutException('token check timed out'),
+      );
     } on TimeoutException {
+      return TokenCheck.unreachable;
+    } on _VerifyTooLarge {
       return TokenCheck.unreachable;
     } on http.ClientException {
       return TokenCheck.unreachable;
@@ -180,6 +198,7 @@ class RepeaterBookClient implements RepeaterSource {
         'settings — it takes a minute.',
       );
     }
+    Log.registerSecret(token);
 
     final stateId = await _resolveStateId(stateCode);
     if (stateId == null || stateId.isEmpty) {

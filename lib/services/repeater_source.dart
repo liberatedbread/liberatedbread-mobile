@@ -13,6 +13,7 @@ import '../core/error_text.dart';
 import '../core/geo.dart';
 import '../models/radio_channel.dart';
 import '../models/suggested_channel.dart';
+import 'bounded_http.dart';
 
 /// One repeater as a directory describes it: a channel, and where it is.
 ///
@@ -197,6 +198,13 @@ abstract class RepeaterSource {
 
 /// What every directory client shares: saying what went wrong, and a GET
 /// that turns each way it can fail into something the results screen shows.
+/// Largest JSON answer a directory may send for one state.
+const int maxJsonBytes = 16 * 1024 * 1024;
+
+class _ResponseTooLarge implements Exception {
+  const _ResponseTooLarge();
+}
+
 extension RepeaterSourceFetch on RepeaterSource {
   /// A failure of this source, ready to throw.
   RepeaterSourceException failure(SourceFailureKind kind, String message) =>
@@ -220,9 +228,29 @@ extension RepeaterSourceFetch on RepeaterSource {
     required Duration timeout,
     String Function(http.Response response)? refused,
   }) async {
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: abort.future,
+    )..followRedirects = false;
+    request.headers.addAll(headers);
     http.Response response;
     try {
-      response = await client.get(uri, headers: headers).timeout(timeout);
+      response = await sendBounded(
+        client,
+        request,
+        abort,
+        timeout: timeout,
+        maxBytes: maxJsonBytes,
+        tooLarge: () => const _ResponseTooLarge(),
+        timedOut: () => TimeoutException('$displayName did not answer in time'),
+      );
+    } on _ResponseTooLarge {
+      throw failure(
+        SourceFailureKind.network,
+        '$displayName sent more data than this app accepts.',
+      );
     } on TimeoutException {
       throw failure(
         SourceFailureKind.network,

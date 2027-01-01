@@ -203,13 +203,11 @@ void main() {
         secure: {RepeaterBookTokenNotifier.key: 'rbuapp_saved'},
       );
       expect(find.text('Saved'), findsOneWidget);
-      expect(
-        tester
-            .widget<TextField>(find.widgetWithText(TextField, 'rbuapp_saved'))
-            .controller
-            ?.text,
-        'rbuapp_saved',
+      final field = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'rbuapp_saved'),
       );
+      expect(field.controller?.text, 'rbuapp_saved');
+      expect(field.obscureText, isTrue);
     });
 
     testWidgets('an empty field is refused before any request', (tester) async {

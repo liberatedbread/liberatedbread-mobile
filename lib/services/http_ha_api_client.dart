@@ -197,7 +197,7 @@ class HttpHaApiClient implements HaApiClient {
       method,
       url,
       abortTrigger: abort.future,
-    );
+    )..followRedirects = false;
     if (headers != null) request.headers.addAll(headers);
     if (body != null) request.body = body;
     try {

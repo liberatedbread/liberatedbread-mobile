@@ -121,6 +121,20 @@ void main() {
       },
     );
 
+    test('a redirect from the directory is not followed', () async {
+      bool? follows;
+      final client = _client(
+        MockClient((request) async {
+          follows = request.followRedirects;
+          return http.Response('{"results": []}', 200);
+        }),
+      );
+
+      await client.fetchByState('CT');
+
+      expect(follows, isFalse);
+    });
+
     test('a state with no known FIPS code fails clearly', () async {
       final failure = await _failureFrom(
         () => _client(

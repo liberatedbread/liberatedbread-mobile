@@ -94,18 +94,30 @@ void main() {
     );
   });
 
-  test('exportFile writes the JSON under a secret_exports directory', () async {
-    final exported = await export.exportFile();
+  test(
+    'exportFile writes the JSON in a private secret_exports directory',
+    () async {
+      final exported = await export.exportFile();
 
-    expect(await exported.file.exists(), isTrue);
-    expect(exported.file.path, contains('secret_exports'));
-    expect(exported.displayName, startsWith('liberated-bread-secrets-'));
-    expect(exported.displayName, endsWith('.json'));
+      expect(await exported.file.exists(), isTrue);
+      expect(
+        exported.file.parent.path,
+        startsWith('${temp.path}/secret_exports-'),
+      );
+      expect(exported.displayName, startsWith('liberated-bread-secrets-'));
+      expect(exported.displayName, endsWith('.json'));
 
-    final decoded =
-        jsonDecode(await exported.file.readAsString()) as Map<String, dynamic>;
-    expect((decoded['secrets'] as Map), isNotEmpty);
-  });
+      final decoded =
+          jsonDecode(await exported.file.readAsString())
+              as Map<String, dynamic>;
+      expect((decoded['secrets'] as Map), isNotEmpty);
+      if (!Platform.isWindows) {
+        // Owner-only: no other user can list it or read the clear-text export.
+        final stat = await exported.file.parent.stat();
+        expect(stat.mode & 0x1FF, 0x1C0, reason: 'expected mode 0700');
+      }
+    },
+  );
 
   test(
     'each export sweeps the last, so one clear-text file exists at a time',
@@ -117,9 +129,24 @@ void main() {
       expect(await first.file.exists(), isFalse);
       expect(await second.file.exists(), isTrue);
 
-      final dir = Directory('${temp.path}/secret_exports');
+      final dir = second.file.parent;
       final files = await dir.list().where((e) => e is File).toList();
       expect(files, hasLength(1));
+    },
+  );
+
+  test(
+    'a leftover export directory from a crash is swept on the next one',
+    () async {
+      final stale = await Directory('${temp.path}/secret_exports').create();
+      final staleFile = File('${stale.path}/old.json')
+        ..writeAsStringSync('{"secrets":{"ha_config":"old"}}');
+
+      final exported = await export.exportFile();
+
+      expect(await staleFile.exists(), isFalse);
+      expect(await stale.exists(), isFalse);
+      expect(await exported.file.exists(), isTrue);
     },
   );
 

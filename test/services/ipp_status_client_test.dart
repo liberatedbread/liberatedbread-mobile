@@ -49,6 +49,38 @@ void main() {
     expect(seen.single.body, [1, 2, 3]);
   });
 
+  test('a redirect is not followed', () async {
+    var elsewhereHits = 0;
+    final elsewhere = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => elsewhere.close(force: true));
+    elsewhere.listen((request) async {
+      elsewhereHits++;
+      await request.drain<void>();
+      await request.response.close();
+    });
+    await server.close(force: true);
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response
+        ..statusCode = HttpStatus.found
+        ..headers.set(
+          'location',
+          'http://127.0.0.1:${elsewhere.port}/elsewhere',
+        );
+      await request.response.close();
+    });
+
+    final result = await const IppStatusClient().fetch(
+      host: '127.0.0.1',
+      port: server.port,
+      resourcePath: 'ipp/print',
+      body: Uint8List.fromList([1, 2, 3]),
+    );
+    expect(result, isA<IppFetchFailed>());
+    expect(elsewhereHits, 0);
+  });
+
   test('a printer that insists on TLS says so', () async {
     status = HttpStatus.upgradeRequired;
     final result = await const IppStatusClient().fetch(

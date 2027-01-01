@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/geo.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/radio_channel.dart';
 import 'package:liberated_bread_mobile/models/suggested_channel.dart';
 import 'package:liberated_bread_mobile/providers/radio_source_settings_provider.dart';
@@ -232,6 +233,24 @@ void main() {
         await _container(secure: secure).read(repeaterBookTokenProvider.future),
         isNull,
       );
+    });
+
+    test('the saved token is redacted from the log', () async {
+      const token = 'rbuapp_private_token';
+      final container = _container();
+      await container.read(repeaterBookTokenProvider.future);
+      await container.read(repeaterBookTokenProvider.notifier).setToken(token);
+      Log.reset();
+      final records = Log.captureRecords();
+      addTearDown(() {
+        Log.clearSecrets();
+        Log.reset();
+      });
+
+      Log.app.info('failed with $token');
+
+      expect(records.single.format(), isNot(contains(token)));
+      expect(records.single.format(), contains(redactedText));
     });
   });
 

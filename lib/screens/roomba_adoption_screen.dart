@@ -480,7 +480,9 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
       const SizedBox(height: 12),
       TextField(
         controller: _passwordController,
+        obscureText: true,
         autocorrect: false,
+        enableSuggestions: false,
         decoration: const InputDecoration(
           labelText: 'Password',
           border: OutlineInputBorder(),

@@ -173,7 +173,7 @@ class Rest980Client {
       'GET',
       uri,
       abortTrigger: abort.future,
-    );
+    )..followRedirects = false;
     try {
       return await sendBounded(
         _client,

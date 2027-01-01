@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../core/log.dart';
+import '../core/private_directory.dart';
 import 'plan_export_service.dart' show ExportedFile;
 import 'settings_store.dart';
 import 'spec_pack_service.dart' show CacheDirResolver;
@@ -119,11 +120,18 @@ class SecretsExport {
     });
   }
 
-  /// Writes the JSON to a file in the cache dir, ready for the share sheet.
+  /// This instance's private export directory, created on first use.
+  Directory? _privateDir;
+
+  /// Writes the JSON to a private directory in the cache dir, ready for the
+  /// share sheet.
   ///
-  /// The directory is swept first, so at most one export file — containing
-  /// passwords in clear text — ever sits on disk, and [clearExports] removes it
-  /// once the screen that made it is gone.
+  /// The directory is private (owner-only on POSIX) and swept first, so at
+  /// most one export file — containing passwords in clear
+  /// text — ever sits on disk, and [clearExports] removes it once the screen
+  /// that made it is gone. It must not be a fixed name under the shared
+  /// system temp directory: on Linux another user could read it, pre-create
+  /// it, or symlink it before this app did.
   Future<ExportedFile> exportFile() async {
     final dir = await _exportDir();
     await _sweep(dir);
@@ -137,11 +145,14 @@ class SecretsExport {
     return ExportedFile(file: file, displayName: name);
   }
 
-  /// Delete every export file written so far. Called when the export screen is
-  /// dismissed: the clear-text file has no business outliving the screen.
+  /// Delete every export directory written so far, including one a crash
+  /// left behind. Called when the export screen is dismissed: the clear-text
+  /// file has no business outliving the screen.
   Future<void> clearExports() async {
+    _privateDir = null;
     try {
-      await _sweep(await _exportDir());
+      final base = await _resolveDir();
+      await _removeExportDirs(base);
     } catch (e) {
       // Best effort — a file the OS already reclaimed is the goal anyway.
       Log.app.warning('could not clear secret export files: $e');
@@ -149,8 +160,32 @@ class SecretsExport {
   }
 
   Future<Directory> _exportDir() async {
+    final held = _privateDir;
+    if (held != null) return held;
     final base = await _resolveDir();
-    return Directory('${base.path}/secret_exports');
+    await base.create(recursive: true);
+    await _removeExportDirs(base);
+    final dir = await base.createTemp('secret_exports-');
+    await restrictDirectory(dir);
+    return _privateDir = dir;
+  }
+
+  Future<void> _removeExportDirs(Directory base) async {
+    if (!await base.exists()) return;
+    await for (final entity in base.list(followLinks: false)) {
+      if (entity is! Directory) continue;
+      final name = entity.uri.pathSegments.lastWhere(
+        (segment) => segment.isNotEmpty,
+        orElse: () => '',
+      );
+      if (name == 'secret_exports' || name.startsWith('secret_exports-')) {
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {
+          // Best effort; the next pass tries again.
+        }
+      }
+    }
   }
 
   Future<void> _sweep(Directory dir) async {
@@ -158,7 +193,7 @@ class SecretsExport {
       await dir.create(recursive: true);
       return;
     }
-    await for (final entity in dir.list()) {
+    await for (final entity in dir.list(followLinks: false)) {
       if (entity is File) await entity.delete();
     }
   }

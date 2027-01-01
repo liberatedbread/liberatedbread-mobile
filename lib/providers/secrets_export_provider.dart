@@ -8,13 +8,14 @@ import 'settings_store_provider.dart';
 
 /// Builds a [SecretsExport] over the keychain-backed settings store.
 ///
-/// The export file goes in the temporary directory on purpose: it holds
-/// passwords in clear text, so it belongs where the OS treats it as
-/// disposable, and [SecretsExport.clearExports] removes it when the screen
-/// that made it closes.
+/// The export file goes in the app's cache directory, inside a private
+/// directory of its own: it holds passwords in clear text, so it belongs
+/// where the OS treats it as disposable and where no other user can read it.
+/// [SecretsExport.clearExports] removes it when the screen that made it
+/// closes.
 final secretsExportProvider = Provider<SecretsExport>(
   (ref) => SecretsExport(
     ref.watch(settingsStoreProvider),
-    dirResolver: getTemporaryDirectory,
+    dirResolver: getApplicationCacheDirectory,
   ),
 );

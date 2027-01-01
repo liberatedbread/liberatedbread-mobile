@@ -240,6 +240,7 @@ class _RadioSourceSettingsScreenState
             border: OutlineInputBorder(),
             hintText: 'rbuapp_…',
           ),
+          obscureText: true,
           autocorrect: false,
           enableSuggestions: false,
           onChanged: (_) => setState(() => _lastCheck = null),

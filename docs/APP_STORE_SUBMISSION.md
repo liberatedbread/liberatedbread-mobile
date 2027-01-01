@@ -419,7 +419,28 @@ maker's device, and the published algorithm each one is:
 | Wyze local light API | `rust/src/protocol/wyze_mesh.rs` | AES-128-CBC (SP 800-38A). Only the bytes that fill the last block are Wyze's own (always 0x05) | yes |
 | Easee | `rust/src/protocol/ble_session/easee.rs` | EC-JPAKE (RFC 8236) on P-256, SHA-256 and AES-256-GCM (SP 800-38D) | yes |
 | Orbit B-hyve | `rust/src/protocol/ble_session/bhyve.rs` | AES-128 in counter mode (SP 800-38A) | yes |
+| Rabbit Air (LAN UDP and BLE) | `rust/src/protocol/rabbit_air.rs`, `rust/src/protocol/rabbit_air_ble.rs` | AES-128-CBC with PKCS#7 padding (SP 800-38A) under the device's 16-byte user key, with a fresh random 16-byte IV per message carried after the ciphertext | yes |
+| Wemo SoftAP setup | `rust/src/protocol/wemo_setup.rs` | MD5 (RFC 1321) over the device key material and salt to derive the 16-byte key, then AES-128-CBC with PKCS#7 padding (SP 800-38A), transcribed from the spec's public test vectors | yes |
+| Philips air purifier (encrypted CoAP) | `rust/src/protocol/philips_air.rs` | MD5 (RFC 1321) over the shared secret and counter to derive the key/IV, AES-128-CBC with PKCS#7 (SP 800-38A), and a SHA-256 (FIPS 180-4) trailer | yes |
+| Tuya LAN control and discovery | `rust/src/protocol/tuya_control.rs`, `rust/src/protocol/tuya.rs` | AES-128-ECB with PKCS#7 padding (FIPS 197, SP 800-38A); the discovery broadcast key is MD5("yGAdlopoPVldABfn"), the fixed key published in every open Tuya client | yes |
+| Mattel MPID (Fisher-Price Lumalou) | `rust/src/protocol/mattel_mpid.rs` | ECDH on P-256 (NIST SP 800-56A), a 100-round AES-128-CTR stretch of the shared X coordinate (SP 800-38A), and AES-128-CTR per frame | yes |
+| Apple AirPort ACP | `rust/src/protocol/apple_acp.rs` | SRP-6a with SHA-1 (RFC 5054's 1536-bit group), PBKDF2-HMAC-SHA1 (RFC 8018), and AES-128-CTR (SP 800-38A) | yes |
+| IKEA TRÅDFRI gateway (CoAP/DTLS) | `rust/src/protocol/dtls_psk.rs` | DTLS 1.2 with a pre-shared key, TLS_PSK_WITH_AES_128_CCM_8 (RFC 6347, RFC 4279, RFC 6655), SHA-256 and HMAC-SHA-256 (FIPS 180-4, RFC 2104) | yes |
+| Android TV remote | `rust/src/protocol/android_tv.rs` | RSA-2048 self-signed certificate signed with SHA-256 and PKCS#1 v1.5 (RFC 8017), used as a TLS client certificate; TLS itself is Dart's BoringSSL | yes |
+| Enphase Envoy (XBee BLE) | `rust/src/protocol/enphase.rs` | SRP-6a with SHA-256 (RFC 5054's 1024-bit group) and AES-256-CTR (SP 800-38A) | yes |
+| PAX vape | `rust/src/protocol/pax.rs` | AES-128-ECB key derivation and AES-128-OFB stream (FIPS 197, SP 800-38A) | yes |
+| eufyMake cloud sign-in and E1 frames | `rust/src/api/eufy_api.rs`, `rust/src/protocol/eufy_frame.rs` | ECDH on P-256 (NIST SP 800-56A) to seal the account password with AES-256-CBC/PKCS#7 (SP 800-38A); E1 frames are AES-256-CBC/PKCS#7 under the printer key with the spec's fixed IV | yes |
+| Spec-declared static-key commands (`static_ecb`: ideal-led, magic-display, shining-glasses, shining-mask) | `rust/src/protocol/static_ecb.rs` | AES-128-ECB (FIPS 197, SP 800-38A) under a static key published in the device spec; the same primitive as the Magic Display row, in the generic spec-driven encoder | yes |
+| Dyson local MQTT credential derivation | `rust/src/api/device_api.rs` | SHA-512 (FIPS 180-4), base64-encoded, as the spec's `derivation: base64_sha512` states | yes |
+| Roku ECP2 session | `lib/services/ecp2_control_service.dart` | SHA-1 (FIPS 180-4) challenge-response over the challenge and the published client id, base64-encoded | yes |
 | GE Cync (Telink mesh) | `rust/src/protocol/ble_session/telink.rs` | AES-128 underneath, with Telink's own sign-in, key derivation and packet sealing | **no**: `rust/src/protocol/ble_session/mod.rs` compiles it out with `#[cfg(not(target_os = "ios"))]`, so it is no part of this answer |
+
+Checksums and digests used for framing or integrity (CRC-8, CRC-32,
+Adler-32, XOR check bytes, and the SHA-256 digests of image uploads) are not
+ciphers and add no key or confidentiality scheme. The certificate pins in
+`lib/services/tls_trust.dart` and `lib/services/hub_http_client.dart` are
+SHA-256 digests of the peer certificate (FIPS 180-4), not an encryption
+scheme of their own.
 
 Review every new entry in `rust/Cargo.toml`, and every new protocol module
 that hides or seals bytes, against this table, and add a row naming the
@@ -450,7 +471,8 @@ Nothing checks this at upload, so look at the territory list each time.
 ### The answers
 
 When prompted: **Yes**, uses encryption → **standard
-algorithms (AES-128)** → **qualifies for exemption** under EAR **740.17(b)(1)**
+algorithms** (AES-128/256, RSA-2048, ECDH P-256, SRP-6a, SHA-1/SHA-2, MD5,
+PBKDF2, HMAC) → **qualifies for exemption** under EAR **740.17(b)(1)**
 (mass-market,
 self-classification; no CCATS/compliance code). Apple asks for documentation, and
 issues a code that must go in `Info.plist` as
@@ -847,8 +869,9 @@ CHANGELOG section; rewrite it by hand
 > EAR 740.17(b)(1).
 > - Manufacturer: Holden Karau
 > - Product: Liberated Bread (iOS app, bundle id ca.pigscanfly.liberatedbread)
-> - Item: mass-market mobile app using standard published encryption (AES-128)
->   for local device interoperability. ECCN 5D992.c.
+> - Item: mass-market mobile app using standard published encryption (AES,
+>   RSA, ECDH, SRP-6a, SHA-1/SHA-2, MD5, PBKDF2, HMAC) for local device
+>   interoperability. ECCN 5D992.c.
 > - Availability: Apple App Store.
 > (Adjust to the current BIS reporting format/spreadsheet before sending.)
 

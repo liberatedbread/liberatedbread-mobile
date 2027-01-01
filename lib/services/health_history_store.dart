@@ -61,7 +61,11 @@ class HealthHistoryStore {
       );
     } on Object catch (e) {
       // A record this build cannot read is not worth failing the panel for.
-      Log.app.warning('ignoring unreadable saved health history', error: e);
+      // FormatException.toString() quotes a window of the stored JSON, which
+      // is health data: log only its type, never the value.
+      Log.app.warning(
+        'ignoring unreadable saved health history (${errorType(e)})',
+      );
       return const HealthHistory();
     }
   }
