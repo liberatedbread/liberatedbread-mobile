@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/surface.dart';
 
 const _spec = ImageUploadDto(
   handler: 'daniao_ddp',
@@ -187,6 +188,25 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     _prefs = await SharedPreferences.getInstance();
+  });
+
+  testWidgets('the save dialog scrolls at accessibility text sizes', (
+    tester,
+  ) async {
+    useSurface(tester, const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec();
+    await tester.pumpWidget(_editor(ble: ble, codec: codec));
+    await _twoFrames(tester);
+
+    await _scrollAndTap(tester, find.text('Save to device'));
+    await _pumpFor(tester, const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('stored-animation-note')), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
   });
 
   group('R-114: the loop upload releases its notify subscription', () {

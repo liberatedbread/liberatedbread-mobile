@@ -2890,7 +2890,8 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
               Builder(
                 builder: (context) {
                   final bounds = frameIntervalBoundsMs(_spec);
-                  return Row(
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Frame every ${_intervalMs}ms',
@@ -2898,17 +2899,15 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
-                      Expanded(
-                        child: Slider(
-                          value: _intervalMs.toDouble(),
-                          min: bounds.min.toDouble(),
-                          max: bounds.max.toDouble(),
-                          // The default read the thumb's position as a
-                          // percentage, which is not a frame rate.
-                          semanticFormatterCallback: (v) =>
-                              'Frame every ${v.round()} milliseconds',
-                          onChanged: (v) => _setIntervalMs(v.round()),
-                        ),
+                      Slider(
+                        value: _intervalMs.toDouble(),
+                        min: bounds.min.toDouble(),
+                        max: bounds.max.toDouble(),
+                        // The default read the thumb's position as a
+                        // percentage, which is not a frame rate.
+                        semanticFormatterCallback: (v) =>
+                            'Frame every ${v.round()} milliseconds',
+                        onChanged: (v) => _setIntervalMs(v.round()),
                       ),
                     ],
                   );
@@ -3348,6 +3347,7 @@ class _StoredSaveDialogState extends State<_StoredSaveDialog> {
     final canAnimate = widget.frameCount > 1;
     final showScroll = _kind != _StoredKind.animation;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Save to device'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
