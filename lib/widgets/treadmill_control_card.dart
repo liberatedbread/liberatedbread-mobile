@@ -209,9 +209,7 @@ _resolve(
         'start_or_resume',
         'start_prepared',
         'start',
-        // Nothing for UREVO: its start wants a workout mode nobody has
-        // recovered, and a guess must not move a belt. Its resume is a button
-        // of the spec's own.
+        'ur_training_prepared',
       ]);
   var pause =
       verbFromEntity(EntityKeyIndex.pauseSlot) ??
@@ -259,8 +257,8 @@ _resolve(
           'set_speed',
           'set_target_speed',
           'set_speed_and_slope',
-          // Not UREVO's 'ur_set_speed_and_slope': it counts steps of a size
-          // only the pad knows, so a slider over it says nothing true.
+          // Not UREVO's 'ur_set_speed_and_slope': only its entity carries the
+          // 4.0 ceiling that is safe whether the pad is set to km/h or mph.
         ]);
   if (speedEntry != null) {
     // The speed parameter is the entity action's own (when the entity layer

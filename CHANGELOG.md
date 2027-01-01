@@ -364,10 +364,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also recognises the BM69 now. Not yet tried on real hardware.
 - **An OBDLink MX+ is driven over classic Bluetooth**, which is what its maker
   says it has. Not yet tried on real hardware.
-- **A UREVO walking pad no longer gets a Start button or a speed slider the app
-  would have to guess at.** Its start needs a workout mode nobody has worked
-  out, and its speed counts steps of an unknown size. Pause, Resume and Stop
-  are there. Not yet tried on real hardware.
+- **A UREVO walking pad's Start button sends the right command, and its speed
+  slider shows real numbers.** Start used to need a value nobody knew, and the
+  slider ran from 0 to 255. The slider now goes from 1.0 to 4.0 and names no
+  unit, because the pad reads the number in km/h or mph, whichever it is set
+  to. Not yet tried on real hardware.
 - **Sony Bravia remote keys carry the TV's pre-shared key.** Every key press
   went out without it, so a TV that asks for one refused them all, and a press
   that worked was reported as a failure. Not yet tried on real hardware.
