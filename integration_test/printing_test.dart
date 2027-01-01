@@ -678,9 +678,12 @@ void main() {
       await _screenshot(tester, 'niimbot-composer');
       await _scrollToEnabledPrint(tester);
       await tester.tap(find.text('Print'));
+      // Up to 30 s of real time: the whole page goes out row by row through
+      // the emulated radio, and a slow device or emulator can take several
+      // seconds to finish it.
       for (
         var i = 0;
-        i < 60 && find.text('Label sent.').evaluate().isEmpty;
+        i < 300 && find.text('Label sent.').evaluate().isEmpty;
         i++
       ) {
         await tester.runAsync(

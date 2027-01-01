@@ -7,6 +7,12 @@
 // same order the identities are projected; pin it over the real vendored
 // catalogue on the production codec. Requires the host-target Rust library;
 // skipped without it.
+//
+// The sweep matches every named spec through the whole catalogue, so give it
+// room as the catalogue grows rather than the 30-second default.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';

@@ -12,6 +12,8 @@
 // where a field dropped from the identity projection, or an axis that drifted
 // between `match_device_to_spec` and `CatalogueHandle::match_device`, is
 // caught. Requires the host-target Rust library; skipped without it.
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/hex.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
@@ -170,12 +172,26 @@ services: []
       // device that should match it — which is far more matching than any
       // hand-written fixture, and includes the cross-spec collisions (shared
       // platform services, two-letter prefixes) the ranking rules exist for.
+      // Every spec is matched through the handle catalogue, which is the one
+      // the app uses. The by-value catalogue marshals every DTO across FFI on
+      // each call, so it is compared on a spread across the catalogue instead
+      // of all of it: that is O(n^2) and was already minutes at 1,070 specs.
+      final candidates = [
+        for (final entry in handled.specs)
+          if (entry.identity.localNamePrefixes.isNotEmpty ||
+              entry.identity.serviceUuids.isNotEmpty)
+            entry,
+      ];
+      final stride = max(1, candidates.length ~/ 60);
+      final byValueSample = {
+        for (var i = 0; i < candidates.length; i += stride) candidates[i].index,
+      };
       var devicesTried = 0;
+      var byValueTried = 0;
       var dialectsTried = 0;
-      for (final entry in handled.specs) {
+      for (final entry in candidates) {
         final prefix = entry.identity.localNamePrefixes.firstOrNull;
         final uuids = entry.identity.serviceUuids;
-        if (prefix == null && uuids.isEmpty) continue;
         // A name known only as a pattern cannot be made up here, and without it
         // these are not to match.
         final wantsUnknownName =
@@ -205,27 +221,30 @@ services: []
           deviceName: name,
           serviceUuids: uuids,
         );
-        final b = await byValue.matchDevice(
-          deviceName: name,
-          serviceUuids: uuids,
-        );
         String digest(List<SpecMatch> matches) => [
           for (final m in matches)
             '${m.entry.index}/${m.matchedByNamePrefix}/${m.confidence}/'
                 '${m.matchedServiceUuids.join(',')}',
         ].join(' ');
         expect(
-          digest(a),
-          digest(b),
-          reason:
-              'matching "$name" against ${entry.key} differs between the '
-              'handle catalogue and the by-value catalogue',
-        );
-        expect(
           a.any((m) => m.entry.index == entry.index),
           !wantsUnknownName,
           reason: '${entry.key} and its own device',
         );
+        if (byValueSample.contains(entry.index)) {
+          byValueTried++;
+          final b = await byValue.matchDevice(
+            deviceName: name,
+            serviceUuids: uuids,
+          );
+          expect(
+            digest(a),
+            digest(b),
+            reason:
+                'matching "$name" against ${entry.key} differs between the '
+                'handle catalogue and the by-value catalogue',
+          );
+        }
 
         // R-073: and in the dialect the APP actually speaks. Specs write the
         // full 128-bit form; flutter_blue_plus reports the shortest one, so a
@@ -250,8 +269,22 @@ services: []
               '${entry.key} matches its own UUIDs but not the shortened form '
               'the radio reports them in',
         );
+        if (byValueSample.contains(entry.index)) {
+          final byValueDialect = await byValue.matchDevice(
+            deviceName: name,
+            serviceUuids: asRadioReportsThem,
+          );
+          expect(
+            digest(byValueDialect),
+            digest(inRadioDialect),
+            reason:
+                'the by-value catalogue disagrees with the handle catalogue '
+                'on ${entry.key} in the radio dialect',
+          );
+        }
       }
       expect(devicesTried, greaterThan(50));
+      expect(byValueTried, greaterThan(20));
       expect(
         dialectsTried,
         greaterThan(20),
@@ -259,9 +292,6 @@ services: []
             'the radio-dialect check has to actually run on a good share of the '
             'catalogue, or it pins nothing',
       );
-      // Every spec is matched through both catalogues, so this grows with the
-      // catalogue: 331 specs take about 20 s alone and passed the default 30 s
-      // beside a cold Cargo build only some of the time.
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
@@ -273,8 +303,13 @@ services: []
       final catalogue = await codec.loadCatalogue(specs);
       // A spread across the catalogue rather than all of it: building 200 full
       // DTOs is the cost this whole change exists to avoid paying, and the
-      // conversion is the same code for every spec.
-      for (var i = 0; i < catalogue.specs.length; i += 17) {
+      // conversion is the same code for every spec. A fixed number of samples
+      // keeps this bounded as the catalogue grows, instead of a fixed stride
+      // that runs longer on every refresh.
+      final step = max(1, catalogue.specs.length ~/ 24);
+      var compared = 0;
+      for (var i = 0; i < catalogue.specs.length; i += step) {
+        compared++;
         final entry = catalogue.specs[i];
         final viaIndex = await catalogue.specAt(i);
         final viaYaml = await codec.loadDeviceSpec(entry.yaml);
@@ -291,7 +326,9 @@ services: []
           reason: entry.key,
         );
       }
+      expect(compared, greaterThan(10));
     },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 
   group('one spec, two doors', () {

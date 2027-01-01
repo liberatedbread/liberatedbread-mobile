@@ -78,6 +78,7 @@ import 'dart:typed_data' show Uint16List;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart'
     show BluetoothAdapterState, FlutterBluePlus;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
@@ -1649,7 +1650,19 @@ void main() {
     }
     if (find.byType(TermsScreen).evaluate().isNotEmpty) {
       final accept = find.text('I understand and agree');
-      await tester.ensureVisible(accept);
+      // Scrolled to, not just made visible: the gate is a ListView, and on a
+      // short phone the button below its cache extent is not built at all —
+      // ensureVisible on a finder with no element is "Bad state: No element".
+      // Same as test/helpers/app_boot.dart.
+      final terms = find.byType(TermsScreen);
+      await tester.scrollUntilVisible(
+        accept,
+        200,
+        scrollable: find.descendant(
+          of: terms,
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.pump();
       await tester.tap(accept);
       await tester.pump();
