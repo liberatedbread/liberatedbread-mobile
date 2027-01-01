@@ -386,6 +386,10 @@ class EufyCloudService {
         'Could not reach eufyMake for the $what (${e.message}). If you have '
         'already blocked this network from the internet, that block is why.',
       );
+    } on IOException catch (e) {
+      // A failed TLS handshake is not wrapped by package:http.
+      log('could not connect: $e', failed: true);
+      throw EufyCloudException('Could not reach eufyMake for the $what ($e).');
     } on TimeoutException {
       log('got no answer', failed: true);
       throw EufyCloudException(
