@@ -115,6 +115,21 @@ class EntitySensorCard extends ConsumerWidget {
             ref
                 .read(entityPollProvider)
                 .request(deviceId: deviceId, specYaml: specYaml, poll: poll)
+                .then((_) {
+                  // Nothing streams this answer: it waits to be read.
+                  if (entity.canNotify ||
+                      stateChar == null ||
+                      !context.mounted) {
+                    return;
+                  }
+                  ref
+                      .read(
+                        readingRefreshProvider(
+                          readingRefreshKey(deviceId, serviceUuid, stateChar),
+                        ).notifier,
+                      )
+                      .wrote();
+                })
                 .catchError((Object _) {}),
           );
     return EntityValueBuilder(

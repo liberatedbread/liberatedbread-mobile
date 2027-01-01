@@ -50,15 +50,23 @@ class _PrintLabelEntryState extends ConsumerState<PrintLabelEntry> {
   @override
   void didUpdateWidget(PrintLabelEntry old) {
     super.didUpdateWidget(old);
-    if (old.specYaml != widget.specYaml) unawaited(_resolve());
+    if (old.specYaml != widget.specYaml) {
+      // Never offer the previous spec's print surface while the new one
+      // resolves, or after it fails.
+      _raster = null;
+      unawaited(_resolve());
+    }
   }
 
   Future<void> _resolve() async {
+    final yaml = widget.specYaml;
     try {
       final raster = await ref
           .read(specCodecProvider)
-          .rasterPrintForSpec(specYaml: widget.specYaml);
-      if (mounted) setState(() => _raster = raster);
+          .rasterPrintForSpec(specYaml: yaml);
+      if (mounted && yaml == widget.specYaml) {
+        setState(() => _raster = raster);
+      }
     } on Object catch (e) {
       Log.spec.warning('raster print surface failed to resolve', error: e);
     }

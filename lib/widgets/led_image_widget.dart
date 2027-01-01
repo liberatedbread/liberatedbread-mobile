@@ -3348,6 +3348,7 @@ class _StoredSaveDialogState extends State<_StoredSaveDialog> {
     final canAnimate = widget.frameCount > 1;
     final showScroll = _kind != _StoredKind.animation;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Save to device'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

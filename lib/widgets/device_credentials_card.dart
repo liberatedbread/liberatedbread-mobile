@@ -190,6 +190,7 @@ class _CredentialDialogState extends State<_CredentialDialog> {
   Widget build(BuildContext context) {
     final credential = widget.credential;
     return AlertDialog(
+      scrollable: true,
       title: Text(credential.name),
       content: Column(
         mainAxisSize: MainAxisSize.min,

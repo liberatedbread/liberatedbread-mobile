@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -1456,5 +1457,142 @@ void main() {
     tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(30);
     await tester.pumpAndSettle();
     expect(tester.widget<Slider>(find.byType(Slider)).value, 30);
+  });
+
+  testWidgets('an inverted brightness range still draws a usable slider', (
+    tester,
+  ) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Odd Strip',
+      platform: 'light',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _action(
+          'set_brightness',
+          'set_brightness',
+          userParams: const ['brightness'],
+          min: 200,
+          max: 100,
+        ),
+      ],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(entity, codec: FakeSpecCodec(), ble: FakeBleService()),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.min, 100);
+    expect(slider.max, 200);
+  });
+
+  testWidgets('a live colour still lands after the brightness was touched', (
+    tester,
+  ) async {
+    final notify = StreamController<List<int>>.broadcast();
+    addTearDown(notify.close);
+    final entity = EntityDto(
+      options: const [],
+      name: 'Bulb',
+      platform: 'light',
+      stateCharacteristic: _stateChar,
+      canNotify: true,
+      hasFormat: true,
+      brightnessField: 'brightness',
+      colorRedField: 'red',
+      colorGreenField: 'green',
+      colorBlueField: 'blue',
+      onWhenNonzero: false,
+      actions: [
+        _action(
+          'set_brightness',
+          'set_brightness',
+          userParams: const ['brightness'],
+          min: 0,
+          max: 255,
+        ),
+        _action(
+          'set_color',
+          'set_color',
+          userParams: const ['red', 'green', 'blue'],
+        ),
+      ],
+      variants: const [],
+    );
+    final codec = FakeSpecCodec(
+      encoded: Uint8List.fromList([1]),
+      decodedFor: (charUuid, bytes) => [
+        DecodedValueDto(
+          name: 'brightness',
+          valueType: 'uint',
+          display: '${bytes[0]}',
+          uintValue: bytes[0],
+          rawNumber: bytes[0].toDouble(),
+          decodedNumber: bytes[0].toDouble(),
+          decodedText: '${bytes[0]}',
+          decimals: 0,
+        ),
+        DecodedValueDto(
+          name: 'red',
+          valueType: 'uint',
+          display: '${bytes[1]}',
+          uintValue: bytes[1],
+          rawNumber: bytes[1].toDouble(),
+          decodedNumber: bytes[1].toDouble(),
+          decodedText: '${bytes[1]}',
+          decimals: 0,
+        ),
+        DecodedValueDto(
+          name: 'green',
+          valueType: 'uint',
+          display: '${bytes[2]}',
+          uintValue: bytes[2],
+          rawNumber: bytes[2].toDouble(),
+          decodedNumber: bytes[2].toDouble(),
+          decodedText: '${bytes[2]}',
+          decimals: 0,
+        ),
+        DecodedValueDto(
+          name: 'blue',
+          valueType: 'uint',
+          display: '${bytes[3]}',
+          uintValue: bytes[3],
+          rawNumber: bytes[3].toDouble(),
+          decodedNumber: bytes[3].toDouble(),
+          decodedText: '${bytes[3]}',
+          decimals: 0,
+        ),
+      ],
+    );
+    final ble = FakeBleService(
+      readValues: const {
+        _stateChar: [80, 255, 0, 0],
+      },
+      notifyStream: notify.stream,
+    );
+    await tester.pumpWidget(
+      _wrap(entity, codec: codec, ble: ble, stateServiceUuid: 's'),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 80);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(40);
+    await tester.pump();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(40);
+    await tester.pumpAndSettle();
+
+    // The device now reports blue; the untouched colour follows it.
+    notify.add(const [40, 0, 0, 255]);
+    await tester.pumpAndSettle();
+    final selected = tester
+        .widgetList<SwatchButton>(find.byType(SwatchButton))
+        .where((s) => s.selected)
+        .toList();
+    expect(selected.single.color, const Color(0xFF0000FF));
   });
 }

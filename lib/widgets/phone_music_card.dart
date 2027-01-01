@@ -170,7 +170,16 @@ class _PhoneMusicCardState extends ConsumerState<PhoneMusicCard>
   @override
   void didUpdateWidget(PhoneMusicCard old) {
     super.didUpdateWidget(old);
-    if (_on && old.specYaml != widget.specYaml) unawaited(_stop());
+    final retargeted =
+        old.deviceId != widget.deviceId ||
+        old.specYaml != widget.specYaml ||
+        old.target.serviceUuid != widget.target.serviceUuid ||
+        old.target.charUuid != widget.target.charUuid ||
+        old.target.command.name != widget.target.command.name;
+    if (!retargeted) return;
+    if (_on) unawaited(_stop());
+    _error = null;
+    _latest = null;
   }
 
   @override

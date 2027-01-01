@@ -106,6 +106,8 @@ Future<SavedPrinter?> _pickPrinter(BuildContext context, WidgetRef ref) async {
   return showModalBottomSheet<SavedPrinter>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (context) => _PrinterPicker(printers: printers),
   );
 }
@@ -171,9 +173,8 @@ class _PrinterPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ListView(
+        shrinkWrap: true,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),

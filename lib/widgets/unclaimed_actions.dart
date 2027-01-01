@@ -304,9 +304,8 @@ class _ValuedActionState extends State<_ValuedAction> {
     final unit = action.unit;
     String shown(double value) =>
         unit == null ? '${value.round()}' : '${value.round()} $unit';
-    return Row(
+    final slider = Row(
       children: [
-        Text(label, style: text.bodyMedium),
         Expanded(
           child: Slider(
             min: min,
@@ -334,6 +333,14 @@ class _ValuedActionState extends State<_ValuedAction> {
           ),
         ),
         Text(_picked == null ? '—' : shown(_picked!), style: text.bodySmall),
+      ],
+    );
+    // Above the slider: beside it, a long name in large text left no room.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: text.bodyMedium),
+        slider,
       ],
     );
   }

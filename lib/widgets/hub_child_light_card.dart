@@ -76,11 +76,22 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
     if (old.busy && !widget.busy) _dragging = null;
   }
 
-  double get _sliderValue =>
-      (_dragging ?? widget.brightness ?? widget.brightnessMin).clamp(
-        widget.brightnessMin,
-        widget.brightnessMax,
-      );
+  /// A spec may state only one bound, which can lie past the assumed other
+  /// one: put in order, or `clamp` throws.
+  ({double min, double max}) get _brightnessRange {
+    var min = widget.brightnessMin;
+    var max = widget.brightnessMax;
+    if (min > max) (min, max) = (max, min);
+    return (min: min, max: max);
+  }
+
+  double get _sliderValue {
+    final range = _brightnessRange;
+    return (_dragging ?? widget.brightness ?? range.min).clamp(
+      range.min,
+      range.max,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +99,7 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
     final scheme = Theme.of(context).colorScheme;
     final isOn = widget.isOn;
     final onToggle = widget.onToggle;
+    final brightness = _brightnessRange;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -163,8 +175,8 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                 slider: Slider(
                   semanticFormatterCallback: (v) =>
                       '${widget.label} brightness ${v.round()}',
-                  min: widget.brightnessMin,
-                  max: widget.brightnessMax,
+                  min: brightness.min,
+                  max: brightness.max,
                   value: _sliderValue,
                   label: '${_sliderValue.round()}',
                   onChanged: widget.busy

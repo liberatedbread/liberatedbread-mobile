@@ -332,17 +332,29 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
   /// generic path whatever the resolved action declares (Kasa's 1..100),
   /// falling back to the shared undeclared range (group_actions.dart's, so
   /// a group percentage and this slider agree) when the spec states none.
-  double get _brightnessMin => widget.isLifx
-      ? 0
-      : _setBrightness?.min?.toDouble() ?? kUndeclaredBrightnessMin;
-  double get _brightnessMax => widget.isLifx
-      ? 255
-      : _setBrightness?.max?.toDouble() ?? kUndeclaredBrightnessMax;
+  ///
+  /// A spec may state only one bound, which can lie past the assumed other
+  /// one: put in order, or `clamp` throws.
+  ({double min, double max}) get _brightnessRange {
+    if (widget.isLifx) return (min: 0, max: 255);
+    var min = _setBrightness?.min?.toDouble() ?? kUndeclaredBrightnessMin;
+    var max = _setBrightness?.max?.toDouble() ?? kUndeclaredBrightnessMax;
+    if (min > max) (min, max) = (max, min);
+    return (min: min, max: max);
+  }
 
-  double get _colorTemperatureMin =>
-      (_setColorTemperature?.min ?? 1500).toDouble();
-  double get _colorTemperatureMax =>
-      (_setColorTemperature?.max ?? 9000).toDouble();
+  double get _brightnessMin => _brightnessRange.min;
+  double get _brightnessMax => _brightnessRange.max;
+
+  ({double min, double max}) get _colorTemperatureRange {
+    var min = (_setColorTemperature?.min ?? 1500).toDouble();
+    var max = (_setColorTemperature?.max ?? 9000).toDouble();
+    if (min > max) (min, max) = (max, min);
+    return (min: min, max: max);
+  }
+
+  double get _colorTemperatureMin => _colorTemperatureRange.min;
+  double get _colorTemperatureMax => _colorTemperatureRange.max;
   double get _colorTemperatureValue =>
       (_colorTemperature ?? _colorTemperatureMin).clamp(
         _colorTemperatureMin,
