@@ -1317,11 +1317,17 @@ create_local_tag() {
 
 build_and_verify() {
   step "Build and inspect the $PLATFORM_NAME artifact (Step 4)"
-  local built archived
+  local built archived recorded_sum actual_sum
   archived="$(recorded "${PLATFORM_KEY}_ARTIFACT")"
   if [[ -n "$archived" && -f "$archived" && "$(recorded "BUILD_${PLATFORM_KEY}_DONE_SHA")" == "$RELEASE_SHA" ]]; then
     log "Built earlier: $archived (build $(recorded "$BUILD_NUMBER_KEY"))."
     if [[ "${AUTO_SKIP:-0}" == 1 ]] || confirm "Reuse it? (No if the store refused it: a re-upload needs a new build number)" y; then
+      # The record says these bytes passed the signature and content checks.
+      # A resumed run must not upload a file that changed after that.
+      recorded_sum="$(recorded "$ARTIFACT_SHA_KEY")"
+      actual_sum="$(sha256_of "$archived")"
+      [[ -n "$recorded_sum" && "$actual_sum" == "$recorded_sum" ]] ||
+        die "$archived does not match the SHA-256 recorded when it was verified. Do not upload it; answer No to reuse and build it again."
       ARTIFACT="$archived"
       BUILD_NUMBER="$(recorded "$BUILD_NUMBER_KEY")"
       return

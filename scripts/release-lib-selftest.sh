@@ -190,6 +190,34 @@ expect "device_preflight: --skip-device-tests skips without asking" "/abc123/no"
 expect "device_preflight: No at the prompt skips" "/abc123/no" "$(preflight_case false n)"
 expect "device_preflight: Yes runs and marks done" "abc123//yes" "$(preflight_case false y)"
 
+# ── resuming a build: only the bytes that passed verification may be reused ──
+
+reuse_artifact_case() { # reuse_artifact_case CONTENT — build_and_verify's status
+  (
+    local dir="$TMP/reuse-$1" sum
+    mkdir -p "$dir"
+    printf 'original\n' >"$dir/app.aab"
+    sum="$(sha256_of "$dir/app.aab")"
+    RECORD="$dir/record.txt" RELEASE_SHA=abc SHORT_SHA=abc
+    PLATFORM=android PLATFORM_KEY=ANDROID PLATFORM_NAME=Android
+    BUILD_NUMBER_KEY=ANDROID_VERSION_CODE ARTIFACT_SHA_KEY=AAB_SHA256
+    AUTO_SKIP=1
+    record RELEASE_SHA abc
+    record BUILD_ANDROID_DONE_SHA abc
+    record ANDROID_VERSION_CODE 42
+    record ANDROID_ARTIFACT "$dir/app.aab"
+    record AAB_SHA256 "$sum"
+    printf '%s\n' "$1" >"$dir/app.aab"
+    # shellcheck disable=SC2329  # called indirectly on a cache miss
+    platform_verify() { :; }
+    build_and_verify >/dev/null 2>&1
+  )
+}
+expect "build resume: an unchanged artifact can be reused" 0 \
+  "$(reuse_artifact_case original; echo $?)"
+expect "build resume: a changed artifact is refused" 1 \
+  "$(reuse_artifact_case tampered; echo $?)"
+
 # ── require_clean: the generated-bindings hint ───────────────────────────────
 
 # clean_out SETUP — in a throwaway repo holding both generated-binding paths
