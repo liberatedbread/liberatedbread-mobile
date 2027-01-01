@@ -134,6 +134,37 @@ fn manifest_and_spec_files_agree() {
 /// with the 100 ms delay), so a spec refresh that regresses it to the old
 /// opaque prose — the shape nothing can ever execute — fails here instead of
 /// shipping documentation where data was.
+/// The start frame moves a belt, so the bytes are pinned against the real spec
+/// and not a fixture: every workout target is zero and nothing is asked for.
+#[test]
+fn the_vendored_urevo_pad_starts_and_takes_a_speed() {
+    use liberated_bread_core::api::device_api::encode_command;
+
+    let yaml = vendored_yaml("urevo-walking-pad.yaml");
+    let encode = |command: &str, params: HashMap<String, f64>| {
+        encode_command(
+            Some(yaml.clone()),
+            None,
+            "0000fff2-0000-1000-8000-00805f9b34fb".into(),
+            command.into(),
+            params,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        encode("ur_training_prepared", HashMap::new()),
+        [0x02, 0x53, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x0E, 0x03]
+    );
+    // 3.0 on the pad's display is 30 tenths, and the slope stays flat.
+    assert_eq!(
+        encode(
+            "ur_set_speed_and_slope",
+            HashMap::from([("speed".into(), 30.0)])
+        ),
+        [0x02, 0x53, 0x02, 30, 0, (0x53 + 0x02 + 30) ^ 0x5A, 0x03]
+    );
+}
+
 #[test]
 fn the_vendored_milight_night_mode_carries_structured_frames() {
     let raw = fs::read_to_string(
