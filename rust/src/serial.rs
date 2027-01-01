@@ -598,8 +598,8 @@ mod tests {
             (read.map(|()| got), radio)
         });
         let wrote = write(port, &sent);
-        close(port).unwrap();
         let (got, _radio) = reader.join().unwrap();
+        close(port).unwrap();
         wrote.unwrap();
         assert_eq!(got.unwrap(), sent);
     }
