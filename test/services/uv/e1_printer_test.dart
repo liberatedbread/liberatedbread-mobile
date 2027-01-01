@@ -414,6 +414,27 @@ void main() {
     });
   });
 
+  test('what a deep clean would use is no word on how far along one is', () {
+    onBench((bench) {
+      const cost = {'commandType': 1207, 'ink': 2, 'cleanser': 0.5};
+      // It says this whatever it is doing.
+      bench
+        ..say(_state(5, 17))
+        ..say(cost);
+      expect(bench.status.activity, 'Recovering the white ink');
+      expect(bench.status.progress, isNull);
+
+      bench
+        ..say(_state(5, 24))
+        ..say(cost);
+      expect(bench.status.progress, isNull);
+      bench
+        ..say({'commandType': 1207, 'value': 1, 'progress': 95})
+        ..say(cost);
+      expect(bench.status.progress, closeTo(0.95, 1e-9));
+    });
+  });
+
   test('it is homed, and an answer with only a value is one', () {
     onBench((bench) {
       bench.links.single.mute = true;

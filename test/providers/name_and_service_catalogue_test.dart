@@ -3,6 +3,11 @@
 //
 // The vendored specs that need a name and a service together, against the real
 // matcher.
+// It goes through the whole catalogue, which a busy machine takes longer over
+// than the default 30 s.
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';

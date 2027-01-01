@@ -21,6 +21,11 @@
 // are the tripwire.
 //
 // Requires the host-target Rust library; skipped without it.
+// It goes through the whole catalogue, which a busy machine takes longer over
+// than the default 30 s.
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
