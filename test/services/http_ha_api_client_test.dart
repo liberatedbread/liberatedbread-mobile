@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -61,6 +62,43 @@ void main() {
         client.registerDevice(baseUrl: _base, token: 't', deviceInfo: {}),
         throwsA(isA<HaNotFoundException>()),
       );
+    });
+
+    test('does not follow a redirect off the Home Assistant host', () async {
+      var elsewhereHits = 0;
+      final elsewhere = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final ha = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        await ha.close(force: true);
+        await elsewhere.close(force: true);
+      });
+      elsewhere.listen((request) async {
+        elsewhereHits++;
+        await request.drain<void>();
+        await request.response.close();
+      });
+      ha.listen((request) async {
+        await request.drain<void>();
+        request.response
+          ..statusCode = HttpStatus.found
+          ..headers.set(
+            'location',
+            'http://127.0.0.1:${elsewhere.port}/stolen',
+          );
+        await request.response.close();
+      });
+
+      final httpClient = http.Client();
+      addTearDown(httpClient.close);
+      final client = HttpHaApiClient(httpClient);
+      await expectLater(
+        client.loadedComponents(
+          baseUrl: 'http://127.0.0.1:${ha.port}',
+          token: 'long-lived-token',
+        ),
+        throwsA(isA<HaApiException>()),
+      );
+      expect(elsewhereHits, 0);
     });
 
     test('throws HaServerException on 500', () {

@@ -35,6 +35,8 @@ class IppStatusClient {
       final request = await client
           .postUrl(Uri(scheme: 'http', host: host, port: port, path: path))
           .timeout(timeout);
+      // A redirect is not the printer's own IPP endpoint.
+      request.followRedirects = false;
       request.headers.contentType = ContentType('application', 'ipp');
       request.contentLength = body.length;
       request.add(body);

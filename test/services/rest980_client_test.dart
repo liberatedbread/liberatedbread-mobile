@@ -181,6 +181,21 @@ void main() {
       );
     });
 
+    test('a redirect from the rest980 server is not followed', () async {
+      bool? follows;
+      final client = Rest980Client(
+        codec: codec,
+        client: MockClient((request) async {
+          follows = request.followRedirects;
+          return http.Response(_restState, 200);
+        }),
+      );
+
+      await client.state('http://pi.local:3000');
+
+      expect(follows, isFalse);
+    });
+
     test(
       'probe returns the robot name the server reports, in one GET',
       () async {
