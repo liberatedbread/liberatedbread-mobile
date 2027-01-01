@@ -305,7 +305,7 @@ class HttpControlClient {
       method,
       uri,
       abortTrigger: abort.future,
-    );
+    )..followRedirects = false;
     // The spec's own headers (a Vizio `AUTH` token, rendered by Rust from
     // the stored credential) over the Content-Type inferred from the body.
     // Set BEFORE the body, because `Request.body` reads the declared

@@ -314,4 +314,17 @@ void main() {
       );
     });
   });
+  test('a huge reply is refused', () async {
+    final huge = Rest980Client(
+      codec: codec,
+      client: MockClient(
+        (_) async =>
+            http.Response('x' * (Rest980Client.maxResponseBytes + 1), 200),
+      ),
+    );
+    await expectLater(
+      huge.state('http://pi.local:3000'),
+      throwsA(isA<Rest980Exception>()),
+    );
+  });
 }

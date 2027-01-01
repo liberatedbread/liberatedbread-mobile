@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/local_network.dart';
 import '../models/ha_sensor.dart';
+import 'bounded_http.dart';
 import 'ha_api_client.dart';
 
 /// [HaApiClient] over HTTP, speaking Home Assistant's mobile_app API:
@@ -15,6 +16,11 @@ import 'ha_api_client.dart';
 /// then unauthenticated pushes to `POST /api/webhook/{webhook_id}`.
 class HttpHaApiClient implements HaApiClient {
   static const _timeout = Duration(seconds: 10);
+
+  /// Largest response body this client will buffer. Home Assistant's whole
+  /// state machine can be large, but a host that keeps sending past this is
+  /// not an instance this app can drive.
+  static const maxResponseBytes = 32 * 1024 * 1024;
 
   final http.Client _client;
 
@@ -181,11 +187,33 @@ class HttpHaApiClient implements HaApiClient {
   /// Run one request under the timeout, with whatever stopped it turned
   /// into this client's exceptions.
   Future<http.Response> _guarded(
-    Uri url,
-    Future<http.Response> Function() send,
-  ) async {
+    String method,
+    Uri url, {
+    Map<String, String>? headers,
+    String? body,
+  }) async {
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(
+      method,
+      url,
+      abortTrigger: abort.future,
+    );
+    if (headers != null) request.headers.addAll(headers);
+    if (body != null) request.body = body;
     try {
-      return await send().timeout(_timeout);
+      return await sendBounded(
+        _client,
+        request,
+        abort,
+        timeout: _timeout,
+        maxBytes: maxResponseBytes,
+        tooLarge: () => const HaServerException(
+          200,
+          'response body was larger than $maxResponseBytes bytes',
+        ),
+        timedOut: () =>
+            HaNetworkException('Connection to ${url.host} timed out'),
+      );
     } on SocketException catch (e) {
       throw _unreachable(url, e, e.message);
     } on TimeoutException {
@@ -195,10 +223,8 @@ class HttpHaApiClient implements HaApiClient {
     }
   }
 
-  Future<http.Response> _get(Uri url, String token) => _guarded(
-    url,
-    () => _client.get(url, headers: {'Authorization': 'Bearer $token'}),
-  );
+  Future<http.Response> _get(Uri url, String token) =>
+      _guarded('GET', url, headers: {'Authorization': 'Bearer $token'});
 
   Future<http.Response> _postWebhook(
     String baseUrl,
@@ -216,7 +242,7 @@ class HttpHaApiClient implements HaApiClient {
     Uri url, {
     required Map<String, String> headers,
     required String body,
-  }) => _guarded(url, () => _client.post(url, headers: headers, body: body));
+  }) => _guarded('POST', url, headers: headers, body: body);
 
   static void _throwForStatus(http.Response response) {
     final status = response.statusCode;

@@ -556,4 +556,18 @@ void main() {
       });
     }
   });
+  test('a redirect from the device is not followed', () async {
+    final follows = <bool>[];
+    final client = SoapControlClient(
+      httpClient: MockClient((request) async {
+        follows.add(request.followRedirects);
+        return request.url.path.endsWith('setup.xml')
+            ? http.Response(_setupXml, 200)
+            : http.Response(_stateResponse, 200);
+      }),
+    );
+    await client.fetchDescription('10.0.0.5', 49153);
+    await client.send('10.0.0.5', 49153, '/upnp/control/basicevent1', _request);
+    expect(follows, [false, false]);
+  });
 }

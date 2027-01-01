@@ -106,7 +106,8 @@ class SoapControlClient {
     final uri = Uri(scheme: 'http', host: host, port: port, path: path);
     final abort = Completer<void>();
     final response = await _bounded(
-      http.AbortableRequest('GET', uri, abortTrigger: abort.future),
+      http.AbortableRequest('GET', uri, abortTrigger: abort.future)
+        ..followRedirects = false,
       abort,
       'description fetch',
     );
@@ -149,6 +150,9 @@ class SoapControlClient {
     final abort = Completer<void>();
     final httpRequest =
         http.AbortableRequest('POST', uri, abortTrigger: abort.future)
+          // A redirect is not this device's control endpoint, and the headers
+          // a spec adds can carry its credential.
+          ..followRedirects = false
           ..headers.addAll({
             // The quotes in SOAPACTION are part of the value; the DTO carries
             // them already. Charset spelling is the one the spec publishes.

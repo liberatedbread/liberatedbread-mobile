@@ -651,6 +651,20 @@ void main() {
 
       expect(seen.url.toString(), 'http://lgwebostv.local:8060/keypress/Home');
     });
+
+    test('a redirect from the device is not followed', () async {
+      late bool follow;
+      final client = HttpControlClient(
+        httpClient: MockClient((request) async {
+          follow = request.followRedirects;
+          return http.Response('', 200);
+        }),
+      );
+
+      await client.send('10.0.0.9', 8060, press);
+
+      expect(follow, isFalse);
+    });
   });
 
   group('a response body is text, and the device rarely says in which code', () {

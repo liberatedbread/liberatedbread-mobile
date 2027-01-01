@@ -186,6 +186,8 @@ class MjpegFeedService {
         final request = await client!
             .getUrl(url.replace(userInfo: ''))
             .timeout(connectTimeout);
+        // The address was checked to be the device's; a redirect is not.
+        request.followRedirects = false;
         final userInfo = url.userInfo;
         if (userInfo.isNotEmpty) {
           // dart:io sends nothing for a URL's userinfo by itself. Basic, up

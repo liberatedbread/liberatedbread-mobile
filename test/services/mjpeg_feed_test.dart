@@ -185,6 +185,35 @@ void main() {
       expect('$error', isNot(contains('hunter22')));
     });
 
+    test('a redirect from the camera is not followed', () async {
+      var targetHits = 0;
+      final target = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => target.close(force: true));
+      target.listen((request) async {
+        targetHits++;
+        request.response.add(_part(_jpeg(5)));
+        await request.response.close();
+      });
+      final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => device.close(force: true));
+      device.listen((request) async {
+        request.response
+          ..statusCode = HttpStatus.found
+          ..headers.set(
+            HttpHeaders.locationHeader,
+            'http://127.0.0.1:${target.port}/video',
+          );
+        await request.response.close();
+      });
+      Object? error;
+      await const MjpegFeedService()
+          .frames(Uri.parse('http://127.0.0.1:${device.port}/v'))
+          .handleError((Object e) => error = e)
+          .drain<void>();
+      expect(targetHits, 0, reason: 'a redirect must not leave the camera');
+      expect(error, isA<MjpegUnavailableException>());
+    });
+
     test('cancelling closes the connection', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
