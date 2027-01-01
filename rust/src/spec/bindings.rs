@@ -2656,7 +2656,7 @@ pub fn probe_matched_variant_names(
         .collect()
 }
 
-fn variant_entries(spec: &DeviceSpec) -> impl Iterator<Item = &serde_yaml::Value> {
+pub(super) fn variant_entries(spec: &DeviceSpec) -> impl Iterator<Item = &serde_yaml::Value> {
     spec.device
         .variants
         .as_ref()

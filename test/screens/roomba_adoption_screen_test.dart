@@ -27,15 +27,19 @@ import 'package:liberated_bread_mobile/services/irobot_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/roomba_control_service.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart'
+    show SpecModelDto;
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
 import '../fakes/scripted_mqtt_socket.dart';
+import '../helpers/spec_dtos.dart';
 import '../helpers/surface.dart';
 
 const _blid = '3193C60472324700';
 const _password = ':1:1486937829:gktkDoYpWaDxCfGh';
+const _sku = 'R980020';
 
 /// A robot that answers the disclosure probe with [password].
 ///
@@ -150,6 +154,7 @@ void main() {
     int passwordAttempts = 1,
     HaRoombaClient? homeAssistant,
     SettingsStore? store,
+    SpecModelDto? unreachable,
   }) {
     final codec = FakeSpecCodec();
     return ProviderScope(
@@ -172,13 +177,16 @@ void main() {
         // wizard branches on is "is there a client", and going through the
         // config notifier would test that notifier instead.
         haRoombaClientProvider.overrideWithValue(homeAssistant),
+        unreachableRoombaProvider.overrideWith(
+          (ref, sku) async => sku == _sku ? unreachable : null,
+        ),
       ],
       child: MaterialApp(
         home: RoombaAdoptionScreen(
           blid: _blid,
           host: '192.168.1.103',
           robotName: 'Dorita',
-          sku: 'R980020',
+          sku: _sku,
           // One attempt by default: the retry loop's own behaviour belongs to
           // roomba_control_service_test, and waiting out four retry intervals
           // here would buy nothing.
@@ -475,6 +483,43 @@ void main() {
 
     expect(find.text('Use Home Assistant'), findsNothing);
     expect(find.text('Hold the HOME button'), findsOneWidget);
+  });
+
+  // A 2025 Roomba can answer the same scan, and then got the same promise: a
+  // local protocol, and three ways to a password that nothing would take.
+  testWidgets('a model this app can\'t control directly is told what can', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(unreachable: matterRoomba));
+    await tester.pump();
+
+    expect(find.text(matterRoomba.name), findsOneWidget);
+    expect(find.text(notDirectlyTitle), findsOneWidget);
+    expect(find.textContaining('speaks a local protocol'), findsNothing);
+    expect(find.text('Sign in with iRobot'), findsNothing);
+    expect(find.text('Hold the HOME button'), findsNothing);
+
+    // The table is only what people have reported, so a try stays possible.
+    await tester.tap(find.text('Try to control it directly anyway'));
+    await tester.pump();
+    expect(find.text('Sign in with iRobot'), findsOneWidget);
+    expect(find.text('Hold the HOME button'), findsOneWidget);
+  });
+
+  testWidgets('such a model gets to Home Assistant without the advice for '
+      'the older ones', (tester) async {
+    await tester.pumpWidget(wrap(unreachable: cloudOnlyRoomba));
+    await tester.pump();
+
+    // Not connected, and offered all the same: its screen says what to do.
+    await tester.tap(find.text('Use Home Assistant'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('How to reach this robot'), findsOneWidget);
+    expect(find.text(cloudOnlyTitle), findsOneWidget);
+    expect(find.textContaining('Connect it in Settings'), findsOneWidget);
+    // That integration doesn't work with these.
+    expect(find.textContaining('Roomba integration'), findsNothing);
   });
 
   testWidgets('the paste route keeps the whole password', (tester) async {

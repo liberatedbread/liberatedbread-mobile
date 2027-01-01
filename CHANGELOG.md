@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The app tells newer Roombas apart.** A model from 2025 on can answer a scan
+  like an older one, but most of them do not take this app's commands. It now
+  names the model and says what can control it: Home Assistant or another Matter
+  controller for some, only iRobot's cloud for others. You can still try to
+  control it directly. Not yet tried on real hardware.
 - **Lights behind an Insteon hub.** The hub cannot list them, so add each one by
   the address on its label, then turn it on, off or dim it. The app cannot tell
   whether a light did it. Not yet tried on real hardware.

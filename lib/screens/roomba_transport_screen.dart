@@ -13,12 +13,60 @@ import '../services/ha_roomba_client.dart';
 import '../services/rest980_client.dart';
 import '../services/roomba_credential_store.dart';
 import '../widgets/error_card.dart';
+import '../widgets/local_access_notice.dart';
+import '../widgets/snack.dart';
 
 /// Home Assistant's own docs for the integration that owns the robot.
 final _haRoomba = Uri.parse(
   'https://www.home-assistant.io/integrations/roomba/',
 );
 final _rest980 = Uri.parse('https://github.com/koalazak/rest980');
+
+/// Opens [RoombaTransportScreen] for a saved robot.
+///
+/// The screen gets the stored credentials. A robot adopted through Home
+/// Assistant has credentials with no password, so the screen offers only
+/// the HA section — re-picking its entity still works; the direct and
+/// rest980 paths need the local password this phone does not hold.
+Future<void> chooseRoombaTransport(
+  BuildContext context,
+  WidgetRef ref,
+  String blid,
+) async {
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  RoombaCredentials? stored;
+  try {
+    stored = await ref.read(roombaCredentialStoreProvider).credentials(blid);
+  } catch (error) {
+    if (!context.mounted) return;
+    messenger.sayError(
+      error,
+      fallback: "Could not read this robot's stored password.",
+      context: 'roomba transport chooser',
+    );
+    return;
+  }
+  if (!context.mounted) return;
+  if (stored == null) {
+    // Nothing usable stored: no password and no Home Assistant entity. A
+    // robot adopted through HA holds an entity, so it goes on to the
+    // chooser below, which offers it only the HA section. The text used
+    // to say this robot "can only be reached through Home Assistant" —
+    // the one path it does not have. Tapping the row is what reaches the
+    // adoption wizard (openNetworkControls), so say that.
+    messenger.say(
+      'This robot is not set up on this phone yet: no password and no '
+      'Home Assistant link. Tap it to set it up.',
+    );
+    return;
+  }
+  await navigator.push<void>(
+    MaterialPageRoute(
+      builder: (_) => RoombaTransportScreen(credentials: stored),
+    ),
+  );
+}
 
 /// How this robot should be driven: through Home Assistant, through a rest980
 /// server, or straight at it.
@@ -46,7 +94,11 @@ class RoombaTransportScreen extends ConsumerStatefulWidget {
   /// adopted through Home Assistant, whose credentials carry no password.
   final RoombaCredentials? credentials;
 
-  const RoombaTransportScreen({super.key, this.credentials});
+  /// The model number of a robot being added. A known robot's [credentials]
+  /// have it.
+  final String? sku;
+
+  const RoombaTransportScreen({super.key, this.credentials, this.sku});
 
   @override
   ConsumerState<RoombaTransportScreen> createState() =>
@@ -225,6 +277,9 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
   @override
   Widget build(BuildContext context) {
     final open = ref.read(urlOpenerProvider);
+    final unreachable = ref
+        .watch(unreachableRoombaProvider(widget.credentials?.sku ?? widget.sku))
+        .valueOrNull;
     return Scaffold(
       appBar: AppBar(title: const Text('How to reach this robot')),
       // Landscape is declared for iPhone; an explicitly-padded ListView ignores
@@ -238,7 +293,12 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
               ErrorCard(message: _error!),
               const SizedBox(height: 16),
             ],
-            _haSection(context, open),
+            if (unreachable != null)
+              LocalAccessNotice.unreachableModel(
+                unreachable,
+                padding: const EdgeInsets.only(bottom: 16),
+              ),
+            _haSection(context, open, ownProtocol: unreachable == null),
             if (_hasPassword) ...[
               const SizedBox(height: 24),
               _directSection(context),
@@ -251,7 +311,13 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
     );
   }
 
-  Widget _haSection(BuildContext context, Future<bool> Function(Uri) open) {
+  /// [ownProtocol] says whether the robot speaks the protocol that Home
+  /// Assistant's Roomba integration, and the one-client rule, are about.
+  Widget _haSection(
+    BuildContext context,
+    Future<bool> Function(Uri) open, {
+    required bool ownProtocol,
+  }) {
     final theme = Theme.of(context);
     return Card(
       // Visually first AND visually different: this is the recommendation, not
@@ -281,20 +347,28 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'The robot accepts one local connection at a time, and a new one '
-              'evicts the old. If Home Assistant is already talking to it, '
-              'anything else — this app, your iRobot app — takes turns being '
-              'locked out. Letting Home Assistant hold the robot and asking it '
-              'instead is the way out. It also works when the robot is on a '
-              'network this phone cannot reach.',
+              ownProtocol
+                  ? 'The robot accepts one local connection at a time, and a '
+                        'new one evicts the old. If Home Assistant is already '
+                        'talking to it, anything else — this app, your iRobot '
+                        'app — takes turns being locked out. Letting Home '
+                        'Assistant hold the robot and asking it instead is the '
+                        'way out. It also works when the robot is on a network '
+                        'this phone cannot reach.'
+                  : 'If Home Assistant can control this robot, this app can '
+                        'control it from there.',
               style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
             ),
             const SizedBox(height: 12),
             if (!_haConnected)
               Text(
-                'Home Assistant is not connected in this app yet. Connect it '
-                'in Settings, then come back — your robot\'s password stays '
-                'with Home Assistant and never needs to be here at all.',
+                ownProtocol
+                    ? 'Home Assistant is not connected in this app yet. '
+                          'Connect it in Settings, then come back — your '
+                          'robot\'s password stays with Home Assistant and '
+                          'never needs to be here at all.'
+                    : 'Home Assistant is not connected in this app yet. '
+                          'Connect it in Settings, then come back.',
                 style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
               )
             else if (_busy && _vacuums == null)
@@ -308,8 +382,11 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
               )
             else if (_vacuums!.isEmpty)
               Text(
-                'Home Assistant is connected, but reports no vacuums. Add the '
-                'Roomba integration there first.',
+                ownProtocol
+                    ? 'Home Assistant is connected, but reports no vacuums. '
+                          'Add the Roomba integration there first.'
+                    : 'Home Assistant is connected, but reports no vacuums. '
+                          'Add the robot there first.',
                 style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
               )
             else
@@ -323,11 +400,13 @@ class _RoombaTransportScreenState extends ConsumerState<RoombaTransportScreen> {
                       : null,
                   onTap: _busy ? null : () => _chooseHa(vacuum),
                 ),
-            const SizedBox(height: 4),
-            TextButton(
-              onPressed: () => open(_haRoomba),
-              child: const Text('Home Assistant\'s Roomba integration'),
-            ),
+            if (ownProtocol) ...[
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => open(_haRoomba),
+                child: const Text('Home Assistant\'s Roomba integration'),
+              ),
+            ],
           ],
         ),
       ),

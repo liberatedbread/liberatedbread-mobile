@@ -27,6 +27,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/core/temperature_display.dart';
 import 'package:liberated_bread_mobile/providers/temperature_unit_provider.dart';
 import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
+import 'package:liberated_bread_mobile/screens/roomba_transport_screen.dart';
 import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
 import 'package:liberated_bread_mobile/services/http_control_service.dart';
@@ -55,6 +56,7 @@ import '../fakes/wrapped_socket_failure.dart';
 import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 import '../helpers/spec_dtos.dart';
+import '../helpers/until.dart';
 
 /// The ECP2 override for tests that assert the PLAIN path: a service that
 /// never opens a session, so a refusal stays a refusal — without opening a
@@ -5832,6 +5834,92 @@ void main() {
       );
     });
 
+    group('a model with nothing for this app to connect to', () {
+      Future<void> pumpRobot(
+        WidgetTester tester,
+        RoombaMqttClient client,
+      ) async {
+        final store = InMemorySettingsStore();
+        await RoombaCredentialStore(store).save(
+          const RoombaCredentials(
+            blid: '3193C60472324700',
+            password: ':1:1486937829:gktkDoYpWaDxCfGh',
+            sku: 'G185020',
+          ),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              specCodecProvider.overrideWithValue(FakeSpecCodec()),
+              settingsStoreProvider.overrideWithValue(store),
+              roombaClientProvider.overrideWith((ref, blid) => client),
+              haRoombaClientProvider.overrideWithValue(null),
+              unreachableRoombaProvider.overrideWith(
+                (ref, sku) async => sku == 'G185020' ? cloudOnlyRoomba : null,
+              ),
+            ],
+            child: MaterialApp(
+              home: NetworkDeviceScreen(
+                device: NetworkDevice(
+                  host: robot.host,
+                  name: robot.name,
+                  sources: robot.sources,
+                  discoveredAt: robot.discoveredAt,
+                  txt: {...robot.txt, 'sku': 'G185020'},
+                ),
+                controls: const NetworkControls(
+                  specYaml: 'yaml',
+                  entities: roombaEntities,
+                  capabilities: roombaCapabilities,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('says why it failed, and offers the way around', (
+        tester,
+      ) async {
+        var tries = 0;
+        await pumpRobot(
+          tester,
+          RoombaMqttClient(
+            codec: FakeSpecCodec(),
+            connect: (_, _, _) async {
+              tries++;
+              throw const RoombaConnectionException('Connection refused');
+            },
+          ),
+        );
+        expect(find.text(cloudOnlyTitle), findsOneWidget);
+
+        await tester.tap(find.text('Reach it another way'));
+        await tester.pumpAndSettle();
+        expect(find.byType(RoombaTransportScreen), findsOneWidget);
+
+        // Back again, it tries once more and says the same.
+        await tester.pageBack();
+        await tester.pump();
+        await pumpUntilTrue(
+          tester,
+          () => tries == 2 && find.text(cloudOnlyTitle).evaluate().isNotEmpty,
+          what: 'a second try',
+        );
+      });
+
+      testWidgets('says nothing when the robot answers after all', (
+        tester,
+      ) async {
+        await pumpRobot(tester, _AnsweringRobot());
+
+        expect(find.text('Clean'), findsOneWidget);
+        expect(find.text(cloudOnlyTitle), findsNothing);
+        expect(find.text('Reach it another way'), findsNothing);
+      });
+    });
+
     /// A push whose decode blows up must not take the app down with it.
     ///
     /// R-098. The robot's state stream had an `async` listener with no catch
@@ -6377,6 +6465,18 @@ class _SlowCredentialsCodec extends FakeSpecCodec {
 
 /// Records every provider Riverpod tears down, so a test can assert one was
 /// NOT torn down.
+/// A robot that lets the app in.
+class _AnsweringRobot extends RoombaMqttClient {
+  _AnsweringRobot() : super(codec: FakeSpecCodec());
+
+  @override
+  Future<void> connect(
+    String host,
+    RoombaCredentials credentials, {
+    int port = roombaPort,
+  }) async {}
+}
+
 class _DisposeSpy extends ProviderObserver {
   final List<ProviderBase<Object?>> disposed;
   _DisposeSpy(this.disposed);

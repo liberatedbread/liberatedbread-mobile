@@ -12,12 +12,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/ha_config.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
+import 'package:liberated_bread_mobile/providers/roomba_provider.dart';
 import 'package:liberated_bread_mobile/screens/roomba_transport_screen.dart';
 import 'package:liberated_bread_mobile/services/ha_api_client.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/spec_dtos.dart';
 import '../helpers/surface.dart';
 
 const _credentials = RoombaCredentials(
@@ -266,6 +268,40 @@ void main() {
 
     expect(find.text('Straight at the robot'), findsNothing);
     expect(find.text('A rest980 server'), findsNothing);
+  });
+
+  // Its password is stored because the account hands one out for every robot.
+  testWidgets('a stored robot with nothing to connect to is told so', (
+    tester,
+  ) async {
+    useSurface(tester, const Size(500, 2200));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(_haStore()),
+          haApiClientProvider.overrideWithValue(FakeHaApiClient()),
+          urlOpenerProvider.overrideWithValue((url) async => true),
+          unreachableRoombaProvider.overrideWith(
+            (ref, sku) async => sku == 'N185040' ? matterRoomba : null,
+          ),
+        ],
+        child: const MaterialApp(
+          home: RoombaTransportScreen(
+            credentials: RoombaCredentials(
+              blid: 'ABC123',
+              password: ':1:9:secret',
+              sku: 'N185040',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(notDirectlyTitle), findsOneWidget);
+    expect(find.textContaining('Add the robot there first'), findsOneWidget);
+    expect(find.textContaining('Roomba integration'), findsNothing);
+    expect(find.text('Straight at the robot'), findsOneWidget);
   });
 
   testWidgets('choosing the direct path clears any stored routing', (

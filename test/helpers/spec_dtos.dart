@@ -3,6 +3,28 @@
 import 'dart:typed_data';
 
 import 'package:liberated_bread_mobile/src/rust/api/device_api.dart';
+import 'package:liberated_bread_mobile/src/rust/api/spec_handle.dart'
+    show SpecModelDto;
+
+/// A robot that answers a scan and has nothing at home to connect to.
+const cloudOnlyRoomba = SpecModelDto(
+  name: 'Roomba 405 Combo',
+  specApplies: false,
+  localAccessStatus: 'none_known',
+  localAccessSummary: 'Only its cloud can control this model.',
+);
+
+/// A robot with a local way that isn't this app's.
+const matterRoomba = SpecModelDto(
+  name: 'Roomba 505 Combo',
+  specApplies: false,
+  localAccessStatus: 'native',
+  localAccessSummary: 'Add it to a Matter controller.',
+);
+
+/// [unreachableModelWarning]'s titles for the two robots above.
+const cloudOnlyTitle = 'No known way to control this without its maker\'s app';
+const notDirectlyTitle = 'This app probably can\'t control this model directly';
 
 /// A hand-built [DeviceSpecDto] for a test, naming only what the test is
 /// about.

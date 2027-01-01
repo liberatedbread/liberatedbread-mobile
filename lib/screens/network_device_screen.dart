@@ -77,6 +77,7 @@ import '../widgets/unclaimed_actions.dart';
 import '../widgets/wake_mac_dialog.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'roomba_identity.dart';
+import 'roomba_transport_screen.dart' show chooseRoombaTransport;
 
 /// Controls for a network device whose matched spec declares entities — the
 /// Wi-Fi counterpart of the BLE device screen's typed control panel.
@@ -330,6 +331,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             });
   bool _certificateChanged = false;
   bool _resettingCertificate = false;
+
+  /// Whether the last load tried the robot's own port and got nowhere.
+  bool _robotUnreached = false;
+
+  /// This robot's model, when it is one known to have nothing for this app to
+  /// connect to. Read by [build] for the list below it.
+  SpecModelDto? _unreachableModel;
 
   /// Per-entity state for `text` entities (the TV keyboard): the field's
   /// controller, the text as the device last saw it, and a chain serializing
@@ -846,6 +854,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       _loading = true;
       _certificateChanged = false;
       _lanKeyRefused = false;
+      _robotUnreached = false;
       _error = null;
     });
     try {
@@ -929,6 +938,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         _loading = false;
         _certificateChanged = e is ControlCertificateChangedException;
         _lanKeyRefused = e is LanSessionKeyException;
+        _robotUnreached = _directClientHandle != null;
         _error = friendlyErrorText(
           e,
           context: 'device control',
@@ -1734,6 +1744,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     await controller.connect();
   }
 
+  Future<void> _reachRobotAnotherWay() async {
+    final blid = _blid;
+    if (blid == null) return;
+    await chooseRoombaTransport(context, ref, blid);
+    if (mounted) await _load();
+  }
+
   /// Let go of whatever Roomba session this screen is holding.
   ///
   /// Order matters: stop listening before closing, so a controller that emits
@@ -2451,6 +2468,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   @override
   Widget build(BuildContext context) {
     _temperatureUnit = ref.watch(temperatureUnitProvider);
+    if (_isRoomba) {
+      _unreachableModel = ref
+          .watch(unreachableRoombaProvider(widget.device.txt['sku']))
+          .valueOrNull;
+    }
     final scheme = Theme.of(context).colorScheme;
     final description = _description;
 
@@ -2549,6 +2571,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         // A spec that says nothing local is known to work says so here,
         // above what would otherwise be a name over an empty list.
         SpecLocalAccessNotice(specYaml: widget.controls.specYaml),
+        // Only once it failed: a robot that answers needs no warning.
+        if (_unreachableModel case final model? when _robotUnreached) ...[
+          LocalAccessNotice.unreachableModel(model),
+          FilledButton.tonal(
+            onPressed: () => unawaited(_reachRobotAnotherWay()),
+            child: const Text('Reach it another way'),
+          ),
+          const SizedBox(height: 12),
+        ],
         // mDNS types / SSDP targets the matched spec does not describe,
         // or replies it could not read: the "oh hey" banner offers to
         // tell us. Nothing while the catalogue loads, for an opener that

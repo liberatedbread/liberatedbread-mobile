@@ -13,9 +13,11 @@ import '../services/ha_api_client.dart';
 import '../services/irobot_cloud_service.dart';
 import '../services/roomba_control_service.dart';
 import '../services/roomba_credential_store.dart';
+import '../services/spec_codec.dart' show SpecModelDto;
 import '../widgets/copyable_field.dart';
 import '../widgets/error_card.dart';
 import '../widgets/irobot_sign_in_form.dart';
+import '../widgets/local_access_notice.dart';
 import '../widgets/numbered_step.dart';
 
 /// Where dorita980 lives. Shown, and tappable, on every step — the protocol
@@ -81,6 +83,10 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
   /// the honest advice is a different tool or a rest980 server.
   bool _legacyTls = false;
 
+  /// Whether the owner of a model that a password probably can't help asked
+  /// for the password routes anyway.
+  bool _tryAnyway = false;
+
   int _attempt = 0;
 
   /// Non-null once a password is in hand. Rendering the reveal is the whole
@@ -114,6 +120,9 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
     // lifetime its doc promises — alive while the wizard is, closed when the
     // wizard is popped — instead of a client that lives as long as the app.
     ref.watch(iRobotCloudServiceProvider);
+    final unreachable = ref
+        .watch(unreachableRoombaProvider(widget.sku))
+        .valueOrNull;
     final revealed = _revealed;
     return Scaffold(
       appBar: AppBar(title: Text(widget.robotName ?? 'Adopt this Roomba')),
@@ -129,7 +138,13 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
                 onDone: () => Navigator.of(context).pop(revealed),
               )
             else ...[
-              _header(context),
+              if (unreachable == null)
+                _header(context)
+              else
+                LocalAccessNotice.unreachableModel(
+                  unreachable,
+                  padding: EdgeInsets.zero,
+                ),
               const SizedBox(height: 16),
               if (_error != null) ...[
                 _ErrorPanel(
@@ -141,7 +156,7 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
                 const SizedBox(height: 16),
               ],
               switch (_route) {
-                _Route.chooser => _chooser(context),
+                _Route.chooser => _chooser(context, unreachable),
                 _Route.button => _buttonRoute(context),
                 _Route.account => _accountRoute(context),
                 _Route.paste => _pasteRoute(context),
@@ -176,14 +191,16 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
     );
   }
 
-  Widget _chooser(BuildContext context) {
+  Widget _chooser(BuildContext context, SpecModelDto? unreachable) {
     // Led by Home Assistant when it is connected, because if HA is in the
     // house it is already talking to the robot — and the robot serves one
     // local client at a time. Adopting a password here would make this app a
     // second contender for that slot; routing through HA makes it a client of
     // the thing that already has it. Not offered when HA is not connected,
-    // because there would be nothing to pick from.
-    final viaHomeAssistant = ref.watch(haRoombaClientProvider) != null;
+    // because there would be nothing to pick from — unless it is the only
+    // route that can work, and then its screen says how to get there.
+    final viaHomeAssistant =
+        unreachable != null || ref.watch(haRoombaClientProvider) != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -193,19 +210,29 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
             icon: const Icon(Icons.home_outlined),
             label: const Text('Use Home Assistant'),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              'Recommended. Home Assistant already holds this robot, and it '
-              'only talks to one thing at a time. Going through it needs no '
-              'password on this phone at all — and keeps working if the robot '
-              'is somewhere the phone cannot reach.',
+              unreachable == null
+                  ? 'Recommended. Home Assistant already holds this robot, '
+                        'and it only talks to one thing at a time. Going '
+                        'through it needs no password on this phone at all — '
+                        'and keeps working if the robot is somewhere the '
+                        'phone cannot reach.'
+                  : 'If Home Assistant can control this robot, this app can '
+                        'control it from there, without a password.',
               textAlign: TextAlign.center,
             ),
           ),
           const Divider(height: 32),
         ],
-        ..._passwordRoutes(context),
+        if (unreachable == null || _tryAnyway)
+          ..._passwordRoutes(context)
+        else
+          TextButton(
+            onPressed: () => setState(() => _tryAnyway = true),
+            child: const Text('Try to control it directly anyway'),
+          ),
       ],
     );
   }
@@ -220,9 +247,9 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
     const Padding(
       padding: EdgeInsets.symmetric(vertical: 8),
       child: Text(
-        'Easiest. Sign in once and every robot on your account is ready to '
-        'use. Do it before you block the robots from the internet: this is '
-        'the one step that needs iRobot\'s servers.',
+        'Easiest. Sign in once and the app gets the password of every robot '
+        'on your account. Do it before you block the robots from the '
+        'internet: this is the one step that needs iRobot\'s servers.',
         textAlign: TextAlign.center,
       ),
     ),
@@ -434,7 +461,7 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
   /// that needs no password in this app at all.
   Future<void> _openTransportChooser() async {
     final entity = await Navigator.of(context).push<HaEntityState>(
-      MaterialPageRoute(builder: (_) => const RoombaTransportScreen()),
+      MaterialPageRoute(builder: (_) => RoombaTransportScreen(sku: widget.sku)),
     );
     if (entity == null || !mounted) return;
     // Adopted with no password of our own: Home Assistant holds it, and the
@@ -629,9 +656,9 @@ class _CredentialReveal extends StatelessWidget {
                   // a working Copy button) under text calling it what every
                   // local client will ask for.
                   haEntityId != null
-                      ? 'Home Assistant holds this robot\'s password; this '
-                            'app never saw it. It reaches the robot through '
-                            'the entity below.'
+                      ? 'This app reaches the robot through Home Assistant, '
+                            'by the entity below, so it has no password for '
+                            'it.'
                       : 'These only change if the robot is factory reset. '
                             'They are what Home Assistant, dorita980 and any '
                             'other local client will ask you for.',

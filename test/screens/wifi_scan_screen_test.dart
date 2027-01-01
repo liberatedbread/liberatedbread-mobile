@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/models/ad_banner.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
@@ -24,15 +25,23 @@ import 'package:liberated_bread_mobile/providers/ha_provider.dart'
         settingsStoreProvider,
         urlOpenerProvider;
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
+import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/network_scan_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart'
+    show sharedPreferencesProvider;
+import 'package:liberated_bread_mobile/providers/scan_match_provider.dart'
+    show ScanGuess;
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_description_provider.dart';
 import 'package:liberated_bread_mobile/screens/eufy_account_screen.dart';
+import 'package:liberated_bread_mobile/screens/roomba_adoption_screen.dart';
 import 'package:liberated_bread_mobile/screens/wifi_scan_screen.dart';
 import 'package:liberated_bread_mobile/services/ad_banner_service.dart';
 import 'package:liberated_bread_mobile/services/ha_api_client.dart';
 import 'package:liberated_bread_mobile/services/number_registry.dart';
 import 'package:liberated_bread_mobile/services/network_scan_service.dart';
+import 'package:liberated_bread_mobile/services/roomba_control_service.dart'
+    show roombaProtocolHandler;
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/ad_banner_bar.dart';
 
@@ -338,6 +347,74 @@ void main() {
     final printer = tester.getTopLeft(find.text('Office LaserJet')).dy;
     expect(supported, lessThan(recognizedHeader));
     expect(recognizedHeader, lessThan(printer));
+  });
+
+  // It answers the scan like a Roomba this app drives, and was listed as one.
+  testWidgets('a robot this app can\'t control is named, not claimed, until '
+      'it goes through Home Assistant', (tester) async {
+    const guess = ScanGuess(
+      deviceName: 'iRobot Roomba',
+      manufacturer: 'iRobot',
+      confidence: MatchConfidence.strong,
+      otherMatches: 0,
+      manufacturerAgreed: true,
+    );
+    var viaHomeAssistant = false;
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          networkScanServiceProvider.overrideWithValue(
+            _FakeNetworkScanService(
+              devices: [
+                _device(name: 'Rosey', txt: const {'blid': '3193C60472324700'}),
+              ],
+            ),
+          ),
+          numberRegistryProvider.overrideWith((ref) async => _registry),
+          deviceSpecsProvider.overrideWith((ref) => {'hue.yaml': 'yaml'}),
+          specCodecProvider.overrideWithValue(FakeSpecCodec(spec: _spec)),
+          settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          networkGuessProvider.overrideWith(
+            (ref, _) async => viaHomeAssistant
+                ? guess
+                : guess.withUnreachableModel(cloudOnlyRoomba),
+          ),
+          networkControlsProvider.overrideWith(
+            (ref, _) async => const NetworkControls(
+              specYaml: 'yaml',
+              entities: [],
+              capabilities: NetworkCapabilitiesDto(
+                mqttClientIdGenerated: false,
+                protocolHandler: roombaProtocolHandler,
+                tlsSelfSigned: false,
+                advertisedPortUnreliable: false,
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: WifiScanScreen()),
+      ),
+    );
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Rosey'), 100);
+
+    expect(find.text('Recognized, not controlled here'), findsOneWidget);
+    expect(find.text('Supported'), findsNothing);
+    expect(find.text(cloudOnlyRoomba.name), findsOneWidget);
+    expect(find.text(cloudOnlyTitle), findsOneWidget);
+
+    await tester.tap(find.text('Rosey'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoombaAdoptionScreen), findsOneWidget);
+    viaHomeAssistant = true;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Supported'), findsOneWidget);
+    expect(find.text('Recognized, not controlled here'), findsNothing);
   });
 
   testWidgets('the house ad docks under the Wi-Fi tab too', (tester) async {

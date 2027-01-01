@@ -32,6 +32,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 
+use crate::spec::models;
 use crate::spec::parser::parse_device_spec;
 use crate::spec::types::DeviceSpec;
 
@@ -39,14 +40,14 @@ use super::classic_api::ClassicEntryDto;
 use super::device_api::{
     ble_provisioning_profiles_over, decode_with_protocol, encode_command_with_spec,
     encode_command_writes_with_spec, encode_entity_value_with_spec,
-    list_network_instances_with_spec, match_connected_device, match_network_over,
-    match_scanned_over, read_network_entity_roles_with_spec, read_network_entity_with_spec,
-    read_network_instance_with_spec, render_network_http_state_request_with_spec,
-    render_network_state_request_with_spec, setup_instructions_with_spec, soft_ap_profiles_over,
-    BleProvisioningProfileDto, DecodedValueDto, DeviceSpecDto, EntityWriteDto, HttpRequestDto,
-    MatchConfidence, NetworkDeviceDto, NetworkInstanceDto, NetworkReadingDto,
-    NetworkRoleReadingDto, ScanMatch, ScannedDeviceDto, SetupInstructionsDto, SoapRequestDto,
-    SoftApProfileDto, SpecIdentityDto,
+    list_network_instances_with_spec, local_access_text, match_connected_device,
+    match_network_over, match_scanned_over, read_network_entity_roles_with_spec,
+    read_network_entity_with_spec, read_network_instance_with_spec,
+    render_network_http_state_request_with_spec, render_network_state_request_with_spec,
+    setup_instructions_with_spec, soft_ap_profiles_over, BleProvisioningProfileDto,
+    DecodedValueDto, DeviceSpecDto, EntityWriteDto, HttpRequestDto, MatchConfidence,
+    NetworkDeviceDto, NetworkInstanceDto, NetworkReadingDto, NetworkRoleReadingDto, ScanMatch,
+    ScannedDeviceDto, SetupInstructionsDto, SoapRequestDto, SoftApProfileDto, SpecIdentityDto,
 };
 
 /// One parsed spec, held by Rust for as long as Dart holds the handle.
@@ -447,6 +448,32 @@ pub struct CatalogueMatchDto {
     pub matched_service_uuids: Vec<String>,
 }
 
+/// What the catalogue says about one model of a family, as
+/// [`CatalogueHandle::find_model`] found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecModelDto {
+    /// What the model is called, such as `Roomba 505 Combo`.
+    pub name: String,
+    /// Whether the model speaks the protocol of the spec that was asked. False
+    /// when another spec covers it, when it is controlled over another
+    /// protocol, and when no local way is known. The asked spec's controls
+    /// can't work on it then.
+    pub spec_applies: bool,
+    /// [`DeviceSpecDto::local_access_status`], for this model.
+    pub local_access_status: Option<String>,
+    /// [`DeviceSpecDto::local_access_summary`], for this model.
+    pub local_access_summary: Option<String>,
+}
+
+/// The name that other specs call a spec by: its file's, without the folders
+/// and the extension. In a pack's key the folders are part of the file name,
+/// joined by `_`, which no spec's name contains.
+#[frb(ignore)]
+fn spec_name(key: &str) -> &str {
+    let file = key.rsplit(['/', '_']).next().unwrap_or(key);
+    file.split('.').next().unwrap_or(file)
+}
+
 impl CatalogueHandle {
     /// Parse and append a chunk of the catalogue, in the order given.
     ///
@@ -600,6 +627,32 @@ impl CatalogueHandle {
         match_network_over(&self.identities(), device)
     }
 
+    /// Look up a model number: in the spec at `index`, and then in the specs
+    /// that its `device.variants` name for the models it doesn't cover. `None`
+    /// when nobody lists the number, which makes it a model we don't know.
+    ///
+    /// For a device whose scan matched `index`. The match says how the device
+    /// answers, and models that answer alike need not speak alike.
+    pub fn find_model(&self, index: u32, number: String) -> anyhow::Result<Option<SpecModelDto>> {
+        let asked = self.entry_at(index)?;
+        // Packs load after the bundle, and theirs is the copy in force.
+        let others = models::other_specs(&asked.spec)
+            .filter_map(|name| self.entries.iter().rfind(|e| spec_name(&e.key) == name));
+        Ok(std::iter::once(asked).chain(others).find_map(|entry| {
+            let model = models::model_entry(&entry.spec, &number)?;
+            let access = models::local_access(&entry.spec, model);
+            let status = local_access_text(access, "status");
+            Some(SpecModelDto {
+                name: model.get("model")?.as_str()?.to_string(),
+                spec_applies: std::ptr::eq(entry, asked)
+                    && local_access_text(access, "spec").is_none()
+                    && status.as_deref() != Some("none_known"),
+                local_access_status: status,
+                local_access_summary: local_access_text(access, "summary"),
+            })
+        }))
+    }
+
     /// The soft-AP setup methods of the specs at `indices`, in the order
     /// given — [`crate::api::device_api::soft_ap_profiles`] over the held
     /// parses. The by-YAML door re-sent and re-parsed the whole catalogue
@@ -728,6 +781,134 @@ device:
             .unwrap();
         assert!(failures.is_empty(), "{failures:?}");
         catalogue
+    }
+
+    /// A family whose newer models can answer like the older ones and are in a
+    /// spec of their own, as iRobot's are.
+    const OLDER_YAML: &str = r#"
+device:
+  name: "Older robots"
+  manufacturer: "Acme"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  variants:
+    - {model: "Seven", identification: {model_prefix: "i7"}}
+    - {model: "Seven Plus", name: "With a dock", identification: {model_prefix: "i755"}}
+    - {model: "The new ones", spec: "newer-robots"}
+    - {model: "Ones nobody wrote up", spec: "no-such-spec"}
+local_access:
+  status: native
+"#;
+
+    const NEWER_YAML: &str = r#"
+device:
+  name: "Newer robots"
+  manufacturer: "Acme"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  variants:
+    - model: "Four"
+      identification: {model_prefix: "G1"}
+    - model: "Five"
+      identification: {model_prefix: "N1"}
+      local_access:
+        status: native
+        spec: other-protocol
+        summary: >
+          Pair it with something else.
+    - model: "Six"
+      identification: {model_prefix: "P1"}
+      local_access:
+        status: native
+local_access:
+  status: none_known
+  summary: "Only the maker's cloud can control it."
+"#;
+
+    fn robots(keys: [&str; 2]) -> CatalogueHandle {
+        let mut catalogue = new_catalogue();
+        let failures = catalogue
+            .add_specs(
+                keys.map(String::from).to_vec(),
+                vec![OLDER_YAML.into(), NEWER_YAML.into()],
+            )
+            .unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+        catalogue
+    }
+
+    fn model(name: &str, spec_applies: bool, status: &str, summary: Option<&str>) -> SpecModelDto {
+        SpecModelDto {
+            name: name.into(),
+            spec_applies,
+            local_access_status: Some(status.into()),
+            local_access_summary: summary.map(String::from),
+        }
+    }
+
+    #[test]
+    fn a_model_is_found_by_its_number_here_or_in_the_spec_that_has_it() {
+        let catalogue = robots(["devices/older-robots.yaml", "devices/newer-robots.yaml"]);
+        let find = |number: &str| catalogue.find_model(0, number.into()).unwrap();
+
+        assert_eq!(find("i715040"), Some(model("Seven", true, "native", None)));
+        // The longest prefix is the most exact, and case says nothing.
+        assert_eq!(
+            find("I755840"),
+            Some(model("Seven Plus", true, "native", None))
+        );
+
+        // In the other spec: one without an answer of its own, one that is
+        // controlled over another protocol, and one that speaks the other
+        // spec's own. None of them speaks this one's.
+        let cloud = Some("Only the maker's cloud can control it.");
+        assert_eq!(
+            find("G185020"),
+            Some(model("Four", false, "none_known", cloud))
+        );
+        let elsewhere = Some("Pair it with something else.");
+        assert_eq!(
+            find("N185040"),
+            Some(model("Five", false, "native", elsewhere))
+        );
+        assert_eq!(find("P100000"), Some(model("Six", false, "native", None)));
+
+        for unknown in ["Z999", "N", ""] {
+            assert_eq!(find(unknown), None, "{unknown:?}");
+        }
+        assert!(catalogue.find_model(9, "i7".into()).is_err());
+    }
+
+    #[test]
+    fn a_model_of_the_asked_spec_can_still_be_out_of_reach() {
+        let catalogue = robots(["older-robots.yaml", "newer-robots.yaml"]);
+        let applies = |number: &str| {
+            let found = catalogue.find_model(1, number.into()).unwrap();
+            found.expect(number).spec_applies
+        };
+        assert!(!applies("G185020"), "no local way is known");
+        assert!(!applies("N185040"), "another protocol");
+        assert!(applies("P100000"), "this one's");
+    }
+
+    #[test]
+    fn a_pack_s_copy_of_the_other_spec_is_the_one_in_force() {
+        let mut catalogue = robots(["devices/older-robots.yaml", "devices/newer-robots.yaml"]);
+        let corrected = NEWER_YAML.replace(
+            "Only the maker's cloud can",
+            "An update opened it, so you can",
+        );
+        catalogue
+            .add_specs(
+                vec!["pack:mine/device-specs_devices_newer-robots.yaml".into()],
+                vec![corrected],
+            )
+            .unwrap();
+        let found = catalogue.find_model(0, "G185020".into()).unwrap().unwrap();
+        assert_eq!(
+            found.local_access_summary.as_deref(),
+            Some("An update opened it, so you can control it.")
+        );
     }
 
     /// The handle answers the way the by-YAML door does for a standard

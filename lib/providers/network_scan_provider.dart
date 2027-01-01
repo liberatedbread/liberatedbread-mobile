@@ -10,9 +10,11 @@ import '../services/mock_network_scan_service.dart';
 import '../services/network_name_cache.dart';
 import '../services/network_scan_service.dart';
 import '../services/real_network_scan_service.dart';
+import '../services/roomba_credential_store.dart';
 import '../services/spec_codec.dart';
 import 'ble_provider.dart' show isMockMode;
 import 'device_spec_match_provider.dart';
+import 'roomba_provider.dart' show roombaCredentialStoreProvider;
 import 'saved_device_provider.dart' show sharedPreferencesProvider;
 import 'scan_match_provider.dart';
 import 'spec_codec_provider.dart';
@@ -166,10 +168,11 @@ class NetworkIdentity {
 /// with DHCP, and dead identities must not accumulate for the app's lifetime.
 final networkGuessProvider = FutureProvider.autoDispose
     .family<ScanGuess?, NetworkIdentity>((ref, identity) async {
-      // Both watched before the first await, as in scanGuessProvider: a
+      // All watched before the first await, as in scanGuessProvider: a
       // watch after one throws once the scope has been disposed meanwhile.
       final catalogueFuture = ref.watch(specCatalogueProvider.future);
       final identitiesFuture = ref.watch(specIdentitiesProvider.future);
+      final robots = ref.watch(roombaCredentialStoreProvider);
       final catalogue = await catalogueFuture;
       final identities = await identitiesFuture;
       if (identities.isEmpty) return null;
@@ -202,11 +205,37 @@ final networkGuessProvider = FutureProvider.autoDispose
       // With the identities, as scanGuessProvider does: a pack copy that
       // shadows a bundled spec must speak for the row even when only the
       // bundled entry came back from the matcher.
-      return ScanGuess.fromMatches(
+      final guess = ScanGuess.fromMatches(
         withoutEcosystemOnlyMatches(matches, identity.serviceTypes),
         identities: identities,
       );
+      // A Roomba that only iRobot's cloud can control may answer a scan just
+      // like one that takes commands over the LAN. The number tells them apart.
+      final index = guess?.specIndex;
+      final number = identity.txt['sku'];
+      if (index == null || number == null) return guess;
+      final model = await catalogue.findModel(index, number);
+      if (model == null || model.specApplies) return guess;
+      return await _viaHomeAssistant(robots, identity.txt['blid'])
+          ? guess
+          : guess!.withUnreachableModel(model);
     });
+
+/// Whether this robot was set up to go through Home Assistant. This app
+/// controls such a robot, whatever its model does with a direct connection.
+Future<bool> _viaHomeAssistant(
+  RoombaCredentialStore robots,
+  String? blid,
+) async {
+  if (blid == null) return false;
+  try {
+    return (await robots.credentials(blid))?.usesHomeAssistant ?? false;
+  } catch (e) {
+    // A scan must not fail because the keychain did.
+    Log.hub.warning('could not read how a robot is reached', error: e);
+    return false;
+  }
+}
 
 /// Matter's own DNS-SD types. Every Matter node advertises one, whatever it
 /// is — a plug, a bulb, or a smart speaker that is also a Matter controller

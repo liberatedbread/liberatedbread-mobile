@@ -9,6 +9,7 @@ import '../services/roomba_credential_store.dart';
 import '../widgets/copyable_field.dart';
 import '../widgets/error_card.dart';
 import '../widgets/irobot_sign_in_form.dart';
+import '../widgets/local_access_notice.dart';
 
 /// Sign in to iRobot and keep every robot's local password.
 ///
@@ -103,6 +104,12 @@ class _IRobotAccountScreenState extends ConsumerState<IRobotAccountScreen> {
 
   List<Widget> _results(BuildContext context, List<RoombaCredentials> robots) {
     final theme = Theme.of(context);
+    // The account gives a password for every robot, and some models have
+    // nothing at home that would take it.
+    final unreachable = {
+      for (final robot in robots)
+        robot.blid: ref.watch(unreachableRoombaProvider(robot.sku)).valueOrNull,
+    };
     return [
       Row(
         children: [
@@ -118,12 +125,14 @@ class _IRobotAccountScreenState extends ConsumerState<IRobotAccountScreen> {
           ),
         ],
       ),
-      const SizedBox(height: 8),
-      const Text(
-        'Next, scan on the Wi-Fi tab and tap a robot: it opens without asking '
-        'for anything. A docked robot sleeps and will not show up, so press '
-        'any button on it to wake it.',
-      ),
+      if (unreachable.containsValue(null)) ...[
+        const SizedBox(height: 8),
+        const Text(
+          'Next, scan on the Wi-Fi tab and tap a robot: it opens without '
+          'asking for anything. A docked robot sleeps and will not show up, '
+          'so press any button on it to wake it.',
+        ),
+      ],
       const SizedBox(height: 16),
       for (final robot in robots)
         Card(
@@ -142,6 +151,11 @@ class _IRobotAccountScreenState extends ConsumerState<IRobotAccountScreen> {
                 CopyableField(label: 'Password', value: robot.password),
                 if (robot.sku case final sku?)
                   CopyableField(label: 'Model', value: sku),
+                if (unreachable[robot.blid] case final model?)
+                  LocalAccessNotice.unreachableModel(
+                    model,
+                    padding: const EdgeInsets.only(top: 12),
+                  ),
               ],
             ),
           ),

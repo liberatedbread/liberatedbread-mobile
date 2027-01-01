@@ -16,14 +16,12 @@ import '../providers/ble_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_spec_match_provider.dart' show parseSpecKey;
 import '../providers/network_control_provider.dart';
-import '../providers/roomba_provider.dart';
 import '../providers/printer_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/saved_network_device_provider.dart';
 import '../providers/saved_radio_provider.dart';
 import '../services/number_registry.dart';
 import '../services/saved_device_store.dart';
-import '../services/roomba_credential_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/app_settings_menu.dart';
@@ -364,57 +362,11 @@ class _NetworkSavedTile extends ConsumerWidget {
                 : null),
       onPrintLabel: onPrintLabel,
       onConfigure: blid != null
-          ? () => _chooseTransport(context, ref, blid)
+          ? () => unawaited(chooseRoombaTransport(context, ref, blid))
           : null,
       configureTooltip: blid != null ? 'How to reach this robot' : null,
       onRename: () => unawaited(renameSaved(context, device)),
       onForget: onForget,
-    );
-  }
-
-  /// Opens the transport chooser for a saved robot.
-  ///
-  /// The screen gets the stored credentials. A robot adopted through Home
-  /// Assistant has credentials with no password, so the screen offers only
-  /// the HA section — re-picking its entity still works; the direct and
-  /// rest980 paths need the local password this phone does not hold.
-  Future<void> _chooseTransport(
-    BuildContext context,
-    WidgetRef ref,
-    String blid,
-  ) async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    RoombaCredentials? stored;
-    try {
-      stored = await ref.read(roombaCredentialStoreProvider).credentials(blid);
-    } catch (error) {
-      if (!context.mounted) return;
-      messenger.sayError(
-        error,
-        fallback: "Could not read this robot's stored password.",
-        context: 'roomba transport chooser',
-      );
-      return;
-    }
-    if (!context.mounted) return;
-    if (stored == null) {
-      // Nothing usable stored: no password and no Home Assistant entity. A
-      // robot adopted through HA holds an entity, so it goes on to the
-      // chooser below, which offers it only the HA section. The text used
-      // to say this robot "can only be reached through Home Assistant" —
-      // the one path it does not have. Tapping the row is what reaches the
-      // adoption wizard (openNetworkControls), so say that.
-      messenger.say(
-        'This robot is not set up on this phone yet: no password and no '
-        'Home Assistant link. Tap it to set it up.',
-      );
-      return;
-    }
-    await navigator.push<void>(
-      MaterialPageRoute(
-        builder: (_) => RoombaTransportScreen(credentials: stored),
-      ),
     );
   }
 }

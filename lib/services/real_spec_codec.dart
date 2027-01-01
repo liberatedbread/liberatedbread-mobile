@@ -1828,6 +1828,10 @@ class RustSpecCatalogue implements SpecCatalogue {
       _handle.matchNetwork(device: device);
 
   @override
+  Future<SpecModelDto?> findModel(int index, String number) =>
+      _handle.findModel(index: index, number: number);
+
+  @override
   Future<List<SoftApProfileDto>> softApProfiles(List<int> indices) =>
       _handle.softApProfiles(indices: indices);
 

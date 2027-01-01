@@ -685,6 +685,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpecModelDto dco_decode_box_autoadd_spec_model_dto(dynamic raw);
+
+  @protected
   StoredUploadDto dco_decode_box_autoadd_stored_upload_dto(dynamic raw);
 
   @protected
@@ -1716,6 +1719,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpecModelDto? dco_decode_opt_box_autoadd_spec_model_dto(dynamic raw);
+
+  @protected
   StoredUploadDto? dco_decode_opt_box_autoadd_stored_upload_dto(dynamic raw);
 
   @protected
@@ -1968,6 +1974,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpecLoadFailureDto dco_decode_spec_load_failure_dto(dynamic raw);
+
+  @protected
+  SpecModelDto dco_decode_spec_model_dto(dynamic raw);
 
   @protected
   SsdpNameQueryDto dco_decode_ssdp_name_query_dto(dynamic raw);
@@ -2831,6 +2840,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SetupInstructionsDto sse_decode_box_autoadd_setup_instructions_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpecModelDto sse_decode_box_autoadd_spec_model_dto(
     SseDeserializer deserializer,
   );
 
@@ -4204,6 +4218,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SpecModelDto? sse_decode_opt_box_autoadd_spec_model_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   StoredUploadDto? sse_decode_opt_box_autoadd_stored_upload_dto(
     SseDeserializer deserializer,
   );
@@ -4508,6 +4527,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpecLoadFailureDto sse_decode_spec_load_failure_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SpecModelDto sse_decode_spec_model_dto(SseDeserializer deserializer);
 
   @protected
   SsdpNameQueryDto sse_decode_ssdp_name_query_dto(SseDeserializer deserializer);
@@ -5566,6 +5588,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_setup_instructions_dto(
     SetupInstructionsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_spec_model_dto(
+    SpecModelDto self,
     SseSerializer serializer,
   );
 
@@ -7361,6 +7389,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_spec_model_dto(
+    SpecModelDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_stored_upload_dto(
     StoredUploadDto? self,
     SseSerializer serializer,
@@ -7773,6 +7807,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SpecLoadFailureDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_spec_model_dto(SpecModelDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_ssdp_name_query_dto(

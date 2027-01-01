@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/services/irobot_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/spec_dtos.dart';
 
 const _robotPassword = ':1:1486937829:gktkDoYpWaDxCfGh';
 
@@ -25,43 +26,50 @@ Map<String, Object?> _directory() => {
   'gigya': {'api_key': 'REGION-API-KEY', 'datacenter_domain': 'us1.gigya.com'},
 };
 
-MockClient _irobot({Map<String, Object?>? loginOverride}) =>
-    MockClient((request) async {
-      final path = request.url.path;
-      if (path.endsWith('/v1/discover/endpoints')) {
-        return http.Response(jsonEncode(_directory()), 200);
-      }
-      if (path.endsWith('/accounts.login')) {
-        return http.Response(
-          jsonEncode(
-            loginOverride ??
-                {
-                  'errorCode': 0,
-                  'UID': 'uid-123',
-                  'UIDSignature': 'sig-abc',
-                  'signatureTimestamp': 1755129600,
-                  'sessionInfo': {'sessionToken': 'tok'},
-                },
-          ),
-          200,
-        );
-      }
-      if (path.endsWith('/v2/login')) {
-        return http.Response(
-          jsonEncode({
-            'robots': {
-              '3193C60472324700': {
-                'password': _robotPassword,
-                'name': 'Dorita',
-                'sku': 'R980020',
-              },
+const _dorita = {
+  '3193C60472324700': {
+    'password': _robotPassword,
+    'name': 'Dorita',
+    'sku': 'R980020',
+  },
+};
+
+const _newOne = {
+  '3176D6C8B1234567': {
+    'password': _robotPassword,
+    'name': 'Rosey',
+    'sku': 'G185020',
+  },
+};
+
+MockClient _irobot({
+  Map<String, Object?>? loginOverride,
+  Map<String, Object?> robots = _dorita,
+}) => MockClient((request) async {
+  final path = request.url.path;
+  if (path.endsWith('/v1/discover/endpoints')) {
+    return http.Response(jsonEncode(_directory()), 200);
+  }
+  if (path.endsWith('/accounts.login')) {
+    return http.Response(
+      jsonEncode(
+        loginOverride ??
+            {
+              'errorCode': 0,
+              'UID': 'uid-123',
+              'UIDSignature': 'sig-abc',
+              'signatureTimestamp': 1755129600,
+              'sessionInfo': {'sessionToken': 'tok'},
             },
-          }),
-          200,
-        );
-      }
-      return http.Response('unexpected ${request.url}', 404);
-    });
+      ),
+      200,
+    );
+  }
+  if (path.endsWith('/v2/login')) {
+    return http.Response(jsonEncode({'robots': robots}), 200);
+  }
+  return http.Response('unexpected ${request.url}', 404);
+});
 
 void main() {
   late InMemorySettingsStore settings;
@@ -73,11 +81,19 @@ void main() {
         .resetPhysicalSize();
   });
 
-  Widget wrap({Map<String, Object?>? loginOverride}) => ProviderScope(
+  Widget wrap({
+    Map<String, Object?>? loginOverride,
+    Map<String, Object?> robots = _dorita,
+  }) => ProviderScope(
     overrides: [
       settingsStoreProvider.overrideWithValue(settings),
       iRobotCloudServiceProvider.overrideWithValue(
-        IRobotCloudService(client: _irobot(loginOverride: loginOverride)),
+        IRobotCloudService(
+          client: _irobot(loginOverride: loginOverride, robots: robots),
+        ),
+      ),
+      unreachableRoombaProvider.overrideWith(
+        (ref, sku) async => sku == 'G185020' ? cloudOnlyRoomba : null,
       ),
     ],
     child: const MaterialApp(home: IRobotAccountScreen()),
@@ -138,6 +154,32 @@ void main() {
     ).credentials('3193C60472324700');
     expect(saved, isNotNull);
     expect(saved!.password, _robotPassword);
+  });
+
+  // iRobot hands out a password for every robot, and the page said that each
+  // of them opens without asking for anything.
+  testWidgets('a robot its password can\'t open is marked, and the others '
+      'aren\'t', (tester) async {
+    tall(tester);
+    await tester.pumpWidget(wrap(robots: {..._dorita, ..._newOne}));
+    await signIn(tester);
+
+    expect(find.text('Saved 2 robots to this device'), findsOneWidget);
+    expect(find.textContaining('Next, scan'), findsOneWidget);
+    expect(find.text(cloudOnlyTitle), findsOneWidget);
+    expect(find.text(cloudOnlyRoomba.name), findsOneWidget);
+  });
+
+  testWidgets('nobody is sent to scan for robots that won\'t open', (
+    tester,
+  ) async {
+    tall(tester);
+    await tester.pumpWidget(wrap(robots: _newOne));
+    await signIn(tester);
+
+    expect(find.text('Saved 1 robot to this device'), findsOneWidget);
+    expect(find.textContaining('Next, scan'), findsNothing);
+    expect(find.text(cloudOnlyTitle), findsOneWidget);
   });
 
   testWidgets('a rejected sign-in keeps the form and saves nothing', (

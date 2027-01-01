@@ -11,7 +11,7 @@ import 'classic_api.dart';
 import 'device_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `decode_hex`, `entry_at`, `identities`, `parse_chunk`, `permitted_probe_destination`, `popled_field`, `specs_at`
+// These functions are ignored because they are not marked as `pub`: `decode_hex`, `entry_at`, `identities`, `parse_chunk`, `permitted_probe_destination`, `popled_field`, `spec_name`, `specs_at`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CatalogueSpec`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 
@@ -64,6 +64,14 @@ abstract class CatalogueHandle implements RustOpaqueInterface {
 
   /// Every entry's light projection, in catalogue order.
   Future<List<CatalogueEntryDto>> entries();
+
+  /// Look up a model number: in the spec at `index`, and then in the specs
+  /// that its `device.variants` name for the models it doesn't cover. `None`
+  /// when nobody lists the number, which makes it a model we don't know.
+  ///
+  /// For a device whose scan matched `index`. The match says how the device
+  /// answers, and models that answer alike need not speak alike.
+  Future<SpecModelDto?> findModel({required int index, required String number});
 
   /// Match every spec in the catalogue against a device we are already
   /// connected to, by advertised name and discovered GATT services.
@@ -385,6 +393,49 @@ class SpecLoadFailureDto {
           runtimeType == other.runtimeType &&
           key == other.key &&
           message == other.message;
+}
+
+/// What the catalogue says about one model of a family, as
+/// [`CatalogueHandle::find_model`] found it.
+class SpecModelDto {
+  /// What the model is called, such as `Roomba 505 Combo`.
+  final String name;
+
+  /// Whether the model speaks the protocol of the spec that was asked. False
+  /// when another spec covers it, when it is controlled over another
+  /// protocol, and when no local way is known. The asked spec's controls
+  /// can't work on it then.
+  final bool specApplies;
+
+  /// [`DeviceSpecDto::local_access_status`], for this model.
+  final String? localAccessStatus;
+
+  /// [`DeviceSpecDto::local_access_summary`], for this model.
+  final String? localAccessSummary;
+
+  const SpecModelDto({
+    required this.name,
+    required this.specApplies,
+    this.localAccessStatus,
+    this.localAccessSummary,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      specApplies.hashCode ^
+      localAccessStatus.hashCode ^
+      localAccessSummary.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpecModelDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          specApplies == other.specApplies &&
+          localAccessStatus == other.localAccessStatus &&
+          localAccessSummary == other.localAccessSummary;
 }
 
 /// One request that turns an SSDP reply into the name a device's owner gave

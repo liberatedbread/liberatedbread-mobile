@@ -19,6 +19,7 @@ import '../src/rust/api/spec_handle.dart'
         CatalogueEntryDto,
         GattCharacteristicDto,
         SpecLoadFailureDto,
+        SpecModelDto,
         SsdpNameQueryDto,
         UdpProbeDto;
 
@@ -173,6 +174,7 @@ export '../src/rust/api/spec_handle.dart'
         CatalogueEntryDto,
         GattCharacteristicDto,
         SpecLoadFailureDto,
+        SpecModelDto,
         SsdpNameQueryDto,
         UdpIdentityFieldDto,
         UdpProbeDto;
@@ -1557,6 +1559,13 @@ abstract class SpecCatalogue {
   /// [matchScanned]'s Wi-Fi twin.
   Future<List<ScanMatch>> matchNetwork(NetworkDeviceDto device);
 
+  /// Look up the model number of a device that matched the spec at [index].
+  ///
+  /// A match says how the device answers, and models that answer alike need
+  /// not be controlled alike: see [SpecModelDto.specApplies]. Null for a
+  /// number that no spec lists.
+  Future<SpecModelDto?> findModel(int index, String number);
+
   /// The soft-AP setup methods of the specs at [indices] ([specs] indices),
   /// in that order — without re-sending and re-parsing their YAML.
   Future<List<SoftApProfileDto>> softApProfiles(List<int> indices);
@@ -1760,6 +1769,9 @@ class EmptySpecCatalogue implements SpecCatalogue {
       const [];
 
   @override
+  Future<SpecModelDto?> findModel(int index, String number) async => null;
+
+  @override
   Future<List<SoftApProfileDto>> softApProfiles(List<int> indices) async =>
       const [];
 
@@ -1898,6 +1910,10 @@ class FallbackSpecCatalogue implements SpecCatalogue {
   @override
   Future<List<ScanMatch>> matchNetwork(NetworkDeviceDto device) =>
       _codec.matchNetworkDevice(identities: _identities, device: device);
+
+  /// No models from the fallback catalogue, for [udpBroadcastProbes]' reason.
+  @override
+  Future<SpecModelDto?> findModel(int index, String number) async => null;
 
   @override
   Future<List<SoftApProfileDto>> softApProfiles(List<int> indices) =>

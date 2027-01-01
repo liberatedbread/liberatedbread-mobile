@@ -7,6 +7,8 @@ import '../services/irobot_cloud_service.dart';
 import '../services/rest980_client.dart';
 import '../services/roomba_control_service.dart';
 import '../services/roomba_credential_store.dart';
+import '../services/spec_codec.dart' show SpecModelDto;
+import 'device_spec_match_provider.dart' show specCatalogueProvider;
 import 'ha_provider.dart';
 import 'network_control_provider.dart';
 import 'spec_codec_provider.dart';
@@ -18,6 +20,25 @@ import 'spec_codec_provider.dart';
 final roombaCredentialStoreProvider = Provider<RoombaCredentialStore>(
   (ref) => RoombaCredentialStore(ref.watch(settingsStoreProvider)),
 );
+
+/// The model of the robot with this number, when it is one that this app
+/// can't control directly. Null for the others, for a number that nobody has
+/// listed, and for a robot that gave none.
+///
+/// A table of what people have reported, so it is a reason to warn and never
+/// one to refuse: a robot that does answer is the better evidence.
+final unreachableRoombaProvider = FutureProvider.autoDispose
+    .family<SpecModelDto?, String?>((ref, number) async {
+      if (number == null) return null;
+      final catalogue = await ref.watch(specCatalogueProvider.future);
+      // The last one: a pack's corrected copy loads after the bundled spec.
+      final spec = catalogue.specs
+          .where((s) => s.protocolHandler == roombaProtocolHandler)
+          .lastOrNull;
+      if (spec == null) return null;
+      final model = await catalogue.findModel(spec.index, number);
+      return model == null || model.specApplies ? null : model;
+    });
 
 /// The Home Assistant transport, or null when HA is not set up in the app.
 ///

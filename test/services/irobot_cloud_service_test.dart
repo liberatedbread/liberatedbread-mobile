@@ -344,6 +344,30 @@ void main() {
       );
     });
 
+    test('an account whose robots have no local password says what can '
+        'control them', () async {
+      final service = IRobotCloudService(
+        client: _irobot(
+          robotsOverride: const {
+            'robots': {
+              'V4MODEL0000000': {'name': 'New Roomba', 'sku': 'N185040'},
+            },
+          },
+        ),
+      );
+
+      await expectLater(
+        service.fetchCredentials(email: _account, password: _accountPassword),
+        throwsA(
+          isA<IRobotCloudException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('no robots with a local'), contains('Matter')),
+          ),
+        ),
+      );
+    });
+
     /// A robot entry with no local password is a 2025-line model: the account
     /// knows about it, but there is no local broker to use a password against.
     /// Skipping it beats offering a credential that cannot work.

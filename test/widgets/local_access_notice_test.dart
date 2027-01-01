@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/widgets/local_access_notice.dart';
 
+import '../helpers/spec_dtos.dart';
+
 Future<void> _pump(WidgetTester tester, String? status, [String? summary]) =>
     tester.pumpWidget(
       MaterialApp(
@@ -46,6 +48,24 @@ void main() {
       await _pump(tester, status, 'ignored');
       expect(find.byKey(const ValueKey('local-access-notice')), findsNothing);
       expect(find.text('ignored'), findsNothing);
+    }
+  });
+
+  testWidgets('a model this app can\'t control is named, whatever it needs', (
+    tester,
+  ) async {
+    for (final (model, title) in [
+      (cloudOnlyRoomba, cloudOnlyTitle),
+      (matterRoomba, notDirectlyTitle),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: LocalAccessNotice.unreachableModel(model)),
+        ),
+      );
+      expect(find.text(model.name), findsOneWidget);
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(model.localAccessSummary!), findsOneWidget);
     }
   });
 }

@@ -288,9 +288,10 @@ class IRobotCloudService {
                   'iRobot account, try the other one.'
             // The account knows the robot but holds no password for it, so a
             // different account is not the answer.
-            : 'That account has no robots with a local password. The 2025 '
-                  'models (105, 205, Combo 405) do not have one: they only '
-                  'talk to iRobot\'s cloud, and this app cannot control them.',
+            : 'That account has no robots with a local password, so this app '
+                  'cannot control them directly. Some models from 2025 on have '
+                  'Matter: add those to Home Assistant, and this app can '
+                  'control them from there.',
       );
     }
     // Count only. The BLIDs and passwords are exactly what must never reach a

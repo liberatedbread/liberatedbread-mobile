@@ -66,8 +66,9 @@ class ScanGuess {
   final String? adminUrl;
 
   /// True when the matched spec is `integration: identify_only` — recognised
-  /// but not controlled (a SmartThings hub, a NAS, a printer). The scan says so
-  /// instead of claiming a "Supported device" it cannot drive.
+  /// but not controlled (a SmartThings hub, a NAS, a printer) — or the device
+  /// is an [unreachableModel]. The scan says so instead of claiming a
+  /// "Supported device" it cannot drive.
   final bool isIdentifyOnly;
 
   /// True when the matched spec says BlueZ's GATT client cannot drive this
@@ -82,6 +83,10 @@ class ScanGuess {
   /// replaced. Null on a hand-built guess.
   final int? specIndex;
 
+  /// The device's model, when it is one that answers like the matched spec's
+  /// and can't be controlled like them. Null for every other device.
+  final SpecModelDto? unreachableModel;
+
   const ScanGuess({
     required this.deviceName,
     required this.manufacturer,
@@ -95,7 +100,26 @@ class ScanGuess {
     this.isIdentifyOnly = false,
     this.bluezRawAtt = false,
     this.specIndex,
+    this.unreachableModel,
   });
+
+  /// This guess, for a device whose [unreachableModel] is [model]: something
+  /// to name, not something to control.
+  ScanGuess withUnreachableModel(SpecModelDto model) => ScanGuess(
+    deviceName: deviceName,
+    manufacturer: manufacturer,
+    confidence: confidence,
+    otherMatches: otherMatches,
+    manufacturerAgreed: manufacturerAgreed,
+    category: category,
+    advisory: advisory,
+    pictogram: pictogram,
+    adminUrl: adminUrl,
+    isIdentifyOnly: true,
+    bluezRawAtt: bluezRawAtt,
+    specIndex: specIndex,
+    unreachableModel: model,
+  );
 
   /// This row is a security warning rather than a controllable device.
   bool get isSecurityWarning => advisory != null;
@@ -346,6 +370,7 @@ class ScanGuess {
     // the kind, then a bare "Recognized device", when the exact product is
     // contested.
     if (isIdentifyOnly) {
+      if (unreachableModel case final model?) return model.name;
       if (namesAProduct) return deviceName;
       if (manufacturerAgreed) return manufacturer;
       final kind = _kind;

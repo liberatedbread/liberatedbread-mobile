@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
 import '../providers/spec_codec_provider.dart';
-import '../src/rust/api/device_api.dart' show DeviceSpecDto;
+import '../services/spec_codec.dart' show DeviceSpecDto, SpecModelDto;
 
 /// What a spec's `local_access.status` means for someone holding the device,
 /// or null for a status that needs no warning (`native`, or none stated).
@@ -35,6 +35,16 @@ import '../src/rust/api/device_api.dart' show DeviceSpecDto;
   return null;
 }
 
+/// [localAccessWarning] for a model that the spec its device matched can't
+/// control. One with a local way of its own gets a warning too, because that
+/// way isn't this app's: a Roomba with Matter needs a Matter controller.
+({String title, IconData icon}) unreachableModelWarning(SpecModelDto model) =>
+    localAccessWarning(model.localAccessStatus) ??
+    (
+      title: 'This app probably can\'t control this model directly',
+      icon: Icons.alt_route,
+    );
+
 /// The notice itself. Renders nothing for a status that needs no warning.
 class LocalAccessNotice extends StatelessWidget {
   final String? status;
@@ -43,16 +53,31 @@ class LocalAccessNotice extends StatelessWidget {
   final String? summary;
   final EdgeInsetsGeometry padding;
 
+  /// The model it is about, or null when it is about the whole spec.
+  final SpecModelDto? _model;
+
   const LocalAccessNotice({
     super.key,
     required this.status,
     this.summary,
     this.padding = const EdgeInsets.only(bottom: 12),
-  });
+  }) : _model = null;
+
+  /// The notice for a model that [unreachableModelWarning] is about.
+  LocalAccessNotice.unreachableModel(
+    SpecModelDto model, {
+    super.key,
+    this.padding = const EdgeInsets.only(bottom: 12),
+  }) : _model = model,
+       status = model.localAccessStatus,
+       summary = model.localAccessSummary;
 
   @override
   Widget build(BuildContext context) {
-    final warning = localAccessWarning(status);
+    final model = _model;
+    final warning = model == null
+        ? localAccessWarning(status)
+        : unreachableModelWarning(model);
     if (warning == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -76,6 +101,13 @@ class LocalAccessNotice extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (model != null)
+                      Text(
+                        model.name,
+                        style: text.labelLarge?.copyWith(
+                          color: scheme.onTertiaryContainer,
+                        ),
+                      ),
                     Text(
                       warning.title,
                       style: text.titleSmall?.copyWith(

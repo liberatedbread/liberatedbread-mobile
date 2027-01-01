@@ -33,6 +33,7 @@ import '../widgets/ad_banner_bar.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/adopt_device_card.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/local_access_notice.dart' show unreachableModelWarning;
 import '../widgets/localthings_suggestion_card.dart';
 import 'add_network_device_screen.dart';
 import 'adopt_device_screen.dart';
@@ -447,6 +448,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
     // can go straight to a control screen — and stays on the details sheet
     // for the majority of matches that declare none.
     final guess = entry.guess;
+    final unreachable = guess?.unreachableModel;
     final controls = guess == null
         ? null
         : ref
@@ -523,7 +525,9 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
       // A device this app does not drive says what the tap does instead: the
       // badge already names it, and "opens its web page" is the one thing left
       // for the row to tell someone deciding whether to tap.
-      description: eufyDid != null
+      description: unreachable != null
+          ? unreachableModelWarning(unreachable).title
+          : eufyDid != null
           ? (eufySignedIn
                 ? 'Opens its printer page'
                 : 'Sign in to eufyMake to control it')
@@ -532,6 +536,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
           : guess?.namesAProduct == true
           ? null
           : _describe(device, vendor),
+      descriptionMaxLines: unreachable != null ? null : 1,
       onTap: controls != null
           ? () {
               // Opening controls is the network counterpart of a BLE
@@ -601,14 +606,20 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
     NetworkControls controls, {
     String? category,
     String? specKey,
-  }) => openNetworkControls(
-    context: context,
-    ref: ref,
-    device: device,
-    controls: controls,
-    category: category,
-    specKey: specKey,
-  );
+  }) async {
+    await openNetworkControls(
+      context: context,
+      ref: ref,
+      device: device,
+      controls: controls,
+      category: category,
+      specKey: specKey,
+    );
+    // A robot listed as out of reach may go through Home Assistant now.
+    if (mounted) {
+      ref.invalidate(networkGuessProvider(NetworkIdentity.of(device)));
+    }
+  }
 
   /// What this screen knows about Ubiquiti hardware, in one place.
   ///

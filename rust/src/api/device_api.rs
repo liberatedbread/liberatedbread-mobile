@@ -1689,8 +1689,8 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .chain(lan_protocol_fallbacks(spec, &lan_protocols))
                 .collect(),
             services: services_dto(spec),
-            local_access_status: local_access_text(spec, "status"),
-            local_access_summary: local_access_text(spec, "summary"),
+            local_access_status: local_access_text(spec.extensions.get("local_access"), "status"),
+            local_access_summary: local_access_text(spec.extensions.get("local_access"), "summary"),
             protocol_handler: spec.protocol_handler.clone(),
             entities,
             hidden_entity_names,
@@ -1715,12 +1715,11 @@ fn services_dto(spec: &DeviceSpec) -> Vec<ServiceDto> {
     services
 }
 
-/// One string out of the spec's top-level `local_access:` block, trimmed
-/// (the summaries are folded YAML scalars and end in a newline). `None` for
-/// a missing block, a missing key, or text that is empty.
-fn local_access_text(spec: &DeviceSpec, key: &str) -> Option<String> {
-    spec.extensions
-        .get("local_access")?
+/// One string out of a `local_access:` block, a spec's or one of its models',
+/// trimmed (the summaries are folded YAML scalars and end in a newline).
+/// `None` for a missing block, a missing key, or text that is empty.
+pub(super) fn local_access_text(block: Option<&serde_yaml::Value>, key: &str) -> Option<String> {
+    block?
         .get(key)?
         .as_str()
         .map(str::trim)
