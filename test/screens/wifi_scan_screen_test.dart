@@ -657,6 +657,49 @@ void main() {
     expect(find.text('Device details copied'), findsOneWidget);
   });
 
+  testWidgets('copying twice closes the sheet once and keeps the screen', (
+    tester,
+  ) async {
+    // Two taps land before the first clipboard write has answered. The second
+    // completion used to call navigator.pop() again — the navigator is the
+    // root one, still mounted after the sheet had gone — and popped the
+    // screen under the sheet with it.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    final service = _FakeNetworkScanService(
+      devices: [_device(host: '192.168.1.40', name: 'Mystery Box')],
+    );
+    await tester.pumpWidget(_wrap(service, matchFor: (_) => const []));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mystery Box'));
+    await tester.pumpAndSettle();
+
+    final copy = find.byTooltip('Copy details');
+    await tester.tap(copy);
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Wi-Fi devices'), findsOneWidget);
+    expect(find.text('Device details copied'), findsOneWidget);
+  });
+
   testWidgets('the details sheet cites the MAC its vendor came from', (
     tester,
   ) async {
