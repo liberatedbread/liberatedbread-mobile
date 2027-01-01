@@ -133,7 +133,13 @@ class PpppLink implements PpppChannels {
         ...searchAddresses(lanBroadcastAddresses()),
       ?InternetAddress.tryParse(lastAddress ?? ''),
     ];
-    final socket = await _bind(bind, port == null ? to : 0);
+    final RawDatagramSocket socket;
+    try {
+      socket = await _bind(bind, port == null ? to : 0);
+    } on Object {
+      session.dispose();
+      rethrow;
+    }
     final name = p2pIdForLog(deviceId);
     Log.net.debug(
       'pppp $name: searching from :${socket.port}, at '

@@ -189,8 +189,11 @@ class _AndroidLink implements SerialLink {
 
   @override
   Future<void> close() async {
-    await _input?.cancel();
-    _input = null;
-    await _port.close();
+    try {
+      await _input?.cancel();
+    } finally {
+      _input = null;
+      await _port.close();
+    }
   }
 }
