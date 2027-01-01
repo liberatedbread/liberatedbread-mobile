@@ -286,33 +286,31 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     ];
   }
 
-  Future<void> _print() async {
-    final printer = _printer;
-    final doubts = await _doubts();
-    if (!mounted) return;
-    final agreed = await confirmAction(
-      context,
-      title: 'Print on ${printer.name}?',
-      message: [
-        'It starts at once. Check that what you are printing on lies where '
-            'the layout has it, and that nothing else is on the bed.',
-        if (doubts.isNotEmpty) doubts.map((d) => '• $d').join('\n'),
-      ].join('\n\n'),
-      confirmLabel: 'Print',
-    );
-    if (!agreed || !mounted) return;
-    await _while(
-      'Getting the print ready…',
-      fallback: 'Could not print this.',
-      () async {
-        final job = await _render(keep: false);
-        // Left while it was being made: that is a no.
-        if (!mounted) return;
-        await printer.run(UvPrint(job));
-        if (mounted) _show(UvPrinterScreen(printer: printer));
-      },
-    );
-  }
+  Future<void> _print() => _while(
+    'Getting the print ready…',
+    fallback: 'Could not print this.',
+    () async {
+      final printer = _printer;
+      final doubts = await _doubts();
+      if (!mounted) return;
+      final agreed = await confirmAction(
+        context,
+        title: 'Print on ${printer.name}?',
+        message: [
+          'It starts at once. Check that what you are printing on lies where '
+              'the layout has it, and that nothing else is on the bed.',
+          if (doubts.isNotEmpty) doubts.map((d) => '• $d').join('\n'),
+        ].join('\n\n'),
+        confirmLabel: 'Print',
+      );
+      if (!agreed || !mounted) return;
+      final job = await _render(keep: false);
+      // Left while it was being made: that is a no.
+      if (!mounted) return;
+      await printer.run(UvPrint(job));
+      if (mounted) _show(UvPrinterScreen(printer: printer));
+    },
+  );
 
   void _show(Widget screen) => unawaited(
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen)),

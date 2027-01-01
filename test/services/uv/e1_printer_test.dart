@@ -426,6 +426,12 @@ void main() {
     });
   });
 
+  test('homing crosses the bed, so it is agreed to first', () {
+    onBench((bench) {
+      expect(bench.task('home').warning, contains('off the bed'));
+    });
+  });
+
   test('its light is not offered: what switches it is not known', () {
     onBench((bench) {
       bench.say({'commandType': 1133, 'light': 0});

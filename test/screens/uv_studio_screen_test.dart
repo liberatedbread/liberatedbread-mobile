@@ -400,6 +400,33 @@ void main() {
     expect(rig.enabled('Print on Plain'), isTrue);
   });
 
+  testWidgets('two taps while the print is being prepared ask only once', (
+    tester,
+  ) async {
+    final printer = _plain();
+    final rig = _Rig(tester);
+    await rig.pump(printers: [printer]);
+    await rig.addArtwork();
+
+    // The warnings are awaited before the confirmation opens. Both taps can
+    // get through in that gap, before the first one disables the button.
+    final button = tester.widget<FilledButton>(
+      find.ancestor(
+        of: find.text('Print on Plain'),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    button.onPressed!();
+    button.onPressed!();
+    await rig.settle();
+
+    expect(find.text('Print on Plain?'), findsOneWidget);
+    await rig.tap(find.widgetWithText(FilledButton, 'Print'));
+    expect(printer.taken, hasLength(1));
+    await printer.run(const UvStop());
+    await tester.pump();
+  });
+
   testWidgets('what could spoil a print is said before it starts', (
     tester,
   ) async {

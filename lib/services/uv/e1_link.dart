@@ -180,6 +180,9 @@ class E1LocalLink implements E1Link {
   final DateTime Function() _now;
 
   PpppChannels? _session;
+
+  /// The session being opened, for everything sent meanwhile to share.
+  Future<PpppChannels>? _renewing;
   StreamSubscription<PpppData>? _listening;
   DateTime _since = DateTime.fromMillisecondsSinceEpoch(0);
   int _sign = 0;
@@ -305,7 +308,9 @@ class E1LocalLink implements E1Link {
     if (session == null ||
         !session.isOpen ||
         _now().difference(_since) > _young) {
-      session = await _renew();
+      session = await (_renewing ??= _renew().whenComplete(
+        () => _renewing = null,
+      ));
     }
     final sign = _sign = (_sign + 1) & 0xFF;
     Log.hub.debug(
