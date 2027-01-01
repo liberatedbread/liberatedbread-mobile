@@ -84,16 +84,26 @@ void main() {
   });
 
   test('one unreadable record does not take the others with it', () async {
+    const privateValue = 'private-bad-record';
     SharedPreferences.setMockInitialValues({
       'health_history_v1:cuff':
           '{"sessions": [{"started_at": 7}], '
           '"blood_pressure": [{"systolic_mmhg": 120, "diastolic_mmhg": 80}, '
-          '{"systolic_mmhg": "bad"}]}',
+          '{"systolic_mmhg": "$privateValue"}]}',
     });
     final store = HealthHistoryStore(await SharedPreferences.getInstance());
+    Log.reset();
+    final records = Log.captureRecords();
+    addTearDown(() {
+      Log.clearSecrets();
+      Log.reset();
+    });
     final loaded = store.load('cuff');
     expect(loaded.bloodPressureReadings, hasLength(1));
     expect(loaded.bloodPressureReadings.single.systolicMmhg, 120);
+    final logged = records.map((r) => r.format()).join('\n');
+    expect(logged, contains('TypeError'));
+    expect(logged, isNot(contains(privateValue)));
   });
 
   test('a corrupt record does not put the health data into the log', () async {

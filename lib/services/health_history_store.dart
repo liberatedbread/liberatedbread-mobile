@@ -80,7 +80,11 @@ class HealthHistoryStore {
       try {
         records.add(read(entry));
       } on Object catch (e) {
-        Log.app.warning('ignoring unreadable saved health record', error: e);
+        // Same as above: never log the exception value, which may quote the
+        // stored health record.
+        Log.app.warning(
+          'ignoring unreadable saved health record (${errorType(e)})',
+        );
       }
     }
     return records;
