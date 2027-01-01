@@ -502,29 +502,94 @@ fn a_text_choice_is_sent_as_the_text() {
         .is_err());
 }
 
+/// `packet` as 94Fifty's ball sends it, without the flags.
+fn sealed(packet: &[u8]) -> Vec<u8> {
+    let crc = crc32_bzip2(packet).to_be_bytes();
+    let mut out = Vec::new();
+    for byte in packet.iter().copied().chain(crc) {
+        match byte {
+            0x7d | 0x7e => out.extend([0x7d, byte ^ 0x20]),
+            _ => out.push(byte),
+        }
+    }
+    out
+}
+
 #[test]
 fn frames_between_flags_are_unwrapped() {
     let spec = read(&vendored_yaml("94fifty-basketball.yaml"), "").unwrap();
     assert!(spec.entities.iter().any(|e| e.name == "Power Off"));
     let mut splitter = spec.splitter();
-    assert!(splitter.receive(&[0x7e, 0x83, 0x21, 0x00]).is_empty());
-    // An escaped 7E inside it, and one flag between two frames.
-    let got = frames(splitter.receive(&[0x7d, 0x5e, 0x01, 0x7e, 0x83, 0x21, 0x02, 0x7e]));
+    // An escaped 7E inside the first, and one flag between the two.
+    let (first, second) = (sealed(&[0x83, 0x21, 0, 0x7e]), sealed(&[0x83, 0x21, 2, 0]));
+    let stream = [&[0x7e], &first[..], &[0x7e], &second, &[0x7e]].concat();
+    assert!(splitter.receive(&stream[..4]).is_empty());
     assert_eq!(
-        got,
+        frames(splitter.receive(&stream[4..])),
         [
-            (
-                vec![0x83, 0x21, 0x00, 0x7e, 0x01],
-                "shooting_record".to_string()
-            ),
-            (vec![0x83, 0x21, 0x02], "shooting_record".to_string()),
+            (vec![0x83, 0x21, 0, 0x7e], "shooting_record".to_string()),
+            (vec![0x83, 0x21, 2, 0], "shooting_record".to_string()),
         ]
     );
     // Two flags between them, and noise before a flag.
-    let got = frames(splitter.receive(&[0x7e, 0x83, 0x21, 0x03, 0x7e]));
-    assert_eq!(got.len(), 1);
+    let third = [&[0x7e], &second[..], &[0x7e]].concat();
+    assert_eq!(frames(splitter.receive(&third)).len(), 1);
     assert!(splitter.idle().is_empty());
-    let got = frames(splitter.receive(&[0xaa, 0x7e, 0x83, 0x21, 0x04, 0x7e]));
+    let got = frames(splitter.receive(&[&[0xaa], &third[..]].concat()));
     assert_eq!(got[0], (vec![0xaa], String::new()));
     assert_eq!(got[1].1, "shooting_record");
+}
+
+#[test]
+fn a_ball_s_checksum_is_checked_and_is_not_a_reading() {
+    let spec = read(&vendored_yaml("94fifty-basketball.yaml"), "").unwrap();
+    assert_eq!(crc32_bzip2(b"123456789"), 0xfc89_1918);
+    // The spec's own example of a status, idle at 3900 mV.
+    let status = hex_bytes("7e800500010000000000000f3c00000000000000001c5e472d7e");
+    let got = spec.splitter().receive(&status);
+    assert_eq!(got[0].names, ["get_status"]);
+    let values = spec.decode_value("get_status", &got[0].bytes).unwrap();
+    assert_eq!(values.get("battery_voltage").unwrap().as_int(), Some(3900));
+
+    let busy = [&[0x7e], &sealed(&[0x80, 5, 0, 1, 0, 2, 0, 0])[..], &[0x7e]].concat();
+    let got = spec.splitter().receive(&busy);
+    let values = spec.decode_value("get_status", &got[0].bytes).unwrap();
+    assert!(values.get("error").is_some() && values.get("battery_voltage").is_none());
+
+    let mut damaged = status;
+    damaged[12] ^= 1;
+    assert!(spec.splitter().receive(&damaged)[0].names.is_empty());
+}
+
+#[test]
+fn an_answer_that_may_not_come_is_not_waited_for() {
+    let spec = read(&vendored_yaml("94fifty-basketball.yaml"), "").unwrap();
+    let reply = |name: &str| {
+        let command = spec.commands.iter().find(|c| c.name == name).unwrap();
+        command.reply.clone()
+    };
+    assert_eq!(reply("power_off"), Reply::Unknown);
+    assert_eq!(reply("get_status"), Reply::Frame);
+}
+
+#[test]
+fn a_frame_its_length_says_is_cut_short_is_not_passed_off_as_one() {
+    let serial = r#"
+    framing:
+      length_prefix: true
+      length_offset: 1
+      length_size: 1
+      rx_start_bytes: ["aa"]
+"#;
+    let rest = r#"
+commands:
+  ask: { description: "Ask", value: [1], response: { prefix: "aa" } }
+"#;
+    let spec = read(&device(serial, rest), "x").unwrap();
+    for cut in [&[0xaa][..], &[0xaa, 5, 1, 2]] {
+        let mut s = spec.splitter();
+        assert!(s.receive(cut).is_empty());
+        assert_eq!(frames(s.idle()), [(cut.to_vec(), String::new())]);
+    }
+    assert_eq!(frames(spec.splitter().receive(&[0xaa, 3, 1]))[0].1, "ask");
 }

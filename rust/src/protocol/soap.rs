@@ -508,6 +508,13 @@ pub(crate) fn is_on_by_rule(entity: &Entity, raw: &str) -> Option<bool> {
     }
     match entity.state_mapping.get("on_value")? {
         serde_yaml::Value::String(on) => Some(raw == on),
+        // A JSON boolean reaches here as 1 or 0 from one transport and as
+        // its own word from another.
+        serde_yaml::Value::Bool(on) => match raw {
+            "1" | "true" => Some(*on),
+            "0" | "false" => Some(!*on),
+            _ => None,
+        },
         // The comparison read_entity makes for a switch's `value`.
         on => Some(parse_number(raw)? == on.as_f64()?),
     }
@@ -522,6 +529,27 @@ mod tests {
     use super::*;
     use crate::spec::parser::parse_device_spec;
     use crate::test_fixtures::values;
+
+    #[test]
+    fn a_boolean_on_value_reads_however_the_boolean_arrives() {
+        let rule = |on: bool, raw: &str| {
+            let yaml = format!("{{name: x, platform: light, state_mapping: {{on_value: {on}}}}}");
+            is_on_by_rule(&serde_yaml::from_str(&yaml).unwrap(), raw)
+        };
+        for raw in ["1", "true"] {
+            assert_eq!(
+                (rule(true, raw), rule(false, raw)),
+                (Some(true), Some(false))
+            );
+        }
+        for raw in ["0", "false"] {
+            assert_eq!(
+                (rule(true, raw), rule(false, raw)),
+                (Some(false), Some(true))
+            );
+        }
+        assert_eq!(rule(true, "auto"), None);
+    }
 
     /// A miniature two-argument device, so the tests here exercise the rules
     /// rather than one catalogue spec. The real Wemo file is driven end to end

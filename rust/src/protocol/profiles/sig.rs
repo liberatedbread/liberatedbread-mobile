@@ -1331,7 +1331,8 @@ impl<'a> Record<'a> {
         let year = self.uint(2)? as i32;
         let mut part = || self.uint(1);
         let (month, day, hour, minute, second) = (part()?, part()?, part()?, part()?, part()?);
-        Ok(valid_timestamp(year, month, day, hour, minute, second))
+        // Year 0 is the standard's "not known".
+        Ok(valid_timestamp(year, month, day, hour, minute, second).filter(|_| year != 0))
     }
 }
 
@@ -2571,6 +2572,16 @@ mod tests {
         molar[10] = 55;
         molar[11] = 0xC0;
         assert_eq!(decoded("1808", "2a18", &[], &molar)[0], "glucose_molar=5.5");
+    }
+
+    #[test]
+    fn a_date_with_no_year_is_not_one() {
+        let clock = |low, high| {
+            let record = [low, high, 3, 1, 9, 30, 0, 0, 0, 0];
+            decoded("1805", "2a2b", &[], &record)
+        };
+        assert!(clock(0, 0).is_empty());
+        assert_eq!(clock(0xEA, 0x07), ["device_time=2026-03-01T09:30:00"]);
     }
 
     #[test]

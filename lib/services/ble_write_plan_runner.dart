@@ -153,6 +153,8 @@ Future<void> _runPlan(
         await Future<void>.delayed(remaining);
       }
     }
+    // The stop may have arrived while the pacing delay was asleep.
+    if (stop?.stopped ?? false) throw const ImagePlanStoppedException();
     final writing = ble.writeCharacteristic(
       deviceId,
       plan.serviceUuid,

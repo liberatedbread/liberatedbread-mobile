@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../core/error_text.dart';
+import 'bounded_http.dart';
 import 'spec_codec.dart';
 
 /// The transport half of rest980 control: HTTP to a
@@ -28,6 +29,10 @@ class Rest980Client {
   /// rest980 sits on the user's own LAN, usually on a Pi. Generous enough for a
   /// slow box, short enough that a dead server is obvious.
   static const timeout = Duration(seconds: 10);
+
+  /// Largest state document this client will buffer. A Roomba's state is a
+  /// few KB; a server that keeps sending is not one we can drive.
+  static const maxResponseBytes = 1024 * 1024;
 
   Rest980Client({required this._codec, http.Client? client})
     : _client = client ?? http.Client();
@@ -163,8 +168,26 @@ class Rest980Client {
     } on FormatException {
       throw Rest980Exception('"$baseUrl" is not a usable address.');
     }
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: abort.future,
+    );
     try {
-      return await _client.get(uri).timeout(timeout);
+      return await sendBounded(
+        _client,
+        request,
+        abort,
+        timeout: timeout,
+        maxBytes: maxResponseBytes,
+        tooLarge: () => Rest980Exception(
+          'The rest980 server sent more than $maxResponseBytes bytes for $what.',
+        ),
+        timedOut: () => Rest980Exception(
+          'The rest980 server did not answer $what within ${timeout.inSeconds}s.',
+        ),
+      );
     } on SocketException catch (e) {
       throw Rest980Exception(
         'Could not reach the rest980 server at ${uri.host} — ${e.message}.',

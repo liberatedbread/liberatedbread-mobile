@@ -1538,48 +1538,62 @@ class _ControlsSectionState extends State<_ControlsSection>
           ),
           const SizedBox(height: 10),
           for (final control in controls) ...[
-            switch (control.entity.platform) {
-              'light' => LightControlCard(
-                deviceId: deviceId,
-                stateServiceUuid: control.stateServiceUuid,
-                entity: control.entity,
-                specYaml: specYaml,
-                spec: spec,
-                discovered: widget.discovered,
-              ),
-              'number' || 'climate' => SetpointControlCard(
-                deviceId: deviceId,
-                stateServiceUuid: control.stateServiceUuid,
-                entity: control.entity,
-                specYaml: specYaml,
-              ),
-              'button' || 'select' || 'fan' || 'cover' => BleEntityActionCard(
-                deviceId: deviceId,
-                stateServiceUuid: control.stateServiceUuid,
-                entity: control.entity,
-                specYaml: specYaml,
-                // Every momentary action on a lock asks first: BioKey's
-                // Unlock is a `button`, and it opened on one tap.
-                isLock: category == DeviceCategory.lock,
-                spec: spec,
-              ),
-              _ => SwitchControlCard(
-                deviceId: deviceId,
-                stateServiceUuid: control.stateServiceUuid,
-                entity: control.entity,
-                specYaml: specYaml,
-                // A lock's switch is its bolt; any other switch on a lock (an
-                // auto-lock setting, say) is an ordinary on/off.
-                isLock:
-                    category == DeviceCategory.lock &&
-                    (control.entity.key == 'lock' ||
-                        control.entity.deviceClass == 'lock' ||
-                        control.entity.name == 'Lock'),
-                // The bolt guess above only picks labels; whether a press,
-                // a toggle or an Off asks first must not hang on a name.
-                onLockDevice: category == DeviceCategory.lock,
-              ),
-            },
+            // A card's state (what it last sent, the colour or speed the user
+            // picked, a pending send) belongs to this entity in this spec.
+            // Reused for another entity under the same element it showed that
+            // entity's position instead, and a write-only one had no reading
+            // to correct it.
+            KeyedSubtree(
+              key: ValueKey((
+                deviceId,
+                specYaml,
+                control.entity.platform,
+                control.entity.entityIndex,
+                control.entity.name,
+              )),
+              child: switch (control.entity.platform) {
+                'light' => LightControlCard(
+                  deviceId: deviceId,
+                  stateServiceUuid: control.stateServiceUuid,
+                  entity: control.entity,
+                  specYaml: specYaml,
+                  spec: spec,
+                  discovered: widget.discovered,
+                ),
+                'number' || 'climate' => SetpointControlCard(
+                  deviceId: deviceId,
+                  stateServiceUuid: control.stateServiceUuid,
+                  entity: control.entity,
+                  specYaml: specYaml,
+                ),
+                'button' || 'select' || 'fan' || 'cover' => BleEntityActionCard(
+                  deviceId: deviceId,
+                  stateServiceUuid: control.stateServiceUuid,
+                  entity: control.entity,
+                  specYaml: specYaml,
+                  // Every momentary action on a lock asks first: BioKey's
+                  // Unlock is a `button`, and it opened on one tap.
+                  isLock: category == DeviceCategory.lock,
+                  spec: spec,
+                ),
+                _ => SwitchControlCard(
+                  deviceId: deviceId,
+                  stateServiceUuid: control.stateServiceUuid,
+                  entity: control.entity,
+                  specYaml: specYaml,
+                  // A lock's switch is its bolt; any other switch on a lock
+                  // (an auto-lock setting, say) is an ordinary on/off.
+                  isLock:
+                      category == DeviceCategory.lock &&
+                      (control.entity.key == 'lock' ||
+                          control.entity.deviceClass == 'lock' ||
+                          control.entity.name == 'Lock'),
+                  // The bolt guess above only picks labels; whether a press,
+                  // a toggle or an Off asks first must not hang on a name.
+                  onLockDevice: category == DeviceCategory.lock,
+                ),
+              },
+            ),
             const SizedBox(height: 10),
           ],
         ],

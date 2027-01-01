@@ -178,6 +178,39 @@ void main() {
     },
   );
 
+  test(
+    'a closed notify stream fails the exchange instead of going quiet',
+    () async {
+      setUpClient(responseTimeout: const Duration(seconds: 30));
+      await client.connect('01');
+      final command = client.sendCommand([1]);
+      await Future<void>.delayed(Duration.zero);
+
+      await notifications.close();
+
+      await expectLater(
+        command.timeout(const Duration(seconds: 1)),
+        throwsA(
+          isA<RabbitAirBleException>().having(
+            (e) => e.message,
+            'message',
+            contains('stopped sending replies'),
+          ),
+        ),
+      );
+      await expectLater(
+        client.sendCommand([2]),
+        throwsA(
+          isA<RabbitAirBleException>().having(
+            (e) => e.message,
+            'message',
+            contains('stopped sending replies'),
+          ),
+        ),
+      );
+    },
+  );
+
   // Fails on the old code: the chunk's handling completed the exchange the
   // disconnect had already failed, the StateError left the chunk chain
   // errored, and every later reply on this client was dropped.

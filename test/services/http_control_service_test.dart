@@ -651,6 +651,20 @@ void main() {
 
       expect(seen.url.toString(), 'http://lgwebostv.local:8060/keypress/Home');
     });
+
+    test('a redirect from the device is not followed', () async {
+      late bool follow;
+      final client = HttpControlClient(
+        httpClient: MockClient((request) async {
+          follow = request.followRedirects;
+          return http.Response('', 200);
+        }),
+      );
+
+      await client.send('10.0.0.9', 8060, press);
+
+      expect(follow, isFalse);
+    });
   });
 
   group('a response body is text, and the device rarely says in which code', () {
@@ -1007,5 +1021,44 @@ void main() {
         expect(trust.isUnreadable('envoy@10.0.0.9'), isFalse);
       },
     );
+
+    test('a host spelled in capitals keeps its policy and refusal', () async {
+      final trust = TlsTrust(CertificatePinStore(InMemorySettingsStore()));
+      late final HttpControlClient client;
+      client = HttpControlClient(
+        trust: trust,
+        httpsClient: MockClient((request) async {
+          // dart:io hands the callback the lowercased URI host, while
+          // discovery recorded "Envoy.local".
+          expect(
+            client.debugEvaluateCertificate(
+              _FakeCert('real'),
+              'envoy.local',
+              443,
+            ),
+            isTrue,
+          );
+          expect(
+            client.debugEvaluateCertificate(
+              _FakeCert('other'),
+              'envoy.local',
+              443,
+            ),
+            isFalse,
+          );
+          throw const HandshakeException('CERTIFICATE_VERIFY_FAILED');
+        }),
+      );
+      await client.useTlsPolicy(
+        host: 'Envoy.local',
+        identity: 'envoy@Envoy.local',
+        policy: TlsPolicy.trustOnFirstUse,
+      );
+
+      final thrown = await client
+          .send('Envoy.local', 443, secure)
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect(thrown, isA<ControlCertificateChangedException>());
+    });
   });
 }

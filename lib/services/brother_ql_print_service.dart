@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,10 +25,15 @@ class BrotherQlPrintService {
   /// printer answers a status request promptly, or not at all).
   final Duration statusReadTimeout;
 
-  /// How long to wait for the payload to flush (and the half-close after it):
-  /// a wedged printer can complete the TCP handshake and then stop draining its
-  /// receive window mid-job, which would otherwise hang the write forever.
+  /// How long to wait for each piece of the payload to flush (and the
+  /// half-close after it): a wedged printer can complete the TCP handshake and
+  /// then stop draining its receive window mid-job, which would otherwise hang
+  /// the write forever.
   final Duration writeTimeout;
+
+  /// How much is flushed at a time. A printer takes a long job only as fast as
+  /// it prints it, so the timeout is on each piece, not on the whole job.
+  static const _pieceBytes = 16 * 1024;
 
   const BrotherQlPrintService({
     this.connectTimeout = const Duration(seconds: 6),
@@ -54,8 +60,10 @@ class BrotherQlPrintService {
     // Getting the bytes onto the wire is the real send; bound it so a printer
     // that stops draining mid-job cannot hang here forever.
     try {
-      socket.add(payload);
-      await socket.flush().timeout(writeTimeout);
+      for (var at = 0; at < payload.length; at += _pieceBytes) {
+        socket.add(payload.sublist(at, min(at + _pieceBytes, payload.length)));
+        await socket.flush().timeout(writeTimeout);
+      }
     } on TimeoutException {
       Log.spec.debug('brother_ql flush to $host:$port timed out');
       socket.destroy();

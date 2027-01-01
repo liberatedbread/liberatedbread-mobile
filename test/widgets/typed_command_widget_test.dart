@@ -1566,4 +1566,76 @@ void main() {
     expect(find.text('Year: 2026'), findsOneWidget);
     expect(find.text('Send'), findsOneWidget);
   });
+
+  testWidgets('a command swapped in place starts from its own values', (
+    tester,
+  ) async {
+    const first = CharacteristicDto(
+      uuid: _char,
+      name: 'Command',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'set_level',
+          description: 'Set level',
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          parameters: [
+            ParameterDto(
+              name: 'level',
+              valueType: 'uint8',
+              min: 0,
+              max: 100,
+              userSettable: true,
+            ),
+          ],
+        ),
+      ],
+      formatFields: [],
+    );
+    const second = CharacteristicDto(
+      uuid: _char,
+      name: 'Command',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'set_brightness',
+          description: 'Set brightness',
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          parameters: [
+            ParameterDto(
+              name: 'brightness',
+              valueType: 'uint8',
+              min: 0,
+              max: 100,
+              userSettable: true,
+            ),
+          ],
+        ),
+      ],
+      formatFields: [],
+    );
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec, specChar: first));
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(64);
+    await tester.pump();
+    expect(find.text('Level: 64'), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec, specChar: second));
+    await tester.pump();
+
+    expect(find.text('Level: 64'), findsNothing);
+    expect(find.text('Brightness: not set'), findsOneWidget);
+    expect(sendButton(tester).enabled, isFalse);
+  });
 }

@@ -175,6 +175,12 @@ class _PartialWriteException implements UserFacingException {
       'Only $completed of $total packets were sent; cause: $cause';
 }
 
+/// Whether [error] leaves it open that the device took the write: it never
+/// answered, rather than answering no.
+bool writeOutcomeUnknown(Object error) =>
+    error is BleCharacteristicSilentException ||
+    error is BleLinkDroppedException;
+
 /// Encode a command and send it: what every card does with a press. With no
 /// spec, [serviceUuid] is one of the Bluetooth standard's own services.
 ///

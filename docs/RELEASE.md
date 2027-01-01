@@ -396,7 +396,8 @@ version from `pubspec.yaml` and write it as `X.Y.Z`. A store build must use
    test "$(git rev-parse origin/main)" = "$RELEASE_SHA"
    gh run list --workflow ci.yml --commit "$RELEASE_SHA" --limit 20
    ```
-   Every required job in that commit's CI run must be green. A running or failed
+   Every required job in that commit's CI run must be green. Read the jobs, not
+   just the run: a failed `ios-build` leaves the run itself green. A running or failed
    job is a stop, not something to explain away in the release notes. The one
    exception: a release commit that changes nothing but `pubspec.yaml`'s
    `version:` line and `CHANGELOG.md` needs no PR or CI run of its own. Gate

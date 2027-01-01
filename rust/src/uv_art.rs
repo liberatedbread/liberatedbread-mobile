@@ -121,7 +121,10 @@ struct Picture {
 
 impl Picture {
     fn new(rgba: Vec<u8>, width: u32, height: u32) -> Result<Self> {
-        let bytes = width as usize * height as usize * 4;
+        let bytes = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| anyhow::anyhow!("the image is too large: {width} x {height}"))?;
         ensure!(bytes > 0, "the image is empty");
         ensure!(
             rgba.len() == bytes,
@@ -298,6 +301,24 @@ fn luma(c: [f32; 4]) -> f32 {
     (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255.0
 }
 
+/// A grid's shape for a size and resolution, capped at [`MAX_RELIEF_CELLS`].
+/// An extreme aspect ratio rounds the short side to one cell, which must not
+/// leave the long side unbounded.
+fn grid_dims(width_mm: f32, height_mm: f32, per_mm: f32) -> (usize, usize) {
+    let max_cells = MAX_RELIEF_CELLS as usize;
+    let cols = ((width_mm * per_mm).round() as usize).max(1);
+    let rows = ((height_mm * per_mm).round() as usize).max(1);
+    if cols.saturating_mul(rows) <= max_cells {
+        return (cols, rows);
+    }
+    let scale = (max_cells as f64 / (cols as f64 * rows as f64)).sqrt();
+    let cols = ((cols as f64 * scale).floor() as usize).max(1);
+    let rows = ((rows as f64 * scale).floor() as usize).max(1);
+    let cols = cols.min(max_cells);
+    let rows = rows.min((max_cells / cols).max(1));
+    (cols, rows)
+}
+
 /// The height of every cell of a `cols` x `rows` grid laid over the artwork
 /// (before turning), in mm.
 fn relief_mm(
@@ -308,7 +329,14 @@ fn relief_mm(
     cols: usize,
     rows: usize,
 ) -> Result<Grid> {
-    let cells = cols * rows;
+    let cells = cols
+        .checked_mul(rows)
+        .filter(|cells| *cells <= MAX_RELIEF_CELLS as usize)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "a {cols} x {rows} relief grid exceeds the {MAX_RELIEF_CELLS}-cell limit"
+            )
+        })?;
     if relief.peak_mm() == 0.0 {
         return Ok(Grid {
             cols,
@@ -431,15 +459,20 @@ fn box_line(
     line.clear();
     line.extend((0..len).map(|i| grid[start + i * step]));
     let last = len - 1;
-    // f64: a running f32 sum over thousands of cells drifts.
-    let mut sum = f64::from(line[0]) * (radius + 1) as f64;
-    sum += (1..=radius)
-        .map(|i| f64::from(line[i.min(last)]))
+    // f64: a running f32 sum over thousands of cells drifts. Counted in
+    // closed form so a radius past the line's length does not loop on it.
+    let mut sum = f64::from(line[0]) * (radius as f64 + 1.0);
+    sum += (1..=radius.min(last))
+        .map(|i| f64::from(line[i]))
         .sum::<f64>();
-    let scale = 1.0 / (2 * radius + 1) as f64;
+    if radius > last {
+        sum += f64::from(line[last]) * (radius - last) as f64;
+    }
+    let scale = 1.0 / (2.0 * radius as f64 + 1.0);
     for i in 0..len {
         grid[start + i * step] = (sum * scale) as f32;
-        sum += f64::from(line[(i + radius + 1).min(last)]);
+        let next = i.saturating_add(radius).saturating_add(1).min(last);
+        sum += f64::from(line[next]);
         sum -= f64::from(line[i.saturating_sub(radius)]);
     }
 }
@@ -516,9 +549,11 @@ pub fn preview(
     let placement = placement.checked()?;
     let relief = relief.checked()?;
     let (w_mm, h_mm) = (placement.width_mm, placement.height_mm);
+    // A preview never needs more than the relief grid's own ceiling, and the
+    // caller's max_side is otherwise free to ask for a gigapixel canvas.
+    let max_side = max_side.min(MAX_RELIEF_CELLS.sqrt() as u32);
     let per_mm = max_side.max(1) as f32 / w_mm.max(h_mm);
-    let cols = ((w_mm * per_mm).round() as usize).max(1);
-    let rows = ((h_mm * per_mm).round() as usize).max(1);
+    let (cols, rows) = grid_dims(w_mm, h_mm, per_mm);
     let grid = relief_mm(art, w_mm, h_mm, relief, cols, rows)?;
 
     let cell_mm2 = f64::from(w_mm / cols as f32) * f64::from(h_mm / rows as f32);
@@ -794,8 +829,7 @@ impl Placed {
     fn height_grid(&self) -> Result<Grid> {
         let (w, h) = (self.placement.width_mm, self.placement.height_mm);
         let per_mm = RELIEF_CELLS_PER_MM.min((MAX_RELIEF_CELLS / (w * h)).sqrt());
-        let cols = ((w * per_mm).round() as usize).max(1);
-        let rows = ((h * per_mm).round() as usize).max(1);
+        let (cols, rows) = grid_dims(w, h, per_mm);
         relief_mm(&self.art, w, h, self.relief, cols, rows)
     }
 
@@ -1222,5 +1256,57 @@ mod tests {
         let mut bad = relief(UvReliefSource::Raised);
         bad.gamma = 0.0;
         assert!(layout.add(&art, placed(0.0, 0.0, 1.0, 1.0), bad).is_err());
+        assert!(Artwork::new(vec![], u32::MAX, u32::MAX).is_err());
+    }
+
+    #[test]
+    fn a_grid_never_exceeds_its_cell_limit() {
+        for (w, h, per_mm) in [
+            (1e30, 1e-30, 10.0),
+            (1e-30, 1e30, 10.0),
+            (1e6, 1e6, 10.0),
+            (10.0, 20.0, 10.0),
+        ] {
+            let (cols, rows) = grid_dims(w, h, per_mm);
+            let cells = cols.saturating_mul(rows);
+            assert!(cols >= 1 && rows >= 1, "{w} x {h}: {cols} x {rows}");
+            assert!(
+                cells <= MAX_RELIEF_CELLS as usize,
+                "{w} x {h}: {cols} x {rows}"
+            );
+        }
+        assert!(relief_mm(
+            &image(1, 1, |_, _| WHITE),
+            1.0,
+            1.0,
+            relief(UvReliefSource::Raised),
+            5000,
+            5000
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_preview_caps_an_enormous_side() {
+        let art = image(1, 1, |_, _| WHITE);
+        let p = preview(
+            &art,
+            placed(0.0, 0.0, 10.0, 10.0),
+            relief(UvReliefSource::Raised),
+            UvView::Colour,
+            2.0,
+            2100,
+        )
+        .unwrap();
+        assert!(p.width <= 2000 && p.height <= 2000);
+    }
+
+    #[test]
+    fn huge_smoothing_finishes_instead_of_looping() {
+        let art = image(2, 1, |_, _| WHITE);
+        let mut r = relief(UvReliefSource::Brightness);
+        r.smooth_mm = 1e30;
+        let p = preview(&art, placed(0.0, 0.0, 2.0, 1.0), r, UvView::Height, 2.0, 8).unwrap();
+        assert_eq!(p.rgba[..4], [255, 255, 255, 255]);
     }
 }

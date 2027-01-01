@@ -800,4 +800,47 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(ble.writes, hasLength(2));
   });
+
+  testWidgets('a refused unclaimed value lets go of it', (tester) async {
+    const entity = EntityDto(
+      options: [],
+      name: 'Dial',
+      platform: 'number',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        EntityActionDto(
+          fixedParams: {},
+          role: 'set_level',
+          serviceUuid: 's',
+          characteristicUuid: _stateChar,
+          commandName: 'set_level',
+          userParams: ['level'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encodeError: StateError('refused')),
+        ble: FakeBleService(),
+        stateServiceUuid: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(50);
+    await tester.pump();
+    slider.onChangeEnd!(50);
+    await tester.pumpAndSettle();
+
+    expect(find.text('—'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+  });
 }

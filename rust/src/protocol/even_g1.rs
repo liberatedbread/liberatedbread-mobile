@@ -73,6 +73,10 @@ pub const CHUNK_BYTES: usize = 194;
 /// The first packet is the largest write: opcode, seq, address, a full chunk.
 const FIRST_WRITE_LEN: usize = 2 + STORAGE_ADDRESS.len() + CHUNK_BYTES;
 
+/// The most file one transfer carries: 256 chunks, the span a one-byte
+/// sequence numbers.
+const MAX_FILE: usize = 256 * CHUNK_BYTES;
+
 /// "54-byte header + 8-byte palette + rows".
 const BMP_HEADER_LEN: usize = 54;
 const BMP_PALETTE_LEN: usize = 8;
@@ -179,6 +183,18 @@ pub fn encode_image(
     let notify = reply_channel(spec, channel)
         .ok_or_else(|| unsupported("the BMP channel's service has no notify channel".into()))?;
 
+    // The file is sized by the DISPLAY the spec declares, not by the canvas,
+    // and a spec pack can declare anything. Work the length out first, with
+    // checked arithmetic: a display no transfer could number is a typed
+    // error, not an allocation the process cannot make.
+    let file_len = bmp_len(display_w as usize, display_h as usize)
+        .filter(|len| *len <= MAX_FILE)
+        .ok_or_else(|| {
+            unsupported(format!(
+                "{display_w}x{display_h} needs a BMP larger than the {MAX_FILE} bytes one \
+                 transfer's one-byte chunk sequence can number"
+            ))
+        })?;
     let file = encode_bmp(
         rgb,
         width as usize,
@@ -186,6 +202,7 @@ pub fn encode_image(
         display_w as usize,
         display_h as usize,
     );
+    debug_assert_eq!(file.len(), file_len);
     let crc = transfer_crc(&file);
 
     let command = |name: &str,
@@ -212,13 +229,6 @@ pub fn encode_image(
     };
 
     let chunks: Vec<&[u8]> = file.chunks(CHUNK_BYTES).collect();
-    if chunks.len() > 256 {
-        return Err(unsupported(format!(
-            "a {}-byte file needs {} chunks, past the 256 a sequence byte numbers",
-            file.len(),
-            chunks.len()
-        )));
-    }
     let mut writes = Vec::with_capacity(chunks.len() + 2);
     for (seq, chunk) in chunks.iter().enumerate() {
         writes.push(if seq == 0 {
@@ -270,6 +280,16 @@ pub fn transfer_crc(file: &[u8]) -> u32 {
     crc.update(&STORAGE_ADDRESS);
     crc.update(file);
     crc.finish()
+}
+
+/// The bytes of the whole BMP a display of this size takes, when that is a
+/// number a `usize` can hold: header, palette, and rows padded to 4 bytes.
+fn bmp_len(display_w: usize, display_h: usize) -> Option<usize> {
+    let row_bytes = display_w.div_ceil(32).checked_mul(4)?;
+    let pixels = row_bytes.checked_mul(display_h)?;
+    BMP_HEADER_LEN
+        .checked_add(BMP_PALETTE_LEN)?
+        .checked_add(pixels)
 }
 
 /// A complete 1-bit BMP of `display_w` x `display_h`, the canvas at its top
@@ -460,5 +480,25 @@ mod tests {
     fn an_oversized_canvas_is_refused() {
         let spec = vendored();
         assert!(encode_image(&spec, &vec![0; 577 * 3], 577, 1, 0, 248).is_err());
+    }
+
+    /// A spec declaring a display no transfer could number is a typed error,
+    /// not an allocation sized from the declaration. The file is sized by the
+    /// DISPLAY, so a small canvas is not the limit the display is.
+    #[test]
+    fn a_display_larger_than_one_transfer_numbers_is_refused() {
+        let yaml = vendored_yaml_edited("even-g1-glasses.yaml", |yaml| {
+            let feature = yaml["features"]
+                .as_sequence_mut()
+                .expect("features")
+                .iter_mut()
+                .find(|feature| feature.get("max_width").is_some())
+                .expect("the display's feature");
+            feature["max_width"] = 4_000_000_000u64.into();
+            feature["max_height"] = 4_000_000_000u64.into();
+        });
+        let spec = parse_device_spec(&yaml).unwrap();
+        let err = encode_image(&spec, &[0; 3], 1, 1, 0, 248).unwrap_err();
+        assert!(err.to_string().contains("one transfer"), "{err}");
     }
 }

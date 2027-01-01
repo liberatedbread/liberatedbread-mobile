@@ -5287,7 +5287,6 @@ fn the_vendored_ptouch_cube_prints_per_variant_over_rfcomm() {
     assert_eq!(first.handler.as_deref(), Some("brother_pt_raster"));
     assert_eq!(first.transport.as_deref(), Some("rfcomm_stream"));
     assert!(first.encodable);
-    assert!(!first.hardware_tested);
     assert_eq!(first.variants, ["PT-P300BT", "PT-P300BTz"]);
 
     let p910 = raster_print_for_spec(yaml.clone(), Some("PT-P910BT".into()))

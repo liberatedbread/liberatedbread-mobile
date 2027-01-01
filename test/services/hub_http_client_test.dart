@@ -419,4 +419,26 @@ void main() {
       );
     });
   });
+  test('a redirect is not followed and a huge reply is refused', () async {
+    late bool follow;
+    final hub = client(
+      secure: (request) async {
+        follow = request.followRedirects;
+        return http.Response('', 200);
+      },
+    );
+    await hub.send('10.0.0.2', _bridgeId, _get);
+    expect(follow, isFalse);
+
+    final huge = client(
+      secure: (_) async => http.Response.bytes(
+        Uint8List(HubHttpClient.maxResponseBytes + 1),
+        200,
+      ),
+    );
+    await expectLater(
+      huge.send('10.0.0.2', _bridgeId, _get),
+      throwsA(isA<HubTransportException>()),
+    );
+  });
 }

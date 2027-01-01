@@ -180,6 +180,13 @@ class RabbitAirBleClient implements RabbitAirBleLink {
               _notifyFailure = e;
               _failPending(e);
             },
+            onDone: () {
+              const error = RabbitAirBleException(
+                'the purifier stopped sending replies — reconnect to it',
+              );
+              _notifyFailure = error;
+              _failPending(error);
+            },
           );
     } catch (_) {
       // A failed attach is forgotten entirely, or the guard above turns

@@ -398,6 +398,13 @@ version_state() {
   json_field appStoreState <<<"$out"
 }
 
+# stop_unpublished — No at a publishing question ends the run. Falling through
+# to publish_by_hand would let a few Enters record the version as published.
+stop_unpublished() {
+  say "Stopped; $VERSION is not submitted. Re-run with --from-tag $TAG to carry on."
+  exit 0
+}
+
 # publish_through_api — runbook Step 9 driven by the version's state, so a
 # run stopped while Apple reviews (q) picks up where it was. Status 1 hands
 # over to publish_by_hand.
@@ -412,7 +419,7 @@ publish_through_api() {
           say "Rejected. Over metadata: fix it and resubmit this same build. Over code:" \
             "stop (q); that is a new version, a new tag and a new run of this script."
         confirm "Create/update App Store version $VERSION with build $BUILD_NUMBER and its What's New text?" y ||
-          return 1
+          stop_unpublished
         out="$(asc prepare-version --version "$VERSION" --build "$BUILD_NUMBER" \
           --whats-new-file "$STORE_NOTES")" || return 1
         [[ "$(json_field whatsNew <<<"$out")" == updated ]] ||
@@ -425,7 +432,7 @@ publish_through_api() {
           "Information (contact, review notes, device demo video; docs/RELEASE.md § Review)," \
           "and Version Release: 'Manually release this version' recommended."
         pause
-        confirm "Submit $VERSION (build $BUILD_NUMBER) for App Review now?" y || return 1
+        confirm "Submit $VERSION (build $BUILD_NUMBER) for App Review now?" y || stop_unpublished
         asc submit --version "$VERSION" >/dev/null || return 1
         log "Submitted for review." ;;
       READY_FOR_REVIEW)
@@ -433,7 +440,7 @@ publish_through_api() {
         # stopped between the two, or "Add for Review" was clicked alone.
         # Apple has nothing yet; asc submit finishes that same draft.
         confirm "$VERSION is ready for review but not submitted. Submit it (build $BUILD_NUMBER) now?" y ||
-          return 1
+          stop_unpublished
         asc submit --version "$VERSION" >/dev/null || return 1
         log "Submitted for review." ;;
       WAITING_FOR_REVIEW | IN_REVIEW | PENDING_CONTRACT | WAITING_FOR_EXPORT_COMPLIANCE)

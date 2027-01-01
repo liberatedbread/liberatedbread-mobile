@@ -107,12 +107,12 @@ void main() {
     expect(reading.temperatureC, 185.5);
     expect(reading.batteryPercent, 87);
 
-    // The only write is the status request, ciphertext + 16-byte IV, on the
-    // write characteristic. Its plaintext is pinned in Rust.
+    // The only write is the status request, a whole-block plaintext + 16-byte
+    // IV, on the write characteristic. Its plaintext is pinned in Rust.
     expect(unit.writes, isNotEmpty);
     for (final write in unit.writes) {
       expect(write.charUuid, _write);
-      expect(write.value, hasLength(9 + 16));
+      expect(write.value, hasLength(16 + 16));
     }
     await reader.close();
     expect(unit.disconnectedIds, ['pax']);

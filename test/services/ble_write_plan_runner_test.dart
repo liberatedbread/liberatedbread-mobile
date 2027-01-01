@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/stop_signal.dart';
 import 'package:liberated_bread_mobile/services/ble_write_plan_runner.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
@@ -275,6 +276,37 @@ void main() {
           const Duration(milliseconds: 10),
         );
       }
+    });
+  });
+
+  test('a stop during the pacing delay prevents the next write', () {
+    fakeAsync((async) {
+      final ble = FakeBleService();
+      final stop = StopSignal();
+      Object? failure;
+      unawaited(
+        runImageWritePlan(
+          ble,
+          'dev',
+          ImageWritePlanDto(
+            serviceUuid: 'srv',
+            writes: [_w(0x01), _w(0x02)],
+            nextFrameIndex: 0,
+            replyWaits: const [],
+            interWriteDelayMs: 10,
+          ),
+          stop: stop,
+        ).catchError((Object e) => failure = e),
+      );
+      async.flushMicrotasks();
+      expect(ble.writes, hasLength(1));
+
+      stop.stop();
+      async.elapse(const Duration(milliseconds: 10));
+      async.flushMicrotasks();
+
+      expect(failure, isA<ImagePlanStoppedException>());
+      expect(ble.writes, hasLength(1));
     });
   });
 

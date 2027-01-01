@@ -89,7 +89,8 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.byType(FloatingActionButton));
+    // No tap to start it: the screen scans from launch, and its button is a
+    // Stop by now. Tapping it ended the scan, often before BlueZ answered.
     await pumpUntil(tester, find.text('ACME_Living_Room'));
     expect(
       find.text('ACME_Living_Room'),
@@ -132,7 +133,6 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.byType(FloatingActionButton));
     await pumpUntil(tester, find.text('Vault Sensor'));
     await tester.tap(find.text('Vault Sensor'));
 

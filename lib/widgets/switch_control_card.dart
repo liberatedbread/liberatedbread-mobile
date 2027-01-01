@@ -99,16 +99,16 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
   /// Send an unclaimed role through the controls' own path, so it shares the
   /// codec, the busy state and the error handling rather than growing a
   /// second sender that drifts from this one.
-  Future<void> _sendRole(String role, {double? value}) async {
+  Future<bool> _sendRole(String role, {double? value}) async {
     final action = _action(role);
-    if (action == null) return;
-    if (!await _confirmOnLock(UnclaimedActions.labelFor(role))) return;
+    if (action == null) return false;
+    if (!await _confirmOnLock(UnclaimedActions.labelFor(role))) return false;
     // An unclaimed role promises nothing about the resulting position —
     // `toggle` inverts whatever the device holds — so an assumption left by
     // an earlier tap would keep reporting "On (sent)" for a switch that this
     // send may have just turned off.
     setState(() => _assumed = null);
-    await _send(action, value: value);
+    return _send(action, value: value);
   }
 
   /// [_send] for the on/off pair, with a lock's unlock confirmed first. A
@@ -155,7 +155,8 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     await _send(press);
   }
 
-  Future<void> _send(
+  /// False when it is known not to have been taken.
+  Future<bool> _send(
     EntityActionDto action, {
     bool? assume,
     double? value,
@@ -164,7 +165,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     // a switch role always names one. Guarding rather than asserting keeps a
     // malformed remote spec from crashing the panel.
     final commandName = action.commandName;
-    if (commandName == null) return;
+    if (commandName == null) return false;
     try {
       final toSend = await askFirst(
         context,
@@ -175,7 +176,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
         fixed: action.fixedParams,
         chosen: value == null ? const {} : {action.userParams.single: value},
       );
-      if (toSend == null || !mounted) return;
+      if (toSend == null || !mounted) return false;
       setState(() {
         _sendingRole = action.role;
         _status = null;
@@ -191,15 +192,16 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
         params: action.withFixed(toSend),
         stateServiceUuid: widget.stateServiceUuid,
       );
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         _sendingRole = null;
         _status = 'Sent';
         _failed = false;
         if (assume != null) _assumed = assume;
       });
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final text = friendlyErrorText(
         e,
         context: 'send ${action.commandName}',
@@ -214,6 +216,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
         _assumed = null;
       });
       sayFailure(context, text);
+      return writeOutcomeUnknown(e);
     }
   }
 
@@ -372,7 +375,9 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
               child: UnclaimedActions(
                 actions: resolved,
                 claimed: _claimedRoles,
-                onSend: _sendRole,
+                onSend: (role) async {
+                  await _sendRole(role);
+                },
                 onSendValue: (role, value) => _sendRole(role, value: value),
                 sendingRole: _sendingRole,
               ),

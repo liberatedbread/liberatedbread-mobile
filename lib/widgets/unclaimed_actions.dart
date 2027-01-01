@@ -258,15 +258,23 @@ class _ValuedAction extends StatefulWidget {
 class _ValuedActionState extends State<_ValuedAction> {
   double? _picked;
 
+  /// The value before a drag began: onChanged has already moved [_picked] by
+  /// the time onChangeEnd sends, so this is what a refusal returns to.
+  bool _dragging = false;
+  double? _beforeDrag;
+
   @override
   void didUpdateWidget(_ValuedAction old) {
     super.didUpdateWidget(old);
     // The device has moved on from what was picked here, or got there.
-    if (old.action.current != widget.action.current) _picked = null;
+    if (old.action.current != widget.action.current) {
+      _picked = null;
+      _dragging = false;
+      _beforeDrag = null;
+    }
   }
 
-  Future<void> _pick(double value) async {
-    final before = _picked;
+  Future<void> _pick(double value, double? before) async {
     setState(() => _picked = value);
     final sent = await widget.onSend?.call(value);
     // Declined or refused, the device is still where it was.
@@ -288,7 +296,7 @@ class _ValuedActionState extends State<_ValuedAction> {
           label: label,
           value: _picked ?? action.current,
           choices: action.choices,
-          onPick: enabled ? (value) => unawaited(_pick(value)) : null,
+          onPick: enabled ? (value) => unawaited(_pick(value, _picked)) : null,
         ),
       );
     }
@@ -307,10 +315,21 @@ class _ValuedActionState extends State<_ValuedAction> {
             semanticFormatterCallback: (v) =>
                 _picked == null ? '$label, not set' : '$label ${shown(v)}',
             onChanged: enabled
-                ? (v) => setState(() => _picked = v.roundToDouble())
+                ? (v) => setState(() {
+                    if (!_dragging) {
+                      _dragging = true;
+                      _beforeDrag = _picked;
+                    }
+                    _picked = v.roundToDouble();
+                  })
                 : null,
             onChangeEnd: enabled
-                ? (v) => unawaited(_pick(v.roundToDouble()))
+                ? (v) {
+                    final before = _dragging ? _beforeDrag : _picked;
+                    _dragging = false;
+                    _beforeDrag = null;
+                    unawaited(_pick(v.roundToDouble(), before));
+                  }
                 : null,
           ),
         ),

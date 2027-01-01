@@ -798,10 +798,19 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
                         // the sheet, so closing it is the natural end.
                         final messenger = ScaffoldMessenger.of(context);
                         final navigator = Navigator.of(sheetContext);
+                        // The sheet's own route, not the navigator's mount
+                        // state: that navigator is the root one, which
+                        // outlives the sheet, so `navigator.mounted` said
+                        // nothing about whether the sheet was still open. A
+                        // second pop — a double-tap here, or a dismissal
+                        // racing the clipboard write — took whatever screen
+                        // was under the sheet with it.
+                        final sheet = ModalRoute.of(sheetContext);
                         await Clipboard.setData(
                           ClipboardData(text: _detailsText(device, vendor)),
                         );
-                        if (navigator.mounted) navigator.pop();
+                        if (sheet != null && sheet.isCurrent) navigator.pop();
+                        if (!mounted) return;
                         messenger.showSnackBar(
                           const SnackBar(
                             content: Text('Device details copied'),

@@ -144,10 +144,21 @@ struct Framing {
     /// HDLC's way: 7E on either side of a frame, and 7D before any 7E or 7D
     /// inside it, that byte's bit 5 turned over.
     flagged: bool,
+    /// A flagged frame ends in a big-endian CRC-32/BZIP2 of the rest of it.
+    crc: bool,
 }
 
 const FLAG: u8 = 0x7e;
 const ESCAPE: u8 = 0x7d;
+
+/// CRC-32/BZIP2: PNG's polynomial, not reflected.
+fn crc32_bzip2(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, b| {
+        (0..8).fold(crc ^ u32::from(*b) << 24, |crc, _| {
+            (crc << 1) ^ if crc >> 31 == 1 { 0x04C1_1DB7 } else { 0 }
+        })
+    })
+}
 
 /// Alarms the device keeps and rings by itself, one to a slot.
 ///
@@ -452,6 +463,7 @@ fn framing(serial: &Value) -> Framing {
         prompt: hex(serial, "prompt"),
         line: hex(serial, "line_terminator"),
         flagged: false,
+        crc: false,
     }
 }
 
@@ -593,6 +605,10 @@ fn stream_command(name: &str, command: Command, response: Option<&Value>) -> Str
     let expected = response.and_then(|r| r.get("expected"));
     let reply = if expected.and_then(Value::as_bool) == Some(false) {
         Reply::Silent
+    } else if expected.and_then(Value::as_str) == Some("unknown") {
+        // It may say what an answer would look like, but not that one comes:
+        // 94Fifty's ball drops the link when it is turned off.
+        Reply::Unknown
     } else if response.is_some_and(|r| r.get("prefix").is_some()) {
         Reply::Frame
     } else {
@@ -823,6 +839,12 @@ impl ClassicSpec {
         framing.flagged = framing.starts == [[FLAG]]
             && framing.length.is_none()
             && known.iter().all(|k| k.prefix[0] != Some(FLAG));
+        framing.crc = raw
+            .protocol_details
+            .get("framing")
+            .and_then(|f| f.get("crc"))
+            .and_then(|c| text(c, "name"))
+            == Some("CRC-32/BZIP2");
         let start_agrees = |frame: &Known| {
             framing.flagged
                 || framing.starts.is_empty()
@@ -1205,6 +1227,21 @@ impl Splitter {
                 _ => bytes.push(byte),
             }
         }
+        if self.framing.crc {
+            let whole = bytes
+                .split_last_chunk::<4>()
+                .filter(|(packet, crc)| crc32_bzip2(packet) == u32::from_be_bytes(**crc))
+                .map(|(packet, _)| packet.len());
+            let Some(len) = whole else {
+                return Some(Some(Frame {
+                    bytes: raw,
+                    names: Vec::new(),
+                    text: false,
+                }));
+            };
+            // Left on, it reads as the fields a short error reply lacks.
+            bytes.truncate(len);
+        }
         let names = self
             .known
             .iter()
@@ -1321,7 +1358,7 @@ impl Splitter {
         if let Some(field) = self.framing.length {
             let end = field.offset + field.size;
             let Some(raw) = bytes.get(field.offset..end) else {
-                return wait(false);
+                return wait(true);
             };
             let fold = |n: i64, b: &u8| (n << 8) | i64::from(*b);
             let counted = if field.big_endian {
@@ -1334,7 +1371,7 @@ impl Splitter {
                     if bytes.len() >= total {
                         Cut::Frame(total, names())
                     } else {
-                        wait(false)
+                        wait(true)
                     }
                 }
                 _ => Cut::Junk(self.resume()),

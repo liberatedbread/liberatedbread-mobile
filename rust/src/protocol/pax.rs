@@ -120,6 +120,9 @@ pub fn encode_status_request(serial: &str, iv: [u8; 16]) -> Result<Vec<u8>, Prot
     let mask = (1u64 << ATTR_ACTUAL_TEMP) | (1u64 << ATTR_BATTERY);
     let mut packet = vec![STATUS_UPDATE];
     packet.extend_from_slice(&mask.to_le_bytes());
+    // Every known client fills a write to a whole block, so a device may not
+    // take a shorter one (the spec's `write_padding`).
+    packet.resize(16, 0);
     ofb(&key, iv, &mut packet);
     packet.extend_from_slice(&iv);
     Ok(packet)
@@ -243,13 +246,19 @@ mod tests {
     fn the_status_request_matches_an_independent_computation() {
         let iv: [u8; 16] = hex("000102030405060708090a0b0c0d0e0f").try_into().unwrap();
         let packet = encode_status_request("ABCD1234", iv).unwrap();
-        assert_eq!(packet.len(), 9 + 16);
-        assert_eq!(packet[9..], iv);
+        assert_eq!(packet.len(), 16 + 16);
+        assert_eq!(packet[16..], iv);
         assert_eq!(packet[..9], hex("72cc323411af0f60cd")[..]);
         // And it decrypts back to FE 0A 00..00.
-        let mut plain = packet[..9].to_vec();
+        let mut plain = packet[..16].to_vec();
         ofb(&derive_key("ABCD1234").unwrap(), iv, &mut plain);
-        assert_eq!(plain, [0xFE, 0x0A, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(plain[..2], [0xFE, 0x0A]);
+        assert_eq!(plain[2..], [0; 14]);
+        // The spec's own worked example.
+        assert_eq!(
+            encode_status_request("TESTPAX1", iv).unwrap(),
+            hex("d2c866bb92a9c42cf73b96b46ea8322b000102030405060708090a0b0c0d0e0f")
+        );
     }
 
     fn sealed(serial: &str, plain: &[u8]) -> Vec<u8> {

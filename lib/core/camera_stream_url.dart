@@ -154,6 +154,9 @@ class CameraStreamUrl {
 
 const _mask = '••••';
 
+const _streamSchemes = {'http', 'https', 'rtsp', 'rtsps'};
+final _wholeUrl = RegExp(r'^\{([A-Za-z0-9_]+)\}$');
+
 /// Fill [template] for the device at [host] with what the user supplied.
 ///
 /// [values] is keyed by placeholder name. Every value is percent-encoded on
@@ -181,6 +184,43 @@ CameraStreamUrl buildCameraStreamUrl({
       throw CameraStreamUrlException('${field.label} is missing');
     }
   }
+  final device = Uri.tryParse('//$host')?.host ?? host.toLowerCase();
+  // A template that is nothing but one placeholder is a whole URL supplied
+  // by the user (Wyze's app-generated RTSP link), not a component inside
+  // one: percent-encoding it would turn its scheme and slashes into text.
+  if (_wholeUrl.firstMatch(template.trim()) case final whole?) {
+    final name = whole.group(1)!;
+    if (!_addressPlaceholders.contains(name) && name != 'port') {
+      final field = CameraUrlField(name);
+      final raw = values[name]!.trim();
+      final url = Uri.tryParse(raw);
+      if (url == null ||
+          url.host.isEmpty ||
+          !_streamSchemes.contains(url.scheme.toLowerCase())) {
+        throw const CameraStreamUrlException('the address could not be read');
+      }
+      if (url.host != device) {
+        throw const CameraStreamUrlException(
+          'the address is not the device’s own',
+          offDevice: true,
+        );
+      }
+      final userInfo = url.userInfo;
+      final colon = userInfo.indexOf(':');
+      return CameraStreamUrl(
+        url: url,
+        masked: field.secret
+            ? _mask
+            : (colon >= 0
+                  ? raw.replaceFirst(
+                      userInfo,
+                      '${userInfo.substring(0, colon)}:$_mask',
+                    )
+                  : raw),
+        hasSecrets: field.secret || colon >= 0,
+      );
+    }
+  }
   var hasSecrets = false;
   String fill(bool masked) => template.replaceAllMapped(_placeholder, (m) {
     final name = m.group(1)!;
@@ -196,8 +236,9 @@ CameraStreamUrl buildCameraStreamUrl({
 
   final filled = fill(false);
   final url = Uri.tryParse(filled);
-  final device = Uri.tryParse('//$host')?.host ?? host.toLowerCase();
-  if (url == null || url.host.isEmpty) {
+  if (url == null ||
+      url.host.isEmpty ||
+      !_streamSchemes.contains(url.scheme.toLowerCase())) {
     throw const CameraStreamUrlException('the address could not be read');
   }
   if (url.host != device) {
