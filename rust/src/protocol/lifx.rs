@@ -544,7 +544,10 @@ pub fn parse_state_multi_zone(bytes: &[u8]) -> Result<MultiZone, ProtocolError> 
     // at the 8 a StateMultiZone can hold — a short datagram yields fewer rather
     // than an error, and a device that padded to 8 yields 8.
     let available = (bytes.len() - (HEADER_LEN + 2)) / 8;
-    let count = available.min(8);
+    // Nor past the strip's end: what pads the last message is no zone.
+    let count = available
+        .min(8)
+        .min(usize::from(zones_count.saturating_sub(zone_index)));
     let colors = (0..count)
         .map(|i| read_hsbk(bytes, HEADER_LEN + 2 + i * 8))
         .collect();
@@ -1123,6 +1126,14 @@ mod tests {
         assert_eq!(mz.zone_index, 0);
         assert_eq!(mz.colors.len(), 8);
         assert_eq!(mz.colors[3].hue, 3);
+    }
+
+    #[test]
+    fn the_padding_of_a_last_message_is_not_zones() {
+        let mut pkt = header(msg::STATE_MULTI_ZONE, 66, false, TARGET, false, false, 0).to_vec();
+        pkt.extend([10, 8]); // zones_count, zone_index
+        pkt.extend([0; 64]);
+        assert_eq!(parse_state_multi_zone(&pkt).unwrap().colors.len(), 2);
     }
 
     #[test]
