@@ -978,6 +978,10 @@ String _heardName(Ref ref, SpecMatchRequest req) {
 /// the process. A device that is disconnected is a key nobody should hold.
 final matchedDeviceSpecProvider = FutureProvider.autoDispose
     .family<SpecMatchOutcome, SpecMatchRequest>((ref, req) async {
+      // A device screen can close while matching is still running; the one
+      // watch taken after an await below must not touch a disposed ref.
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
       // Watched (not read) so saving a choice recomputes this match in place —
       // but select()ed down to THIS device's entry, so answering the chooser for
       // one device doesn't invalidate every other device's cached match (the
@@ -1082,6 +1086,7 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
       // says, not whichever product happens to be specified with the same
       // service: any environmental sensor opened as a Xiaomi thermometer.
       if (best.isNotEmpty && best.every(restsOnStandardServicesOnly)) {
+        if (disposed) return const SpecMatchOutcome.none();
         final standard = await ref.watch(
           standardServicesProvider(
             standardServicesKey(req.serviceUuids),
