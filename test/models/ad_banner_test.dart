@@ -433,8 +433,8 @@ void main() {
       final banner = AdBannerConfig.bundled.bestFor(
         category: 'climate',
         specKey:
-            'Rabbit Air MinusA2 (SPA-700A/SPA-780A) / A3 (SPA-1000N) / '
-            'BioGS 2.0 (SPA-550A/SPA-625A)|Rabbit Air',
+            'Rabbit Air MinusA2 (SPA-700A/SPA-780A/SPA-780N) / A3 '
+            '(SPA-1000N) / BioGS 2.0 (SPA-550A/SPA-625A)|Rabbit Air',
       );
       expect(banner?.id, 'air-filter-2026');
     });
