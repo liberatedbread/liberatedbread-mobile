@@ -161,6 +161,42 @@ void main() {
       }
     });
 
+    test('a whole-URL placeholder is kept as the URL it was given', () {
+      const raw = 'rtsp://admin:secret@10.0.0.5:554/live';
+      final built = buildCameraStreamUrl(
+        template: '{stream_url}',
+        host: '10.0.0.5',
+        values: {'stream_url': raw},
+      );
+      expect(built.url.toString(), raw);
+      expect(built.hasSecrets, isTrue);
+      expect(built.masked, isNot(contains('secret')));
+      expect(
+        () => buildCameraStreamUrl(
+          template: '{stream_url}',
+          host: '10.0.0.5',
+          values: {'stream_url': 'rtsp://admin:secret@203.0.113.7/live'},
+        ),
+        throwsA(
+          isA<CameraStreamUrlException>().having(
+            (e) => e.offDevice,
+            'offDevice',
+            isTrue,
+          ),
+        ),
+      );
+    });
+
+    test('a scheme that is not a camera stream is refused', () {
+      expect(
+        () => buildCameraStreamUrl(
+          template: 'shortcuts://{address}/run',
+          host: '10.0.0.5',
+        ),
+        throwsA(isA<CameraStreamUrlException>()),
+      );
+    });
+
     test('a host that came with a port still matches', () {
       final built = buildCameraStreamUrl(
         template: 'http://{address}/video',
