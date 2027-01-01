@@ -516,6 +516,7 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
           TextField(
             controller: _code,
             enabled: !_pairing,
+            obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
             decoration: const InputDecoration(labelText: 'Security code'),

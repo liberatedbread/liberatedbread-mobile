@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/constants.dart';
+import '../core/log.dart';
 import '../services/mygmrs_client.dart';
 import '../services/radio_source_cache.dart';
 import '../services/repeater_source.dart';
@@ -147,7 +148,10 @@ class RepeaterBookTokenNotifier extends AsyncNotifier<String?> {
   Future<String?> build() async {
     final store = ref.watch(settingsStoreProvider);
     final token = await store.read(key);
-    return token == null || token.trim().isEmpty ? null : token.trim();
+    final trimmed = token?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    Log.registerSecret(trimmed);
+    return trimmed;
   }
 
   Future<void> setToken(String token) async {
@@ -158,6 +162,7 @@ class RepeaterBookTokenNotifier extends AsyncNotifier<String?> {
       state = const AsyncData(null);
       return;
     }
+    Log.registerSecret(trimmed);
     await store.write(key, trimmed);
     state = AsyncData(trimmed);
   }
