@@ -127,6 +127,18 @@ fi
 FLUTTER_ARGS=("run" "-d" "macos")
 
 if [[ "$RELEASE" == "true" ]]; then
+  # Release.entitlements carries keychain-access-groups, a restricted
+  # entitlement macOS only honours from a team-signed build. An ad-hoc signed
+  # release app (no DEVELOPMENT_TEAM) is killed at exec with no window.
+  if ! grep -qE '^[[:space:]]*DEVELOPMENT_TEAM = [A-Z0-9]+;' \
+      "$PROJECT_DIR/macos/Runner.xcodeproj/project.pbxproj"; then
+    err "A macOS release build needs a development team:"
+    err "macos/Runner/Release.entitlements has keychain-access-groups, which macOS"
+    err "refuses from an ad-hoc signature, so the app would be killed at launch."
+    err "Sign the Runner target with your team in Xcode (macos/Runner.xcworkspace),"
+    err "or run without --release for an ad-hoc debug build."
+    exit 1
+  fi
   FLUTTER_ARGS+=("--release")
 fi
 

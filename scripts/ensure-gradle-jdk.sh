@@ -39,7 +39,12 @@ _flutter_effective_jdk() {
   asdir="$(python3 -c 'import sys,json; print(json.load(sys.stdin).get("android-studio-dir") or "")' <<<"$cfg" 2>/dev/null || true)"
   [[ -n "$asdir" && -x "$asdir/jbr/bin/java" ]] && { echo "$asdir/jbr"; return; }
   [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]] && { echo "$JAVA_HOME"; return; }
-  command -v java >/dev/null && (cd "$(dirname "$(readlink -f "$(command -v java)")")/.." && pwd)
+  local java_bin
+  java_bin="$(command -v java)" || return 1
+  # Ask the JVM for its home rather than resolving the launcher with
+  # `readlink -f`, which macOS's BSD readlink does not have.
+  "$java_bin" -XshowSettings:properties -version 2>&1 \
+    | awk -F' = ' '/^[[:space:]]*java\.home = / { print $2; exit }'
 }
 
 _find_compatible_jdk() {  # newest JDK in [MIN,MAX] on the system, or nothing
