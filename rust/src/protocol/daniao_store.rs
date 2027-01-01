@@ -399,6 +399,21 @@ pub fn build_animation_container(anim: &StoredAnimation<'_>) -> Result<Vec<u8>, 
             reason: format!("{frame_count} frames exceeds the u16 frame count"),
         });
     }
+    // The DNMX and DNX2 headers write width and height as one u16 each, so a
+    // canvas past that would wrap its dimension and decode as a different
+    // picture — the same check the AMX builders make against their one-byte
+    // fields.
+    if anim.width > u16::MAX as u32 || anim.height > u16::MAX as u32 {
+        return Err(ProtocolError::ImageDimensionsInvalid {
+            reason: format!(
+                "{}x{} exceeds the {}-pixel width and height the stored effect header can \
+                 describe",
+                anim.width,
+                anim.height,
+                u16::MAX
+            ),
+        });
+    }
 
     // The vendor rounds each frame's byte length up to a multiple of 4 when not
     // compressing; for a 3-byte-pixel canvas that only matters when width*height
@@ -979,6 +994,24 @@ mod tests {
             timestamp: 0,
         })
         .is_err());
+    }
+
+    #[test]
+    fn an_effect_wider_than_the_header_dimension_is_rejected() {
+        // A 65536-wide canvas wraps the DNMX header's u16 width to 0: the
+        // device would read a different picture under a valid container.
+        let frame = vec![0u8; u16::MAX as usize * 3 + 3];
+        let frames: Vec<&[u8]> = vec![&frame];
+        let err = build_animation_container(&StoredAnimation {
+            name: "wide",
+            cid: 1,
+            width: u16::MAX as u32 + 1,
+            height: 1,
+            frames: &frames,
+            timestamp: 0,
+        })
+        .unwrap_err();
+        assert!(matches!(err, ProtocolError::ImageDimensionsInvalid { .. }));
     }
 
     fn text_program<'a>(name: &'a str, width: u32, height: u32, bits: &'a [u8]) -> StoredText<'a> {
