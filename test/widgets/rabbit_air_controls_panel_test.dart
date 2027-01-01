@@ -20,6 +20,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/rabbit_air_controls_panel.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/announcements.dart';
 
 /// A scriptable transport: it hands back a key, answers state polls, and can
 /// be told to start failing (or to fail only the send) at any point.
@@ -487,6 +488,21 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.enableSuggestions, isFalse);
     expect(field.autocorrect, isFalse);
+  });
+
+  testWidgets('a malformed user key says why aloud', (tester) async {
+    final said = captureAnnouncements(tester);
+    final transport = _FakeTransport()..key = null;
+    await _pumpPanel(tester, transport: transport, codec: _codec());
+    await tester.tap(find.text('Enter user key'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'abc');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+
+    const message = 'The user key is exactly 32 hex characters (0-9, a-f).';
+    expect(said, [message]);
+    expect(find.text(message), findsOneWidget);
   });
 
   testWidgets('a purifier with no key can be set up here to get one', (
