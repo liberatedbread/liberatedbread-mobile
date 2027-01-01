@@ -403,8 +403,9 @@ email at the bottom of this file is the only filing.
 ### What the iOS binary contains
 
 The crypto the app links is listed with its reasons in `rust/Cargo.toml`
-(and `crypto` in `pubspec.yaml`). It is implemented in the Rust core, not
-taken from iOS, which is what the France item below is about.
+(and `crypto` in `pubspec.yaml`). It is implemented in the Rust core and a
+few Dart hashes, not taken from iOS, which is what the France item below is
+about.
 
 Schemes a device maker arranged, which the app reproduces to talk to that
 maker's device, and the published algorithm each one is:
@@ -419,6 +420,20 @@ maker's device, and the published algorithm each one is:
 | Wyze local light API | `rust/src/protocol/wyze_mesh.rs` | AES-128-CBC (SP 800-38A). Only the bytes that fill the last block are Wyze's own (always 0x05) | yes |
 | Easee | `rust/src/protocol/ble_session/easee.rs` | EC-JPAKE (RFC 8236) on P-256, SHA-256 and AES-256-GCM (SP 800-38D) | yes |
 | Orbit B-hyve | `rust/src/protocol/ble_session/bhyve.rs` | AES-128 in counter mode (SP 800-38A) | yes |
+| Apple AirPort ACP | `rust/src/protocol/apple_acp.rs` | SRP-6a (RFC 5054, SHA-1), PBKDF2-HMAC-SHA1 (RFC 8018), AES-128-CTR (SP 800-38A), and a fixed-key XOR header keystream | yes |
+| Android TV Remote v2 | `rust/src/protocol/android_tv.rs` | TLS with RSA PKCS#1 v1.5 / SHA-256 (RFC 8017) for the pairing certificate and signature | yes |
+| IKEA TRÅDFRI (DTLS-PSK) | `rust/src/protocol/dtls_psk.rs`, `rust/src/protocol/tradfri.rs` | DTLS 1.2 PSK with AES-128-CCM-8 (RFC 6347, RFC 4279, RFC 6655), SHA-256 and HMAC-SHA-256 | yes |
+| Enphase (XBee 3) | `rust/src/protocol/enphase.rs` | SRP-6a (RFC 5054, SHA-256) and AES-256-CTR (SP 800-38A) | yes |
+| eufyMake E1 (cloud and local frames, cloud sign-in) | `rust/src/protocol/eufy_frame.rs`, `rust/src/api/eufy_api.rs` | AES-256-CBC/PKCS7 (SP 800-38A) under the printer's key and a fixed IV; ECDH on P-256 (SP 800-56A) + AES-256-CBC for the account password | yes |
+| Mattel MPID | `rust/src/protocol/mattel_mpid.rs` | ECDH on P-256 (SP 800-56A) and AES-128-CTR (SP 800-38A), with 100 CTR rounds for the session key | yes |
+| PAX 3 / Era | `rust/src/protocol/pax.rs` | AES-128-ECB key derivation and AES-128-OFB (SP 800-38A) | yes |
+| Philips air purifier (encrypted CoAP) | `rust/src/protocol/philips_air.rs` | MD5 (RFC 1321) key/IV derivation, AES-128-CBC/PKCS7 (SP 800-38A), SHA-256 (FIPS 180-4) envelope digest | yes |
+| Rabbit Air | `rust/src/protocol/rabbit_air.rs` | AES-128-CBC/PKCS7 (SP 800-38A) with a random appended IV | yes |
+| Tuya LAN and discovery | `rust/src/protocol/tuya.rs`, `rust/src/protocol/tuya_control.rs` | AES-128-ECB (SP 800-38A); HMAC-SHA-256 (RFC 2104) for protocol 3.4 | yes |
+| Wemo setup | `rust/src/protocol/wemo_setup.rs` | MD5 (RFC 1321) key derivation and AES-128-CBC/PKCS7 (SP 800-38A) | yes |
+| Spec-driven static AES | `rust/src/protocol/static_ecb.rs` | AES-128-ECB (FIPS 197, SP 800-38A) under a static key published in the device spec | yes |
+| Dyson local MQTT credential | `rust/src/api/device_api.rs` | base64 of SHA-512 (FIPS 180-4) over the sticker password | yes |
+| Dart-side protocol hashes | `lib/services/ecp2_control_service.dart`, `lib/services/eufy_cloud_service.dart` | ECP2 SHA-1 (RFC 3174) challenge-response over a published client-id transform; eufy `Gtoken` MD5 (RFC 1321) | yes |
 | GE Cync (Telink mesh) | `rust/src/protocol/ble_session/telink.rs` | AES-128 underneath, with Telink's own sign-in, key derivation and packet sealing | **no**: `rust/src/protocol/ble_session/mod.rs` compiles it out with `#[cfg(not(target_os = "ios"))]`, so it is no part of this answer |
 
 Review every new entry in `rust/Cargo.toml`, and every new protocol module
