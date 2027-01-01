@@ -259,9 +259,6 @@ services: []
             'the radio-dialect check has to actually run on a good share of the '
             'catalogue, or it pins nothing',
       );
-      // Every spec is matched through both catalogues, so this grows with the
-      // catalogue: 331 specs take about 20 s alone and passed the default 30 s
-      // beside a cold Cargo build only some of the time.
     },
     // Every spec against every other, so this grows with the square of the
     // catalogue: 100 s alone on a fast machine at 1,070 specs, and past three
