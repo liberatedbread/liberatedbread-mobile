@@ -54,8 +54,12 @@ void main() {
     );
   });
 
-  /// For a test about anything but silence: a slow machine must not make one.
-  void bePatient() => ble = DohmBleService(radio);
+  /// For a test about anything but silence: its reply clock must not race CI.
+  void bePatient() => ble = DohmBleService(
+    radio,
+    replyTimeout: const Duration(hours: 1),
+    idTimeout: const Duration(hours: 1),
+  );
 
   EntityActionDto action(String command) => spec.entities
       .expand((e) => [...e.actions, ?e.poll])
