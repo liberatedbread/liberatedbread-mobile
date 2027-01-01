@@ -135,6 +135,15 @@ void main() {
       expect(ble.disconnectedIds, ['dock']);
     });
 
+    test('a session closed before opening does not connect', () async {
+      final ble = FakeBleService();
+      final reader = session(ble);
+      await reader.close();
+      await open(reader);
+      expect(ble.connectedIds, isEmpty);
+      expect(ble.events, isNot(contains('cancel:dock')));
+    });
+
     test('an open connection is still released by close', () async {
       final ble = FakeBleService(
         servicesToReturn: [
@@ -273,6 +282,27 @@ void main() {
       );
       await _settle();
       expect(device.disconnectedIds, contains('dock'));
+    });
+
+    test('a dock that only pings is still reported as not answering', () async {
+      final device = _Device(_yummlyService);
+      final yummly = client(
+        device,
+        answerWait: const Duration(milliseconds: 120),
+      );
+      final failure = expectLater(
+        yummly.watch(),
+        emitsError(
+          isA<ReadOnlyBleException>().having(
+            (e) => e.message,
+            'message',
+            contains('did not answer'),
+          ),
+        ),
+      );
+      await _settle();
+      device.push(hexBytes('01 ab'));
+      await failure;
     });
 
     test('a dock that only sends garbage is reported as such', () async {

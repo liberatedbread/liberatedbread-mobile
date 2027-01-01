@@ -95,7 +95,9 @@ class RabbitAirBleClient implements RabbitAirBleLink {
 
   @override
   Future<void> connect(String deviceId) async {
-    if (_deviceId == deviceId) return;
+    // A dead notify subscription is not attached any more: the error asks the
+    // user to reconnect, so connecting again must actually reconnect.
+    if (_deviceId == deviceId && _notifyFailure == null) return;
     await disconnect();
     await _ble.connect(deviceId);
     _ownsConnection = true;
@@ -121,8 +123,22 @@ class RabbitAirBleClient implements RabbitAirBleLink {
     String deviceId, {
     List<BleDiscoveredService>? services,
   }) async {
-    if (_deviceId == deviceId) return;
+    if (_deviceId == deviceId && _notifyFailure == null) return;
+    final previousSub = _notifySub;
+    _notifySub = null;
+    if (previousSub != null) {
+      try {
+        await previousSub.cancel();
+      } catch (_) {
+        // Best-effort: the old link may already be gone.
+      }
+    }
+    _failPending(const RabbitAirBleException('disconnected mid-exchange'));
+    _expected = null;
+    _buffer.clear();
     _deviceId = deviceId;
+    _serviceUuid = null;
+    _characteristicUuid = null;
     // A fresh attach means a fresh subscription; whatever killed the last
     // one is no longer the reason a command cannot be sent.
     _notifyFailure = null;

@@ -178,6 +178,44 @@ void main() {
     },
   );
 
+  test('a dead notify subscription can be reconnected', () async {
+    setUpClient(responseTimeout: const Duration(seconds: 30));
+    await client.connect('01');
+    notifications.addError(
+      const RabbitAirBleException('notifications were refused'),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await expectLater(
+      client.sendCommand([1]),
+      throwsA(isA<RabbitAirBleException>()),
+    );
+
+    await client.connect('01');
+    final reply = client.sendCommand([2]);
+    await Future<void>.delayed(Duration.zero);
+    answer([5, 6], 510);
+    expect(await reply, [5, 6]);
+  });
+
+  test('attach after a dead subscription attaches afresh', () async {
+    setUpClient(responseTimeout: const Duration(seconds: 30));
+    await client.attach('01', services: const [_rabbitService]);
+    notifications.addError(
+      const RabbitAirBleException('notifications were refused'),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await expectLater(
+      client.sendCommand([1]),
+      throwsA(isA<RabbitAirBleException>()),
+    );
+
+    await client.attach('01', services: const [_rabbitService]);
+    final reply = client.sendCommand([2]);
+    await Future<void>.delayed(Duration.zero);
+    answer([7], 510);
+    expect(await reply, [7]);
+  });
+
   test(
     'a closed notify stream fails the exchange instead of going quiet',
     () async {
