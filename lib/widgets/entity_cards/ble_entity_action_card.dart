@@ -72,6 +72,18 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
   String? _status;
   bool _failed = false;
 
+  /// Counts presses, so a motion still being asked about when Stop is pressed
+  /// is not sent after it.
+  int _sendTicket = 0;
+
+  /// The press whose write owns [_sendingRole] and the status line: one that
+  /// Stop overlapped must not hide what the Stop did when it ends.
+  int _writing = 0;
+
+  /// A cover Stop may run beside an in-flight motion write; only a second
+  /// Stop is held back.
+  bool _stopInFlight = false;
+
   /// The value the user last commanded (a picked option, a held slider),
   /// shown until a fresh decode supersedes it.
   double? _assumed;
@@ -115,7 +127,9 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       child: UnclaimedActions(
         actions: actions,
         claimed: claimed,
-        onSend: _sendRole,
+        onSend: (role) async {
+          await _sendRole(role);
+        },
         onSendValue: (role, value) => _sendRole(role, value: value),
         sendingRole: _sendingRole,
       ),
@@ -125,17 +139,17 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
   /// An unclaimed action goes out through the same codec write as a drawn
   /// one, so a role this card never learned about cannot acquire a second
   /// send path with its own encoding and its own error handling.
-  Future<void> _sendRole(String role, {double? value}) async {
+  Future<bool> _sendRole(String role, {double? value}) async {
     final action = _action(role);
-    if (action == null) return;
-    await _sendConfirmedOnLock(action, value: value);
+    if (action == null) return false;
+    return _sendConfirmedOnLock(action, value: value);
   }
 
   /// [_send] for a momentary action, asking first on a lock; see [isLock].
   /// Only a cover's `open_cover` is known to open, so only it gets the
   /// 'Unlock X?' wording; a press or an unclaimed role is named as what it
   /// is, so a 'Lock' button is not confirmed as an unlock.
-  Future<void> _sendConfirmedOnLock(
+  Future<bool> _sendConfirmedOnLock(
     EntityActionDto action, {
     double? value,
   }) async {
@@ -149,89 +163,125 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
                   ? widget.entity.name
                   : UnclaimedActions.labelFor(role),
             );
-      if (!confirmed || !mounted) return;
+      if (!confirmed || !mounted) return false;
     }
-    await _send(
+    return _send(
       action,
       params: value == null ? const {} : {action.userParams.single: value},
     );
   }
 
-  Future<void> _send(
+  /// False when it is known not to have been taken.
+  Future<bool> _send(
     EntityActionDto action, {
     Map<String, double> params = const {},
     double? assume,
   }) async {
     final commandName = action.commandName;
-    if (commandName == null) return;
-    // Before anything is marked as sending: nothing is, and a Stop on this
-    // card must not wait for a question.
-    final Map<String, double>? answered;
-    try {
-      answered = await askFirst(
-        context,
-        title: widget.entity.name,
-        deviceId: widget.deviceId,
-        specYaml: widget.specYaml,
-        ask: action.askFirst,
-        fixed: action.fixedParams,
-        chosen: params,
-      );
-    } catch (e) {
-      if (mounted) _showFailure(e, commandName);
-      return;
+    if (commandName == null) return false;
+    final isStop = action.role == 'stop_cover';
+    if (isStop && _stopInFlight) return false;
+    final ticket = ++_sendTicket;
+    if (isStop) {
+      _stopInFlight = true;
+      if (mounted) setState(() {});
     }
-    if (answered == null || !mounted) return;
-    final toSend = answered;
-    // [assume] is applied HERE, not on success, and rolled back to this
-    // snapshot if the write is refused. This setState is what rebuilds the
-    // card for the "sending" state, and it lands long before the write
-    // resolves: applying the value afterwards left every control that has no
-    // readable state characteristic drawing its fallback for the length of a
-    // BLE write — a fan slider at `min`, a select with no chip lit — and then
-    // jumping. The caller records the baseline this is measured against
-    // (`_assumedBaseline`) right before calling.
-    final priorAssumed = _assumed;
-    setState(() {
-      _sendingRole = action.role;
-      _status = null;
-      _failed = false;
-      if (assume != null) _assumed = assume;
-    });
     try {
-      await sendServiceCommand(
-        ProviderScope.containerOf(context, listen: false),
-        deviceId: widget.deviceId,
-        specYaml: widget.specYaml,
-        serviceUuid: action.serviceUuid,
-        charUuid: action.characteristicUuid,
-        commandName: commandName,
-        params: action.withFixed(toSend),
-        stateServiceUuid: widget.stateServiceUuid,
-      );
-      if (!mounted) return;
+      // Before anything is marked as sending: nothing is, and a Stop on this
+      // card must not wait for a question.
+      final Map<String, double>? answered;
+      try {
+        answered = await askFirst(
+          context,
+          title: widget.entity.name,
+          deviceId: widget.deviceId,
+          specYaml: widget.specYaml,
+          ask: action.askFirst,
+          fixed: action.fixedParams,
+          chosen: params,
+        );
+      } catch (e) {
+        if (mounted) {
+          _showFailure(e, commandName);
+        }
+        return false;
+      }
+      if (answered == null || !mounted) return false;
+      if (!isStop && ticket != _sendTicket) return false;
+      final toSend = answered;
+      // [assume] is applied HERE, not on success, and rolled back to this
+      // snapshot if the write is refused. This setState is what rebuilds the
+      // card for the "sending" state, and it lands long before the write
+      // resolves: applying the value afterwards left every control that has no
+      // readable state characteristic drawing its fallback for the length of a
+      // BLE write — a fan slider at `min`, a select with no chip lit — and then
+      // jumping. The caller records the baseline this is measured against
+      // (`_assumedBaseline`) right before calling.
+      final priorAssumed = _assumed;
       setState(() {
-        _sendingRole = null;
-        _status = 'Sent';
+        _writing = ticket;
+        _sendingRole = action.role;
+        _status = null;
         _failed = false;
+        if (assume != null) _assumed = assume;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        // Rolled back to what was on screen before this send. The optimistic
-        // value goes in above, BEFORE the write, so the control does not fall
-        // through to `min` (or to no chip at all) for the length of a BLE
-        // write; a device that refused the command is not at that value, and
-        // an entity whose spec declares no readable state characteristic has
-        // nothing that would ever correct it — the thumb would sit at a speed
-        // the fan is not running at for the life of the screen, under a red
-        // "did not accept that command". Only when this send is the one that
-        // put a value there: a send with no `assume` may have had [_assumed]
-        // cleared under it by a live value arriving mid-write, and restoring
-        // the snapshot would put that stale assumption back.
-        if (assume != null) _assumed = priorAssumed;
-      });
-      _showFailure(e, commandName);
+      try {
+        await sendServiceCommand(
+          ProviderScope.containerOf(context, listen: false),
+          deviceId: widget.deviceId,
+          specYaml: widget.specYaml,
+          serviceUuid: action.serviceUuid,
+          charUuid: action.characteristicUuid,
+          commandName: commandName,
+          params: action.withFixed(toSend),
+          stateServiceUuid: widget.stateServiceUuid,
+          onEncoded: () {
+            // Encodes run side by side: a motion whose bytes are ready only
+            // after Stop was pressed must not follow it to the motor.
+            if (!isStop && ticket != _sendTicket) {
+              throw StateError('superseded by a newer command');
+            }
+          },
+        );
+        if (!mounted) return true;
+        if (_writing == ticket) {
+          setState(() {
+            _sendingRole = null;
+            _status = 'Sent';
+            _failed = false;
+          });
+        }
+        return true;
+      } catch (e) {
+        if (!mounted) return false;
+        setState(() {
+          // Rolled back to what was on screen before this send. The optimistic
+          // value goes in above, BEFORE the write, so the control does not fall
+          // through to `min` (or to no chip at all) for the length of a BLE
+          // write; a device that refused the command is not at that value, and
+          // an entity whose spec declares no readable state characteristic has
+          // nothing that would ever correct it — the thumb would sit at a speed
+          // the fan is not running at for the life of the screen, under a red
+          // "did not accept that command". Only when this send is the one that
+          // put a value there: a send with no `assume` may have had [_assumed]
+          // cleared under it by a live value arriving mid-write, and restoring
+          // the snapshot would put that stale assumption back.
+          if (assume != null) _assumed = priorAssumed;
+        });
+        if (_writing == ticket) {
+          setState(() => _sendingRole = null);
+          _showFailure(e, commandName);
+        }
+        return writeOutcomeUnknown(e);
+      }
+    } finally {
+      if (isStop) {
+        if (mounted) {
+          setState(() => _stopInFlight = false);
+        } else {
+          _stopInFlight = false;
+        }
+      }
     }
   }
 
@@ -242,7 +292,6 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       fallback: 'The device did not accept that command.',
     );
     setState(() {
-      _sendingRole = null;
       _status = text;
       _failed = true;
     });
@@ -531,17 +580,23 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       IconData icon,
       String label, {
       bool opens = false,
-    }) => Expanded(
-      child: OutlinedButton.icon(
-        onPressed: (action == null || busy)
-            ? null
-            : () => unawaited(
-                opens ? _sendConfirmedOnLock(action) : _send(action),
-              ),
-        icon: Icon(icon, size: 18),
-        label: Text(label),
-      ),
-    );
+    }) {
+      // Stop stays live while a motion write is stalled in the stack; only a
+      // second Stop waits. The other verbs stay disabled while busy.
+      final isStop = action?.role == 'stop_cover';
+      final disabled = action == null || (isStop ? _stopInFlight : busy);
+      return Expanded(
+        child: OutlinedButton.icon(
+          onPressed: disabled
+              ? null
+              : () => unawaited(
+                  opens ? _sendConfirmedOnLock(action) : _send(action),
+                ),
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

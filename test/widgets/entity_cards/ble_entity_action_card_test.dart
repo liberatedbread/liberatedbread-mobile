@@ -5,6 +5,7 @@
 // presses its bound command, a select's chips send the option's RAW value
 // through the role's parameter, and a cover renders its three motions.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -901,4 +902,136 @@ void main() {
     expect(find.text("This state can't be shown yet."), findsOneWidget);
     expect(find.textContaining('spec'), findsNothing);
   });
+
+  testWidgets('a refused unclaimed value lets go of it', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Dial',
+      platform: 'number',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _action(
+          'set_level',
+          'set_level',
+          userParams: ['level'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encodeError: StateError('refused')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(50);
+    await tester.pump();
+    slider.onChangeEnd!(50);
+    await tester.pumpAndSettle();
+
+    expect(find.text('—'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+  });
+
+  testWidgets('a cover Stop stays live while a motion write is in flight', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final ble = FakeBleService(writeGate: gate.future);
+    final entity = EntityDto(
+      options: const [],
+      name: 'Blind',
+      platform: 'cover',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [_action('open_cover', 'open'), _action('stop_cover', 'stop')],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encoded: Uint8List.fromList([1])),
+        ble: ble,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(ble.writes, isEmpty);
+    final stop = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('Stop'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(
+      stop.enabled,
+      isTrue,
+      reason: 'Stop must not wait on a stalled open',
+    );
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(ble.writes.map((w) => w.value), [
+      [1],
+      [1],
+    ]);
+  });
+
+  testWidgets('a motion still being encoded when Stop is pressed is not sent '
+      'after it', (tester) async {
+    final ble = FakeBleService();
+    final codec = _SlowOpenCodec();
+    final entity = EntityDto(
+      options: const [],
+      name: 'Blind',
+      platform: 'cover',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [_action('open_cover', 'open'), _action('stop_cover', 'stop')],
+      variants: const [],
+    );
+    await tester.pumpWidget(_wrap(entity, codec: codec, ble: ble));
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.tap(find.text('Stop'));
+    await tester.pumpAndSettle();
+    expect(ble.writes, hasLength(1));
+    codec.openReady.complete();
+    await tester.pumpAndSettle();
+    expect(ble.writes, hasLength(1));
+  });
+}
+
+/// Encodes Open only once told to, and everything else at once.
+class _SlowOpenCodec extends FakeSpecCodec {
+  _SlowOpenCodec() : super(encoded: Uint8List.fromList([1]));
+
+  final openReady = Completer<void>();
+
+  @override
+  Future<List<Uint8List>> encodeCommandWrites({
+    String? specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+  }) async {
+    if (commandName == 'open') await openReady.future;
+    return [encoded];
+  }
 }
