@@ -1169,6 +1169,120 @@ void main() {
     );
     expect(tester.widget<Text>(status).style?.color, scheme.tertiary);
   });
+
+  testWidgets('a spec swap under the card forgets the old belt speed', (
+    tester,
+  ) async {
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([0xF7, 0xFD]));
+    Widget build(String yaml) => ProviderScope(
+      overrides: [
+        bleServiceProvider.overrideWithValue(ble),
+        specCodecProvider.overrideWithValue(codec),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: TreadmillControlCard(
+            deviceId: 'd',
+            specYaml: yaml,
+            specServices: _treadmillSpec.services,
+            services: _treadmillServices,
+            entities: _treadmillSpec.entities,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(build('yaml-a'));
+    await tester.pumpAndSettle();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(3.0);
+    await tester.pumpAndSettle();
+    expect(find.text('3.0 km/h'), findsOneWidget);
+
+    await tester.pumpWidget(build('yaml-b'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3.0 km/h'), findsNothing);
+    expect(find.text('—'), findsOneWidget);
+    final up = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byIcon(Icons.add),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(up.onPressed, isNull);
+  });
+
+  testWidgets('a speed write finishing after a failed Stop cannot hide it', (
+    tester,
+  ) async {
+    final ble = _ControlledWriteBle();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([0x08, 0x01]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec));
+
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(3.0);
+    await tester.pump();
+    await tester.pump();
+    expect(ble.gates, hasLength(1));
+
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    await tester.pump();
+    expect(ble.gates, hasLength(2));
+
+    ble.errors[1] = Exception('refused');
+    ble.gates[1].complete();
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The treadmill did not accept that command.'),
+      findsWidgets,
+    );
+
+    ble.gates[0].complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('The treadmill did not accept that command.'),
+      findsWidgets,
+    );
+    expect(find.textContaining('Sent Speed'), findsNothing);
+  });
+
+  testWidgets('a speed still being encoded when Stop is pressed is not sent '
+      'after it', (tester) async {
+    final ble = FakeBleService();
+    final codec = _SlowSpeedCodec();
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec));
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(3.0);
+    await tester.pump();
+    await tester.tap(find.text('Stop'));
+    await tester.pumpAndSettle();
+    expect(ble.writes, hasLength(1));
+    codec.speedReady.complete();
+    await tester.pumpAndSettle();
+    expect(ble.writes, hasLength(1));
+  });
+}
+
+/// A BLE service whose writes each wait on their own gate, so a test can let
+/// an older write finish after a newer one and fail them independently.
+class _ControlledWriteBle extends FakeBleService {
+  final gates = <Completer<void>>[];
+  final errors = <Object?>[];
+
+  @override
+  Future<void> writeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    List<int> value,
+  ) async {
+    final index = gates.length;
+    gates.add(Completer<void>());
+    errors.add(null);
+    await gates[index].future;
+    if (errors[index] case final error?) throw error;
+    writes.add((deviceId: deviceId, charUuid: charUuid, value: value));
+  }
 }
 
 /// A treadmill-category spec whose one write characteristic carries [commands]
@@ -1224,5 +1338,24 @@ class _FlakyEncodeCodec extends FakeSpecCodec {
       commandName: commandName,
       params: params,
     );
+  }
+}
+
+/// Encodes a speed only once told to, and everything else at once.
+class _SlowSpeedCodec extends FakeSpecCodec {
+  _SlowSpeedCodec() : super(encoded: Uint8List.fromList([1]));
+
+  final speedReady = Completer<void>();
+
+  @override
+  Future<List<Uint8List>> encodeCommandWrites({
+    String? specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+  }) async {
+    if (commandName == 'set_speed') await speedReady.future;
+    return [encoded];
   }
 }
