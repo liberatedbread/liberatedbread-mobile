@@ -313,9 +313,13 @@ pub struct BrotherQlStatus {
 }
 
 impl BrotherQlStatus {
-    /// Whether a job can be sent right now: no reported error and media loaded.
+    /// Whether a job can be sent right now: no reported error, media loaded,
+    /// and the printer is waiting to receive rather than printing.
     pub fn ready_to_print(&self) -> bool {
-        self.errors.is_empty() && self.media_type.is_some() && self.media_width_mm > 0
+        self.errors.is_empty()
+            && self.media_type.is_some()
+            && self.media_width_mm > 0
+            && self.phase == 0
     }
 }
 
@@ -695,6 +699,16 @@ device:
         assert_eq!(s.media_type, Some(MediaType::Continuous));
         assert!(s.errors.is_empty());
         assert!(s.ready_to_print());
+    }
+
+    #[test]
+    fn a_printer_already_printing_is_not_ready_for_another_job() {
+        let mut r = [0u8; 32];
+        r[0..3].copy_from_slice(&STATUS_HEADER);
+        r[10] = 62;
+        r[11] = 0x0A;
+        r[19] = 0x01; // printing
+        assert!(!decode_status(&r).unwrap().ready_to_print());
     }
 
     #[test]
