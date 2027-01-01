@@ -6355,6 +6355,69 @@ void main() {
       expect(find.textContaining('has no control here yet'), findsOneWidget);
     });
   });
+
+  testWidgets('leaving while an MQTT device is loading starts no state poll', (
+    tester,
+  ) async {
+    final codec = _SlowFillCodec();
+    const sensor = NetworkEntityDto(
+      isInstanced: false,
+      name: 'Air',
+      platform: 'sensor',
+      stateCommand: 'state',
+      transport: 'mqtt',
+      options: [],
+      actions: [],
+    );
+    final device = NetworkDevice(
+      host: '10.0.0.9',
+      name: 'Purifier',
+      sources: const {NetworkDiscoverySource.lanProbe},
+      discoveredAt: DateTime.utc(2026),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [specCodecProvider.overrideWithValue(codec)],
+        child: MaterialApp(
+          home: NetworkDeviceScreen(
+            device: device,
+            controls: const NetworkControls(
+              specYaml: 'yaml',
+              entities: [sensor],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(codec.waiting, isTrue, reason: 'the load is at the topic fill');
+
+    // Gone before the fill answers. The rest of the load must not start the
+    // poll timer on a disposed screen.
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump();
+    codec.gate.complete();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+}
+
+/// A codec whose MQTT topic fill waits for the test to release it.
+class _SlowFillCodec extends FakeSpecCodec {
+  final Completer<void> gate = Completer<void>();
+  bool waiting = false;
+
+  @override
+  Future<String> fillMqttStateTopic({
+    required String topic,
+    required Map<String, String> values,
+  }) async {
+    waiting = true;
+    await gate.future;
+    return super.fillMqttStateTopic(topic: topic, values: values);
+  }
 }
 
 /// A codec whose credential lookup does not answer until [gate] is completed —
