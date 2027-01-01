@@ -110,6 +110,7 @@ class E1Printer extends UvPrinterController {
         title: 'Home the head',
         detail: 'Sends the head and the bed back to where they start from.',
         group: UvTaskGroup.prepare,
+        warning: 'The head and the bed move. Take anything tall off the bed.',
       ),
       {'commandType': 1143, 'value': 0},
     ),
