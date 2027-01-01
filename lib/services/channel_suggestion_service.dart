@@ -161,7 +161,27 @@ class ChannelSuggestionService {
     for (final source in _sources) {
       if (!request.enabledSourceIds.contains(source.id)) continue;
 
-      if (!await source.isConfigured()) {
+      bool configured;
+      try {
+        configured = await source.isConfigured();
+      } on Object catch (error) {
+        // Checking the credential can fail on its own (a locked keychain, say).
+        // It must cost this source, not the presets and the other sources.
+        Log.radio.warning('could not check ${source.id}', error: error);
+        failures.add(
+          SourceFailure(
+            sourceId: source.id,
+            displayName: source.displayName,
+            kind: SourceFailureKind.network,
+            message:
+                'Could not check ${source.displayName}. The other sources and '
+                'presets are still shown.',
+          ),
+        );
+        continue;
+      }
+
+      if (!configured) {
         failures.add(
           SourceFailure(
             sourceId: source.id,
