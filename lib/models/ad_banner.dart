@@ -133,8 +133,8 @@ class AdBanner {
       priority: 20,
       match: const AdBannerMatch(
         specKeys: [
-          'Rabbit Air MinusA2 (SPA-700A/SPA-780A) / A3 (SPA-1000N) / '
-              'BioGS 2.0 (SPA-550A/SPA-625A)|Rabbit Air',
+          'Rabbit Air MinusA2 (SPA-700A/SPA-780A/SPA-780N) / A3 '
+              '(SPA-1000N) / BioGS 2.0 (SPA-550A/SPA-625A)|Rabbit Air',
         ],
       ),
     ),
